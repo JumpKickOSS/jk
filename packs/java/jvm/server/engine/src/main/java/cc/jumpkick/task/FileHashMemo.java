@@ -9,7 +9,6 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.Settled;
 import cc.jumpkick.host.StatIdentity;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -39,9 +38,7 @@ import org.jspecify.annotations.Nullable;
  * large enough to reach it; victims are the least recently used, which is the only honest ranking
  * here because an entry's own timestamps measure the churn of the file it describes, not use.
  *
- * <p>Trust is provenance-based. {@link #rememberContent} seeds a <em>known</em> digest (a CAS blob
- * just restored); such an entry is trusted immediately, while its identity still matches. A
- * self-hash is recorded only when the file's identity after the read equals the one the caller
+ * <p>A digest is recorded only when the file's identity after the read equals the one the caller
  * hashed against, so bytes that changed under the read are never filed under the old stat, and
  * only once the file is {@link Settled}, so a same-size rewrite inside one
  * timestamp tick of a coarse file system cannot reuse a stale digest.
@@ -100,12 +97,9 @@ public final class FileHashMemo {
     /**
      * SHA-256 hex of {@code file}'s contents, from the memo when the file's stat identity still
      * matches what was recorded. Streams the file on a miss. IOException propagates (caller decides).
-     * A file under a {@link ProjectedFiles} root is the bytes the build lays there.
      */
     public static String contentHash(Path file) throws IOException {
         Path abs = file.toAbsolutePath().normalize();
-        String projected = ProjectedFiles.contentHash(abs);
-        if (projected != null) return projected;
         return contentHash(abs, StatIdentity.of(abs));
     }
 
@@ -125,15 +119,11 @@ public final class FileHashMemo {
      * the file still has {@code identity} after the read.
      */
     public static String contentHash(Path file, StatIdentity identity) throws IOException {
-        return contentHash(file, identity, true);
-    }
-
-    private static String contentHash(Path file, StatIdentity identity, boolean trustSeeded) throws IOException {
         CONTENT_HASH_INVOCATIONS.incrementAndGet();
 
         Store store = store();
         if (store != null) {
-            Entry hit = store.get(file.toString(), identity, trustSeeded);
+            Entry hit = store.get(file.toString(), identity);
             if (hit != null) {
                 MEMO_HITS.incrementAndGet();
                 return hit.token;
@@ -145,31 +135,9 @@ public final class FileHashMemo {
         // A file written moments ago can change again at the same size and tick; only record it
         // once the clock can tell the two apart, and only under the identity the bytes were read at.
         if (store != null && Settled.is(identity) && identity.equals(StatIdentity.of(file))) {
-            store.put(file.toString(), new Entry(identity, false, token));
+            store.put(file.toString(), new Entry(identity, token));
         }
         return token;
-    }
-
-    /**
-     * Seed the memo with a <em>known</em> content hash — a CAS blob this build just restored, whose
-     * bytes are complete and whose mtime is ours. Recorded with its nanosecond stamp so it is
-     * trusted without waiting until it is {@link Settled}; this is what keeps stamps and package keys
-     * cheap after {@code jk clean} plus an action-cache restore, which would otherwise re-hash
-     * every class file and jar it just wrote.
-     */
-    public static void rememberContent(Path file, String sha256Hex) {
-        if (sha256Hex == null || sha256Hex.isBlank()) return;
-        try {
-            Path abs = file.toAbsolutePath().normalize();
-            BasicFileAttributes attrs = Files.readAttributes(abs, BasicFileAttributes.class);
-            if (!attrs.isRegularFile()) return;
-            Store store = store();
-            if (store == null) return;
-            store.put(abs.toString(), new Entry(StatIdentity.of(abs, attrs), true, sha256Hex));
-        } catch (IOException | RuntimeException e) {
-            // best-effort
-            Log.debug("rememberContent: best-effort", e);
-        }
     }
 
     /**
@@ -250,28 +218,24 @@ public final class FileHashMemo {
     }
 
     /**
-     * One memoized fingerprint: the identity the digest was taken at, and whether it was seeded
-     * from a known blob ({@link #rememberContent}) rather than hashed here.
+     * One memoized fingerprint: the digest and the identity it was taken at.
      */
     static final class Entry {
         final StatIdentity identity;
-        final boolean seeded;
         final String token;
         volatile long used;
 
-        Entry(StatIdentity identity, boolean seeded, String token) {
+        Entry(StatIdentity identity, String token) {
             this.identity = identity;
-            this.seeded = seeded;
             this.token = token;
             this.used = USE_TICK.incrementAndGet();
         }
 
         /**
-         * Whether this entry already says what {@code o} would: the same identity and digest. A
-         * settled self-hash answers for a restore seed of the same file too.
+         * Whether this entry already says what {@code o} would: the same identity and digest.
          */
         boolean answersFor(Entry o) {
-            return identity.equals(o.identity) && token.equals(o.token) && (seeded == o.seeded || !seeded);
+            return identity.equals(o.identity) && token.equals(o.token);
         }
     }
 
@@ -352,11 +316,9 @@ public final class FileHashMemo {
 
         /** The entry for {@code path} when it still describes the file the caller just stat'ed. */
         @Nullable
-        Entry get(String path, StatIdentity identity, boolean trustSeeded) {
+        Entry get(String path, StatIdentity identity) {
             Entry e = entries.get(path);
-            if (e == null || !e.identity.equals(identity)) return null;
-            boolean valid = (trustSeeded && e.seeded) || Settled.is(identity);
-            if (!valid) return null;
+            if (e == null || !e.identity.equals(identity) || !Settled.is(identity)) return null;
             e.used = USE_TICK.incrementAndGet();
             return e;
         }
@@ -422,7 +384,7 @@ public final class FileHashMemo {
          */
         private static @Nullable String encode(String path, Entry v) {
             if (path.indexOf('\n') >= 0 || path.indexOf('\0') >= 0) return null;
-            return path + '\0' + v.identity.encode() + '\0' + (v.seeded ? "s" : "h") + '\0' + v.token;
+            return path + '\0' + v.identity.encode() + '\0' + v.token;
         }
 
         private static void decode(String line, ConcurrentMap<String, Entry> into) {
@@ -430,13 +392,11 @@ public final class FileHashMemo {
             if (a < 0) return;
             int b = line.indexOf('\0', a + 1);
             if (b < 0) return;
-            int c = line.indexOf('\0', b + 1);
-            if (c < 0) return;
-            String token = line.substring(c + 1);
+            String token = line.substring(b + 1);
             if (!isSha256(token)) return;
             StatIdentity identity = StatIdentity.decode(line.substring(a + 1, b));
             if (identity == null) return;
-            into.put(line.substring(0, a), new Entry(identity, "s".equals(line.substring(b + 1, c)), token));
+            into.put(line.substring(0, a), new Entry(identity, token));
         }
     }
 }

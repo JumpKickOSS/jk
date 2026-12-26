@@ -17,7 +17,7 @@ import java.util.TreeMap;
  * Content (not path/mtime) fingerprint for cache keys: CAS path encodes the hash; local files use
  * raw content SHA ({@code file:…}); directories use a tree of the same. Packagers emit
  * byte-reproducible jars ({@code DeterministicZip}), so raw jar bytes are stable across no-op
- * rebuilds and match CAS digests seeded by {@link FileHashMemo#rememberContent} after clean→restore.
+ * rebuilds.
  * Missing entries become a distinct {@code missing:} token spelled with the entry's module-relative
  * path, so an absent jar is the same absence in every checkout and still distinct from its
  * neighbours.
@@ -32,28 +32,10 @@ public final class ClasspathFingerprint {
 
     private static final String DIR = "dir:";
 
-    /**
-     * How one classpath entry's content identity is read. {@link #ON_DISK} reads what is there;
-     * a forecast supplies one that answers for a wiped tree or jar with the identity of the output
-     * the build restores before it keys on it, so the two compute the same key.
-     */
-    @FunctionalInterface
-    public interface EntryIdentity {
-        String of(Path entry) throws IOException;
-    }
-
-    /** The identity of what is on disk: {@link #entry(Path)}. */
-    public static final EntryIdentity ON_DISK = ClasspathFingerprint::entry;
-
     /** Order-independent content fingerprint of a list of classpath entries. */
     public static String of(List<Path> entries) throws IOException {
-        return of(entries, ON_DISK);
-    }
-
-    /** As {@link #of(List)} with each entry's identity read through {@code identity}. */
-    public static String of(List<Path> entries, EntryIdentity identity) throws IOException {
         List<String> parts = new ArrayList<>(entries.size());
-        for (Path p : entries) parts.add(identity.of(p));
+        for (Path p : entries) parts.add(entry(p));
         parts.sort(Comparator.naturalOrder());
         return Hashing.sha256Hex(String.join("\n", parts));
     }
@@ -85,26 +67,16 @@ public final class ClasspathFingerprint {
      * forward-slash relative path: the walk the packagers read the same tree with.
      */
     private static void hashInto(Path root, Map<String, String> digests) throws IOException {
-        Map<String, String> projected = ProjectedFiles.at(root);
-        if (projected != null) {
-            digests.putAll(projected);
-            return;
-        }
         TreeContent.forEach(root, (rel, f, attrs) -> {
             digests.put(rel, FileHashMemo.contentHash(f.toAbsolutePath().normalize(), attrs));
         });
     }
 
     /**
-     * Content identity of a single entry (CAS blob, jar, classes dir, or missing). A {@link
-     * ProjectedFiles} root is the tree the build lays there.
+     * Content identity of a single entry (CAS blob, jar, classes dir, or missing).
      */
     public static String entry(Path p) throws IOException {
         Path abs = p.toAbsolutePath().normalize();
-        Map<String, String> projected = ProjectedFiles.at(abs);
-        if (projected != null) {
-            return projected.isEmpty() ? "missing:" + PortablePath.of(abs) : entryFromOutputDigests(projected);
-        }
         BasicFileAttributes attrs;
         try {
             // One attribute read answers directory / regular / missing, where three predicates
@@ -120,8 +92,7 @@ public final class ClasspathFingerprint {
             hashInto(abs, digests);
             return entryFromOutputDigests(digests);
         }
-        // Raw content for jars and non-jars alike: deterministic packaging makes raw stable, and
-        // rememberContent can seed it for free after an action-cache restore. The memo is what
+        // Raw content for jars and non-jars alike: deterministic packaging makes raw stable. The memo is what
         // stops every build from re-hashing each non-CAS jar (repos/ deps, sibling module jars,
         // worker fat jars).
         if (attrs.isRegularFile()) return "file:" + FileHashMemo.contentHash(abs, attrs);

@@ -14,14 +14,12 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
@@ -187,51 +185,6 @@ class FileHashMemoTest {
     }
 
     @Test
-    void a_restore_seed_is_trusted_without_waiting_out_settle(@TempDir Path dir) throws Exception {
-        // What keeps stamps and package keys cheap after `jk clean` + an action-cache restore:
-        // the bytes are known, so the digest is usable immediately rather than 2s later.
-        Path f = Files.writeString(dir.resolve("restored.jar"), "AA");
-        String known = Hashing.sha256Hex(f);
-        withCache(dir.resolve("cache"), () -> {
-            try {
-                FileHashMemo.rememberContent(f, known);
-                assertThat(FileHashMemo.contentHash(f)).isEqualTo(known);
-                assertThat(FileHashMemo.contentReads())
-                        .as("a seeded digest is not re-read, settle window or not")
-                        .isZero();
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
-    }
-
-    @Test
-    void a_seed_is_void_once_the_nanosecond_stamp_moves(@TempDir Path dir) throws Exception {
-        // Compilers rewrite restored class files in place, and such a rewrite can land inside the
-        // same millisecond tick. The seed's provenance is the nanosecond stamp, not the tick.
-        Path f = Files.writeString(dir.resolve("restored.class"), "AA");
-        long second = Instant.now().minusSeconds(60).getEpochSecond();
-        Files.setLastModifiedTime(f, FileTime.from(Instant.ofEpochSecond(second, 400_000)));
-        long before = Files.getLastModifiedTime(f).to(TimeUnit.NANOSECONDS);
-        Files.setLastModifiedTime(f, FileTime.from(Instant.ofEpochSecond(second, 900_000)));
-        long after = Files.getLastModifiedTime(f).to(TimeUnit.NANOSECONDS);
-        assumeTrue(before != after, "filesystem keeps sub-millisecond mtime precision");
-
-        withCache(dir.resolve("cache"), () -> {
-            try {
-                FileHashMemo.rememberContent(f, "0".repeat(64));
-                Files.setLastModifiedTime(f, FileTime.from(Instant.ofEpochSecond(second, 400_000)));
-                assertThat(FileHashMemo.contentHash(f))
-                        .as("the stamp moved, so the seed is not the file's digest any more")
-                        .isNotEqualTo("0".repeat(64));
-                assertThat(FileHashMemo.contentReads()).isEqualTo(1);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        });
-    }
-
-    @Test
     void the_store_is_one_file_and_survives_a_restart(@TempDir Path dir) throws Exception {
         Settled.aheadForTests(SETTLED);
         Path f = Files.writeString(dir.resolve("Src.java"), "class Src {}");
@@ -309,7 +262,7 @@ class FileHashMemoTest {
         Path log = cache.resolve("hash-memo/memo.v1");
         withCache(cache, () -> {
             try {
-                String sha = FileHashMemo.contentHash(f);
+                FileHashMemo.contentHash(f);
                 FileHashMemo.flush();
                 FileTime written = Files.getLastModifiedTime(log);
                 Files.setLastModifiedTime(log, FileTime.fromMillis(written.toMillis() - 60_000));
@@ -317,7 +270,6 @@ class FileHashMemoTest {
 
                 FileHashMemo.reset();
                 FileHashMemo.contentHash(f);
-                FileHashMemo.rememberContent(f, sha);
                 FileHashMemo.flush();
 
                 assertThat(Files.getLastModifiedTime(log)).isEqualTo(sentinel);
@@ -393,7 +345,7 @@ class FileHashMemoTest {
         Map<String, FileHashMemo.Entry> entries = new HashMap<>();
         long[] ticks = {5, Long.MIN_VALUE, 5, 0, Long.MAX_VALUE, -1, 5, 3};
         for (int i = 0; i < ticks.length; i++) {
-            FileHashMemo.Entry e = new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), false, "t" + i);
+            FileHashMemo.Entry e = new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), "t" + i);
             e.used = ticks[i];
             entries.put("k" + i, e);
         }
@@ -415,7 +367,7 @@ class FileHashMemoTest {
         Map<String, FileHashMemo.Entry> entries = new ConcurrentHashMap<>();
         List<FileHashMemo.Entry> all = new ArrayList<>();
         for (int i = 0; i < 20_000; i++) {
-            FileHashMemo.Entry e = new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), false, "t");
+            FileHashMemo.Entry e = new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), "t");
             entries.put("k" + i, e);
             all.add(e);
         }
@@ -490,7 +442,7 @@ class FileHashMemoTest {
     void eviction_spares_whatever_the_last_two_builds_used() {
         Map<String, FileHashMemo.Entry> entries = new HashMap<>();
         for (int i = 0; i < 6; i++) {
-            FileHashMemo.Entry e = new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), false, "t" + i);
+            FileHashMemo.Entry e = new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), "t" + i);
             e.used = i;
             entries.put("k" + i, e);
         }
@@ -540,6 +492,6 @@ class FileHashMemoTest {
     }
 
     private static FileHashMemo.Entry entry() {
-        return new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), false, "0".repeat(64));
+        return new FileHashMemo.Entry(new StatIdentity(1, 1, 0, ""), "0".repeat(64));
     }
 }
