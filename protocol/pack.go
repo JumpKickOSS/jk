@@ -1244,6 +1244,12 @@ type Action struct {
 	// verb run): jkd builds it, then hands the client the command, which runs it with the
 	// terminal attached and the user's arguments appended.
 	Program *Program `json:"program,omitempty"`
+	// Delivers marks an action that makes, or sends away, what the request's verb exists for: the
+	// image of image, the executable of native, the bundle of assemble, the documentation archive
+	// of docs, the install and the publish of those verbs. jkd refuses such a verb's job when no
+	// member it was asked for has one, rather than build what leads up to it and say it succeeded.
+	// It means nothing under any other verb.
+	Delivers bool `json:"delivers,omitempty"`
 }
 
 // LoginRef is one registry an action's execution may ask jkd for the login of: the realm jkd

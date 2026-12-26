@@ -57,6 +57,11 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 
 \* off the default MCP list.
 
+`install`, `publish`, `docs`, `assemble`, `native` and `image` fail (exit 2) and run nothing when no
+member asked for has anything to make (a Go or a Node member, a library for `image`), and the
+error names the members. Where some members make theirs, the ones no pack makes any for are named in
+a notice.
+
 No other verb builds a native executable, whatever `[java.native]` says: `jk build` and `jk assemble`
 make the jars, `jk publish` and `jk release` ship the jars and the POM. The table sets the image's
 `main`, `name` and `args`, and has the lock pin the release of GraalVM's reachability metadata

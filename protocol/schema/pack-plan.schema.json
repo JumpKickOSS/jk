@@ -306,6 +306,10 @@
         "program": {
           "$ref": "#/$defs/Program",
           "description": "Marks an action whose output is a program jk run can start (planned for the verb run)."
+        },
+        "delivers": {
+          "type": "boolean",
+          "description": "Marks an action that makes, or sends away, what the request's verb exists for (image, native, assemble, docs, install, publish). jkd refuses such a verb's job when no member it was asked for has one, rather than build what leads up to it and say it succeeded."
         }
       },
       "required": [

@@ -943,16 +943,23 @@ const (
 type plannableVerb struct {
 	name   string
 	effect verbEffect
+	// delivers is a verb that exists for one thing its packs mark (protocol.Action.Delivers): a job
+	// of it that would make none is refused (undelivered).
+	delivers bool
 }
 
 // plannables is the one list of job kinds jkd runs (the MCP build tool and the front take theirs
 // from Verbs), each with its effect.
 var plannables = []plannableVerb{
-	{"build", makesArtifacts}, {"test", checksOnly}, {"run", checksOnly}, {"compile", checksOnly}, {"check", checksOnly},
-	{"vet", checksOnly}, {"lint", checksOnly}, {"package", makesArtifacts}, {"dist", makesArtifacts}, {"format", checksOnly},
-	{"lock", checksOnly}, {"install", makesArtifacts}, {"publish", makesArtifacts}, {"uninstall", takesBack},
-	{"native", makesArtifacts}, {"docs", makesArtifacts}, {"assemble", makesArtifacts}, {"image", makesArtifacts},
-	{"guard", checksOnly}, {"audit", checksOnly}, {"deny", checksOnly},
+	{name: "build", effect: makesArtifacts}, {name: "test", effect: checksOnly}, {name: "run", effect: checksOnly},
+	{name: "compile", effect: checksOnly}, {name: "check", effect: checksOnly}, {name: "vet", effect: checksOnly},
+	{name: "lint", effect: checksOnly}, {name: "package", effect: makesArtifacts}, {name: "dist", effect: makesArtifacts},
+	{name: "format", effect: checksOnly}, {name: "lock", effect: checksOnly},
+	{name: "install", effect: makesArtifacts, delivers: true}, {name: "publish", effect: makesArtifacts, delivers: true},
+	{name: "uninstall", effect: takesBack},
+	{name: "native", effect: makesArtifacts, delivers: true}, {name: "docs", effect: makesArtifacts, delivers: true},
+	{name: "assemble", effect: makesArtifacts, delivers: true}, {name: "image", effect: makesArtifacts, delivers: true},
+	{name: "guard", effect: checksOnly}, {name: "audit", effect: checksOnly}, {name: "deny", effect: checksOnly},
 }
 
 // effectOf is verb's effect, 0 for a verb jkd does not run.
@@ -972,6 +979,11 @@ func Verbs() []string {
 		out[i] = v.name
 	}
 	return out
+}
+
+// delivers reports whether verb exists for one thing its packs mark (protocol.Action.Delivers).
+func delivers(verb string) bool {
+	return slices.ContainsFunc(plannables, func(v plannableVerb) bool { return v.name == verb && v.delivers })
 }
 
 func isPlannable(verb string) bool { return effectOf(verb) != 0 }

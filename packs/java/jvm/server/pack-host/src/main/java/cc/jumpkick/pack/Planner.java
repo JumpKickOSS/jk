@@ -333,6 +333,7 @@ final class Planner {
         if (want.runTests()) selectionDiagnostics(picked, diags);
         soften(actions);
         actions = skipKinds(actions, J.strs(J.map(p, "request"), "skipKinds"));
+        Delivered.mark(J.str(p, "verb", ""), actions);
         // The workspace root's after-build and guard stems, after every member's remaining actions.
         String verbHere = J.str(p, "verb", "");
         actions.addAll(RootLogic.plan(
