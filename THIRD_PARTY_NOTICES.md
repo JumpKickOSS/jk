@@ -6,7 +6,7 @@ jk is Apache-2.0 (LICENSE, NOTICE). It includes the components below, each under
 
 | Component | Version | Licence | Source |
 |---|---|---|---|
-| The Go programming language (standard library and runtime) | 1.27.3 | BSD-3-Clause | https://go.dev |
+| The Go programming language (standard library and runtime) | 1.27.5 | BSD-3-Clause | https://go.dev |
 | github.com/odvcencio/gotreesitter | v0.58.0 | MIT | https://pkg.go.dev/github.com/odvcencio/gotreesitter@v0.58.0 |
 | github.com/pelletier/go-toml/v2 | v2.4.3 | MIT | https://pkg.go.dev/github.com/pelletier/go-toml/v2@v2.4.3 |
 | github.com/tetratelabs/wazero | v1.12.0 | Apache-2.0 | https://pkg.go.dev/github.com/tetratelabs/wazero@v1.12.0 |
@@ -45,7 +45,7 @@ PostgreSQL's parser, compiled to WebAssembly and run by wazero inside jkd (the S
 
 ## Licence and notice texts
 
-### The Go programming language (standard library and runtime) 1.27.3
+### The Go programming language (standard library and runtime) 1.27.5
 
 `LICENSE`:
 
@@ -6648,27 +6648,27 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### golang.org/x/mod v0.43.0
 
-`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.3 `LICENSE`.
+`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
-`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.3 `PATENTS`.
+`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
 ### golang.org/x/sync v0.25.0
 
-`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.3 `LICENSE`.
+`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
-`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.3 `PATENTS`.
+`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
 ### golang.org/x/sys v0.50.0
 
-`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.3 `LICENSE`.
+`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
-`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.3 `PATENTS`.
+`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
 ### golang.org/x/term v0.48.0
 
-`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.3 `LICENSE`.
+`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
-`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.3 `PATENTS`.
+`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
 ### golang.org/x/text v0.14.0
 
@@ -6704,13 +6704,13 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.3 `PATENTS`.
+`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
 ### golang.org/x/tools v0.53.0
 
-`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.3 `LICENSE`.
+`LICENSE`: the same text as The Go programming language (standard library and runtime) 1.27.5 `LICENSE`.
 
-`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.3 `PATENTS`.
+`PATENTS`: the same text as The Go programming language (standard library and runtime) 1.27.5 `PATENTS`.
 
 ### @asciidoctor/core 3.0.4
 

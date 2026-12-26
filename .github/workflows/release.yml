@@ -114,6 +114,12 @@ jobs:
           # build with none is refused.
           JK_RELEASE_KEYS: ${{ vars.JK_RELEASE_KEYS }}
         run: JK_RELEASE_EXTRA="$RUNNER_TEMP/jk-repo-$VERSION.sha256" scripts/release/build.sh "$VERSION" "$RUNNER_TEMP/site"
+      # The executables themselves: built by the Go go.mod names, and no known vulnerability in them.
+      - name: Known vulnerabilities in the executables
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/ci/vuln.sh "$RUNNER_TEMP/site/$VERSION"
       - name: The Windows executables, for Authenticode
         shell: bash
         env:
