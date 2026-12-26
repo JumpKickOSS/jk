@@ -301,6 +301,8 @@ one part.
   `TestJavaGrails` and `TestJavaPlugin*`, chosen by that pattern);
 - the slow tests (`-tags slow`) in three parts, the long kill campaigns in a job of their own, one
   at a time, and the other network-gated tests in four parts;
+- the known vulnerabilities the source calls, on each platform (`scripts/ci/vuln.sh`: govulncheck at a
+  pinned version). Not on a push, which an advisory published since would fail for no change of its own;
 - the self-host build of jk's tree with the performance gate (`scripts/ci/selfhost-perf.sh`, given
   the commit the newest earlier daily run whose self-host job passed measured, found in the
   workflow's own run history, so the run names the commits it covers). Its budgets are in
@@ -1184,7 +1186,8 @@ without being read.
    Produces the `release` run. Its checks job runs `checks.sh` (which leaves the e2e package to CI's
    run on the commit); its build job then, on a runner of its own that has run no test, assembles
    the pack from the tag, stages the plugin SDK (`jk-dist sdk` refuses a snapshot build), builds every platform
-   twice and compares them (`build.sh: reproducible`), and keeps three artifacts: `unsigned-site`,
+   twice and compares them (`build.sh: reproducible`), refuses an executable that another Go built or
+   that has a known vulnerability (`scripts/ci/vuln.sh <dir>`), and keeps three artifacts: `unsigned-site`,
    `repo` and `windows-unsigned`. Verify: the build job's log names
    `jk-pack-java-$V.tar.gz` and `jk-repo-$V.sha256` among the files built; the authenticode
    job's summary says nothing was skipped. The run then waits for approval.

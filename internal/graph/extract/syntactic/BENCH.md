@@ -127,3 +127,25 @@ after the parses: 1.25 GB). Parses now take a share of `ParseBytes` (128 KiB of 
 across the process, a larger file alone), and the arena pools are drained every MiB of parsed
 source (`ReleaseMemory`). Peak with graphsvc's bulk-read GOGC 50: 0.74–0.82 GB; the index takes
 1.6–1.95 s instead of 1.0–1.4 s. See internal/graphsvc/BENCH.md §4 for the other bounds tried.
+
+## gotreesitter v0.59.0 (2026-12-26)
+
+v0.59.0 parses Java, TypeScript, TSX and JavaScript on its port of tree-sitter's C core (`ccore`),
+where v0.58.0 used an engine of its own. `TestParsePeak` on `bocabox-1` (10 CPUs of the Ryzen 9 7900X,
+Go 1.27.5, other work running), each arm twice, alternated:
+
+| Corpus | v0.58.0 | v0.59.0 |
+|---|---|---|
+| Java: `packs/java/jvm`, 3,091 files, 21.5 MB | 2.0–2.4 s, heap peak 531–547 MiB | 0.55–0.81 s, 27–32 MiB |
+| JavaScript: `web`, 159 files, 21.4 MB (Monaco's bundles) | 21–24 s, 1,201–1,207 MiB | 5.3–6.6 s, 794–796 MiB |
+
+The facts of 10,125 files (this repository's Java and JavaScript, jline3, GitNexus; files under 400 KB,
+no deadline) are the same but for 22. Five valid files are no longer partial (two Java, three Monaco
+bundles), a Java method reference and a lambda's `name::startsWith` read as expressions and not
+types, and a JavaScript declaration's comment is whole where its first lines were dropped after an
+earlier comment. The other two of the 22 are Giter8 templates, which are not Java. A stripped `jk` is
+0.4 MB smaller.
+
+A parse a limit stopped has an empty tree in both versions. After a parse v0.59.0 keeps up to 128 MiB
+of record pages for the next one (131 MiB live after Monaco's bundles, 8 MiB after the Java tree),
+which `ReleaseMemory` does not reach; its own timer drops them after 30 seconds unused.
