@@ -167,6 +167,9 @@ type Manager struct {
 	cfg Config
 	// raised holds the ceilings retries raised (learn.go).
 	raised raised
+	// killOf says who killed a process this manager started and contained
+	// (cfg.Containment.MemoryKillOf); replaced in tests.
+	killOf func(*proc.Exit) proc.MemoryKill
 
 	// ownsHosts: the HostSet is the manager's alone (Config.Hosts nil), shut down with it.
 	ownsHosts bool
@@ -346,7 +349,8 @@ func New(cfg Config) *Manager {
 	}
 	m := &Manager{
 		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts, ownsPools: ownsPools,
-		life: ctx, stop: cancel, reapDone: make(chan struct{}),
+		killOf: cfg.Containment.MemoryKillOf,
+		life:   ctx, stop: cancel, reapDone: make(chan struct{}),
 	}
 	m.keepPlans()
 	m.keepDigests()

@@ -234,29 +234,103 @@ func TestInstallArrangesGroupsAndAWorkerJoinsItsOwnCappedGroup(t *testing.T) {
 
 	// The worker is killed at its cap and exits.
 	f.write(t, w+"memory.events", "low 0\nhigh 0\nmax 3\noom 1\noom_kill 1\n")
-	f.write(t, w+"memory.peak", strconv.FormatInt(5*GiB, 10))
-	f.write(t, w+"memory.stat", "anon 1\nfile "+strconv.FormatInt(GiB, 10)+"\n")
 	alive[77] = false
-	if k := c.MemoryKillOf(77, false); k.Killed {
+	if k := c.MemoryKillOf(&Exit{PID: 77, Code: 3}); k != (MemoryKill{}) {
 		t.Errorf("an exit that was not a kill: %+v", k)
 	}
-	if k := c.MemoryKillOf(77, true); !k.AtCap() || k.CapBytes != 6*GiB {
+	if k := c.MemoryKillOf(&Exit{PID: 77, Code: -1, Signal: "killed", Reason: StopRequested}); k != (MemoryKill{}) {
+		t.Errorf("a kill jkd sent: %+v", k)
+	}
+	if k := c.MemoryKillOf(killedPid(77)); k != (MemoryKill{Cause: KillAtCap, CapBytes: 6 * GiB}) {
 		t.Errorf("kill %+v", k)
 	}
-	if k := c.MemoryKillOf(77, true); k.Killed {
+	if k := c.MemoryKillOf(killedPid(77)); k.Cause == KillAtCap {
 		t.Errorf("one kill was observed twice: %+v", k)
-	}
-	if p := c.ResidentPeak(77); p != 4*GiB {
-		t.Errorf("resident peak %d, want memory.peak less file", p)
-	}
-	if p := c.ResidentPeak(77); p != 0 {
-		t.Errorf("peak read twice: %d", p)
 	}
 	// On cgroupfs the settled group is removed by rmdir; in this fixture its files keep the
 	// directory, so the group stays and a later sweep must not count its kill again.
 	c.Sweep()
-	if k := c.MemoryKillOf(77, true); k.AtCap() {
+	if k := c.MemoryKillOf(killedPid(77)); k.Cause == KillAtCap {
 		t.Errorf("a settled group's kill was counted again: %+v", k)
+	}
+}
+
+// killedPid is the exit of pid by a SIGKILL this process did not send.
+func killedPid(pid int) *Exit { return &Exit{PID: pid, Code: -1, Signal: "killed"} }
+
+// memory.events counts a kill in the victim's group whoever ran out of memory: a worker the host's
+// OOM killer took has oom_kill in its own group and no oom, so it was not at its cap. Kills are
+// told apart per worker.
+func TestAWorkerTheHostKilledWasNotAtItsCap(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alive := map[int]bool{77: true, 78: true, 79: true}
+	c := installContainment(f.root, true, selfInFixture, func(pid int) bool { return alive[pid] }, nil)
+	for pid := range alive {
+		f.write(t, "proc/"+strconv.Itoa(pid)+"/oom_score_adj", "0")
+		c.Contain(pid, 6*GiB, "worker")
+	}
+	workers := "sys/fs/cgroup/user.slice/jkd.scope/workers/"
+	f.write(t, workers+"w77/memory.events", "max 0\noom 0\noom_kill 1\n")
+	f.write(t, workers+"w78/memory.events", "max 9\noom 1\noom_kill 1\n")
+	f.write(t, workers+"w79/memory.events", "max 0\noom 0\noom_kill 0\n")
+	f.write(t, workers+"memory.events", "max 9\noom 1\noom_kill 2\n")
+	clear(alive)
+	for _, tt := range []struct {
+		name string
+		pid  int
+		want MemoryKill
+	}{
+		{"the host ran out", 77, MemoryKill{Cause: KillByKernel}},
+		{"at its cap", 78, MemoryKill{Cause: KillAtCap, CapBytes: 6 * GiB}},
+		{"somebody's kill -9", 79, MemoryKill{Cause: KillOutside}},
+	} {
+		if k := c.MemoryKillOf(killedPid(tt.pid)); k != tt.want {
+			t.Errorf("%s: %+v, want %+v", tt.name, k, tt.want)
+		}
+	}
+}
+
+// Pressure is the worst of the host's, this process's groups' and the workers' group's: once jkd
+// sits in its own "daemon" group, that group's file alone speaks for nobody else (JK-F89E3).
+func TestLinuxPressureIsTheWorstOfHostAndGroups(t *testing.T) {
+	t.Parallel()
+	const own = "sys/fs/cgroup/user.slice/jkd.scope/"
+	calm := "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+	warn := strings.Replace(calm, "some avg10=0.00", "some avg10=20.00", 1)
+	critical := strings.Replace(warn, "full avg10=0.00", "full avg10=20.00", 1)
+	for _, tt := range []struct {
+		name  string
+		moved bool // containment moved jkd into its daemon group
+		files map[string]string
+		want  PressureLevel
+	}{
+		{"calm", true, nil, PressureNormal},
+		{"the host stalls (the editor, the browser)", true, map[string]string{"proc/pressure/memory": critical}, PressureCritical},
+		{"the workers stall", true, map[string]string{own + "workers/memory.pressure": critical}, PressureCritical},
+		{"the workers stall, jkd not moved", false, map[string]string{own + "workers/memory.pressure": warn}, PressureWarn},
+		{"the group above both", true, map[string]string{own + "memory.pressure": warn}, PressureWarn},
+		{"jkd itself", true, map[string]string{own + "daemon/memory.pressure": warn}, PressureWarn},
+		{"the worst one", true, map[string]string{"proc/pressure/memory": warn, own + "workers/memory.pressure": critical}, PressureCritical},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			for _, p := range []string{"proc/pressure/memory", own + "memory.pressure", own + "daemon/memory.pressure", own + "workers/memory.pressure"} {
+				f.write(t, p, calm)
+			}
+			for p, text := range tt.files {
+				f.write(t, p, text)
+			}
+			if tt.moved {
+				f.write(t, "proc/self/cgroup", "0::/user.slice/jkd.scope/daemon\n")
+			}
+			if got := linuxPressure(f.root); got != tt.want {
+				t.Errorf("%v, want %v", got, tt.want)
+			}
+		})
+	}
+	if got := linuxPressure(t.TempDir()); got != PressureNormal {
+		t.Errorf("a host that names no pressure: %v", got)
 	}
 }
 
@@ -266,11 +340,12 @@ func TestASigkillIsAMemoryKillWhenTheGroupCountedOneOrIsAtItsMax(t *testing.T) {
 		name   string
 		events string
 		atMax  bool
-		killed bool
+		want   KillCause
 	}{
-		{name: "oom_kill rose", events: "oom_kill 1\n", killed: true},
-		{name: "at memory.max", events: "oom_kill 0\n", atMax: true, killed: true},
-		{name: "neither", events: "oom_kill 0\n"},
+		{name: "oom_kill rose", events: "oom_kill 1\n", want: KillByKernel},
+		{name: "at memory.max", events: "oom_kill 0\n", atMax: true, want: KillByKernel},
+		{name: "neither", events: "oom_kill 0\n", want: KillOutside},
+		{name: "nothing counts", events: "low 0\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,7 +362,7 @@ func TestASigkillIsAMemoryKillWhenTheGroupCountedOneOrIsAtItsMax(t *testing.T) {
 				cur = f.read(t, workers+"memory.max")
 			}
 			f.write(t, workers+"memory.current", cur)
-			if k := c.MemoryKillOf(55, true); k.Killed != tt.killed || k.AtCap() {
+			if k := c.MemoryKillOf(killedPid(55)); k != (MemoryKill{Cause: tt.want}) {
 				t.Fatalf("kill %+v", k)
 			}
 		})
@@ -317,16 +392,16 @@ func TestScoreOnlyCountsOOMKillsInItsOwnGroupElseTheHost(t *testing.T) {
 			if c.Report().Mode != ContainScoreOnly {
 				t.Fatalf("report %+v", c.Report())
 			}
-			if k := c.MemoryKillOf(55, true); k.Killed {
+			if k := c.MemoryKillOf(killedPid(55)); k.Cause != KillOutside {
 				t.Fatalf("no new kill yet: %+v", k)
 			}
 			text := f.read(t, tt.counter)
 			n, _ := strconv.Atoi(text[strings.LastIndex(text, " ")+1:])
 			f.write(t, tt.counter, strings.Replace(text, "oom_kill "+strconv.Itoa(n), "oom_kill "+strconv.Itoa(n+1), 1))
-			if k := c.MemoryKillOf(55, true); !k.Killed || k.AtCap() {
+			if k := c.MemoryKillOf(killedPid(55)); k.Cause != KillByKernel {
 				t.Fatalf("kill %+v", k)
 			}
-			if k := c.MemoryKillOf(55, true); k.Killed {
+			if k := c.MemoryKillOf(killedPid(55)); k.Cause != KillOutside {
 				t.Fatalf("one kill observed twice: %+v", k)
 			}
 		})
@@ -359,7 +434,7 @@ func TestNoContainmentDoesNothing(t *testing.T) {
 	c := NoContainment()
 	c.Contain(1, GiB, "x")
 	c.Sweep()
-	if k := c.MemoryKillOf(1, true); k.Killed || c.ResidentPeak(1) != 0 || c.MaxBytes() != -1 || c.Report().Mode != ContainNone {
+	if k := c.MemoryKillOf(killedPid(1)); k != (MemoryKill{}) || c.MaxBytes() != -1 || c.Report().Mode != ContainNone {
 		t.Fatal("no-op containment acted")
 	}
 }

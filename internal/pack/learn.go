@@ -43,7 +43,7 @@ const (
 	// CodeMemoryRetry is the warning a retry leaves on its step.
 	CodeMemoryRetry = "core:memory-retry"
 	// CodeWorkerReplay is the warning of an execution run again because its worker died of
-	// something other than memory.
+	// something other than memory, or an exec action's process was killed while within its own.
 	CodeWorkerReplay = "core:worker-replay"
 )
 
@@ -192,16 +192,26 @@ func diedOfMemory(spec *protocol.OutOfMemory, exit *proc.Exit, tail []string) bo
 }
 
 // memoryDeath is how a process's end reads as far as memory goes: of its ceiling, which a larger
-// one cures (the retry ladder), of a limit apart from it (protocol.MemoryLimit), or neither.
+// one cures (the retry ladder), of a limit apart from it (protocol.MemoryLimit), at its cgroup cap,
+// which no retry cures, killed while within its own memory, which a run at the same size may
+// survive, or none of these.
 type memoryDeath struct {
 	ceiling bool
 	limit   *protocol.MemoryLimit
+	atCap   bool
+	killed  bool
 }
 
-// readMemoryDeath reads how a process that ended as exit, with tail its last lines, died by spec:
-// a limit one of the lines names first, whatever the exit (the runtime's own words say what ran
-// out: a runtime may exit alike whatever ran out), else its ceiling when diedOfMemory.
-func readMemoryDeath(spec *protocol.OutOfMemory, exit *proc.Exit, tail []string) memoryDeath {
+// readMemoryDeath reads how a process that ended as exit, killed as kill says, with tail its last
+// lines, died by spec: at its cap when the kernel counted it so; else a limit one of the lines names,
+// whatever the exit (the runtime's own words say what ran out: a runtime may exit alike whatever ran
+// out); else its ceiling when diedOfMemory. A kill known to come of something other than the
+// process's own memory (the host out of it, somebody's kill -9) is no death of its ceiling, though
+// spec names the signal: a larger one does not help, and would be remembered.
+func readMemoryDeath(spec *protocol.OutOfMemory, exit *proc.Exit, kill proc.MemoryKill, tail []string) memoryDeath {
+	if kill.Cause == proc.KillAtCap {
+		return memoryDeath{atCap: true}
+	}
 	if spec == nil {
 		return memoryDeath{}
 	}
@@ -215,15 +225,18 @@ func readMemoryDeath(spec *protocol.OutOfMemory, exit *proc.Exit, tail []string)
 			}
 		}
 	}
+	if kill.Cause == proc.KillByKernel || kill.Cause == proc.KillOutside {
+		return memoryDeath{ceiling: diedOfMemory(spec, nil, tail), killed: diedOfMemory(spec, exit, nil)}
+	}
 	return memoryDeath{ceiling: diedOfMemory(spec, exit, tail)}
 }
 
 // MemoryDeath reads a process's end by spec, as jkd reads a worker's or an exec's: exit code
-// code or signal (as proc names them), tail its last lines. ceiling: it died of its ceiling, which
+// code or signal (as proc names them, who sent it not known), tail its last lines. ceiling: it died of its ceiling, which
 // jkd retries on twice the size; limit: the limit apart from the ceiling it ran out of, nil for
 // none. For a pack's tests of its own declarations.
 func MemoryDeath(spec *protocol.OutOfMemory, code int, signal string, tail []string) (ceiling bool, limit *protocol.MemoryLimit) {
-	d := readMemoryDeath(spec, &proc.Exit{Code: code, Signal: signal}, tail)
+	d := readMemoryDeath(spec, &proc.Exit{Code: code, Signal: signal}, proc.MemoryKill{}, tail)
 	return d.ceiling, d.limit
 }
 

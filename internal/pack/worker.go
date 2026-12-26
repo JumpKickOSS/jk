@@ -270,8 +270,8 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 }
 
 // diedError is the error of a call for action that found w's process gone: how it ended, and
-// whether it died of its memory ceiling or of a limit apart from it, by how its process dies of
-// memory.
+// whether it died of its memory ceiling, of a limit apart from it or at its cgroup cap, by how its
+// process dies of memory.
 func (w *worker) diedError(action string) *WorkerError {
 	we := &WorkerError{Worker: w.label, Action: action, How: w.ep.gone()}
 	if w.mem == nil {
@@ -279,6 +279,8 @@ func (w *worker) diedError(action string) *WorkerError {
 	}
 	d := w.ep.memoryDeath(w.mem.outOfMemory())
 	switch {
+	case d.atCap:
+		we.AtCap = true
 	case d.limit != nil:
 		we.Ran, we.Key = d.limit, w.mem.key
 		if _, size, ok := limitArg(w.mem.argv, d.limit.Arg); ok {
@@ -452,6 +454,9 @@ type WorkerError struct {
 	// own argument set it alone (limitArg), 0 when not. Key is then the process's memory key.
 	Ran       *protocol.MemoryLimit
 	LimitSize int64
+	// AtCap: the kernel killed it at its own cgroup cap (How says so). Running it again, on more or
+	// on as much, ends the same way.
+	AtCap bool
 	// Process names the process that died when it is not the worker's own (the serving host).
 	Process string
 	// Stale: the worker was gone before the execution reached it (its serving host restarted
@@ -603,6 +608,7 @@ func (m *Manager) workerFor(ctx context.Context, h *Host, launch protocol.Worker
 				g.Watch(pid)
 				m.cfg.Containment.Contain(pid, proc.WorkerCap(size, m.cfg.Leases.CapacityBytes()), label)
 			}
+			spec.killOf = m.killOf
 			spec.onLine = func(line string) { m.logf("%s: %s", label, line) }
 		}
 		err := w.connect(ctx, spec, protocol.WorkerHelloParams{

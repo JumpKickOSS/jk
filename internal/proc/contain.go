@@ -20,10 +20,12 @@ const (
 	// containReserveFloor and the tenth below are what the workers group leaves the rest of the
 	// host: the larger of 2 GiB and 10% of the host budget.
 	containReserveFloor = 2 * GiB
-	childPrefix         = "w"
-	sharedChild         = "shared"
-	maxPendingCapKills  = 16
-	maxPendingPeaks     = 64
+	// daemonGroup and workersGroup are the groups containment arranges below this process's own.
+	daemonGroup        = "daemon"
+	workersGroup       = "workers"
+	childPrefix        = "w"
+	sharedChild        = "shared"
+	maxPendingCapKills = 16
 )
 
 // ContainMode is which containment is active.
@@ -148,7 +150,7 @@ func PlanContainment(root string, linux bool, selfPID int) ContainPlan {
 	if limit <= 0 {
 		return scoreOnly("host memory is below the reserve")
 	}
-	workers := filepath.Join(own, "workers")
+	workers := filepath.Join(own, workersGroup)
 	if subtree, ok := readText(filepath.Join(own, "cgroup.subtree_control")); ok && hasWord(subtree, "memory") {
 		return ContainPlan{Mode: ContainCgroup, MaxBytes: limit, Own: own, Workers: workers}
 	}
@@ -166,16 +168,42 @@ func PlanContainment(root string, linux bool, selfPID int) ContainPlan {
 	return ContainPlan{Mode: ContainCgroup, MaxBytes: limit, MoveSelf: true, EnableMemory: true, Own: own, Workers: workers}
 }
 
-// MemoryKill is how an exited worker was killed by the kernel for memory. CapBytes is positive
-// when it was stopped at its own cap, -1 for a kill of the shared group.
+// KillCause is who a killed worker's SIGKILL came from, as far as the kernel's counts say.
+type KillCause int
+
+// Kill causes.
+const (
+	// KillUnknown: nothing here counts the kernel's kills, or the exit was not such a kill.
+	KillUnknown KillCause = iota
+	// KillAtCap: the kernel, at the worker's own cap. The memory was outside what the worker was
+	// told it may use, so a larger ceiling does not help.
+	KillAtCap
+	// KillByKernel: the kernel, for the workers' group or the whole host. The worker was within its
+	// own cap: memory ran out around it.
+	KillByKernel
+	// KillOutside: not the kernel. Somebody sent it: a person, or another program's memory guard.
+	KillOutside
+)
+
+// MemoryKill is how an exited worker was killed. CapBytes is the cap of a KillAtCap.
 type MemoryKill struct {
-	Killed   bool
+	Cause    KillCause
 	CapBytes int64
 }
 
-// AtCap reports a kill at the worker's own cap: a retry with more heap does not help, the memory
-// was outside what the worker was told it may use.
-func (k MemoryKill) AtCap() bool { return k.Killed && k.CapBytes > 0 }
+// String is what the kill says of the worker, after its name: "was killed ...".
+func (k MemoryKill) String() string {
+	switch k.Cause {
+	case KillAtCap:
+		return "was " + CapKillPhrase(k.CapBytes)
+	case KillByKernel:
+		return "was killed by the kernel because memory ran out outside it"
+	case KillOutside:
+		return "was killed from outside, not by jk or the kernel's memory limits"
+	default:
+		return "was killed"
+	}
+}
 
 // Containment places workers. The zero of every method is a no-op outside cgroup or score-only
 // mode, so callers use it the same on every OS.
@@ -185,17 +213,16 @@ type Containment struct {
 	alive func(int) bool
 	log   func(string)
 
-	mu          sync.Mutex
-	mode        ContainMode
-	reason      string
-	max         int64
-	workers     string
-	perWorker   bool
-	oomCounter  string
-	oomKills    int64
-	children    map[int]*containChild
-	capKills    []pidValue
-	residentPks []pidValue
+	mu         sync.Mutex
+	mode       ContainMode
+	reason     string
+	max        int64
+	workers    string
+	perWorker  bool
+	oomCounter string
+	oomKills   int64
+	children   map[int]*containChild
+	capKills   []pidValue
 }
 
 type containChild struct {
@@ -244,7 +271,7 @@ func installContainment(root string, linux bool, selfPID int, alive func(int) bo
 		c.oomKills = max(0, counterAt(c.oomCounter, "oom_kill"))
 		return c
 	}
-	if err := os.MkdirAll(filepath.Join(plan.Own, "daemon"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(plan.Own, daemonGroup), 0o755); err != nil {
 		return fail(false, "cannot create a child cgroup")
 	}
 	if err := os.MkdirAll(plan.Workers, 0o755); err != nil {
@@ -252,7 +279,7 @@ func installContainment(root string, linux bool, selfPID int, alive func(int) bo
 	}
 	moved := false
 	if plan.MoveSelf {
-		if err := writeText(filepath.Join(plan.Own, "daemon", "cgroup.procs"), strconv.Itoa(selfPID)); err != nil {
+		if err := writeText(filepath.Join(plan.Own, daemonGroup, "cgroup.procs"), strconv.Itoa(selfPID)); err != nil {
 			return fail(false, "could not move this process into its cgroup")
 		}
 		moved = true
@@ -337,64 +364,53 @@ func (c *Containment) ownGroup(pid int, capBytes int64, label string) string {
 		return ""
 	}
 	capSwap(dir)
+	takePid(&c.capKills, pid) // of an earlier process of this pid, never asked for
 	c.children[pid] = &containChild{dir: dir, capB: capBytes, label: label}
 	return dir
 }
 
-// MemoryKillOf classifies the exit of worker pid. killed says the kernel's SIGKILL ended it. Its
-// own group having counted an oom_kill is a kill at its cap; otherwise a new oom_kill on the
-// workers group, or that group at its memory.max, is a group kill. Score-only, a new oom_kill on
-// this process's counter is this worker's: its raised score made it the victim. One observation
-// consumes one kill.
-func (c *Containment) MemoryKillOf(pid int, killed bool) MemoryKill {
-	none := MemoryKill{CapBytes: -1}
-	if !killed {
-		return none
+// MemoryKillOf classifies the exit of a worker Contain placed; KillUnknown unless a SIGKILL this
+// process did not send ended it. Its own group having killed at its own limit is a kill at its cap;
+// otherwise a new oom_kill on the workers group (whoever ran out, the group or the host), or that
+// group at its memory.max, is the kernel's. Score-only, a new oom_kill on this process's counter
+// is this worker's: its raised score made it the victim. One observation consumes one kill.
+func (c *Containment) MemoryKillOf(exit *Exit) MemoryKill {
+	if exit == nil || exit.Signal != "killed" || exit.Reason != StopNone {
+		return MemoryKill{}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch c.mode {
 	case ContainScoreOnly:
-		now := counterAt(c.oomCounter, "oom_kill")
-		if c.oomCounter == "" || now < 0 || now <= c.oomKills {
-			return none
-		}
-		c.oomKills = now
-		return MemoryKill{Killed: true, CapBytes: -1}
+		return c.countedKill(c.oomCounter, false)
 	case ContainCgroup:
 		c.sweepLocked()
-		if v, ok := takePid(&c.capKills, pid); ok {
-			return MemoryKill{Killed: true, CapBytes: v}
+		if v, ok := takePid(&c.capKills, exit.PID); ok {
+			return MemoryKill{Cause: KillAtCap, CapBytes: v}
 		}
-		now := counterAt(filepath.Join(c.workers, "memory.events"), "oom_kill")
-		increased := now >= 0 && now > c.oomKills
-		if increased {
-			c.oomKills = now
-		}
-		if increased || c.atMax() {
-			return MemoryKill{Killed: true, CapBytes: -1}
-		}
+		return c.countedKill(filepath.Join(c.workers, "memory.events"), c.atMax())
 	}
-	return none
+	return MemoryKill{}
 }
 
-// ResidentPeak is the anonymous peak of exited worker pid's own group, its children included:
-// memory.peak less the page cache memory.stat still charges it. 0 when it had no own group or the
-// kernel keeps no peak. One call consumes it.
-func (c *Containment) ResidentPeak(pid int) int64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.perWorker {
-		return 0
+// countedKill is a kill the kernel counted at counter since the last one observed, or that full
+// speaks for; else one from outside. Unknown where nothing counts.
+func (c *Containment) countedKill(counter string, full bool) MemoryKill {
+	now := counterAt(counter, "oom_kill")
+	switch {
+	case now < 0:
+		return MemoryKill{}
+	case now > c.oomKills:
+		c.oomKills++
+	case !full:
+		return MemoryKill{Cause: KillOutside}
 	}
-	c.sweepLocked()
-	v, _ := takePid(&c.residentPks, pid)
-	return v
+	return MemoryKill{Cause: KillByKernel}
 }
 
-// Sweep settles the groups of workers that have exited: a kill count there is a cap kill, logged
-// and kept for MemoryKillOf; the peak is kept for ResidentPeak; an empty group is removed, one a
-// lingering descendant still occupies is tried again next time.
+// Sweep settles the groups of workers that have exited: a kill the group counted at its own limit
+// is a cap kill, logged and kept for MemoryKillOf; an empty group is removed, one a lingering
+// descendant still occupies is tried again next time.
 func (c *Containment) Sweep() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -408,10 +424,9 @@ func (c *Containment) sweepLocked() {
 		}
 		if !ch.settled {
 			ch.settled = true
-			if peak := anonymousPeak(ch.dir); peak > 0 {
-				pushPid(&c.residentPks, pidValue{pid, peak}, maxPendingPeaks)
-			}
-			if kills := counterAt(filepath.Join(ch.dir, "memory.events"), "oom_kill"); kills > 0 {
+			// oom_kill counts whoever ran out, the host too; oom is this group at its own limit.
+			events := filepath.Join(ch.dir, "memory.events")
+			if kills := counterAt(events, "oom_kill"); kills > 0 && counterAt(events, "oom") > 0 {
 				// memory.events is hierarchical: the same kill shows on workers, counted here.
 				c.oomKills += kills
 				pushPid(&c.capKills, pidValue{pid, ch.capB}, maxPendingCapKills)
@@ -456,15 +471,6 @@ func pushPid(list *[]pidValue, pv pidValue, most int) {
 		*list = (*list)[1:]
 	}
 	*list = append(*list, pv)
-}
-
-func anonymousPeak(group string) int64 {
-	text, ok := readText(filepath.Join(group, "memory.peak"))
-	peak := cgroupLimit(text, ok)
-	if peak <= 0 {
-		return -1
-	}
-	return max(0, peak-max(0, counterAt(filepath.Join(group, "memory.stat"), "file")))
 }
 
 // removeGroup removes dir and the groups below it, deepest first. Only directories are removed: a

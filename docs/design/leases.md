@@ -227,6 +227,15 @@ ExitOnOutOfMemoryError prints "Terminating due to java.lang.OutOfMemoryError: â€
 `signals: ["killed"]` (exit 137: the kernel's or a cgroup's OOM kill). Node: `lines: ["JavaScript
 heap out of memory"]`, `signals: ["aborted"]`. A cancelled step is never a memory death.
 
+**Whose kill it was.** Where the kernel counts its kills (Linux: the cgroups' `memory.events`, or
+the host's `vmstat`), a SIGKILL jkd did not send is read by them first
+(`proc.Containment.MemoryKillOf`). At the process's own cap (its group counted `oom` and
+`oom_kill`): never run again, on more or on as much, and the failure says it was the cap. For the
+workers' group or the host, or by nobody the kernel counted (a person's `kill -9`, another memory
+guard): its ceiling was not what ran out, so it runs again once at the same size
+(`core:worker-replay`), and no raised ceiling is remembered; its own last lines saying it ran out
+still count. Where nothing counts (macOS), the signal means what the pack declares.
+
 **Limits apart from the ceiling.** `outOfMemory.limits` names the runtime's memory limits a
 larger ceiling does not raise, each by the texts its death prints, the remedy a person applies,
 and the launch argument that sets it (`{name, lines, remedy, arg}`). They are read first: a death
@@ -278,8 +287,6 @@ reservation learned.
 - Lowering a running process's ceiling (a JVM cannot shrink `-Xmx`; G1's free ratios give memory
   back, the ledger charges what is resident).
 - Retiring a worker that thrashes near its ceiling before it dies (gcFraction): a ticket.
-- Cgroup `memory.events` reading to tell an OOM kill from another SIGKILL: jkd treats a SIGKILL it
-  did not send as a memory death, which costs at most a bounded retry.
 
 ## 7. Built and measured
 
@@ -1228,7 +1235,8 @@ undecided.
   `PlanContainment` moves jkd into `<own>/engine`, `ownCgroup` then names that group, and
   `readPressure` reads `<own>/engine/memory.pressure`: jkd's own stalls, not its workers'
   (`<own>/workers`) nor anything beside it. Shedding, the gate and overbooking go blind there;
-  read `<own>/memory.pressure` (the group jkd governs).
+  read `<own>/memory.pressure` (the group jkd governs). *Since (JK-5CYFN)*: `linuxPressure` takes
+  the worst of the host's file, jkd's group's and those above it, and the workers' group's.
 
 ## 21. Branch `host-squeeze`: a host launched under what it is remembered to need (JK-91EC0)
 
