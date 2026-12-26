@@ -108,6 +108,31 @@ function launch([string]$pkg, [string]$exe, [string]$testArgs) {
     [pscustomobject]@{ Pkg = $pkg; Proc = $p; Out = $out; Start = Get-Date }
 }
 
+# Stop-Tree ends process $p, which is still running, and what it started. A process id is used again
+# once its process is gone, so a process names as its parent an id that is now another's: one older
+# than the parent it names is not its child, and is left alone (taskkill.exe /T does not say it looks).
+function Stop-Tree($p) {
+    try { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop) } catch { $all = @() }
+    $below = @(Select-Tree $all $p.Id $p.StartTime)
+    if (-not $p.HasExited) { $p.Kill() } # first, so that it starts no other
+    foreach ($c in $below) {
+        try {
+            $q = [Diagnostics.Process]::GetProcessById($c.ProcessId)
+            if ([Math]::Abs(($q.StartTime - $c.CreationDate).TotalSeconds) -lt 1) { $q.Kill() }
+        } catch {} # gone meanwhile
+    }
+}
+
+# Select-Tree is every process of $all below process $id, which began at $since.
+function Select-Tree($all, $id, $since) {
+    foreach ($c in $all) {
+        if ($c.ParentProcessId -eq $id -and $c.ProcessId -ne $id -and $c.CreationDate -ge $since) {
+            $c
+            Select-Tree $all $c.ProcessId $c.CreationDate
+        }
+    }
+}
+
 # runPool runs the packages' test binaries in the order given, at most $width at a time (an ssh
 # session's processes share one small desktop heap, past which a process fails to start with
 # 0xC0000142), and prints each one's output as it ends. One still running after $each minutes, or
@@ -129,7 +154,7 @@ function runPool([string[]]$pkgs, [scriptblock]$start, [int]$width, [int]$each, 
                 $now = Get-Date
                 if ($now -lt $deadline -and $now -lt $r.Start.AddMinutes($each)) { $still += $r; continue }
                 Write-Output "=== $($r.Pkg) still running after $([int]($now - $r.Start).TotalMinutes) minutes: stopped"
-                $null = taskkill.exe /T /F /PID $r.Proc.Id 2>&1
+                Stop-Tree $r.Proc
                 $r.Proc.WaitForExit()
                 $rc = 'stopped'
             }

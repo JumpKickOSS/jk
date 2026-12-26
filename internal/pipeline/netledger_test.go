@@ -98,13 +98,12 @@ func TestRegistryFetchCountsAShortWait(t *testing.T) {
 // After a 429 a host gets fewer requests at once.
 func TestHostLedgerSlotsNarrowAfterARefusal(t *testing.T) {
 	l := newHostLedger()
-	ctx := context.Background()
+	ended, cancel := context.WithCancel(context.Background())
+	cancel() // a free slot is given whatever the context; a wait for one ends at once
 	held := func() int {
 		var rel []func()
 		for {
-			c, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-			r, err := l.acquire(c, "h")
-			cancel()
+			r, err := l.acquire(ended, "h")
 			if err != nil {
 				break
 			}

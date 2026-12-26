@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/transport"
 )
 
@@ -19,14 +20,12 @@ import (
 // write persists a new token owner-only. nil uses the default: the directory is created 0700 and
 // the file written 0600 through a temporary file and a rename. That is owner-only on POSIX; on
 // Windows the mode bits mean nothing, so the daemon passes its own owner-only writer (an ACL
-// granting only the user, inheriting nothing), as the socket token already has. An existing file
-// another user can read is re-tightened to 0600 on POSIX before it is used.
+// granting only the user, inheriting nothing), as the socket token already has. A token another
+// account could read, or wrote, may be known to it: closing the file does not take it back, so a
+// new one replaces it (an open dashboard then asks for the link again).
 func LoadOrMintToken(path string, write func(path string, data []byte) error) (string, error) {
 	if b, err := os.ReadFile(path); err == nil {
-		if t := strings.TrimSpace(string(b)); t != "" {
-			if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
-				_ = os.Chmod(path, 0o600)
-			}
+		if t := strings.TrimSpace(string(b)); t != "" && osfile.OpenToOthers(path, osfile.ReadAccess|osfile.WriteAccess) == nil {
 			return t, nil
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {

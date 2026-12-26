@@ -36,7 +36,7 @@ cd "$(dirname "$0")/../.."
 version="${version#v}"
 base="${JK_RELEASES_URL:-https://jumpkick.build/releases}"
 base="${base%/}"
-keys="${JK_RELEASE_KEYS:-$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)}"
+keys=$(scripts/release/keys.sh)
 die() { echo "channels.sh: $*" >&2; exit 1; }
 [ -n "$keys" ] || die "no trusted key (install.sh's BUILTIN_KEYS is empty)"
 export JK_RELEASE_KEYS="$keys"

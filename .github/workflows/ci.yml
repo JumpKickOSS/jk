@@ -85,24 +85,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
+      - uses: ./.github/actions/build-home
         id: home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
       - name: Guard
         shell: bash
         env:
@@ -122,15 +106,10 @@ jobs:
       # evicted cache): the daily java-tests job keeps the home fresh, and a push saving a GiB each
       # time would evict everything else.
       - name: Save the build home
-        if: always() && github.event_name == 'push' && steps.home.outputs.cache-matched-key == ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && github.event_name == 'push' && steps.home.outputs.restored == ''
+        uses: ./.github/actions/build-home
         with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: ${{ steps.home.outputs.cache-primary-key }}
+          save: ${{ steps.home.outputs.key }}
 
   # The dashboard (web/), built, linted and tested by the pinned jk (scripts/ci/gate.sh web), then
   # compiled into a jk whose tests read it and open it in a browser.
@@ -226,6 +205,10 @@ jobs:
       - name: End-to-end suite
         shell: bash
         run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: e2e-${{ strategy.job-index }}
 
   # The Java pack, assembled from its Java source (packs/java/jvm) for the Maven tests, the
   # batteries, the network tests and self-host.
@@ -245,23 +228,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
       # a private build home: no installed jk.
       - name: Assemble the Java pack
@@ -311,23 +278,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # Built from packs/java/jvm by the released jk packs/java/build-jk.sha256 pins, downloaded into
       # a private build home: no installed jk.
       - name: Assemble the Java pack
@@ -340,6 +291,10 @@ jobs:
       - name: Pack suites and the end-to-end suite with the pack
         shell: bash
         run: scripts/ci/e2e.sh --part ${{ matrix.part }} -v
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: java-e2e-${{ strategy.job-index }}
 
   # The Maven tests (an unmodified Maven project built through its own Maven, packs/maven) on
   # macOS and Windows: they need the Java pack's JDK kind, so they take the pack the java job
@@ -354,7 +309,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -384,6 +339,18 @@ jobs:
         run: |
           TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^TestMaven' -count=1 -v -timeout 25m | tee "$RUNNER_TEMP/maven.log"
           grep -q -- '--- PASS: TestMavenReactor' "$RUNNER_TEMP/maven.log"
+      # Of the Java end-to-end tests, what depends on the OS and no other job here shows: a Java member
+      # reaching a Node front end, the guard over both, and Node's own archive for this OS downloaded
+      # and run. The whole set stays on Linux: it is 55 minutes there in four parts (727 to 1,080 s
+      # each) and longer on these runners, macOS's are the ones GitHub runs out of, and CI stays light.
+      - name: The front ends, the guard over them and a downloaded Node
+        shell: bash
+        env:
+          JK_E2E_NETWORK: "1"
+        run: |
+          tests="TestNodeFrontEnd TestJavaGuardWholeWorkspace TestNodeDownloaded"
+          TMPDIR="$RUNNER_TEMP" go test ./e2e -run "^(${tests// /|})\$" -count=1 -v -timeout 15m | tee "$RUNNER_TEMP/front.log"
+          for t in $tests; do grep -q -- "--- PASS: $t " "$RUNNER_TEMP/front.log" || { echo "$t did not pass"; exit 1; }; done
       # Go's and Node's run in the Windows end-to-end job, which has no Java pack.
       - name: A Java build opens no console window
         if: runner.os == 'Windows'
@@ -393,6 +360,10 @@ jobs:
         run: |
           TMPDIR="$RUNNER_TEMP" go test ./e2e -run '^(TestWatchSeesAWindow|TestJavaOpensNoWindow)$' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/window.log"
           grep -q -- '--- PASS: TestJavaOpensNoWindow' "$RUNNER_TEMP/window.log"
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: maven-${{ strategy.job-index }}
 
   # The pack's own Java suite (scripts/ci/gate.sh assemble packtests: every module of
   # packs/java/jvm built and tested by the pinned jk, then the assembled pack built again by itself
@@ -412,24 +383,10 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: ./.github/actions/jdk
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
+      - uses: ./.github/actions/build-home
         id: home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}-${{ github.run_id }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+          suffix: -${{ github.run_id }}
       - name: The pack's Java suite
         shell: bash
         env:
@@ -449,14 +406,9 @@ jobs:
           retention-days: 7
       - name: Save the build home
         if: always()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/build-home
         with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: ${{ steps.home.outputs.cache-primary-key }}
+          save: ${{ steps.home.outputs.key }}
 
   slow:
     name: slow tests (${{ matrix.part }})
@@ -480,6 +432,10 @@ jobs:
       - name: End-to-end suite with the slow tests
         shell: bash
         run: scripts/ci/e2e.sh --slow --part ${{ matrix.part }} -v -skip '^TestKill|^TestOffSwitchOverALongDaemonLife$'
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: slow-${{ strategy.job-index }}
 
   # The long campaigns (TestKill*: three times the rounds under -tags slow, each within a time
   # budget; TestOffSwitchOverALongDaemonLife: four minutes of builds) run here only, one
@@ -505,6 +461,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/jk-kills"
           TMPDIR="$RUNNER_TEMP/jk-kills" JK_E2E_PARALLEL=1 go test -tags slow ./e2e -run '^TestKill|^TestOffSwitchOverALongDaemonLife$' -count=1 -v -timeout 30m
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: campaigns
 
   # The unit packages in full (scripts/ci/units.sh: no -short, no race detector), which no push
   # runs: the whole-tree graph tests, the syntactic tier's recall on this repository, the long
@@ -514,7 +474,7 @@ jobs:
     needs: node-seed
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -526,12 +486,22 @@ jobs:
       - name: Unit tests without -short
         shell: bash
         run: scripts/ci/units.sh
+      # The largest tree there is to compare on (7,500 files), left out of every other run of the test
+      # for its two minutes on a workstation.
+      - name: The graph on disk answers as the one in memory, on the Java tree
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          JK_GRAPHSVC_EQUAL="$PWD/packs/java/jvm" go test ./internal/graphsvc -run '^TestAnswersEqualOnTree$/^tree1$' -count=1 -v -timeout 20m | tee "$RUNNER_TEMP/equal.log"
+          grep -q -- '--- PASS: TestAnswersEqualOnTree/tree1' "$RUNNER_TEMP/equal.log"
 
-  # Known vulnerabilities the source calls (scripts/ci/vuln.sh), daily and not on a push: an advisory
-  # published since would fail a change that has nothing to do with it. release.yml checks the
+  # What jk is made of (scripts/ci/depwatch.sh): known vulnerabilities in the source, the last release
+  # and every locked package, and the versions behind the latest stable, in one report (the run's
+  # summary). Daily and not on a push: an advisory published since would fail a change that has nothing
+  # to do with it. Only an advisory that reaches what jk ships fails it. release.yml checks the
   # executables it built.
   vulnerabilities:
-    name: known vulnerabilities (ubuntu)
+    name: dependencies and known vulnerabilities (ubuntu)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -542,9 +512,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Known vulnerabilities in the source
+      - name: Dependencies and known vulnerabilities
         shell: bash
-        run: scripts/ci/vuln.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # GitHub's own limit on asking for releases
+        run: scripts/ci/depwatch.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
   # jk's plugins through jkd against their real frameworks (Quarkus, Spring Boot, Hibernate,
   # JavaFX, the lint tools, a third-party plugin, Grails, every TestJavaPlugin*), which come from
@@ -570,23 +542,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.
@@ -605,6 +561,10 @@ jobs:
       - name: Memory
         if: always()
         run: scripts/ci/job-memory.sh
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: batteries
 
   network:
     name: network-gated tests (${{ matrix.part }})
@@ -630,23 +590,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central. --templates fills the home's Maven repository, which
@@ -678,6 +622,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/jk-release"
           TMPDIR="$RUNNER_TEMP/jk-release" go test -tags slow ./e2e -run '^TestReleaseShipsJavaPack$' -count=1 -v -timeout 20m
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: network-${{ strategy.job-index }}
 
   # jk's own Java tree built through jkd (TestSelfHostJavaTree in its performance mode), its
   # metrics held to e2e/perf-budgets.toml by scripts/ci/selfhost-perf.sh, as on a quiet
@@ -713,23 +661,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Unpack the Java pack
         run: tar -C packs/java -xzf "$RUNNER_TEMP/java-pack.tar.gz"
-      # The pinned jk's private build home: short and outside the checkout, because the pack's own
-      # tests make Unix sockets under its private HOME (102 bytes at most, so 26 characters for the
-      # home with a five-digit pid) and some assert their temp directory is in no repository.
-      - name: Where the build home lives
-        run: echo "JK_PACK_BUILD_HOME=$HOME/jkb" >>"$GITHUB_ENV"
-      - name: Restore the build home
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.JK_PACK_BUILD_HOME }}
-            !${{ env.JK_PACK_BUILD_HOME }}/tmp
-            !${{ env.JK_PACK_BUILD_HOME }}/download
-            !${{ env.JK_PACK_BUILD_HOME }}/jkhome/daemon
-          key: jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-${{ github.sha }}
-          restore-keys: |
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-${{ hashFiles('packs/java/jvm/jk-lock.toml') }}-
-            jk-pack-build-v2-${{ runner.os }}-${{ hashFiles('packs/java/build-jk.sha256') }}-
+      - uses: ./.github/actions/build-home
       # The fixtures' packages and the tree's lock from the build home's store, which the tests copy
       # from (packs/java/test-seed.sh): a fresh runner has no ~/.m2 or jk store, and what is not
       # there jkd fetches from Maven Central.
@@ -770,6 +702,7 @@ jobs:
           JK_PERF_SCALE: ${{ vars.JK_PERF_SCALE || '1' }}
           SINCE: ${{ steps.since.outputs.since }}
         run: |
+          echo "image: ${JK_PERF_IMAGE:-hosted, ${ImageOS:-} ${ImageVersion:-}}"
           uptime
           scripts/ci/selfhost-perf.sh ${SINCE:+"$SINCE"}
       - name: Performance summary
@@ -781,3 +714,7 @@ jobs:
             { echo "### Self-host performance"; cat "$r/verdict" 2>/dev/null; echo; cat "$r/perfgate.txt"
               echo; echo "Commits covered:"; echo '```'; cat "$r/range.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           done
+      - if: failure()
+        uses: ./.github/actions/failed-logs
+        with:
+          name: selfhost

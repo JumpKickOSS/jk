@@ -43,6 +43,47 @@ function Write-InstalledRecord($Part, $Name, $Want) {
     [System.IO.File]::WriteAllText((Join-Path $Part 'INSTALLED'), (($record -join "`n") + "`n"))
 }
 
+# Stop-Tree ends process $p, which is still running, and what it started. A process id is used again
+# once its process is gone, so a process names as its parent an id that is now another's: one older
+# than the parent it names is not its child, and is left alone (taskkill.exe /T does not say it looks).
+function Stop-Tree($p) {
+    try { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop) } catch { $all = @() }
+    $below = @(Select-Tree $all $p.Id $p.StartTime)
+    if (-not $p.HasExited) { $p.Kill() } # first, so that it starts no other
+    foreach ($c in $below) {
+        try {
+            $q = [Diagnostics.Process]::GetProcessById($c.ProcessId)
+            if ([Math]::Abs(($q.StartTime - $c.CreationDate).TotalSeconds) -lt 1) { $q.Kill() }
+        } catch {} # gone meanwhile
+    }
+}
+
+# Select-Tree is every process of $all below process $id, which began at $since.
+function Select-Tree($all, $id, $since) {
+    foreach ($c in $all) {
+        if ($c.ParentProcessId -eq $id -and $c.ProcessId -ne $id -and $c.CreationDate -ge $since) {
+            $c
+            Select-Tree $all $c.ProcessId $c.CreationDate
+        }
+    }
+}
+
+# Move-IntoPlace puts directory $part where $dest is. What is there goes to $aside first, and comes
+# back when $part cannot be moved (a scanner holding a file of it, say): a home keeps the version it had.
+function Move-IntoPlace($part, $dest, $aside) {
+    if (Test-Path -LiteralPath $dest) { Move-Item -LiteralPath $dest $aside -ErrorAction Stop }
+    try {
+        Move-Item -LiteralPath $part $dest -ErrorAction Stop
+    } catch {
+        if ((Test-Path -LiteralPath $aside) -and -not (Test-Path -LiteralPath $dest)) { Move-Item -LiteralPath $aside $dest }
+        throw "jk install: cannot put $dest in place: $($_.Exception.Message)"
+    }
+    # Another run may have placed its own just before the move, which then went inside it: that one stays.
+    foreach ($left in $aside, (Join-Path $dest (Split-Path -Leaf $part))) {
+        if (Test-Path -LiteralPath $left) { Remove-Item -Recurse -Force -LiteralPath $left -ErrorAction SilentlyContinue }
+    }
+}
+
 function Install-Jk {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is many times slower with the bar
@@ -71,6 +112,7 @@ function Install-Jk {
 
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("jk-install-" + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
+    $part = $null
     try {
         function Get-File($rel, $out) {
             try { Invoke-WebRequest -UseBasicParsing -Uri "$base/$rel" -OutFile $out }
@@ -136,8 +178,8 @@ function Install-Jk {
                 return $false
             } finally {
                 if ($fs) { try { $fs.Close() } catch {} }
-                # Under cmd.exe, ssh-keygen is cmd's child: on a timeout the whole tree goes.
-                if ($p) { try { if (-not $p.HasExited) { if ($byCmd) { & taskkill.exe /T /F /PID $p.Id *> $null }; if (-not $p.HasExited) { $p.Kill() } } } catch {} }
+                # Under cmd.exe, ssh-keygen is cmd's child: on a timeout both go.
+                if ($p) { try { if (-not $p.HasExited) { if ($byCmd) { Stop-Tree $p } else { $p.Kill() } } } catch {} }
             }
         }
         # An ssh-keygen that verifies SSH signatures (OpenSSH 8.0 or later). Windows ships one
@@ -214,8 +256,7 @@ function Install-Jk {
         $dest = Join-Path $versions $version
         $bin = Join-Path $home_ 'bin'
         New-Item -ItemType Directory -Force -Path $versions, $bin | Out-Null
-        $part = "$dest.part"
-        if (Test-Path $part) { Remove-Item -Recurse -Force $part }
+        $part = "$dest.part-$PID" # a name of this run's own: two may install at once
         New-Item -ItemType Directory -Path $part | Out-Null
         if ($ext -eq '.zip') {
             Expand-Archive -Path $archive -DestinationPath $part
@@ -236,10 +277,7 @@ function Install-Jk {
         if ($same) {
             Remove-Item -Recurse -Force $part
         } else {
-            $aside = "$dest.old-$PID"
-            if (Test-Path $dest) { Move-Item $dest $aside }
-            Move-Item $part $dest
-            if (Test-Path $aside) { Remove-Item -Recurse -Force $aside -ErrorAction SilentlyContinue }
+            Move-IntoPlace $part $dest "$dest.old-$PID"
         }
         if ($issued -and $issued -gt $seen) { Set-Content -NoNewline -Path (Join-Path $versions 'latest-issued') -Value "$issued`n" }
         if ("$os/$arch" -ne "$hostOs/$hostArch") {
@@ -284,6 +322,7 @@ function Install-Jk {
         }
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+        if ($part -and (Test-Path $part)) { Remove-Item -Recurse -Force $part -ErrorAction SilentlyContinue }
     }
 }
 

@@ -1,0 +1,35 @@
+# Asks again for a ci run whose only fault is a runner that never came: GitHub cancels a job no
+# hosted runner took after 15 to 20 minutes, most often macOS's, and the run is red with nothing
+# wrong in it. scripts/ci/rerun.sh decides, from the run's jobs and their annotations: a run with a
+# job that failed is never run again, and none past its third attempt.
+name: rerun
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  lost-runner:
+    name: a runner that never came
+    # This repository's own runs: a fork's code gets no second run by itself.
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read # why a job was cancelled
+      actions: write # the rerun
+    steps:
+      # main's script, whatever the run was of.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the lost jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: scripts/ci/rerun.sh "$RUN"

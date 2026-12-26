@@ -1,0 +1,179 @@
+# The versions this tree names outside a manifest, for depwatch's comparison with the latest stable:
+# what a build uses when a project names none, and the tools the scripts fetch. Each entry is a file,
+# a pattern whose first group is the version, and where the latest is asked for:
+#   maven:<group>:<artifact>   npm:<package>   github:<owner>/<repo>   gomod:<module>   go
+# held says why a pin stays behind on purpose. A pattern that matches nothing fails the tests.
+
+# The toolchain and the scripts' tools.
+[[pin]]
+file = "go.mod"
+match = '(?m)^go (\S+)$'
+from = "go"
+[[pin]]
+file = "scripts/ci/vuln.sh"
+match = 'version=v(\S+)'
+from = "gomod:golang.org/x/vuln"
+[[pin]]
+file = "scripts/ci/perf-runner/Containerfile"
+match = 'actions-runner:([\d.]+)@sha256:'
+from = "github:actions/runner"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'pnpm_v=(\S+)'
+from = "npm:pnpm"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'yarn1_v=(\S+)'
+from = "npm:yarn"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'berry_v=(\S+)'
+from = "npm:@yarnpkg/cli-dist"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'bun_v=(\S+)'
+from = "github:oven-sh/bun"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'vitest_v=(\S+)'
+from = "npm:vitest"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'typescript_v=(\S+)'
+from = "npm:typescript"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'typescript6_v=(\S+)'
+from = "npm:typescript"
+held = "the last compiler with a JavaScript API"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'vue_v=(\S+)'
+from = "npm:vue"
+[[pin]]
+file = "packs/node/test-seed.sh"
+match = 'vuetsc_v=(\S+)'
+from = "npm:vue-tsc"
+held = "3.4.5 brings Volar 2.5, which the TypeScript host does not read yet"
+
+# What the Java pack uses when a project names no version.
+[[pin]]
+file = "packs/java/jvm/shared/toolchain-jdk/src/main/java/cc/jumpkick/kotlin/KotlinResolver.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "maven:org.jetbrains.kotlin:kotlin-compiler-embeddable"
+[[pin]]
+file = "packs/java/jvm/shared/toolchain-jdk/src/main/java/cc/jumpkick/groovy/GroovyResolver.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "maven:org.apache.groovy:groovy"
+[[pin]]
+file = "packs/java/jvm/shared/toolchain-jdk/src/main/java/cc/jumpkick/scala/ScalaResolver.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "maven:org.scala-lang:scala3-compiler_3"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/KspResolver.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "maven:com.google.devtools.ksp:symbol-processing-api"
+[[pin]]
+file = "packs/java/jvm/server/toolchain/src/main/java/cc/jumpkick/gradle/GradleResolver.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "github:gradle/gradle"
+[[pin]]
+file = "packs/java/jvm/server/toolchain/src/main/java/cc/jumpkick/mvn/MavenResolver.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "maven:org.apache.maven:maven-core"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/FormatPlans.java"
+match = 'PALANTIR_VERSION = "([^"]+)"'
+from = "maven:com.palantir.javaformat:palantir-java-format"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/FormatPlans.java"
+match = 'GOOGLE_VERSION = "([^"]+)"'
+from = "maven:com.google.googlejavaformat:google-java-format"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/FormatPlans.java"
+match = 'KTFMT_VERSION = "([^"]+)"'
+from = "maven:com.facebook:ktfmt"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/FormatPlans.java"
+match = 'SCALAFMT_VERSION = "([^"]+)"'
+from = "maven:org.scalameta:scalafmt-core_2.13"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/BuildLogicGroovyHost.java"
+match = 'GROOVY_VER = "([^"]+)"'
+from = "maven:org.apache.groovy:groovy"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/BuildLogicGroovyHost.java"
+match = 'ANT_VER = "([^"]+)"'
+from = "maven:org.apache.ant:ant"
+[[pin]]
+file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/BuildLogicGroovyHost.java"
+match = 'IVY_VER = "([^"]+)"'
+from = "maven:org.apache.ivy:ivy"
+[[pin]]
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/plugin/manifest/Interpolation.java"
+match = 'R8_VERSION = "([^"]+)"'
+from = "google:com.android.tools:r8"
+[[pin]]
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/config/ManifestNullness.java"
+match = 'org\.jspecify:jspecify:([^"]+)"'
+from = "maven:org.jspecify:jspecify"
+[[pin]]
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/config/ManifestNullness.java"
+match = 'error_prone_core:([^"]+)"'
+from = "maven:com.google.errorprone:error_prone_core"
+[[pin]]
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/config/ManifestNullness.java"
+match = 'nullaway:nullaway:([^"]+)"'
+from = "maven:com.uber.nullaway:nullaway"
+[[pin]]
+file = "packs/java/jvm/plugins/antlr/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.antlr:antlr4"
+[[pin]]
+file = "packs/java/jvm/plugins/asyncapi/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.jsonschema2pojo:jsonschema2pojo-core"
+[[pin]]
+file = "packs/java/jvm/plugins/json-schema/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.jsonschema2pojo:jsonschema2pojo-core"
+[[pin]]
+file = "packs/java/jvm/plugins/avro/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.apache.avro:avro-compiler"
+[[pin]]
+file = "packs/java/jvm/plugins/jaxb/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.glassfish.jaxb:jaxb-xjc"
+[[pin]]
+file = "packs/java/jvm/plugins/jooq/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.jooq:jooq-codegen"
+[[pin]]
+file = "packs/java/jvm/plugins/lint/jk-plugin.toml"
+match = 'checkstyle-version .*?default = "([^"]+)"'
+from = "maven:com.puppycrawl.tools:checkstyle"
+[[pin]]
+file = "packs/java/jvm/plugins/lint/jk-plugin.toml"
+match = 'pmd-version .*?default = "([^"]+)"'
+from = "maven:net.sourceforge.pmd:pmd-java"
+[[pin]]
+file = "packs/java/jvm/plugins/lint/jk-plugin.toml"
+match = 'spotbugs-version .*?default = "([^"]+)"'
+from = "maven:com.github.spotbugs:spotbugs"
+[[pin]]
+file = "packs/java/jvm/plugins/lint/jk-plugin.toml"
+match = 'detekt-version .*?default = "([^"]+)"'
+from = "maven:io.gitlab.arturbosch.detekt:detekt-cli"
+[[pin]]
+file = "packs/java/jvm/plugins/localizer/jk-plugin.toml"
+match = '(?m)^version .*?default = "([^"]+)"'
+from = "maven:org.jvnet.localizer:localizer"
+[[pin]]
+file = "packs/java/jvm/plugins/micronaut/jk-plugin.toml"
+match = 'aot-version .*?default = "([^"]+)"'
+from = "maven:io.micronaut.aot:micronaut-aot-core"
+[[pin]]
+file = "packs/java/jvm/shared/jk-api/src/main/java/cc/jumpkick/model/BuildBlock.java"
+match = 'DEFAULT_VERSION = "([^"]+)"'
+from = "maven:org.jetbrains.dokka:dokka-cli"

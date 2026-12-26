@@ -27,9 +27,7 @@ base="${3:-https://jumpkick.build/releases}"
 version="${version#v}"
 
 grep -qxF "## $version" CHANGELOG.md || { echo "build.sh: CHANGELOG.md has no '## $version' section: write the release notes first" >&2; exit 1; }
-if [ -z "${JK_RELEASE_KEYS:-}" ]; then
-  JK_RELEASE_KEYS="$(sed -n 's/^BUILTIN_KEYS="\(.*\)"$/\1/p' install.sh)"
-fi
+JK_RELEASE_KEYS=$(scripts/release/keys.sh)
 export JK_RELEASE_KEYS
 if [ -z "$JK_RELEASE_KEYS" ]; then
   if [ "${JK_RELEASE_NO_KEYS:-}" != 1 ]; then

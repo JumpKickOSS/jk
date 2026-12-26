@@ -45,18 +45,18 @@ func TestManagerInstalls(t *testing.T) {
 		{"npm", map[string]string{"package-lock.json": "{}"}, false, false,
 			"${toolchain}/bin/npm ci --no-audit --no-fund --prefer-offline", "node_modules/.package-lock.json", "npm", "${toolchain}/bin/npm run build", ""},
 		{"pnpm on PATH", map[string]string{"pnpm-lock.yaml": ""}, true, false,
-			"BIN/pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.28.0", "BIN/pnpm run build", ""},
+			"BIN/pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.31.0", "BIN/pnpm run build", ""},
 		{"yarn 1", map[string]string{"yarn.lock": "# yarn lockfile v1\n"}, true, false,
-			"BIN/yarn install --frozen-lockfile --prefer-offline --non-interactive", "node_modules/.yarn-integrity", "yarn 12.28.0", "BIN/yarn run build", ""},
+			"BIN/yarn install --frozen-lockfile --prefer-offline --non-interactive", "node_modules/.yarn-integrity", "yarn 12.31.0", "BIN/yarn run build", ""},
 		{"yarn berry with pnp", map[string]string{"yarn.lock": berryLock}, true, false,
-			"BIN/yarn install --immutable", ".pnp.cjs", "yarn 12.28.0", "BIN/yarn run build", ""},
+			"BIN/yarn install --immutable", ".pnp.cjs", "yarn 12.31.0", "BIN/yarn run build", ""},
 		{"yarn berry's committed release", map[string]string{"yarn.lock": berryLock, ".yarnrc.yml": "nodeLinker: node-modules\nyarnPath: .yarn/releases/yarn-4.19.0.cjs\n"}, false, false,
 			"${toolchain}/bin/node DIR/.yarn/releases/yarn-4.19.0.cjs install --immutable", "node_modules/.yarn-state.yml", "yarnPath .yarn/releases/yarn-4.19.0.cjs", "${toolchain}/bin/node DIR/.yarn/releases/yarn-4.19.0.cjs run build", ""},
 		{"bun through jk's wrapper", map[string]string{"bun.lock": ""}, true, false,
-			"${toolchain}/bin/node -e SCRIPT node_modules/.jk-bun-install BIN/bun install --frozen-lockfile", "node_modules/.jk-bun-install", "bun 12.28.0", "BIN/bun run build", ""},
-		{"pnpm pinned, through corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.28.0","scripts":{"build":"b"}}`}, false, true,
-			"${toolchain}/bin/corepack pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.28.0", "${toolchain}/bin/corepack pnpm run build", ""},
-		{"pnpm pinned, no corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.28.0","scripts":{"build":"b"}}`}, false, false,
+			"${toolchain}/bin/node -e SCRIPT node_modules/.jk-bun-install BIN/bun install --frozen-lockfile", "node_modules/.jk-bun-install", "bun 12.31.0", "BIN/bun run build", ""},
+		{"pnpm pinned, through corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.31.0","scripts":{"build":"b"}}`}, false, true,
+			"${toolchain}/bin/corepack pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.31.0", "${toolchain}/bin/corepack pnpm run build", ""},
+		{"pnpm pinned, no corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.31.0","scripts":{"build":"b"}}`}, false, false,
 			"", "", "", "", `pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch`},
 		{"bun absent", map[string]string{"bun.lock": ""}, false, true,
 			"", "", "", "", "bun.lock names bun, which is not on PATH: install Bun (https://bun.sh) and run jk again"},
@@ -82,7 +82,7 @@ func TestManagerInstalls(t *testing.T) {
 				fakeExe(t, home, "corepack")
 			}
 			p := New(Options{})
-			p.versions.run = func(string, map[string]string) string { return "12.28.0\n" }
+			p.versions.run = func(string, map[string]string) string { return "12.31.0\n" }
 			if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Member: "web", Dir: dir}); err != nil {
 				t.Fatal(err)
 			}
@@ -158,9 +158,9 @@ func TestLookManager(t *testing.T) {
 		t.Errorf("pnpm.cmd on Windows: %q", got)
 	}
 	asked := 0
-	c := versionCache{run: func(string, map[string]string) string { asked++; return "pnpm 12.28.0\n" }}
+	c := versionCache{run: func(string, map[string]string) string { asked++; return "pnpm 12.31.0\n" }}
 	for range 3 {
-		if v := c.version(filepath.Join(bin, "pnpm"), nil); v != "12.28.0" {
+		if v := c.version(filepath.Join(bin, "pnpm"), nil); v != "12.31.0" {
 			t.Fatalf("version %q", v)
 		}
 	}
@@ -216,8 +216,8 @@ func TestFindToolWindows(t *testing.T) {
 	}{
 		{"npm", Manager{Name: "npm"}, win, withJS, "${toolchain}/node.exe ${toolchain}/node_modules/npm/bin/npm-cli.js"},
 		{"npm elsewhere", Manager{Name: "npm"}, protocol.Platform{OS: "linux", Arch: "amd64"}, withJS, "${toolchain}/bin/npm"},
-		{"pinned pnpm through corepack", Manager{Name: "pnpm", Pin: "12.28.0"}, win, withJS, "${toolchain}/node.exe ${toolchain}/node_modules/corepack/dist/corepack.js pnpm"},
-		{"a corepack launcher without its script", Manager{Name: "pnpm", Pin: "12.28.0"}, win, launcherOnly, ""},
+		{"pinned pnpm through corepack", Manager{Name: "pnpm", Pin: "12.31.0"}, win, withJS, "${toolchain}/node.exe ${toolchain}/node_modules/corepack/dist/corepack.js pnpm"},
+		{"a corepack launcher without its script", Manager{Name: "pnpm", Pin: "12.31.0"}, win, launcherOnly, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tl, err := findTool(c.m, map[string]string{"PATH": t.TempDir()}, c.plat, c.home, &versionCache{})

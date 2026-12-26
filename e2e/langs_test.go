@@ -93,6 +93,7 @@ func TestJavaOtherLanguagesNeverFalseGreen(t *testing.T) {
 		{"langgroovy", "Groovy"},
 	} {
 		t.Run(c.language, func(t *testing.T) {
+			e := e.sub(t)
 			dir := fixture(t, c.fixture)
 			r := e.jk(dir, "-O", "jsonl", "test")
 			n := passedCases(t, r.stdout)
@@ -252,6 +253,7 @@ func TestJavaGroovyAndScalaMixed(t *testing.T) {
 		{"langscalamix", "src/main/scala/com/example/Greeter.scala", "JavaUtil.shout(s\"hello, $name\", 1)", 1},
 	} {
 		t.Run(c.fixture, func(t *testing.T) {
+			e := e.sub(t)
 			if c.fixture == "langscalamix" {
 				needsCentral(t, "Scala 3.10.1's resolve lists scala3-interfaces' versions, a listing none of this machine's stores holds")
 			}

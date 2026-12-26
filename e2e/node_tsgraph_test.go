@@ -215,7 +215,7 @@ func TestNodeTSRename(t *testing.T) {
 		_, before := e.tsHostLog()
 		r := e.jk(dir, "code", "rename", "src/shapes.total", "sumAreas")
 		if r.code != 0 || !strings.Contains(r.stdout, "Renamed src/shapes.total to sumAreas: 8 edits in 4 files") ||
-			!strings.Contains(r.stdout, "Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
+			!strings.Contains(e.proven(r.stdout), "Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
 			!strings.Contains(r.stdout, "Nothing is left: the compiler finds no use of the old name") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
@@ -281,7 +281,7 @@ func TestNodeTSRename(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "NOTES.md"), "The shapes live in src/shapes.ts.\n")
 		r := e.jk(dir, "code", "rename", "file:src/shapes.ts", "src/geo/shapes.ts")
 		if r.code != 0 || !strings.Contains(r.stdout, "Moved src/shapes.ts to src/geo/shapes.ts: 5 edits in 3 files.") ||
-			!strings.Contains(r.stdout, "Checked by JumpKick: every import (") || !strings.Contains(r.stdout, ") resolves as before, and the project type-checks: the TypeScript host checked again the ") ||
+			!strings.Contains(r.stdout, "Checked by JumpKick: every import (") || !strings.Contains(e.proven(r.stdout), ") resolves as before, and the project type-checks: the TypeScript host checked again the ") ||
 			!strings.Contains(r.stdout, "c1 text NOTES.md:1") {
 			t.Fatalf("move: %s\n%s", r, e.jkdLogTail())
 		}
@@ -395,7 +395,7 @@ export const n = new Col().read() + ctx.read();
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
 		// The second proof comes from the workspace's one TypeScript host, warm from the first try,
 		// also when the graph's refresh of the restored tree holds its slot (it waits for it).
-		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Counter.count to amount:",
+		if r.code != 0 || !containsInOrder(e.proven(r.stdout), "Renamed Counter.count to amount:",
 			"Edited by name only (1): src/keys.ts:6 (inferred); without them after the edits src/keys.ts:6 has an error it did not have:",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
 			strings.Contains(r.stdout, "Not done") {
@@ -425,7 +425,7 @@ export const n = new Col().read() + ctx.read();
 		}
 		r := e.jk(dir, "code", "rename", "Account.owner", "holder")
 		t.Logf("rename Account.owner:\n%s", r.stdout)
-		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
+		if r.code != 0 || !containsInOrder(e.proven(r.stdout), "Renamed Account.owner to holder:", "owner -> holder (parameters of ", ", assigned to it)",
 			"Left as they are: owner in Account.ownedBy", "(not assigned to the field)",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ",
 			"Nothing is left: the compiler finds no use of the old name, and no string or comment writes it as one. ",
@@ -456,7 +456,7 @@ export function unpack(o: Opts): string { const { origin } = o; return origin; }
 		}
 		r := e.jk(dir, "code", "rename", "src/opts.origin", "source")
 		t.Logf("rename src/opts.origin:\n%s", r.stdout)
-		if r.code != 0 || !containsInOrder(r.stdout, "Renamed src/opts.origin to source: 3 edits in 1 file (1 declaration, 2 uses)",
+		if r.code != 0 || !containsInOrder(e.proven(r.stdout), "Renamed src/opts.origin to source: 3 edits in 1 file (1 declaration, 2 uses)",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") || strings.Contains(r.stdout, "by name only") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
@@ -468,7 +468,7 @@ export function unpack(o: Opts): string { const { origin } = o; return origin; }
 		r = e.jk(dir, "code", "rename", "Opts.origin", "start")
 		t.Logf("rename Opts.origin:\n%s", r.stdout)
 		// The consumers read loose's own property, which no type names: leads, not edited.
-		if r.code != 0 || !containsInOrder(r.stdout, "Renamed Opts.origin to start: 3 edits in 1 file (1 declaration, 2 uses)",
+		if r.code != 0 || !containsInOrder(e.proven(r.stdout), "Renamed Opts.origin to start: 3 edits in 1 file (1 declaration, 2 uses)",
 			"Matched by name only, not edited (2):", "c1 inferred src/consume.js:2", "c2 inferred src/reads.ts:2",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())

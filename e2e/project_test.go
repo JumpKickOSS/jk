@@ -562,6 +562,7 @@ func TestJavaImportKeepsJava8(t *testing.T) {
 			"return \"\".isBlank() ? null : FileSystems.getDefault();", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := t.TempDir()
 			writeAll(t, filepath.Join(dir, "pom.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">

@@ -35,6 +35,13 @@ assemble, image, release, audit, deny, deps, why, outdated, add, remove, update,
 repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go`).
 
 `jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`).
+**Moving a Maven or Gradle build to jk: run `jk import`, then ask a coding agent to finish.** The
+import carries over the common cases, which is most builds' most part (the aim is 80% and up). It
+cannot foresee every custom build script, plugin and quirk, and it does not pretend to: its report
+names what it left out. Hand the rest to your agent ("`jk import` has run; read its report, then make
+`jk build` and `jk test` pass, with the same tests as `mvn test` ran"). `jk skill import` tells the
+agent how to go about it. The old build's files stay where they are, so the two can be compared.
+
 `jk import` writes `jk.toml` from a Maven or Gradle build. Its first line says what it runs: a
 Gradle build's own scripts are evaluated to read the model (they are the project's code); a Maven
 build is read from its POMs, no Maven runs. The Gradle run gets a minimal environment: `PATH`,
@@ -43,8 +50,8 @@ Gradle reads itself stays reachable (a repository's login in `gradle.properties`
 home); a variable the build reads a login from does not pass unless you name it in your own
 configuration: `[import] env = ["ARTIFACTORY_USER", "ARTIFACTORY_PASSWORD"]` in
 `<home>/config.toml`, or `JK_IMPORT_ENV=ARTIFACTORY_USER,ARTIFACTORY_PASSWORD` in the shell that runs
-jk. jk's own secrets never pass. An agent's `import` over MCP is refused unless you allow it
-([../mcp.md](../mcp.md)).
+jk. jk's own secrets never pass. An agent's `import` over MCP runs as
+yours does ([../mcp.md](../mcp.md)).
 
 The Gradle a wrapper names is used only when its `distributionUrl` is the official distribution of
 that version (services.gradle.org, or the Gradle mirror in your `[mirrors]`), shared with jk's
@@ -307,8 +314,6 @@ resident memory.
 
 ## What is missing
 
-- **Not installable yet.** The harness is built by `packs/java/assemble.sh` from the old repository
-  and does not ship in any release.
 - The member `clients/intellij` of jk's tree (the old jk's own IntelliJ client, a Gradle build)
   does not build.
 - Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus or
@@ -323,7 +328,8 @@ resident memory.
   and say so: build Android modules with Gradle and the Android Gradle Plugin meanwhile. Android is
   planned after the first release.
 - Not carried by the plugin bridge (refused or warned): Helidon,
-  schema-registry, third-party `[plugins]` and plugin commands. Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
+  schema-registry, plugin commands, and what a declared plugin may not do yet
+  ([plugins](plugins.md#what-is-missing)). Carried but untested here: avro, openapi, jooq, jaxb, json-schema, asyncapi and
   others. Tested: antlr, protobuf, Spring Boot.
 - No KSP or kapt (so `kotlin/micronaut/hello` fails its test), no Dokka, scaladoc or groovydoc,
   no Kotlin and Groovy in one member. Spock, Kotest and scalafmt are untested.

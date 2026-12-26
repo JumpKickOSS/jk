@@ -424,6 +424,7 @@ func TestJavaBuildRefusesTheLockItJustMade(t *testing.T) {
 		{"lacking", lacking, "", unpublished("tcnative", "1.0", host)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := nativeProject(t, root, c.name, c.repo, c.rest)
 			manifest, lockFile := filepath.Join(dir, "jk.toml"), filepath.Join(dir, "jk-lock.toml")
 			asks := func(when string) {

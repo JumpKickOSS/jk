@@ -200,6 +200,7 @@ class KTest {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := t.TempDir()
 			manifest := filepath.Join(dir, "jk.toml")
 			writeAll(t, manifest, intellijManifest(c.name, "262.1.1", repo, c.extra))

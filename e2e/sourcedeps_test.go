@@ -155,6 +155,7 @@ func TestJavaSourceDependencyCycle(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			app := c.lay(t.TempDir())
 			r := e.jk(app, "build")
 			out := strings.ReplaceAll(r.stdout+r.stderr, "->", "→") // plain output spells the arrow so

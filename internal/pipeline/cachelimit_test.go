@@ -649,6 +649,29 @@ func TestTheLowSpaceWarningOncePerEpisode(t *testing.T) {
 	}
 }
 
+// A record of a warning given with a byte free silences every later one: what e2e's golden runs put
+// in their home (quietDisk), so that their output does not depend on the machine's disk.
+func TestAWarningAtNoRoomIsTheLast(t *testing.T) {
+	f := newLimitFixture(t, 0)
+	f.vol.set(3 << 30)
+	path := f.p.lowEpisodePath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"since":"2026-01-01T00:00:00Z","warnedFree":1}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := f.p.spaceCheck(); d != nil {
+		t.Fatalf("warned again: %+v", d)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if d := f.p.spaceCheck(); d == nil {
+		t.Fatal("no warning without the record")
+	}
+}
+
 // The running estimate (the last pass's figure and what was stored since) makes a pass due once
 // the cache grew by a quarter of the limit, not only once a day.
 func TestTheEstimateTriggersAPass(t *testing.T) {

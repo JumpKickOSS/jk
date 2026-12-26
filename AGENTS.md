@@ -36,7 +36,12 @@ reaches) now lives here, in `packs/java/jvm`, and changes here.
    flags of your own (`TestEveryLaunchIsHere` refuses it; `internal/proc/console.go` says why).
 6. **Tests.** Every package has table-driven tests. Behaviour ported from Java carries the cases
    its Java tests cover. Tests use `t.TempDir()`, never a real home directory, and no network.
-7. **Scratch space** is `/var/tmp`, never `/tmp`.
+7. **Scratch space** is `/var/tmp`, never `/tmp`: one folder a task, `/var/tmp/jk/<who>-<what>/`,
+   removed when the task ends. **The three-day rule**: a home, cache, seed or build folder there goes
+   three days after its last use, unless renewed on that host. What you still need, renew
+   (`scripts/dev/scratch.sh keep <path> --why "..."`, three days at most; only the owner writes a
+   longer date); never renew what you are done with. `scripts/dev/scratch.sh` lists what a sweep
+   would delete and why. An agent never runs `sweep` and never installs a timer for it: the owner does.
 8. **Git.** Never add agent attribution to commits. Stage explicit paths.
 9. **Homes and credentials.** Every `jk`, `jkd`, pack host, worker or JVM you start runs with
    `JK_HOME` (and `HOME`, `user.home`, `GRADLE_USER_HOME`, the store and Maven repository) set to a
@@ -171,6 +176,7 @@ macOS have no performance limits yet.
 | `packs/` | Out-of-process language packs as jkd loads them (`--packs`, `$JK_PACKS`, `<home>/packs`): `packs/java` (descriptor, `assemble.sh` and `build-home.sh`, contract tests) |
 | `packs/node` | The node pack, hosted in jkd as the Go pack is: npm's install, build and test scripts as keyed actions on a Node from discovery or jk's store (catalog from nodejs.org's index), JUnit reports, `jk run` of Node servers; the first slice of the TypeScript/JavaScript harness (`docs/design/typescript.md`) |
 | `packs/java/jvm` | The Java pack's JVM source: the 46 modules of the Java-only jk the pack host reaches, at their old relative paths (`server/pack-host` is the host and workers), root `jk.toml` and `jk-lock.toml`, guards and baselines; built by the released jk `packs/java/build-jk.sha256` pins, no `.go` file in it |
+| `scripts/dev` | Tools for whoever works on jk: `scratch.sh`, the three-day rule for `/var/tmp` (rule 7) |
 | `e2e` | Go tests driving the real `jk` binary, client and daemon (fixtures, this repository; `BENCH.md`) |
 | `docs/spikes/` | Measured answers to the open questions in the plan |
 
