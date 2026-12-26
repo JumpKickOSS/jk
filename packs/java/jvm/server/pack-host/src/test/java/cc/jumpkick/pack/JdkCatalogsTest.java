@@ -13,9 +13,10 @@ class JdkCatalogsTest {
 
     private static JdkCatalog.Entry row(
             String folder, int major, String version, String os, String arch, String type, String home) {
+        boolean oracle = folder.startsWith("graalvm-jdk");
         return new JdkCatalog.Entry(
-                "Eclipse Temurin",
-                "temurin",
+                oracle ? "Oracle" : "Eclipse Temurin",
+                oracle ? "GraalVM" : "temurin",
                 folder,
                 major,
                 version,
@@ -58,7 +59,20 @@ class JdkCatalogsTest {
         assertThat(graal)
                 .containsEntry("vendor", "graalvm-ce")
                 .containsEntry("archive", "tar.xz")
+                .containsEntry("features", List.of("native-image"))
+                .doesNotContainKey("named")
                 .doesNotContainKey("channels");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> oracle = (Map<String, Object>) JdkCatalogs.entries(
+                        new JdkCatalog(List.of(row("graalvm-jdk-25", 25, "25", "linux", "x86_64", "targz", "g/"))),
+                        Map.of("os", "linux", "arch", "amd64"))
+                .getFirst();
+        assertThat(oracle)
+                .as("Oracle's GraalVM, whose licence is the user's to accept, is never picked unnamed")
+                .containsEntry("vendor", "graalvm")
+                .containsEntry("features", List.of("native-image"))
+                .containsEntry("named", true);
 
         List<Object> mac = JdkCatalogs.entries(feed, Map.of("os", "darwin", "arch", "arm64"));
         assertThat(mac).hasSize(1);

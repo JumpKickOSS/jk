@@ -57,6 +57,10 @@
           },
           "description": "Every member of the workspace, this one included, so the pack can turn a manifest's reference to a sibling into a member id (dependsOn)."
         },
+        "round": {
+          "type": "string",
+          "description": "The pass over the workspace's members this read is one of: the reads of one pass name the same, so a pack may keep under it what it reads of the other members. Absent: a read of its own."
+        },
         "offline": {
           "type": "boolean",
           "description": "The job asked for no network: a fetch reading the manifest needs (a library registry) sends nothing, and jkd refuses fetch/get meanwhile."
@@ -398,6 +402,14 @@
           "type": "string",
           "description": "The language level the member targets."
         },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The kind's features the install must have."
+        },
         "role": {
           "type": "string",
           "minLength": 1,
@@ -708,6 +720,14 @@
             "bearer"
           ],
           "description": "Send the login as a bearer token: a token as stored, a username and password as the base64 of user:password."
+        },
+        "token": {
+          "type": "string",
+          "description": "The request or execution the upload serves, as FetchParams.token."
+        },
+        "root": {
+          "type": "string",
+          "description": "The root of the workspace the upload is for, as FetchParams.root."
         }
       },
       "required": [

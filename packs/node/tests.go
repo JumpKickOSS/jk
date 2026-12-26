@@ -443,7 +443,7 @@ var relatedCode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompi
 
 // relatedFiles are the files changed since the member's last passing run, when its runner has a
 // related mode jk may ask (and why not, when it may but the whole suite runs). pend is what the
-// run's pass records.
+// run's pass records, nothing for a runner with no such mode: no later run would read it.
 func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner, text string, inputs []protocol.Input, pend **pendingPass) ([]string, string) {
 	p.mu.Lock()
 	dir := p.cacheDir
@@ -451,10 +451,6 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner, text stri
 	if dir == "" {
 		return nil, ""
 	}
-	state := stateFile(dir, m.dir)
-	now := takeSnapshot(m, pc.outside[m.id])
-	p.suiteContext(now, m, pc, pm, text, inputs)
-	*pend = &pendingPass{file: state, snap: now}
 	switch runner {
 	case runnerVitest:
 		if w := singleCommand(text); len(w) == 0 || w[0] != "vitest" || (len(w) > 1 && !strings.HasPrefix(w[1], "-") && w[1] != "run" && w[1] != "watch" && w[1] != "dev") {
@@ -464,6 +460,10 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner, text stri
 	default:
 		return nil, ""
 	}
+	state := stateFile(dir, m.dir)
+	now := pc.takeSnapshot(m, pc.outside[m.id])
+	p.suiteContext(now, m, pc, pm, text, inputs)
+	*pend = &pendingPass{file: state, snap: now}
 	lp := readLastPass(state)
 	if lp == nil || (pc.req != nil && (pc.req.RerunTests || pc.req.Force)) {
 		return nil, ""
@@ -523,26 +523,40 @@ func (p *Pack) suiteContext(s snapshot, m *member, pc *planCtx, pm pmTool, text 
 		}
 	}
 	add("Node.js", nodes)
-	im := p.member(pc.root, m.installer)
-	if im == nil {
-		return
-	}
-	install, _, err := installAction(im, pm, "", pc.plat, nil, pc.env)
-	if err != nil {
-		return // its install's own error
-	}
-	files := snapshot{}
-	for _, in := range install.Inputs {
-		switch g := in.Path + in.Glob; {
-		case in.Env != "":
-			files["$"+in.Env] = pc.env[in.Env]
-		case strings.HasSuffix(g, "/**"):
-			files.add(sourceTree{dir: filepath.Join(im.dir, filepath.FromSlash(strings.TrimSuffix(g, "/**")))}, g+" ")
-		default:
-			files[g] = fileDigest(filepath.Join(im.dir, filepath.FromSlash(g)))
+	if im := p.member(pc.root, m.installer); im != nil {
+		if sum, ok := pc.installedFrom(im, pm); ok {
+			s[contextMark+"what its packages are installed from ("+im.manager.Lock+", the manifests, the manager's settings)"] = sum
 		}
 	}
-	add("what its packages are installed from ("+im.manager.Lock+", the manifests, the manager's settings)", []any{files, install.Key.Material})
+}
+
+// installedFrom is the digest of what decides the packages im's install lays down (installAction),
+// worked out once a plan: every member of a workspace is installed by one, which reads every
+// member's manifest. False when the install cannot be planned, which its own error says.
+func (pc *planCtx) installedFrom(im *member, pm pmTool) (string, bool) {
+	key := im.id + "\x00" + pm.identity
+	if sum, ok := pc.installSums[key]; ok {
+		return sum, sum != ""
+	}
+	sum := ""
+	if install, _, err := installAction(im, pm, "", pc.plat, nil, pc.env); err == nil {
+		files := snapshot{}
+		for _, in := range install.Inputs {
+			switch g := in.Path + in.Glob; {
+			case in.Env != "":
+				files["$"+in.Env] = pc.env[in.Env]
+			case strings.HasSuffix(g, "/**"):
+				files.add(sourceTree{dir: filepath.Join(im.dir, filepath.FromSlash(strings.TrimSuffix(g, "/**")))}, g+" ")
+			default:
+				files[g] = treekey.FileSum(filepath.Join(im.dir, filepath.FromSlash(g)))
+			}
+		}
+		b, _ := json.Marshal([]any{files, install.Key.Material})
+		h := sha256.Sum256(b)
+		sum = hex.EncodeToString(h[:])
+	}
+	pc.installSums[key] = sum
+	return sum, sum != ""
 }
 
 // setPending records what the planned test action's pass would record, nil for nothing.
@@ -592,14 +606,29 @@ func writeLastPass(file string, lp *lastPass) error {
 
 // takeSnapshot digests the member's source files, every file sourceInputs takes, and those it reads
 // outside its directory.
-func takeSnapshot(m *member, outside outsideReads) snapshot {
+func (pc *planCtx) takeSnapshot(m *member, outside outsideReads) snapshot {
 	s := snapshot{}
 	s.add(sourceTree{dir: m.dir, exclude: sourceExcludes(m)}, "")
 	for _, t := range outside.trees {
-		s.add(t, outsideMark+filepath.ToSlash(t.dir)+"/")
+		for rel, sum := range pc.treeSnapshot(t) {
+			s[outsideMark+filepath.ToSlash(t.dir)+"/"+rel] = sum
+		}
 	}
 	for _, f := range outside.files {
 		s[outsideMark+filepath.ToSlash(f)] = treekey.FileSum(f)
+	}
+	return s
+}
+
+// treeSnapshot is t's files, each named by its path in the tree, read once a plan: every member that
+// builds on a package reads its sources.
+func (pc *planCtx) treeSnapshot(t sourceTree) snapshot {
+	key := t.dir + "\x00" + strings.Join(t.exclude, "\x00")
+	s, ok := pc.trees[key]
+	if !ok {
+		s = snapshot{}
+		s.add(t, "")
+		pc.trees[key] = s
 	}
 	return s
 }

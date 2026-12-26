@@ -51,7 +51,7 @@ each other's outputs: an action's key covers where its outputs go. `TestJavaSnap
 | `jk publish` (`-R <name\|url\|central>`, `-s` allow snapshot, `-U` dry run, `-S`) | Build, test and publish to a Maven repository, or Central (a bundle, then the Central Portal upload; `[java.publish] hold = true` stops at validated). Signed with GPG over `[publish] key-file`, the passphrase from `JK_GPG_PASSPHRASE`. An SBOM pair and signed SLSA provenance ride beside the jar. MCP `publish()`\* is a dry run unless `upload=true` | `TestJavaShip`, `TestJavaCentralPortal` |
 | `jk docs` (alias `jk javadoc`) | The API documentation archive of every library, no tests | `TestJavaDocsVerb` |
 | `jk assemble` (`--fat`, `--minified`) | One bundled archive of every runtime dependency; `--minified` also shrinks it (R8) | `TestJavaAssemble`, `TestJavaMinified` |
-| `jk native` | The native executable of every program asked for, with GraalVM `native-image` (the member's JDK if it is a GraalVM, else your shell's `GRAALVM_HOME`, else its `PATH`; `jk toolchain install jdk "=graalvm-ce-25"` installs one, the `=` making the vendor bind). The GraalVM must be of the code's Java level or later. A `GRAALVM_HOME` without `native-image` is passed over with a warning, and a version manager's shim is refused: jk cannot tell which GraalVM it runs, so set `GRAALVM_HOME`. Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. For a Spring Boot application it runs Spring's ahead-of-time step first (below). Refused for Grails, Quarkus and JavaFX applications. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeSpringBoot`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
+| `jk native` | The native executable of every program asked for, with GraalVM `native-image` (**The GraalVM**, below). Takes GraalVM's reachability metadata for the runtime packages and what the member's framework needs (Micronaut's: its options and the application's own resources), then `[java.native] args`. For a Spring Boot application it runs Spring's ahead-of-time step first (below). Refused for Grails, Quarkus and JavaFX applications. A program needs no `[java.native]` table; its libraries ship inside it. A library alone, or nothing runnable, fails naming what to set; `[java.native] enabled = false` leaves a program out. Minutes and gigabytes | `TestJavaNativeWorkspace`, `TestJavaNativeSpringBoot`, `TestJavaNativeFindsGraalVM`, `TestJavaNativeImage` (opt-in) |
 | `jk image` (`-T` main, `-U` registry, `-W` tag, `-Z` tarball, `-X` docker executable) | A container image with Jib: pushed, loaded into a local engine, or written as an archive. In a workspace, one per member that is a program; the libraries ship inside them. With no program it fails, naming the members. A Spring Boot member's image holds its runtime jars and a jar of its classes, whose manifest has `[java.manifest]`'s attributes, not the boot jar | `TestJavaImage`, `TestJavaImageWorkspace`, `TestJavaPluginSpringBoot` (loopback registry) |
 | `jk release` (`--major\|--minor\|--patch`, `--publish ci\|local\|none`, `--no-push`, `--dry-run`, `--undo`) | Build, test and install the declared version, tag it, move `jk.toml` to the next version in its own commit after relocking, push, and publish when this machine publishes. A step that fails, or Ctrl-C before the commit, takes back what jk wrote and leaves what you did. A `jk-lock.toml` that does not parse stops it before anything is installed or published, with git or without. Where git itself fails meanwhile, it says so and `--undo` finishes. `--undo` takes back a release `jk release` cut in this checkout and neither pushed nor began to upload, or one a kill cut off | `TestJavaRelease`, `TestJavaReleaseCutOff` (throwaway git repositories, a loopback repository, a fake Portal) |
 
@@ -64,9 +64,31 @@ a notice.
 
 No other verb builds a native executable, whatever `[java.native]` says: `jk build` and `jk assemble`
 make the jars, `jk publish` and `jk release` ship the jars and the POM. The table sets the image's
-`main`, `name` and `args`, and has the lock pin the release of GraalVM's reachability metadata
+`main`, `name`, `args` and `graal`, and has the lock pin the release of GraalVM's reachability metadata
 (`metadata-repository`, the newest by default); a program without the table is built with the newest
 release there is on the day.
+
+**The GraalVM.** Only the image is linked with it: the module compiles, tests and runs on the
+project's own JDK, and those results stay cached when the GraalVM changes. `jk native` takes the
+first of these that has `native-image` and serves: the module's JDK, your shell's `GRAALVM_HOME`,
+its `PATH`, a GraalVM installed where jk looks for JDKs, and else a download into jk's own store.
+`[java.native] graal` says which, in the `jdk` table's keys:
+
+```toml
+[java.native]
+graal = { vendor = "graalvm-ce", version = "25", required = true }
+```
+
+`version` is a major, an exact build or, with `required`, a floor within one major (`">=25.0.2"`).
+Without `required` the table is a suggestion, so another GraalVM at hand serves; with it nothing else
+does, and what your shell names is passed over with a warning. With no table jk downloads GraalVM
+Community (`graalvm-ce`). Oracle's (`graalvm`) comes under a licence of its own, so jk downloads it
+only where the table names it. A GraalVM must be of the code's Java level or later. Offline, or
+under `toolchain-download = false`, `jk native` fails before anything compiles and says what to
+install. A version manager's shim is passed over: jk cannot tell which GraalVM it runs. `jk
+activate` sets `GRAALVM_HOME` by the same table, and `jk toolchain list` shows which JDKs have
+`native-image`. `jk native -v` names the GraalVM each image is linked with. Tests:
+`TestJavaNativeGraalVM`, `TestJavaNativeFindsGraalVM`.
 
 **Spring Boot.** An image cannot start without the output of Spring's ahead-of-time step, so `jk
 native` runs it (`spring-aot`) on the main class path, compiles what it generates and puts that

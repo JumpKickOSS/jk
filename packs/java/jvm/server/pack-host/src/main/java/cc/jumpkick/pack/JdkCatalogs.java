@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jdk.JdkCatalog;
 import cc.jumpkick.jdk.JdkCatalogClient;
 import cc.jumpkick.jdk.JdkLts;
+import cc.jumpkick.jdk.JdkVendor;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,15 +56,21 @@ final class JdkCatalogs {
             if (!os.isEmpty() && !os.equals(eos)) continue;
             if (!arch.isEmpty() && !arch.equals(earch)) continue;
             String home = e.javaHomeSubpath().replaceAll("/+$", "");
+            String vendor = vendorId(e);
+            boolean graalvm = vendor.startsWith(JdkToolchain.ORACLE_GRAALVM);
             out.add(J.obj(
                     "vendor",
-                    vendorId(e),
+                    vendor,
                     "version",
                     e.version(),
                     "channels",
                     JdkLts.isLtsMajor(e.majorVersion()) ? J.list("lts") : null,
                     "platform",
                     J.obj("os", eos, "arch", earch),
+                    "features",
+                    graalvm ? J.list(GraalLauncher.NAME) : null,
+                    "named",
+                    vendor.equals(JdkToolchain.ORACLE_GRAALVM) ? true : null,
                     "url",
                     e.url().toString(),
                     "sha256",
@@ -83,8 +91,14 @@ final class JdkCatalogs {
 
     private static final Pattern FOLDER_VENDOR = Pattern.compile("^(.+?)-\\d");
 
-    /** The kind's vendor id for a feed row: its install folder's name up to the version (temurin-25.0.1 → temurin). */
+    /**
+     * The kind's vendor id for a feed row: the vendor's own, or for one jk does not know its install
+     * folder's name up to the version (temurin-25.0.1 → temurin). Oracle's GraalVM installs in
+     * graalvm-jdk-25, which is no vendor's name.
+     */
     static String vendorId(JdkCatalog.Entry e) {
+        String known = JdkToolchain.vendorId(JdkVendor.fromFeed(e.vendor(), e.product()));
+        if (known != null) return known;
         Matcher m = FOLDER_VENDOR.matcher(e.installFolderName());
         return m.find() ? m.group(1) : e.vendor().toLowerCase(Locale.ROOT).replace(' ', '-');
     }

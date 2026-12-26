@@ -64,9 +64,7 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 			}
 			r.inputs = append(r.inputs, in)
 		} else {
-			s := snapshot{}
-			s.add(t, "")
-			r.inputs = append(r.inputs, protocol.Input{Role: "source", Name: filepath.ToSlash(t.dir), Digest: s.digest()})
+			r.inputs = append(r.inputs, protocol.Input{Role: "source", Name: filepath.ToSlash(t.dir), Digest: pc.treeSnapshot(t).digest()})
 		}
 	}
 	queued := map[*member]bool{m: true}
@@ -83,7 +81,11 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 		for _, f := range pc.sharedConfig(u.dir) {
 			file("config", f)
 		}
-		ts := followTSConfigs(u.dir)
+		ts, ok := pc.tsconfigs[u.dir]
+		if !ok {
+			ts = followTSConfigs(u.dir)
+			pc.tsconfigs[u.dir] = ts
+		}
 		for _, f := range ts.files {
 			if !within(f, m.dir) {
 				file("config", f)

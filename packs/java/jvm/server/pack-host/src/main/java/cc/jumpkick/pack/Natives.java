@@ -3,8 +3,10 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.model.JdkTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
+import cc.jumpkick.model.ToolchainSpec;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.ActivePlugin;
@@ -54,8 +56,13 @@ final class Natives {
     static Members.Member asked(Members.Member m) {
         JkBuild b = m.build();
         if (b.nativeImage() || b.nativeExplicitlyDisabled()) return m;
-        return m.withBuild(b.withNative(
-                new JkBuild.NativeConfig(null, null, List.of(), null, JkBuild.NativeMode.SUPPORTED, null)));
+        return m.withBuild(b.withNative(new JkBuild.NativeConfig(
+                null,
+                null,
+                List.of(),
+                ToolchainSpec.NONE,
+                JkBuild.NativeMode.SUPPORTED,
+                JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT)));
     }
 
     /**
@@ -142,30 +149,46 @@ final class Natives {
         return "the [" + table + "] plugin does not run yet";
     }
 
+    /** What {@code m} asks of the GraalVM its image is linked with. */
+    static NativeTool.Ask ask(Members.Member m) {
+        return new NativeTool.Ask(
+                m.build().nativeConfigOpt().map(JkBuild.NativeConfig::graal).orElse(ToolchainSpec.NONE), m.release());
+    }
+
     /**
-     * The GraalVM {@code c.m()}'s image is linked with, or null after saying there is none that can
-     * read the member's classes: asked before anything compiles.
+     * The GraalVM {@code c.m()}'s image is linked with, or null after saying there is none that
+     * serves and asking jkd for one ({@code Planner.Picked#needs}): it binds or installs one and
+     * plans again, and the error stands when it cannot. Asked before anything compiles.
      */
     private static NativeTool.@Nullable Found tool(Shipping.Context c, List<Object> diags) {
         Members.Member m = c.m();
-        try {
-            NativeTool.Found found = NativeTool.find(Path.of(c.jdk().home()), c.env(), c.picked().readFiles);
-            int java = Planner.feature(found.home());
-            if (java != 0 && java < m.release()) {
-                diags.add(error(
-                        m,
-                        "java:native",
-                        "the GraalVM at " + found.home() + " is Java " + java + ", and the code is compiled for Java "
-                                + m.release() + "; set GRAALVM_HOME to a GraalVM of Java " + m.release()
-                                + " or later, or lower [java] version"));
-                return null;
-            }
-            if (found.passedOver() != null) diags.add(said(m, "warning", "java:native", found.passedOver()));
-            return found;
-        } catch (IOException none) {
-            diags.add(error(m, "java:native", String.valueOf(none.getMessage())));
+        NativeTool.Ask ask = ask(m);
+        int line = JdkTable.major(ask.graal().version());
+        if (line > 0 && line < m.release()) {
+            diags.add(error(
+                    m,
+                    "java:native",
+                    "[java.native] graal version = \"" + ask.graal().version() + "\" is Java " + line
+                            + ", and the code is compiled for Java " + m.release()
+                            + "; raise the graal version, or lower [java] version"));
             return null;
         }
+        Planner.Picked picked = c.picked();
+        try {
+            NativeTool.Found found =
+                    NativeTool.find(Path.of(c.jdk().home()), c.env(), picked.graals.get(m.id()), ask, picked.readFiles);
+            diags.add(said(m, "info", "java:native", "linked with " + found.name() + " at " + found.home()));
+            for (String why : found.passedOver())
+                diags.add(said(
+                        m, "warning", "java:native", why + "; linked with " + found.name() + " at " + found.home()));
+            return found;
+        } catch (NativeTool.None none) {
+            if (!picked.graals.containsKey(m.id())) picked.needs.add(ask.need(m.id()));
+            diags.add(error(m, "java:native", String.valueOf(none.getMessage())));
+        } catch (IOException unreadable) {
+            diags.add(error(m, "java:native", "no GraalVM to link with: " + unreadable));
+        }
+        return null;
     }
 
     /**

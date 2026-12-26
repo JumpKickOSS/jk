@@ -132,14 +132,16 @@ public final class JdkCatalogClient {
             }
             if (status == 200) {
                 byte[] payload = response.body();
+                // A proxy's or a login page's 200 is no feed: it replaces no catalog that was one.
+                if (parse(payload, false).entries().isEmpty())
+                    throw new IOException("JDK feed " + feedUri + " answered with no JDK in it");
                 writeCache(payload);
                 return payload;
             }
             throw new IOException("JDK feed " + feedUri + " returned HTTP " + status);
         } catch (IOException | InterruptedException e) {
             if (Files.isRegularFile(cacheFile)) {
-                warn.accept(
-                        "jk: warning — JDK feed unreachable, using cached " + cacheFile + " (" + e.getMessage() + ")");
+                warn.accept("jk: warning — JDK feed not read, using cached " + cacheFile + " (" + e.getMessage() + ")");
                 return Files.readAllBytes(cacheFile);
             }
             throw e;

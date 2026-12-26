@@ -196,6 +196,8 @@ type ToolchainInstall struct {
 	Version   string `json:"version"`
 	Vendor    string `json:"vendor,omitempty"`
 	Home      string `json:"home"`
+	// Features are the kind's features it has.
+	Features []string `json:"features,omitempty"`
 	// Managed: in jk's store (installable, uninstallable); else found on the machine.
 	Managed bool   `json:"managed"`
 	Source  string `json:"source,omitempty"`

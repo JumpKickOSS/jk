@@ -267,7 +267,7 @@ var keyedElsewhere = map[string]struct{ test, why string }{
 	"key scanMain":          {why: "unproved: needs a plugin's packager"},
 	"key unshipped":         {why: "unproved: needs a plugin's packager"},
 	"generated *":           {why: "unproved: needs a generator beside Kotlin"},
-	"key graal":             {why: "unproved: needs a GraalVM"},
+	"key graal":             {test: "TestJavaNativeGraalVM"},
 	"key metadata":          {why: "unproved: needs a GraalVM"},
 	"key resourceJars":      {why: "unproved: needs a GraalVM"},
 	"key ksp":               {why: "unproved: needs KSP"},

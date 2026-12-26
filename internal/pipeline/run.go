@@ -408,7 +408,6 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	if ls.lock != nil {
 		bind.pins = ls.lock.Toolchains
 	}
-	ctx = bind.warmCatalogs(ctx, mgr, members)
 	procs := newProcGroup()
 	job.SetControl(procs.control)
 	defer job.SetControl(nil)
@@ -450,6 +449,9 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			Locks: locks, ResolveModes: modes, Update: req.Update, Moving: moving, Env: env.vars, Offline: req.Offline, ResolveOnly: verb == "lock",
 			Repair:  wholeLock,
 			NoCache: verb == "lock" && req.Force, Early: early, Want: wanted()})
+		if err == nil && round <= 8 && bind.takeNeeds(plan) {
+			continue
+		}
 		if err == nil && round <= 8 && bind.fetchStaged(plan) {
 			// The plan runs a stage whose toolchain role nothing installed satisfied (the
 			// tests' own JDK): plan again with it downloaded and bound.
@@ -500,6 +502,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 			if ls.lock != nil {
 				bind.pins = ls.lock.Toolchains
 			}
+			continue
+		}
+		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.takeNeeds(pe.Planned) {
+			// A pack's plan needs a toolchain only this verb does, and says as an error what is
+			// wrong without it: bound, the error goes.
 			continue
 		}
 		if err != nil && round <= 8 && errors.As(err, &pe) && pe.Planned != nil && bind.fetchStaged(pe.Planned) {

@@ -309,7 +309,7 @@ func cacheable(pa *PlannedAction) bool { return pa.Cacheable == nil || *pa.Cache
 const outputDeclRole = "output-decl"
 
 // outputDeclToken is the part of an output's declaration that decides where and how its files
-// are kept: its path, what that is relative to, its kind, its store and its marker.
+// are kept: its path, what that is relative to, its kind, its store, its marker and what is left out.
 func outputDeclToken(o protocol.OutputDecl) string {
 	base := o.Base
 	if base == "" {
@@ -322,7 +322,11 @@ func outputDeclToken(o protocol.OutputDecl) string {
 	if o.Marker != "" {
 		store += "|" + o.Marker
 	}
-	return base + "/" + o.Path + "|" + o.Kind + "|" + store
+	tok := base + "/" + o.Path + "|" + o.Kind + "|" + store
+	if len(o.Scratch) > 0 {
+		tok += "|-" + strings.Join(o.Scratch, "|-")
+	}
+	return tok
 }
 
 // Check implements sched.Cache: compute the key, look it up, restore the outputs.
@@ -1695,7 +1699,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 	if launch.Concurrency > 1 {
 		res, err = x.executeShared(ctx, w, lease, params, ev, launch.Reuse == "warm", grow, x.loginGranter(pa))
 	} else {
-		res, err = w.execute(ctx, params, ev.worker, grow, x.loginGranter(pa))
+		res, err = w.execute(ctx, x.m, params, ev.worker, grow, x.loginGranter(pa))
 		if err != nil {
 			w.kill()
 			lease.Done(false)
@@ -1751,7 +1755,7 @@ func (x *Executor) runOnWorker(ctx context.Context, pa *PlannedAction, p *prepar
 // cancelled one, or finishes it, on its own time; a pack whose executions share state across a
 // cancel guards it in the worker). Only a worker that went away is killed.
 func (x *Executor) executeShared(ctx context.Context, w *worker, lease *proc.Lease[*worker], params protocol.ExecuteParams, ev *stepEvents, warm bool, grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
-	res, err := w.execute(ctx, params, ev.worker, grow, logins)
+	res, err := w.execute(ctx, x.m, params, ev.worker, grow, logins)
 	var we *WorkerError
 	switch {
 	case errors.As(err, &we):

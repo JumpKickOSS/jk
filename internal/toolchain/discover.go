@@ -522,7 +522,14 @@ func (s *Service) inspect(ctx context.Context, d Descriptor, home string) (vendo
 			features = append(features, f.Name)
 		}
 	}
-	return d.vendorID(vendor), version, features, nil
+	id := d.vendorID(vendor)
+	for _, f := range d.Inspect.Features {
+		if v := f.Vendors[id]; v != "" && slices.Contains(features, f.Name) {
+			id = v
+			break
+		}
+	}
+	return id, version, features, nil
 }
 
 func readLimited(p string, n int64) ([]byte, error) {

@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -76,6 +77,7 @@ class ClassLevelsTest {
         Path store = dir.resolve("store");
         RepoArtifactStore repo = RepoArtifactStore.forSource(store, SOURCE, false);
         List<String> fetched = new ArrayList<>();
+        Map<String, String> unread = new TreeMap<>();
         JkdFetch.Caller jkd = new JkdFetch.Caller() {
             @Override
             public Map<String, Object> fetch(String url, @Nullable String realm) throws IOException {
@@ -90,7 +92,7 @@ class ClassLevelsTest {
         String d21 = "sha256:" + Hashing.sha256Hex(j21);
         String d11 = Hashing.sha256Hex(j11);
         repo.materialize("g/stored.jar/1/stored.jar", j11, d11);
-        assertThat(ClassLevels.of(List.of(pkg("commons.jar", j17.toUri().toString(), d17)), jkd, store))
+        assertThat(ClassLevels.of(List.of(pkg("commons.jar", j17.toUri().toString(), d17)), jkd, store, unread))
                 .isEqualTo(new ClassLevels.Need(17, "commons.jar"));
         assertThat(ClassLevels.of(
                         List.of(
@@ -100,7 +102,8 @@ class ClassLevelsTest {
                                 pkg("missing.jar", "https://repo.example/missing.jar", "sha256:" + "cc".repeat(32)),
                                 pkg("stored.jar", "https://repo.example/stored.jar", "sha256:" + d11)),
                         jkd,
-                        store))
+                        store,
+                        unread))
                 .as("the jar not on this machine read through jkd; a pom is no jar; a missing one says nothing;"
                         + " one the store's tree of its repository keeps is read there")
                 .isEqualTo(new ClassLevels.Need(21, "lucene-core-9.12.1.jar"));
@@ -110,20 +113,24 @@ class ClassLevelsTest {
         assertThat(repo.locate("g/lucene-core-9.12.1.jar/1/lucene-core-9.12.1.jar", d21.substring(7)))
                 .as("the fetched jar is kept in its repository's tree, for the next host")
                 .isPresent();
+        assertThat(unread)
+                .as("a jar that could not be read is named")
+                .containsExactly(Map.entry("missing.jar", "https://repo.example/missing.jar was not found"));
         String forged = "sha256:" + "dd".repeat(32);
-        assertThat(ClassLevels.of(List.of(pkg("forged.jar", "https://repo.example/forged.jar", forged)), jkd, store))
+        assertThat(ClassLevels.of(
+                        List.of(pkg("forged.jar", "https://repo.example/forged.jar", forged)), jkd, store, unread))
                 .as("bytes that do not hash to the locked digest say nothing and are not kept")
                 .isEqualTo(ClassLevels.Need.NONE);
         assertThat(repo.locate("g/forged.jar/1/forged.jar")).isEmpty();
         int before = fetched.size();
         assertThat(ClassLevels.of(
-                        List.of(pkg("lucene-core-9.12.1.jar", "https://repo.example/x.jar", d21)), jkd, store))
+                        List.of(pkg("lucene-core-9.12.1.jar", "https://repo.example/x.jar", d21)), jkd, store, unread))
                 .as("remembered by digest")
                 .isEqualTo(new ClassLevels.Need(21, "lucene-core-9.12.1.jar"));
         assertThat(fetched).hasSize(before);
         assertThat(ClassLevels.of(
-                        List.of(pkg("lucene-core-9.12.1.jar", j21.toUri().toString(), d21)), null, store))
+                        List.of(pkg("lucene-core-9.12.1.jar", j21.toUri().toString(), d21)), null, store, unread))
                 .isEqualTo(new ClassLevels.Need(21, "lucene-core-9.12.1.jar"));
-        assertThat(ClassLevels.of(List.of(), jkd, store)).isEqualTo(ClassLevels.Need.NONE);
+        assertThat(ClassLevels.of(List.of(), jkd, store, unread)).isEqualTo(ClassLevels.Need.NONE);
     }
 }
