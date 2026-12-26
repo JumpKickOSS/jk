@@ -158,6 +158,16 @@ func TestCodeGraphOnRepository(t *testing.T) {
 		}
 	}
 
+	// A route both of whose ends go through functions of their own: the server registers it with
+	// api(…), the page asks for it with get(…) over send(…) over fetch.
+	r = e.jk(dir, "code", "usages", "route:GET /api/history", "-v")
+	t.Logf("usages of a route: %s", r)
+	for _, want := range []string{"internal/httpapi/routes.go:", "web/src/core/api.ts:"} {
+		if r.code != 0 || !strings.Contains(r.stdout, want) {
+			t.Errorf("the usages of route:GET /api/history name no place in %s", want)
+		}
+	}
+
 	// Machine output: sites and a summary that says exact and complete.
 	r = e.jk(dir, "-O", "jsonl", "code", "usages", "Store.PutBytes")
 	if sum := summaryOf(t, r, "graph-usages"); sum["complete"] != true || sum["tier"] != "exact" || sum["passes"] != nil {

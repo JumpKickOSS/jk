@@ -28,13 +28,61 @@ import (
 // method, a client passed as a value of an untyped parameter, a method inherited through more
 // than one other module's class.
 
+// A function declared inside a wrapper context (a declaration, a const arrow or function) is a
+// context of its own, keyed "<the context around it>~<name>": one that makes the calls of an API
+// object it returns, by get and post functions of its own, is the common case.
+
 // tsWrapFn is the wrapper context of the function being walked: its key, its parameters by name
-// (their places) and the URL texts and wrapper types of its variables.
+// (their places) and the URL texts and wrapper types of its variables. The names of the context
+// around it are seen from it; its own places start at base, so that a place says whose it is.
 type tsWrapFn struct {
 	key    string
+	outer  *tsWrapFn
+	base   int
 	params []tsParam
 	vals   map[string]string
 	types  map[string]string
+}
+
+// maxParams bounds the parameters of one context a place can name.
+const maxParams = 64
+
+// owner is the context whose parameter is at place at, and its place there.
+func (fn *tsWrapFn) owner(at int) (*tsWrapFn, int) {
+	for fn.outer != nil && at < fn.base {
+		fn = fn.outer
+	}
+	return fn, at - fn.base
+}
+
+// args is a call's arguments as fn's own parameters: another context's are none.
+func (fn *tsWrapFn) args(args []wrapArg) []wrapArg {
+	out := slices.Clone(args)
+	for i, a := range out {
+		if a.param < 0 {
+			continue
+		}
+		out[i].param = -1
+		if a.param >= fn.base && a.param < fn.base+maxParams {
+			out[i].param = a.param - fn.base
+		}
+	}
+	return out
+}
+
+// value is what name holds, by the innermost context that has it: a parameter, or a URL's text.
+func (fn *tsWrapFn) value(name string) (string, bool) {
+	for ; fn != nil; fn = fn.outer {
+		for _, p := range fn.params {
+			if string(p.name) == name {
+				return paramMark(p.at), true
+			}
+		}
+		if v, ok := fn.vals[name]; ok {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // tsParam is a parameter of a wrapper context: its name (the source's bytes) and place.
@@ -45,27 +93,45 @@ type tsParam struct {
 
 // param is the place of the parameter named name, false for none.
 func (fn *tsWrapFn) param(name []byte) (int, bool) {
-	for _, p := range fn.params {
-		if bytes.Equal(p.name, name) {
-			return p.at, true
+	for ; fn != nil; fn = fn.outer {
+		for _, p := range fn.params {
+			if bytes.Equal(p.name, name) {
+				return p.at, true
+			}
+		}
+		if _, ok := fn.vals[string(name)]; ok {
+			return 0, false
 		}
 	}
 	return 0, false
 }
 
+// takes reports whether fn, or a context around it, has a parameter.
+func (fn *tsWrapFn) takes() bool {
+	for ; fn != nil; fn = fn.outer {
+		if len(fn.params) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // forget drops a parameter given another value.
 func (fn *tsWrapFn) forget(name []byte) {
-	fn.params = slices.DeleteFunc(fn.params, func(p tsParam) bool { return bytes.Equal(p.name, name) })
+	for ; fn != nil; fn = fn.outer {
+		fn.params = slices.DeleteFunc(fn.params, func(p tsParam) bool { return bytes.Equal(p.name, name) })
+	}
 }
 
 // tsWrapState is a file's client wrapper reading.
 type tsWrapState struct {
 	wraps   wrappers
 	fn      *tsWrapFn
-	next    string          // the key of the function about to be walked
-	funcs   map[string]bool // the module's functions and classes by name
-	clients []string        // the module's top-level variables, which may be client instances
-	classes []*tsClass      // the module's classes walked
+	next    string              // the key of the function about to be walked
+	inner   map[*binding]string // the keys of the functions declared inside contexts
+	funcs   map[string]bool     // the module's functions and classes by name
+	clients []string            // the module's top-level variables, which may be client instances
+	classes []*tsClass          // the module's classes walked
 }
 
 // fetchLike reports whether a callee's name is fetch's, or that of a fetch passed in.
@@ -307,7 +373,10 @@ func (g *tsWalker) wrapEnter(n *ts.Node) func() {
 	}
 	save := w.fn
 	fn := &tsWrapFn{key: key}
-	i := 0
+	if strings.Contains(key, "~") && save != nil {
+		fn.outer, fn.base = save, save.base+maxParams
+	}
+	i := fn.base
 	if list := g.field(n, "parameters"); list != nil {
 		for k := 0; k < list.ChildCount(); k++ {
 			p := list.Child(k)
@@ -338,7 +407,7 @@ func (g *tsWalker) wrapEnter(n *ts.Node) func() {
 			i++
 		}
 	} else if p := g.field(n, "parameter"); g.typ(p) == "identifier" { // x => …
-		fn.params = []tsParam{{g.raw(p), 0}}
+		fn.params = []tsParam{{g.raw(p), fn.base}}
 	}
 	w.fn = fn
 	return func() { w.fn = save }
@@ -392,11 +461,24 @@ func (g *tsWalker) wrapIdent(name string) (string, bool) {
 	if fn == nil {
 		return "", false
 	}
-	if i, ok := fn.param([]byte(name)); ok {
-		return paramMark(i), true
+	return fn.value(name)
+}
+
+// wrapInner keys a function declared inside a wrapper context: bd its binding.
+func (g *tsWalker) wrapInner(bd *binding, name string) {
+	w := &g.an.wrap
+	if w.fn == nil || bd == nil || w.inner[bd] != "" {
+		return
 	}
-	v, ok := fn.vals[name]
-	return v, ok
+	k := w.fn.key + "~" + name
+	for w.wraps.defined[k] { // another block's function of the name
+		k += "'"
+	}
+	w.wraps.define(k)
+	if w.inner == nil {
+		w.inner = map[*binding]string{}
+	}
+	w.inner[bd] = k
 }
 
 // fieldURL is the URL text of this.x, the value the class gives the field.
@@ -472,6 +554,9 @@ func (g *tsWalker) calleeKey(fn *ts.Node) string {
 	case "identifier":
 		name := g.text(fn)
 		if g.boundInside(name) {
+			if len(w.inner) > 0 {
+				return w.inner[g.lookup(name)]
+			}
 			return "" // a parameter or local of the function, whatever the module names so
 		}
 		if k := g.an.rel[name]; strings.Contains(k, "#") {
@@ -516,8 +601,8 @@ func (g *tsWalker) calleeKey(fn *ts.Node) string {
 			}
 		case "identifier":
 			name := g.text(obj)
-			if w.fn != nil {
-				if k := w.fn.types[name]; k != "" {
+			for f := w.fn; f != nil; f = f.outer {
+				if k := f.types[name]; k != "" {
 					return k + m
 				}
 			}
@@ -585,7 +670,7 @@ func (g *tsWalker) wrapperCall(fn, arguments *ts.Node) {
 			wargs[j].method = strings.ToUpper(s)
 		} else if g.typ(a) == "object" {
 			if m := g.optionMethod(a, ""); m != "*" {
-				wargs[j].method = m
+				wargs[j].method, wargs[j].none = m, m == ""
 			}
 		}
 	}
@@ -598,8 +683,9 @@ func (g *tsWalker) wrapperCall(fn, arguments *ts.Node) {
 			if !w.wraps.passes(callee, prefix) {
 				continue
 			}
-			w.wraps.sinks = append(w.wraps.sinks, wrapSink{key: w.fn.key + "#" + itoa(i), prefix: prefix, methodParam: -1,
-				callee: callee, args: wargs, span: span(args[j])})
+			of, at := w.fn.owner(i)
+			w.wraps.sinks = append(w.wraps.sinks, wrapSink{key: of.key + "#" + itoa(at), prefix: prefix, methodParam: -1,
+				callee: callee, args: of.args(wargs), span: span(args[j])})
 			if !strings.HasSuffix(prefix, "/") {
 				continue
 			}
@@ -621,11 +707,13 @@ func (g *tsWalker) mayCarryPath(arguments *ts.Node) bool {
 	w := &g.an.wrap
 	named := false
 	if w.fn != nil {
-		for _, p := range w.fn.params {
-			named = named || bytes.Contains(raw, p.name)
-		}
-		for v := range w.fn.vals {
-			named = named || bytes.Contains(raw, []byte(v))
+		for f := w.fn; f != nil; f = f.outer {
+			for _, p := range f.params {
+				named = named || bytes.Contains(raw, p.name)
+			}
+			for v := range f.vals {
+				named = named || bytes.Contains(raw, []byte(v))
+			}
 		}
 	}
 	named = named || g.class != nil && g.class.key != "" && bytes.Contains(raw, []byte("this."))
@@ -654,14 +742,11 @@ func (g *tsWalker) mayHoldPath(n *ts.Node, depth int) bool {
 	w := &g.an.wrap
 	switch g.typ(n) {
 	case "string", "template_string":
-		return bytes.IndexByte(g.raw(n), '/') >= 0 || g.typ(n) == "template_string" && w.fn != nil && len(w.fn.params) > 0
+		return bytes.IndexByte(g.raw(n), '/') >= 0 || g.typ(n) == "template_string" && w.fn.takes()
 	case "identifier":
 		name := g.raw(n)
 		if w.fn != nil {
-			if _, ok := w.fn.param(name); ok {
-				return true
-			}
-			if _, ok := w.fn.vals[string(name)]; ok {
+			if _, ok := w.fn.value(string(name)); ok {
 				return true
 			}
 		}
@@ -699,11 +784,16 @@ func (g *tsWalker) requestSink(method string, methodParam int, text string, at *
 	if !ok || fn == nil {
 		return false
 	}
+	of, at0 := fn.owner(i)
+	absent := ""
 	if methodParam >= 0 {
-		method = ""
+		absent = "GET" // what every client here makes of no options
+		if method, methodParam = "", of.args([]wrapArg{{param: methodParam}})[0].param; methodParam < 0 {
+			method = "*" // the function around names it
+		}
 	}
-	g.an.wrap.wraps.sinks = append(g.an.wrap.wraps.sinks, wrapSink{key: fn.key + "#" + itoa(i), prefix: prefix, method: method,
-		methodParam: methodParam, span: span(at)})
+	g.an.wrap.wraps.sinks = append(g.an.wrap.wraps.sinks, wrapSink{key: of.key + "#" + itoa(at0), prefix: prefix, method: method,
+		methodParam: methodParam, absent: absent, span: span(at)})
 	return !strings.HasSuffix(prefix, "/")
 }
 
