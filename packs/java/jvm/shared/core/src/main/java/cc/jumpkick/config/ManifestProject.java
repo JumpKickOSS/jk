@@ -580,14 +580,14 @@ public final class ManifestProject {
 
     /**
      * {@code scala} is a Scala compiler version selector (string) in the dependency version
-     * grammar: bare {@code 3.8.4} pins, {@code ^3} floats within the line. Absent → {@code null}
+     * grammar: bare {@code 3.10.1} pins, {@code ^3} floats within the line. Absent → {@code null}
      * (not a Scala project).
      */
     static @Nullable VersionSelector parseScalaVersion(TomlTable java) {
         if (!java.contains("scala")) return null;
         String raw = java.get(List.of("scala")) instanceof String s ? s : null;
         if (raw == null) {
-            throw new JkBuildParseException("java.scala must be a version string, e.g. \"3.8.4\"");
+            throw new JkBuildParseException("java.scala must be a version string, e.g. \"3.10.1\"");
         }
         if (raw.isBlank()) return null;
         return ManifestSelectors.checked(VersionSelector.parse(raw), java, "scala", "java.scala");

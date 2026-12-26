@@ -36,7 +36,7 @@ class ScalaResolverTest {
 
     @Test
     void default_version_is_latest_stable_scala_3() {
-        assertThat(ScalaResolver.DEFAULT_VERSION).isEqualTo("3.8.4");
+        assertThat(ScalaResolver.DEFAULT_VERSION).isEqualTo("3.10.1");
         assertThat(ScalaResolver.DEFAULT_VERSION).startsWith("3.");
     }
 
