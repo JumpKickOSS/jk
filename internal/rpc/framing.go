@@ -154,15 +154,3 @@ func (lw *LineWriter) WriteLines(lines []byte) error {
 	return err
 }
 
-// WriteLine writes raw, which must be one compact JSON value with no newline, followed by '\n'.
-func (lw *LineWriter) WriteLine(raw []byte) error {
-	if bytes.IndexByte(raw, '\n') >= 0 {
-		return errors.New("rpc: line contains a newline")
-	}
-	lw.mu.Lock()
-	defer lw.mu.Unlock()
-	lw.buf.Reset()
-	lw.buf.Write(raw)
-	lw.buf.WriteByte('\n')
-	return lw.flush()
-}

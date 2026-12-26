@@ -831,17 +831,3 @@ func (d *Daemon) liveJobList() []*Job {
 	})
 }
 
-// pingSessions pings every client that said hello; used by tests and kept for liveness checks.
-func (d *Daemon) pingSessions(ctx context.Context) {
-	d.mu.Lock()
-	ss := make([]*session, 0, len(d.sessions))
-	for s := range d.sessions {
-		ss = append(ss, s)
-	}
-	d.mu.Unlock()
-	for _, s := range ss {
-		if s.helloed() {
-			_ = s.conn.Call(ctx, "ping", protocol.PingParams{}, nil)
-		}
-	}
-}

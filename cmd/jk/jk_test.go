@@ -142,7 +142,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			return protocol.ControlResult{Job: p.Job, Applied: true}, nil
 		}))
 	}
-	mux.RegisterFunc("agents/setup", func(ctx context.Context, req *rpc.Request) (any, error) {
+	mux.Register("agents/setup", rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
 		var p protocol.AgentsSetupParams
 		if err := req.Decode(&p); err != nil {
 			return nil, err
@@ -161,7 +161,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			root = p.Home
 		}
 		return protocol.AgentsSetupResult{Root: root, Wired: []string{"codex"}, Notes: f.agentNotes, Changes: f.agentChanges, Warnings: f.agentWarnings}, nil
-	})
+	}))
 	for _, m := range []string{"deps/tree", "deps/why"} {
 		mux.Register(m, rpc.Typed(func(_ context.Context, p protocol.DepsParams) (protocol.DepsResult, error) {
 			f.mu.Lock()
@@ -179,7 +179,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 		f.mu.Unlock()
 		return protocol.CancelResult{Jobs: []int64{p.Job}, Cancelled: true}, nil
 	}))
-	mux.RegisterFunc("job/submit", func(ctx context.Context, req *rpc.Request) (any, error) {
+	mux.Register("job/submit", rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
 		var p protocol.SubmitParams
 		if err := req.Decode(&p); err != nil {
 			return nil, err
@@ -192,7 +192,7 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 			return serve(ctx, req, p)
 		}
 		return f.replay(ctx, req, p)
-	})
+	}))
 	if f.answers != nil {
 		mux.Fallback(rpc.HandlerFunc(func(_ context.Context, req *rpc.Request) (any, error) {
 			if r.Purpose == protocol.PurposeProbe {

@@ -23,11 +23,6 @@ func (m *Mux) Register(method string, h Handler) {
 	m.handlers[method] = h
 }
 
-// RegisterFunc registers f for method.
-func (m *Mux) RegisterFunc(method string, f func(ctx context.Context, req *Request) (any, error)) {
-	m.Register(method, HandlerFunc(f))
-}
-
 // Fallback serves every method with no handler of its own.
 func (m *Mux) Fallback(h Handler) {
 	m.mu.Lock()

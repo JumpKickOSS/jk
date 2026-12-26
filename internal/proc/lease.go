@@ -16,12 +16,6 @@ const (
 	// FlatLeaseBytes is the lease of a process whose memory is not bounded by a heap limit it was
 	// given: a tool, a script, a native compiler.
 	FlatLeaseBytes = 64 * MiB
-	// HeapOverheadFloor is the resident cost above a heap limit that does not shrink with a small
-	// heap: code caches, class or module metadata and thread stacks of a real worker.
-	HeapOverheadFloor = 160 * MiB
-	// HeapOverheadFraction of the heap limit is reserved for the collector's own structures.
-	// Filling a managed heap measured about 6% resident above it; 12% leaves margin.
-	HeapOverheadFraction = 0.12
 	// OverbookFactor bounds what held leases may grow to together, and what may be reserved
 	// while overbooking: this many times the budget.
 	OverbookFactor = 2
@@ -38,13 +32,6 @@ const (
 	// hostPoll bounds a wait between two looks at capacity and the other processes' file.
 	hostPoll = 250 * time.Millisecond
 )
-
-// HeapLease prices a process whose heap is capped at heapBytes: the heap plus the larger of
-// HeapOverheadFloor and HeapOverheadFraction of it.
-func HeapLease(heapBytes int64) int64 {
-	heap := max(0, heapBytes)
-	return heap + max(HeapOverheadFloor, int64(float64(heap)*HeapOverheadFraction))
-}
 
 // Ceiling is what held leases' ceilings, and an overbooked reservation, stay under: OverbookFactor
 // times budget, or one and a half times when cautious (CI); saturating.
@@ -99,7 +86,7 @@ type Demand struct {
 	Slot bool
 	// Owner names the holder in wait lines and logs, such as "job 7 compile app".
 	Owner string
-	// Group ties leases of one request together: CancelGroup drops its queued leases, and a wait
+	// Group ties leases of one request together: a wait
 	// whose room is held by its own group's working leases is not standing still. 0 is no group.
 	Group int64
 	// Resident marks a helper that stays up between requests: it takes no slot, its ceiling does
@@ -142,9 +129,6 @@ type Wait struct {
 type RefusedError struct{ Msg string }
 
 func (e *RefusedError) Error() string { return e.Msg }
-
-// ErrLeaseCancelled ends a wait whose group was cancelled.
-var ErrLeaseCancelled = errors.New("cancelled while waiting for a memory lease")
 
 // OverbookReading is a host sample: whether overbooking is allowed at all, free memory, and
 // whether memory pressure is low.
@@ -272,7 +256,6 @@ type leaseWaiter struct {
 	clamped    bool
 	granted    bool
 	released   bool
-	cancelled  bool
 	overbooked bool
 	yieldAsked bool
 	reason     HoldReason
@@ -393,7 +376,7 @@ func (l *Leases) stuck(w *leaseWaiter) (set map[*leaseWaiter]bool, bytes, heaps 
 	}
 	w.eachServed(add)
 	for _, q := range l.queue {
-		if q != w && !q.cancelled {
+		if q != w {
 			q.eachServed(add)
 		}
 	}
@@ -642,16 +625,14 @@ func (l *Leases) Snapshot() Snapshot {
 			s.OverbookedBytes += w.d.Bytes
 		}
 	}
-	for _, w := range l.queue {
-		if !w.cancelled {
-			s.Waiting = w.owner() + " " + l.waitLine(w, budget, false)
-			break
-		}
+	if len(l.queue) > 0 {
+		w := l.queue[0]
+		s.Waiting = w.owner() + " " + l.waitLine(w, budget, false)
 	}
 	return s
 }
 
-// Acquire blocks until d's lease is granted, ctx ends, its group is cancelled, or the line stands
+// Acquire blocks until d's lease is granted, ctx ends, or the line stands
 // still for WaitAtMost.
 func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 	w := &leaseWaiter{d: d}
@@ -731,11 +712,7 @@ func (l *Leases) Acquire(ctx context.Context, d Demand) (*Grant, error) {
 	for {
 		l.refresh()
 		l.mu.Lock()
-		if w.cancelled || ctx.Err() != nil {
-			err := ctx.Err()
-			if err == nil {
-				err = ErrLeaseCancelled
-			}
+		if err := ctx.Err(); err != nil {
 			l.abandon(w)
 			l.mu.Unlock()
 			return nil, err
@@ -857,34 +834,6 @@ func (l *Leases) enqueue(w *leaseWaiter, front bool) {
 	l.queue[at] = w
 }
 
-// CancelGroup drops every queued lease of group. Held leases stay; their holders release them.
-func (l *Leases) CancelGroup(group int64) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, w := range l.queue {
-		if w.d.Group != 0 && w.d.Group == group {
-			w.cancelled = true
-		}
-	}
-	l.broadcast()
-}
-
-// AdmitsNow reports whether d would be granted now without waiting. Nothing is granted.
-func (l *Leases) AdmitsNow(d Demand) bool {
-	l.refresh()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	w := &leaseWaiter{d: d}
-	w.d.Bytes = max(1, min(w.d.Bytes, max(1, l.CapacityBytes())))
-	if w.d.Ceiling < w.d.Bytes {
-		w.d.Ceiling = w.d.Bytes
-	}
-	if len(l.queue) > 0 || w.d.Ceiling > l.ceiling(l.CapacityBytes()) {
-		return false
-	}
-	return l.admit(w, l.others())
-}
-
 func (l *Leases) refuseIfItNeverFits(w *leaseWaiter) error {
 	budget := l.CapacityBytes()
 	most := l.ceiling(budget)
@@ -952,11 +901,6 @@ func (l *Leases) heldByItsOwnGroup(w *leaseWaiter) bool {
 func (l *Leases) grantQueued() {
 	for len(l.queue) > 0 {
 		head := l.queue[0]
-		if head.cancelled {
-			l.queue = l.queue[1:]
-			l.changed()
-			continue
-		}
 		if !l.admit(head, l.others()) {
 			l.reclaimFor(head)
 			return

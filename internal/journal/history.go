@@ -762,49 +762,6 @@ func (j *Journal) StepRuns(workspace string, limit int) []StepRun {
 	return runs
 }
 
-// StepQuery selects step samples. Empty fields match anything.
-type StepQuery struct {
-	Member string
-	Step   string
-	Kind   string
-	Shape  string
-	Status []string // e.g. succeeded; empty: any
-	// Unsuspended leaves out walls a suspension or clock gap ran across.
-	Unsuspended bool
-	Limit       int // default 7
-}
-
-// StepHistory returns the samples matching q, newest first: the stored history the ETA model
-// prices a step from.
-func (j *Journal) StepHistory(workspace string, q StepQuery) []StepSample {
-	if q.Limit <= 0 {
-		q.Limit = 7
-	}
-	var out []StepSample
-	for _, run := range j.StepRuns(workspace, 0) {
-		if q.Shape != "" && run.Shape != q.Shape {
-			continue
-		}
-		for _, s := range run.Steps {
-			if (q.Member != "" && s.Member != q.Member) || (q.Step != "" && s.Step != q.Step) || (q.Kind != "" && s.Kind != q.Kind) {
-				continue
-			}
-			if len(q.Status) > 0 && !slices.Contains(q.Status, s.Status) {
-				continue
-			}
-			if q.Unsuspended && s.Suspended {
-				continue
-			}
-			s.Build, s.At, s.Shape = run.Build, run.At, run.Shape
-			out = append(out, s)
-			if len(out) == q.Limit {
-				return out
-			}
-		}
-	}
-	return out
-}
-
 // SlowStep is a step ranked by the median of its recent walls that did work (not cache hits, not
 // suspended).
 type SlowStep struct {
