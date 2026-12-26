@@ -435,7 +435,8 @@ public final class GradleImporter {
                 String name = "repo" + (deduped.size() + 1);
                 deduped.put(name, new RepositorySpec(name, RepositorySpec.normalizedUrl(new URI(url.trim()))));
             } catch (URISyntaxException e) {
-                report.warning("repository URL " + url + " is not a valid URI; skipped");
+                report.warning(
+                        "repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
             }
         }
         if (body.contains("mavenLocal()")) {

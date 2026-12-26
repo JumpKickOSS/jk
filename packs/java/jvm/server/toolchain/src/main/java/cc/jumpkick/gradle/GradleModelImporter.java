@@ -933,7 +933,7 @@ final class GradleModelImporter {
         try {
             uri = RepositorySpec.normalizedUrl(new URI(normalized));
         } catch (URISyntaxException e) {
-            report.warning("repository URL " + url + " is not a valid URI; skipped");
+            report.warning("repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
             return;
         }
         String name = repositoryName(repo.name());

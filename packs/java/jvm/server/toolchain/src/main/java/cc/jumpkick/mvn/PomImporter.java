@@ -1063,7 +1063,8 @@ public final class PomImporter {
                 }
                 deduped.put(name, spec);
             } catch (URISyntaxException e) {
-                report.warning("repository URL " + url + " is not a valid URI; skipped");
+                report.warning(
+                        "repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
             }
         }
         return new ArrayList<>(deduped.values());

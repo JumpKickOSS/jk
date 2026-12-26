@@ -8,6 +8,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ReleasePlatform;
+import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavadocMode;
@@ -547,7 +548,9 @@ final class Shipping {
                 KIND_PUBLISH,
                 "label",
                 "publish " + m.group() + ":" + m.name() + ":" + m.version()
-                        + (t.url() == null ? "" : " to " + (t.central() ? RepositorySpec.CENTRAL : t.url())),
+                        + (t.url() == null
+                                ? ""
+                                : " to " + (t.central() ? RepositorySpec.CENTRAL : SafeUri.forMessage(t.url()))),
                 "stage",
                 "publish",
                 "inputs",
