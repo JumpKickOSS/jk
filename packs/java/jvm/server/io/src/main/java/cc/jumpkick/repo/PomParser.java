@@ -134,11 +134,11 @@ public final class PomParser {
     }
 
     /**
-     * One sentence per profile left out for an activation machines answer differently, when Maven
-     * would take a dependency from it on some of them: a consumer has to declare that one itself.
+     * The profiles left out for an activation machines answer differently, when Maven would take a
+     * dependency from it on some of them: a consumer has to declare that one itself.
      */
-    private static List<String> unreadProfiles(List<Element> unjudged, Map<String, String> ctx, String gav) {
-        List<String> out = new ArrayList<>();
+    private static List<Pom.UnreadProfile> unreadProfiles(List<Element> unjudged, Map<String, String> ctx, String gav) {
+        List<Pom.UnreadProfile> out = new ArrayList<>();
         for (Element profile : unjudged) {
             List<String> brings = new ArrayList<>();
             for (Pom.Dep dep : parseDependencies(childElement(profile, "dependencies"), ctx)) {
@@ -148,9 +148,7 @@ public final class PomParser {
             }
             if (brings.isEmpty()) continue;
             String id = childText(profile, "id");
-            out.add("the POM of " + gav + " adds " + String.join(", ", brings) + " in profile `"
-                    + (id == null ? "default" : id)
-                    + "`, which only some machines activate; the lock leaves it out: declare it if you need it");
+            out.add(new Pom.UnreadProfile(gav, id == null ? "default" : id, brings));
         }
         return out;
     }

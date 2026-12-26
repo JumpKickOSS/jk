@@ -490,7 +490,7 @@ public final class EffectivePomBuilder {
                     retainedProps, groupId, child.artifactId(), version, child.packaging(), child.parent());
         }
 
-        List<String> unread = child.unreadProfiles();
+        List<Pom.UnreadProfile> unread = child.unreadProfiles();
         if (parent != null && !parent.unreadProfiles().isEmpty()) {
             unread = new ArrayList<>(unread);
             unread.addAll(parent.unreadProfiles());

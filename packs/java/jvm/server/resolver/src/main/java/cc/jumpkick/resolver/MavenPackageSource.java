@@ -29,6 +29,7 @@ import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,6 +46,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -204,6 +206,9 @@ public final class MavenPackageSource implements PackageSource {
     /** {@code group:artifact} → pattern → the {@code jk.toml:<handle>} entries that exclude it under the module. */
     private Map<String, Map<String, Set<String>>> managedExclusions = Map.of();
 
+    /** The exclusions the platform BOMs write on a module: Maven keeps them off every edge onto it. */
+    private Function<String, List<String>> bomExclusions = module -> List.of();
+
     /**
      * The {@code group:artifact} coordinates the workspace builds, each at the version its own
      * manifest declares; see {@link #setWorkspaceModules}.
@@ -213,7 +218,7 @@ public final class MavenPackageSource implements PackageSource {
     /** Per workspace coordinate a POM edge asked for, the sentence naming the first such edge. */
     private final Map<String, String> workspaceSubstitutionNotes = new ConcurrentHashMap<>();
 
-    /** One sentence per profile of a decided package's POM that only some machines activate. */
+    /** One sentence per profile of a decided package's POM that only some machines activate and whose modules the graph lacks. */
     private final Set<String> unreadProfiles = ConcurrentHashMap.newKeySet();
 
     /** Package key → why a version of it was left out: its POM does not read as one. */
@@ -324,6 +329,11 @@ public final class MavenPackageSource implements PackageSource {
      */
     public void setManagedExclusions(Map<String, Map<String, Set<String>>> byModule) {
         this.managedExclusions = Map.copyOf(Objects.requireNonNull(byModule, "byModule"));
+    }
+
+    /** See {@link #bomExclusions}: read where the lock says what a profile it left out would have brought. */
+    void setBomExclusions(Function<String, List<String>> byModule) {
+        this.bomExclusions = byModule;
     }
 
     /**
@@ -990,12 +1000,25 @@ public final class MavenPackageSource implements PackageSource {
      * says nothing.
      */
     void settled(Map<String, String> decisions) throws IOException, InterruptedException {
+        Set<String> held = new HashSet<>();
+        for (String pkg : decisions.keySet()) held.add(gaOf(pkg));
         for (Map.Entry<String, String> decision : decisions.entrySet()) {
             String pkg = decision.getKey();
             if (substituted().containsKey(gaOf(pkg)) || !PackageId.isMavenPackageKey(pkg)) continue;
             Expansion read = rawEdges(pkg, decision.getValue());
-            if (read.pom() != null) unreadProfiles.addAll(read.pom().unreadProfiles());
             Set<String> excluded = exclusions.exclusionsFor(pkg);
+            Set<String> dropped = new HashSet<>(bomExclusions.apply(gaOf(pkg)));
+            dropped.addAll(excluded);
+            for (Pom.UnreadProfile profile : read.pom() == null
+                    ? List.<Pom.UnreadProfile>of()
+                    : read.pom().unreadProfiles()) {
+                // What the graph holds by another edge, or an exclusion keeps off it, is not missing.
+                List<String> left = profile.modules().stream()
+                        .filter(ga -> !held.contains(ga)
+                                && !isExcluded(PackageId.ofGa(ga).key(), dropped))
+                        .toList();
+                if (!left.isEmpty()) unreadProfiles.add(profile.leavesOut(left));
+            }
             for (RawEdge edge : read.edges()) {
                 String depPkg = edge.depPkg();
                 if (edge.constraintOnly() || isExcluded(depPkg, excluded)) continue;
