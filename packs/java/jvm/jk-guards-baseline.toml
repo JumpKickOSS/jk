@@ -18,7 +18,7 @@
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -28,6 +28,7 @@
 "shared/wire" = { classes = 15, sites = 594 }
 [archive-instant-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -44,7 +45,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -54,6 +55,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [async-names-its-executor.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -80,7 +82,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -90,6 +92,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [blind-tree-walks.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -196,7 +199,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -206,6 +209,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [case-conversion-locale.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -248,13 +252,14 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/toolchain-jdk" = { classes = 144, sites = 7146 }
 "shared/wire" = { classes = 15, sites = 594 }
 [child-start-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -277,7 +282,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -287,6 +292,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/wire" = { classes = 15, sites = 594 }
 [clock-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -299,7 +305,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -309,6 +315,7 @@ reason = "spawners that build a child's environment on purpose on 2026-10-28; ne
 "shared/wire" = { classes = 15, sites = 594 }
 [engine-log-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -347,7 +354,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -357,6 +364,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [executors-through-jkthreads.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -417,7 +425,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -427,6 +435,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [no-inheritable-thread-local.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -439,7 +448,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -449,6 +458,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [no-parallel-streams.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -479,7 +489,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, elements = 1 }
 "server/resolver" = { classes = 140, elements = 3 }
 "server/toolchain" = { classes = 255, elements = 4 }
-"shared/client-io" = { classes = 207, elements = 11 }
+"shared/client-io" = { classes = 136, elements = 8 }
 "shared/core" = { classes = 456, elements = 18 }
 "shared/dynamic-surface" = { classes = 11, elements = 1 }
 "shared/host" = { classes = 141, elements = 6 }
@@ -489,6 +499,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, elements = 3 }
 [null-marked-packages.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = "Measured with the engine code nothing in the pack reaches gone"
@@ -510,7 +521,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -520,6 +531,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [one-digest-surface.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -541,7 +553,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -551,6 +563,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [one-env-surface.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -573,7 +586,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -583,6 +596,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [one-hex-spelling.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -605,7 +619,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 4287 }
 "server/resolver" = { classes = 140, sites = 7562 }
 "server/toolchain" = { classes = 255, sites = 15334 }
-"shared/client-io" = { classes = 207, sites = 8238 }
+"shared/client-io" = { classes = 136, sites = 5589 }
 "shared/core" = { classes = 456, sites = 20534 }
 "shared/dynamic-surface" = { classes = 9, sites = 330 }
 "shared/host" = { classes = 141, sites = 4296 }
@@ -615,6 +629,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 533 }
 [one-host-surface.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -637,7 +652,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -647,6 +662,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [one-http-client.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -681,7 +697,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 4287 }
 "server/resolver" = { classes = 140, sites = 7562 }
 "server/toolchain" = { classes = 255, sites = 15334 }
-"shared/client-io" = { classes = 207, sites = 8238 }
+"shared/client-io" = { classes = 136, sites = 5589 }
 "shared/core" = { classes = 456, sites = 20534 }
 "shared/dynamic-surface" = { classes = 9, sites = 330 }
 "shared/host" = { classes = 141, sites = 4296 }
@@ -691,6 +707,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 533 }
 [own-algorithm-by-name.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -727,7 +744,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -737,6 +754,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [properties-render-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -753,7 +771,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -763,6 +781,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [request-thread-carries-session.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -785,7 +804,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -795,6 +814,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [runnable-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -870,7 +890,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -880,6 +900,7 @@ scope-reason = "Measured with the engine code nothing in the pack reaches gone"
 "shared/wire" = { classes = 15, sites = 594 }
 [thread-local-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
@@ -920,7 +941,7 @@ population = { files = 1 }
 "server/io" = { classes = 87, sites = 5429 }
 "server/resolver" = { classes = 140, sites = 9461 }
 "server/toolchain" = { classes = 255, sites = 19555 }
-"shared/client-io" = { classes = 207, sites = 10821 }
+"shared/client-io" = { classes = 136, sites = 7395 }
 "shared/core" = { classes = 456, sites = 25801 }
 "shared/dynamic-surface" = { classes = 9, sites = 425 }
 "shared/host" = { classes = 141, sites = 5797 }
@@ -930,6 +951,7 @@ population = { files = 1 }
 "shared/wire" = { classes = 15, sites = 594 }
 [xml-parser-owner.scope-reasons]
 "server/engine" = "Measured with the engine code nothing in the pack reaches gone"
+"shared/client-io" = "The Java logins, keychain and forge code went: jkd alone reads and sends them"
 "shared/core" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/dynamic-surface" = "Measured with the engine code nothing in the pack reaches gone"
 "shared/toolchain-jdk" = "Measured with the engine code nothing in the pack reaches gone"
