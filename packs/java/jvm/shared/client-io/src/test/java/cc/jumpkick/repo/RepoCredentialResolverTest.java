@@ -11,6 +11,7 @@ import cc.jumpkick.forge.ForgeAuth;
 import cc.jumpkick.forge.ForgeIdentity;
 import cc.jumpkick.forge.TokenStore;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.ByteArrayOutputStream;
@@ -307,7 +308,7 @@ class RepoCredentialResolverTest {
     /** A login stored without an origin is bound the way the environment is, by declaration or shell. */
     @Test
     void a_stored_login_without_an_origin_follows_the_name_bindings(@TempDir Path dir) throws Exception {
-        Files.writeString(dir.resolve("nexus"), "bearer\nlegacy-tok\n");
+        OwnerOnlyFiles.write(dir, dir.resolve("nexus"), "bearer\nlegacy-tok\n");
         var unbound = resolver(
                 env(Map.of()), MavenSettings.empty(), new RepoCredentialStore(dir), forge(new TokenStore(dir)));
         var bound = resolver(

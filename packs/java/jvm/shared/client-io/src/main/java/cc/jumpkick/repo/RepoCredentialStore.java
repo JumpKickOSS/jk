@@ -7,6 +7,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.OwnerOnlyFiles;
+import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.secret.SecretBackendException;
 import cc.jumpkick.secret.SecretItems;
 import cc.jumpkick.secret.SecretVault;
@@ -15,7 +16,10 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -83,9 +87,13 @@ public final class RepoCredentialStore {
      * The login stored for {@code repoId}. A record whose secret is in a keychain the keychain
      * cannot answer for (refused, or the item is gone) reads as absent, with a warning naming
      * the repository and the remedy.
+     *
+     * @throws IllegalStateException when users other than its owner may read the record: the login
+     *     is not used, and the file and the fix are named
      */
     public Optional<Entry> read(String repoId) {
         Path file = fileFor(repoId);
+        refuseOpen(file);
         Optional<Record> parsed = parse(file);
         if (parsed.isEmpty()) return Optional.empty();
         Record record = parsed.get();
@@ -99,6 +107,24 @@ public final class RepoCredentialStore {
                 ? new RepoCredential.Bearer(secret.strip())
                 : new RepoCredential.Basic(record.username(), secret);
         return Optional.of(new Entry(credential, record.origins()));
+    }
+
+    /** Where the file system keeps modes, a login its group or others can read is not used. */
+    private static void refuseOpen(Path file) {
+        PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class);
+        if (view == null) return;
+        try {
+            for (PosixFilePermission p : view.readAttributes().permissions()) {
+                if (p.name().startsWith("OWNER_")) continue;
+                throw new IllegalStateException(
+                        "the login in " + file + " is not used: other users can read it; chmod 600 " + file
+                                + ", and change the secret if they may have");
+            }
+        } catch (NoSuchFileException none) {
+            // No login: parse says so.
+        } catch (IOException e) {
+            throw new IllegalStateException("could not read the login in " + file + ": " + e.getMessage(), e);
+        }
     }
 
     private @Nullable String keychainSecret(String repoId, SecretVault.Pointer pointer, Path file) {
@@ -293,7 +319,8 @@ public final class RepoCredentialStore {
     public static URI originOf(URI url) {
         Objects.requireNonNull(url, "url");
         if (url.getScheme() == null || url.getHost() == null) {
-            throw new IllegalArgumentException("a repository URL needs a scheme and a host, got: " + url);
+            throw new IllegalArgumentException(
+                    "a repository URL needs a scheme and a host, got: " + SafeUri.forMessage(url));
         }
         String origin = url.getScheme().toLowerCase(Locale.ROOT) + "://"
                 + url.getHost().toLowerCase(Locale.ROOT) + (url.getPort() == -1 ? "" : ":" + url.getPort());

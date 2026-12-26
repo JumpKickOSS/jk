@@ -65,16 +65,16 @@ public final class RepoGroup {
     private static final ConcurrentHashMap<String, RepoFetched> ARTIFACT_HIT_CACHE = new ConcurrentHashMap<>();
 
     /**
-     * Process-wide {@link #availableVersions} memo, keyed by the repositories asked <em>and</em> the
-     * {@code group:artifact}. Two groups pointing at different repositories see different version
-     * lists, so the repository set is part of the identity — leaving it out let one group answer
-     * for another.
+     * Process-wide memo of the version list one repository answered with, keyed by the URL its
+     * requests open and the {@code group:artifact}. {@link #availableVersions} puts its answer
+     * together from these on every call: how many catalogs it reads depends on the versions wanted,
+     * so an answer kept whole would decide a later query by what an earlier one wanted.
      *
      * <p>Entries expire. {@link MavenMetadataCache} is the layer that decides when a version list is
      * stale, with a TTL and a conditional GET; this memo only skips re-parsing what that layer
      * already handed over. Living for the life of the process would put it above that decision, and
      * in the resident engine "the life of the process" is days — a version published after the
-     * first resolve would stay invisible. A group that asks a loopback repository is not memoized
+     * first resolve would stay invisible. A loopback repository's list is not memoized
      * at all: the port names whatever process holds it now ({@link RepoMisses#memoizes}).
      */
     private static final ConcurrentHashMap<String, VersionsEntry> VERSIONS_CACHE = new ConcurrentHashMap<>();
@@ -225,13 +225,16 @@ public final class RepoGroup {
         this.builtIns = Set.copyOf(builtIns);
         // Bindings change which repos are eligible for a coordinate, so
         // they are part of the question every memo answers — two groups with the same URLs but
-        // different bindings must never share memo entries. Each repository is named by the URL its
+        // different bindings must never share memo entries, nor two that hold one URL to different
+        // policies: a file accepted unverified under one is refused under the other. Each repository is named by the
+        // URL its
         // requests open, the mirror's when one answers for it: a settings.xml edit that routes it
         // elsewhere asks a new question, which the old mirror's answers must not settle.
         StringBuilder id = new StringBuilder();
         for (int i = 0; i < this.repos.size(); i++) {
             if (i > 0) id.append(',');
             id.append(this.repos.get(i).fetchBase());
+            id.append(this.repos.get(i).policyKey());
             for (Claim c : this.exclusiveGroups.get(i)) id.append('!').append(c.text());
             for (Claim c : this.routedGroups.get(i)) id.append('>').append(c.text());
         }
@@ -820,27 +823,14 @@ public final class RepoGroup {
         // an --offline session's [] must not poison an online session for the TTL, nor may
         // network-derived lists leak into offline resolves.
         boolean offline = SessionContext.current().config().offlineOr(false);
-        String key = (offline ? "offline|" : "online|") + (snapshots ? "snapshots|" : "") + repoIdentity + "|"
-                + coord.group() + ":" + coord.artifact();
-        // Force means the caller does not trust any cached view of what exists; a loopback
-        // repository's answer speaks for the process that holds the port right now.
-        boolean force = MavenMetadataCache.forceRevalidate()
-                || SessionContext.current().config().forceOr(false);
-        boolean memoable = !force && silent == null && memoizesEveryRepo();
+        // Force and a revalidation do not trust what was heard before, nor does a caller that asks
+        // which repositories answer now; what they hear is kept for the next query.
+        boolean trusted = silent == null
+                && !MavenMetadataCache.revalidates()
+                && !SessionContext.current().config().forceOr(false);
         List<MavenRepo> eligible = eligibleRepos(coord);
         List<MavenRepo> candidates = new ArrayList<>(eligible);
         candidates.addAll(lastResortRepos(coord, eligible));
-        if (memoable) {
-            VersionsEntry cached = VERSIONS_CACHE.get(key);
-            if (cached != null && !cached.expired()) {
-                List<String> unlisted = missing(wanted, cached.versions());
-                if (unlisted.isEmpty()) return cached.versions();
-                // The catalogs are memoised; what this machine installed never is.
-                List<String> installed = installedVersions(coord, candidates, unlisted);
-                if (installed.size() == unlisted.size()) return withInstalled(cached.versions(), installed);
-            }
-            if (cached != null) VERSIONS_CACHE.remove(key, cached);
-        }
         List<MavenRepo> asked = new ArrayList<>();
         int firstWave = 0; // the eligible repositories among asked; the last-resort ones follow
         for (MavenRepo repo : candidates) {
@@ -859,12 +849,10 @@ public final class RepoGroup {
         // every coordinate whose versions were listed, and their answers were skipped.
         boolean fanOut = asked.size() > 1 && (!wanted.isEmpty() || snapshots);
         List<RepoLegs.Leg<List<String>>> catalogs = new ArrayList<>();
-        if (fanOut) catalogs.addAll(RepoLegs.legs(asked.subList(0, firstWave), repo -> repo.availableVersions(coord)));
+        if (fanOut)
+            catalogs.addAll(RepoLegs.legs(asked.subList(0, firstWave), repo -> catalog(repo, coord, offline, trusted)));
         LinkedHashSet<String> union = new LinkedHashSet<>();
         boolean releaseFound = false;
-        // A repository passed over said nothing about the coordinate, so the walk's answer is this
-        // resolve's alone: the next one asks it again, and must not read this answer from the memo.
-        boolean passedOver = false;
         IOException firstFailure = null;
         List<String> said = new ArrayList<>(); // what each repository read said, for a failure
         try {
@@ -879,7 +867,7 @@ public final class RepoGroup {
                             rest.add(r);
                     }
                     List<MavenRepo> wave = rest;
-                    var legs = RepoLegs.legs(wave, r -> r.availableVersions(coord));
+                    var legs = RepoLegs.legs(wave, r -> catalog(r, coord, offline, trusted));
                     for (MavenRepo r : asked.subList(i, asked.size())) {
                         int at = wave.indexOf(r);
                         catalogs.add(at >= 0 ? legs.get(at) : RepoLegs.Leg.finished(new CompletableFuture<>()));
@@ -887,7 +875,7 @@ public final class RepoGroup {
                 }
                 List<String> found;
                 try {
-                    found = fanOut ? RepoLegs.await(catalogs.get(i).future()) : repo.availableVersions(coord);
+                    found = fanOut ? RepoLegs.await(catalogs.get(i).future()) : catalog(repo, coord, offline, trusted);
                 } catch (MavenRepo.RepositoryUnreachableException dead) {
                     // Nothing answers there: the resolve stops, as on the POM leg, unless the
                     // repository is one it goes on without.
@@ -897,7 +885,6 @@ public final class RepoGroup {
                     }
                     if (!repo.passedOver()) throw dead;
                     passOver(repo);
-                    passedOver = true;
                     continue;
                 } catch (IOException transport) {
                     // One remote's 429, 5xx or reset is that remote's problem, not an answer about the
@@ -936,24 +923,33 @@ public final class RepoGroup {
             if (union.contains(v) || installed.contains(v) || (Versions.isSnapshot(v) && !snapshots)) continue;
             if (servesUnlisted(Coordinate.of(coord.group(), coord.artifact(), v))) union.add(v);
         }
-        // Every candidate failed to answer: that is the failure, not an empty catalog, and an
-        // empty answer must not be memoised over it.
+        // Every candidate failed to answer: that is the failure, not an empty catalog.
         if (union.isEmpty() && firstFailure != null)
             throw FetchFanOut.everyAnswer(coord.group() + ":" + coord.artifact() + "'s versions", firstFailure, said);
-        // An empty answer is cached too, after a full miss — rare; avoids re-statting empty GAs
-        // every expand. Expires like any other entry: an artifact that does not exist yet may exist
-        // later.
-        List<String> immutable = List.copyOf(union);
-        if (memoable && !passedOver) {
-            long now = Clock.SYSTEM.nanos();
-            long swept = VERSIONS_SWEPT_AT.get();
-            if (now - swept >= VERSIONS_TTL_NANOS && VERSIONS_SWEPT_AT.compareAndSet(swept, now)) {
-                sweepExpired(VERSIONS_CACHE, now);
-            }
-            admit(VERSIONS_CACHE, VERSIONS_CACHE_MAX);
-            VERSIONS_CACHE.put(key, new VersionsEntry(immutable, now + VERSIONS_TTL_NANOS));
+        return withInstalled(List.copyOf(union), installed);
+    }
+
+    /**
+     * What {@code repo} lists of {@code coord}, through the process memo: read from it when {@code
+     * trusted}, kept in it either way. An empty list is kept too, and expires like any other: an
+     * artifact that does not exist yet may exist later. A failure is not kept.
+     */
+    private static List<String> catalog(MavenRepo repo, Coordinate coord, boolean offline, boolean trusted)
+            throws IOException, InterruptedException {
+        if (!RepoMisses.memoizes(repo.fetchBase())) return repo.availableVersions(coord);
+        String key =
+                (offline ? "offline|" : "online|") + repo.fetchBase() + "|" + coord.group() + ":" + coord.artifact();
+        VersionsEntry kept = trusted ? VERSIONS_CACHE.get(key) : null;
+        if (kept != null && !kept.expired()) return kept.versions();
+        List<String> listed = List.copyOf(repo.availableVersions(coord));
+        long now = Clock.SYSTEM.nanos();
+        long swept = VERSIONS_SWEPT_AT.get();
+        if (now - swept >= VERSIONS_TTL_NANOS && VERSIONS_SWEPT_AT.compareAndSet(swept, now)) {
+            sweepExpired(VERSIONS_CACHE, now);
         }
-        return withInstalled(immutable, installed);
+        admit(VERSIONS_CACHE, VERSIONS_CACHE_MAX);
+        VERSIONS_CACHE.put(key, new VersionsEntry(listed, now + VERSIONS_TTL_NANOS));
+        return listed;
     }
 
     private Silence silence(MavenRepo repo, IOException why, List<MavenRepo> eligible) {
@@ -1024,19 +1020,6 @@ public final class RepoGroup {
         } catch (IOException e) {
             return false; // unreachable or refusing: the catalogs' answer stands
         }
-    }
-
-    /**
-     * True when every repository here is one whose answers the process memos may keep, judged by the
-     * URL its requests open: a loopback mirror of a remote repository answers for whoever holds the
-     * port. See {@link RepoMisses#memoizes}.
-     */
-    private boolean memoizesEveryRepo() {
-        for (MavenRepo repo : repos) {
-            if (isLocalInstall(repo)) continue; // asked past the memo, never through it
-            if (!RepoMisses.memoizes(repo.fetchBase())) return false;
-        }
-        return true;
     }
 
     /** Add {@code found} to {@code union} under {@code repo}'s policy: releases always, snapshots only when asked. */
@@ -1331,6 +1314,11 @@ public final class RepoGroup {
                 } catch (HeldOpen.Held held) {
                     // This machine's copy cannot be replaced; no other repository changes that.
                     throw held;
+                } catch (MavenRepo.MissingChecksumException refused) {
+                    // This repository has the file and jk refuses its bytes. The next one's may be
+                    // another file under the same name: which of the two is meant is for the manifest to
+                    // say (allow-unverified, or a groups claim), not for the order they failed in.
+                    throw refused;
                 } catch (IOException transport) {
                     fanOut.failed(wave.get(i), transport);
                 }

@@ -7,7 +7,6 @@ import static cc.jumpkick.host.DomXml.childText;
 
 import cc.jumpkick.host.DomXml;
 import cc.jumpkick.pom.PomXml;
-import cc.jumpkick.repo.ObjectStoreTransport.Revision;
 import java.io.IOException;
 import java.net.URI;
 import java.util.LinkedHashMap;
@@ -22,11 +21,11 @@ record SnapshotMetadata(int build, Map<Key, Entry> entries) {
 
     record Entry(String value, String updated) {}
 
-    static SnapshotMetadata read(Optional<Revision> previous, URI uri) throws IOException {
+    static SnapshotMetadata read(Optional<byte[]> previous, URI uri) throws IOException {
         Map<Key, Entry> entries = new LinkedHashMap<>();
         if (previous.isEmpty()) return new SnapshotMetadata(0, entries);
         try {
-            var metadata = DomXml.parse(previous.get().body()).getDocumentElement();
+            var metadata = DomXml.parse(previous.get()).getDocumentElement();
             if (!"metadata".equals(metadata.getNodeName())) throw new IOException("expected <metadata>");
             var versioning = childElement(metadata, "versioning");
             String number = childText(childElement(versioning, "snapshot"), "buildNumber");

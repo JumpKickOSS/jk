@@ -262,7 +262,7 @@ func TestPackageFetcherMirrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeLogin(t, filepath.Join(credDir, "repo", "corp"), "basic "+registry.URL+"\nalice\nsecret-pw\n")
-	f := &packageFetcher{p: p, creds: creds.Store{Dir: credDir}}
+	f := &packageFetcher{p: p, logins: logins{store: creds.Store{Dir: credDir}, log: p.log}}
 	pkg := protocol.ResolvedPackage{Package: "maven:x:a", Version: "1.0"}
 	for _, name := range []string{"good.jar", "lagging.jar", "torn.jar"} {
 		got, err := f.Fetch(context.Background(), pkg, protocol.PackageFile{Name: name, URL: registry.URL + "/" + name,
@@ -461,7 +461,7 @@ func TestPackageFetcherDigestsAndCredentials(t *testing.T) {
 	pkg := protocol.ResolvedPackage{Package: "npm:left-pad", Version: "1.3.0"}
 	s512 := sha512.Sum512(body)
 	s1 := sha1.Sum(body)
-	f := &packageFetcher{p: p, creds: creds.Store{Dir: filepath.Join(home, "creds")}}
+	f := &packageFetcher{p: p, logins: logins{store: creds.Store{Dir: filepath.Join(home, "creds")}, log: p.log}}
 
 	for _, c := range []struct{ name, digest string }{
 		{"hex512.tgz", "sha512:" + hex.EncodeToString(s512[:])},

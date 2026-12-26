@@ -70,7 +70,7 @@ public final class EffectivePomBuilder {
      * share one model, as long as the asking group also serves the parent and BOM files the model
      * was built from ({@link #servesInputsOf}); a group that does not builds its own. No TTL:
      * published release GAVs are immutable, and a model whose parent chain or BOM imports reach a
-     * non-unique snapshot is not kept at all; force / {@link #clearProcessCache} drop the memo and
+     * non-unique snapshot is not kept at all; {@link #clearProcessCache} drops the memo and
      * the idle engine drops it through {@link #dropProcessMemo}. Bounded by {@value #PROCESS_WEIGHT_MAX} weight of declared entries, the
      * least recently used going first.
      */
@@ -120,7 +120,7 @@ public final class EffectivePomBuilder {
         return PROCESS_CACHE.clear();
     }
 
-    /** Drop every process-wide resolve memo, the misses included (force / tests). */
+    /** Drop every process-wide resolve memo, the misses included; for tests. */
     public static void clearProcessCache() {
         PROCESS_CACHE.clear();
         StorePoms.dropMemo();

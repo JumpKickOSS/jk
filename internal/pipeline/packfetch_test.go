@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -160,7 +161,7 @@ func TestRegistryFetchRefusesRedirectToPlainHTTP(t *testing.T) {
 	if r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/a.jar.sha1"}); err == nil {
 		b, _ := os.ReadFile(r.Path)
 		t.Fatalf("https redirected to plain http was followed: %q", b)
-	} else if !errors.Is(err, errPlainRedirect) {
+	} else if !errors.Is(err, webreq.ErrPlainRedirect) {
 		t.Fatalf("refused, but not as a redirect to plain http: %v", err)
 	}
 	r, err := f.fetch(ctx, dir, protocol.FetchParams{URL: secure.URL + "/hop"})

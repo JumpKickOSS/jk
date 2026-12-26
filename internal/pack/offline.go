@@ -1,7 +1,6 @@
 package pack
 
 import (
-	"net/url"
 	"sync"
 	"sync/atomic"
 
@@ -16,26 +15,33 @@ import (
 type offlineCalls struct {
 	tokens    sync.Map // token or exec id -> struct{}
 	untokened atomic.Int64
-	envs      sync.Map // token -> the job's environment (map[string]string), for creds/lookup
+	jobs      sync.Map // token -> callJob, for the login a request of the call needs (creds/lookup)
 }
 
-// withEnv records the job's environment under token while the call runs, and returns its end.
-func (o *offlineCalls) withEnv(token string, env map[string]string) func() {
-	if token == "" || env == nil {
+// callJob is what the job a call serves says of a login: its environment (nil: none known) and
+// the root of its workspace.
+type callJob struct {
+	env  map[string]string
+	root string
+}
+
+// serving records the job a call serves under its token while it runs, and returns its end.
+func (o *offlineCalls) serving(token string, job callJob) func() {
+	if token == "" {
 		return func() {}
 	}
-	o.envs.Store(token, env)
-	return func() { o.envs.Delete(token) }
+	o.jobs.Store(token, job)
+	return func() { o.jobs.Delete(token) }
 }
 
-// envOf is the job's environment of the call token names, or nil.
-func (o *offlineCalls) envOf(token string) map[string]string {
+// jobOf is the job of the call token names, zero when none is known.
+func (o *offlineCalls) jobOf(token string) callJob {
 	if o == nil || token == "" {
-		return nil
+		return callJob{}
 	}
-	v, _ := o.envs.Load(token)
-	e, _ := v.(map[string]string)
-	return e
+	v, _ := o.jobs.Load(token)
+	j, _ := v.(callJob)
+	return j
 }
 
 // begin records an offline call under token ("" for one without), and returns its end.
@@ -95,15 +101,4 @@ func offlineParams(params any) bool {
 		return p.Offline
 	}
 	return false
-}
-
-// redactURL drops a URL's user information and query (either may carry a secret).
-func redactURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "<unparsable URL>"
-	}
-	u.User = nil
-	u.RawQuery = ""
-	return u.String()
 }

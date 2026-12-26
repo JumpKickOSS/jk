@@ -22,8 +22,11 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -653,5 +656,83 @@ class MavenRepoTest {
             exchange.getResponseBody().write(body);
             exchange.close();
         });
+    }
+
+    /** A checksum that is refused is not one that is not there: another one published still vouches. */
+    @Test
+    void a_refused_sha256_is_passed_for_a_published_sha1(@TempDir Path tempDir) throws Exception {
+        byte[] jar = "good-bytes".getBytes(StandardCharsets.UTF_8);
+        String path = "/com/example/widget/1.0/widget-1.0.jar";
+        serveArtifact(path, jar);
+        server.createContext(path + ".sha256", exchange -> {
+            exchange.sendResponseHeaders(403, -1);
+            exchange.close();
+        });
+        MavenRepo repo = new MavenRepo("test", base, new Http(), new Cas(tempDir));
+        assertThat(repo.fetchArtifact(Coordinate.of("com.example", "widget", "1.0"))
+                        .sha256())
+                .isEqualTo(Hashing.sha256Hex(jar));
+        assertThat(repo.verifiedUpstream()).isEqualTo(1);
+    }
+
+    /** With no other one published the refusal is the failure, not "publishes no checksum". */
+    @Test
+    void a_refused_sha256_with_no_other_checksum_is_said_with_its_status(@TempDir Path tempDir) {
+        String path = "/com/example/widget/1.0/widget-1.0.jar";
+        serve(path, 200, "bytes".getBytes(StandardCharsets.UTF_8));
+        server.createContext(path + ".sha256", exchange -> {
+            exchange.sendResponseHeaders(403, -1);
+            exchange.close();
+        });
+        MavenRepo repo = new MavenRepo("test", base, new Http(), new Cas(tempDir));
+        assertThatThrownBy(() -> repo.fetchArtifact(Coordinate.of("com.example", "widget", "1.0")))
+                .isNotInstanceOf(MavenRepo.MissingChecksumException.class)
+                .hasMessageContaining("403");
+    }
+
+    /**
+     * A checksum missed before its file arrived may be there now: before the file is refused for
+     * having none, what was remembered of its checksums is dropped and they are asked for once more.
+     */
+    @Test
+    void remembered_misses_do_not_refuse_a_file_whose_checksum_has_arrived(@TempDir Path tempDir) throws Exception {
+        byte[] jar = "late-checksum".getBytes(StandardCharsets.UTF_8);
+        AtomicBoolean remembered = new AtomicBoolean(true);
+        RepoTransport transport = new RepoTransport() {
+            @Override
+            public Optional<byte[]> fetch(URI uri, RepoCredential credential) {
+                if (uri.getPath().endsWith(".jar")) return Optional.of(jar);
+                if (remembered.get() || !uri.getPath().endsWith(".sha256")) return Optional.empty();
+                return Optional.of(Hashing.sha256Hex(jar).getBytes(StandardCharsets.UTF_8));
+            }
+
+            @Override
+            public void forgetMiss(URI uri, Instant asOf) {
+                remembered.set(false);
+            }
+
+            @Override
+            public int put(URI uri, byte[] body, String contentType, RepoCredential credential) {
+                return 405;
+            }
+
+            @Override
+            public int putFile(URI uri, Path file, String contentType, RepoCredential credential) {
+                return 405;
+            }
+        };
+        MavenRepo repo = MavenRepo.overTransport(
+                "late",
+                URI.create("https://late.example.test/maven2/"),
+                transport,
+                new Cas(tempDir),
+                RepoCredential.ANONYMOUS,
+                null,
+                false,
+                false,
+                false);
+        assertThat(repo.fetchArtifact(Coordinate.of("com.example", "widget", "1.0"))
+                        .sha256())
+                .isEqualTo(Hashing.sha256Hex(jar));
     }
 }

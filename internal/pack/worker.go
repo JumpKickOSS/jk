@@ -218,8 +218,9 @@ func (w *worker) connect(ctx context.Context, spec peerSpec, hello protocol.Work
 
 // execute sends one worker/execute with a fresh exec token ("e" and the call's number on this
 // connection) and routes its worker/event notifications to onEvent.
-// grow, when not nil, answers the execution's worker/lease requests.
-func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter) (protocol.ExecuteResult, error) {
+// grow, when not nil, answers the execution's worker/lease requests; job is what a registry request
+// it sends is answered for.
+func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter, job callJob) (protocol.ExecuteResult, error) {
 	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
 	w.retire.Store(false)
 	if onEvent != nil {
@@ -239,6 +240,7 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		off = &w.host.off // the host's connection carries this worker's fetch/get
 	}
 	defer off.begin(p.Exec, p.Offline)()
+	defer off.serving(p.Exec, job)()
 	if w.host != nil {
 		// The host serves the pool: it may not idle out while it runs an execution, and one that
 		// restarted since is not this worker.

@@ -1030,10 +1030,14 @@ type FetchResult struct {
 // (an artifact, its signature, a checksum, repository metadata) to a registry instead of sending
 // it itself, so jkd's credentials (by Realm, as for fetch/get), proxies and the job's offline
 // setting apply, and no secret reaches the pack. Path is a file the sender owns; jkd reads it and
-// leaves it.
+// leaves it. Token is the request or execution (exec) the upload serves, as for fetch/get: jkd
+// looks the login up with that job's environment. A registry that redirects an upload has not
+// taken it: jkd sends the file again where a 307 or 308 points (the login only within its origin),
+// and any other redirect fails the request, naming where it led.
 type PutParams struct {
 	URL         string `json:"url"`
 	Realm       string `json:"realm,omitempty"`
+	Token       string `json:"token,omitempty"`
 	Path        string `json:"path"`
 	ContentType string `json:"contentType,omitempty"`
 	// Method is PUT (the default) or POST, a registry API's call (an upload that answers an id, a

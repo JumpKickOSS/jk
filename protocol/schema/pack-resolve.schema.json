@@ -688,6 +688,10 @@
           "type": "string",
           "description": "The credentials the upload needs, as PackageFile.realm (a repository id)."
         },
+        "token": {
+          "type": "string",
+          "description": "The request or worker execution the upload serves, as FetchParams.token: jkd looks the login up with its job's environment, and refuses the upload when it is offline."
+        },
         "path": {
           "type": "string",
           "minLength": 1,

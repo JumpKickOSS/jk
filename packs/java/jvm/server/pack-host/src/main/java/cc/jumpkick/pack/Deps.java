@@ -5,6 +5,7 @@ import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.ManifestNames;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.lock.Lockfile;
@@ -12,6 +13,7 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.EdgeSelectors;
 import cc.jumpkick.resolver.LockGraph;
@@ -22,6 +24,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -192,7 +196,12 @@ final class Deps {
 
     // ---- deps/outdated -----------------------------------------------------------------------
 
+    /** Asks for each version list kept from before now again: the verb's answer is what is published now. */
     Map<String, Object> outdated(Map<String, Object> p) throws Exception {
+        return MavenMetadataCache.withRevalidation(Clock.SYSTEM.instant(), () -> published(p));
+    }
+
+    private Map<String, Object> published(Map<String, Object> p) throws Exception {
         List<Object> out = new ArrayList<>();
         List<String> only = J.strs(p, "packages");
         Unasked unasked = new Unasked(J.bool(p, "offline"));
@@ -202,7 +211,8 @@ final class Deps {
             JkBuild eff = resolutions.effective(m);
             LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
             Map<String, IOException> stale = Collections.synchronizedMap(new LinkedHashMap<>());
-            RepoGroup repos = resolutions.repositories(m, stale::putIfAbsent);
+            RepoGroup repos = resolutions.repositories(
+                    m, (realm, refused, kept) -> stale.putIfAbsent(realm, new IOException(older(refused, kept))));
             List<Object> updates = new ArrayList<>();
             for (String root : new TreeSet<>(g.declaredRoots())) {
                 Lockfile.Artifact a = g.artifact(root);
@@ -231,6 +241,11 @@ final class Deps {
             out.add(J.obj("member", id, "pack", "java", "updates", updates));
         }
         return J.obj("members", out, "diagnostics", unasked.diagnostics());
+    }
+
+    /** Why a list asked for now was answered from the one kept at {@code kept}. */
+    private static String older(IOException refused, Instant kept) {
+        return refused.getMessage() + "; its list of " + kept.truncatedTo(ChronoUnit.MINUTES) + " answered";
     }
 
     /**

@@ -12,6 +12,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/protocol"
 )
@@ -118,8 +119,7 @@ func TestBenchBigTree(t *testing.T) {
 	}
 
 	// digest only: what store "digest" costs on a no-op (warm: the stamp memo) and cold.
-	digests.Clear()
-	remembered.Store(0)
+	filesum.Reset()
 	var d0 string
 	timed("digest: walk and hash, cold", func() { d0, _, _, _ = digestTree(tree) })
 	timed("digest: walk, memo warm (a no-op's check)", func() {

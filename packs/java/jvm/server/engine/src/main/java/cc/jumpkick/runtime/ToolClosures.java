@@ -318,7 +318,8 @@ final class ToolClosures {
      * its own beside the plain one. A multiplatform root whose JVM target is in the resolution is
      * left out: its own jar holds Kotlin metadata and no class, and the target supplies the classes.
      */
-    static List<Coordinate> jars(List<Coordinate> roots, Resolution resolution, KmpRedirects kmp) {
+    static List<Coordinate> jars(List<Coordinate> roots, Resolution resolution, KmpRedirects kmp)
+            throws IOException, InterruptedException {
         // Dedupe by GAV and classifier so package-id keys of two types don't list one jar twice.
         LinkedHashSet<String> seen = new LinkedHashSet<>();
         List<Coordinate> out = new ArrayList<>();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
@@ -639,7 +640,12 @@ public final class MavenPackageSource implements PackageSource {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException e) {
-                // Metadata unreachable: fall through to the ordinary prefs rather than fail here.
+                // The pin stands, and the lock says so: an outage does not read as nothing newer.
+                String pin = firstNonBlank(lockedVersionPrefs.get(pkg), lockedVersionPrefs.get(ga));
+                RunNotices.warnOnce(
+                        "repo-snapshot-unread:" + ga,
+                        () -> "jk: warning: " + ga + ": its newest snapshot is unknown, "
+                                + (pin == null ? "" : "the lock's " + pin + " is kept: ") + e.getMessage());
             }
         }
         String lock = firstNonBlank(lockedVersionPrefs.get(pkg), lockedVersionPrefs.get(ga));

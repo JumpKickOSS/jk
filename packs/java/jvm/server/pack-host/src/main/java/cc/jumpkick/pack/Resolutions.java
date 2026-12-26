@@ -47,6 +47,7 @@ import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import cc.jumpkick.runtime.ToolPins;
 import cc.jumpkick.runtime.base.BuildLogicGroovyHost;
+import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -59,7 +60,6 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -169,6 +169,17 @@ final class Resolutions {
     }
 
     Map<String, Object> resolve(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
+        List<String> noted = Collections.synchronizedList(new ArrayList<>());
+        Map<String, Object> answer = SolveNotices.to(noted::add, () -> resolved(p, ev));
+        List<Object> diags = new ArrayList<>();
+        if (answer.get("diagnostics") instanceof List<?> own) diags.addAll(own);
+        for (String line : List.copyOf(noted))
+            diags.add(J.obj("severity", "warning", "code", "java:lock", "message", line));
+        answer.put("diagnostics", diags);
+        return answer;
+    }
+
+    private Map<String, Object> resolved(Map<String, Object> p, PackHostMain.Events ev) throws Exception {
         String mode = J.str(p, "mode", "frozen");
         boolean offline = J.bool(p, "offline") || offlineByEnv();
         List<String> ids = J.strs(p, "members");
@@ -300,8 +311,6 @@ final class Resolutions {
             // answers, so up to four run at once (MemberSolves, as the Java jk's workspace lock ran
             // them). Each answer is taken here, in member order, as soon as it and every one before
             // it are in: diagnostics, rows and progress come out as a one-at-a-time pass says them.
-            // jk update stays one at a time: each member's solve starts by clearing the process's
-            // POM memos (MavenMetadataCache.withForceRevalidate), which another's solve is reading.
             List<MemberSolves.Job<MemberTurn>> jobs = new ArrayList<>(ids.size());
             for (String id : ids) {
                 Members.Member m = members.get(id);
@@ -321,9 +330,7 @@ final class Resolutions {
                                 own.mode(),
                                 told -> resolveMember(m, prior, changed.contains(id), own, warm, keep, told))));
             }
-            MemberSolves solves =
-                    "update".equals(mode) ? new MemberSolves(1, Long.MAX_VALUE) : MemberSolves.forRuntime();
-            solves.runInOrder(jobs, (index, turn) -> {
+            MemberSolves.forRuntime().runInOrder(jobs, (index, turn) -> {
                 Members.Member m = turn.member();
                 String id = turn.id();
                 if (m == null) {
@@ -616,6 +623,12 @@ final class Resolutions {
                     s.withConfig(s.config().withOffline(true)),
                     () -> resolveMember(m, locked, anew, ask.whileOffline(), warm, null, told));
         }
+        // An update believes no version list from before it began: of a dependency, a compiler or a
+        // tool. One asked since answers every member.
+        if (ask.updates() && SessionContext.current().revalidate() == null) {
+            return MavenMetadataCache.withRevalidation(
+                    ask.begun(), () -> resolveMember(m, locked, anew, ask, warm, keep, told));
+        }
         List<String> said = Collections.synchronizedList(new ArrayList<>());
         Set<String> leftOut = new TreeSet<>();
         Solved solved;
@@ -705,9 +718,8 @@ final class Resolutions {
                 lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning);
             } else if (locked != null && ask.updates()) {
                 // jk update moves forward: the lock it replaces is a floor, never a preference, and
-                // the repositories' version lists are asked afresh, as jk update's were.
-                lock = MavenMetadataCache.withForceRevalidate(
-                        () -> lo.lockFloating(Variants.unionDependencies(eff), locked, List.of(), true, warning));
+                // the repositories' version lists are asked afresh (resolveMember).
+                lock = lo.lockFloating(Variants.unionDependencies(eff), locked, List.of(), true, warning);
             } else {
                 // Every variant value's dependencies at once: one lock serves each selection.
                 lock = lo.lock(Variants.unionDependencies(eff), List.of(), true, warning);
@@ -1068,7 +1080,11 @@ final class Resolutions {
         };
     }
 
-    /** The login a request to {@code url} under {@code realm} needs, as {@link #credsLookup} says. */
+    /**
+     * The login a request to {@code url} under {@code realm} needs, as {@link #credsLookup} says. One
+     * that is declared and cannot be read (an unset {@code ${VAR}}, a file open to others) is thrown,
+     * naming it: jkd says so when the repository then refuses the request.
+     */
     RepoCredential login(@Nullable String realm, URI url) {
         // The caller's shell (bound as jk's request shell by the host), then this process's.
         Function<String, @Nullable String> env = BuildEnv.ambient();
@@ -1078,36 +1094,13 @@ final class Resolutions {
             for (Members.Member m : members.all().values()) declared.addAll(asks(m).repositories());
             for (RepositorySpec r : declared) {
                 if (r.name().equals(realm)
-                        && sameOrigin(r.url(), url)
+                        && RepositorySpec.sameOrigin(r.url(), url)
                         && r.credentialOpt().isPresent()) {
                     inline = r.credentialOpt();
                 }
             }
         }
-        try {
-            return RepoCredentialResolver.withEnv(env).resolve(realm, url, inline);
-        } catch (RuntimeException unresolved) {
-            // An inline ${VAR} that is unset: no login (the repository answers 401, naming its realm).
-            Log.warn("pack-host: creds/lookup " + realm + ": "
-                    + unresolved.getClass().getSimpleName());
-            return RepoCredential.ANONYMOUS;
-        }
-    }
-
-    private static boolean sameOrigin(@Nullable URI a, URI b) {
-        if (a == null) return false;
-        return Objects.equals(lower(a.getScheme()), lower(b.getScheme()))
-                && Objects.equals(lower(a.getHost()), lower(b.getHost()))
-                && port(a) == port(b);
-    }
-
-    private static @Nullable String lower(@Nullable String s) {
-        return s == null ? null : s.toLowerCase(Locale.ROOT);
-    }
-
-    private static int port(URI u) {
-        if (u.getPort() >= 0) return u.getPort();
-        return "https".equalsIgnoreCase(u.getScheme()) ? 443 : "http".equalsIgnoreCase(u.getScheme()) ? 80 : -1;
+        return RepoCredentialResolver.withEnv(env).resolve(realm, url, inline);
     }
 
     /**
@@ -1266,9 +1259,10 @@ final class Resolutions {
             } catch (RuntimeException e) {
                 // a row name jk's model does not parse: a plain jar
             }
-            String file = a.path() != null && !a.path().isBlank()
-                    ? a.path()
-                    : n + "-" + a.version() + (classifier.isEmpty() ? "" : "-" + classifier) + "." + ext;
+            String named = n + "-" + a.version() + (classifier.isEmpty() ? "" : "-" + classifier) + "." + ext;
+            String file = a.path() != null && !a.path().isBlank() ? a.path() : named;
+            // A snapshot's build has a name of its own at its repository alone: here it is the version's.
+            String here = Versions.isNonUniqueSnapshot(a.version()) ? named : file;
             String id = "maven:" + g + ":" + n + (classifier.isEmpty() ? "" : ":" + classifier);
             Path local = cas.pathFor(hex);
             @Nullable String url;
@@ -1282,9 +1276,9 @@ final class Resolutions {
                         .resolve(g.replace('.', '/'))
                         .resolve(n)
                         .resolve(a.version())
-                        .resolve(file);
+                        .resolve(here);
                 Path stored =
-                        stored(cas, a.source(), g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file, hex);
+                        stored(cas, a.source(), g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + here, hex);
                 if (Files.isRegularFile(m2) && hex.equals(digestOf(m2))) {
                     url = m2.toUri().toString();
                     size = Files.size(m2);

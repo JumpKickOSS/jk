@@ -463,9 +463,12 @@ final class LockfileAssembler {
         if (hit != null) {
             source = sourceOf(group, hit.repo());
             checksum = "sha256:" + hit.fetched().sha256();
+            String build = buildFile(hit.repo(), mod, coord, checksum);
+            if (build != null) artifactFile = build;
         } else if (kept != null) {
             source = kept.source();
             checksum = kept.checksum();
+            if (kept.path() != null) artifactFile = kept.path();
         } else if (!kmpAlias && !pomOnly) {
             // a resolved package whose artifact 404s must not land as a checksum-less
             // lock row that ClasspathResolver silently drops. KMP aliases and packaging=pom
@@ -527,6 +530,7 @@ final class LockfileAssembler {
             throws IOException, InterruptedException {
         String source;
         @Nullable String checksum;
+        @Nullable String file = null;
         Platform host = Platform.host();
         boolean ours = host != null && platforms.contains(host.word());
         Lockfile.Artifact kept = ours ? null : heldRow(mod, coord, group);
@@ -536,9 +540,11 @@ final class LockfileAssembler {
         if (kept != null) {
             source = kept.source();
             checksum = kept.checksum();
+            file = kept.path();
         } else if (published.isPresent()) {
             source = sourceOf(group, published.get().repo());
             checksum = "sha256:" + published.get().sha256();
+            file = buildFile(published.get().repo(), mod, coord, checksum);
         } else {
             RepoGroup.RepoFetched hit = null;
             IOException unasked = null;
@@ -554,6 +560,7 @@ final class LockfileAssembler {
             }
             source = sourceOf(group, hit.repo());
             checksum = "sha256:" + hit.fetched().sha256();
+            file = buildFile(hit.repo(), mod, coord, checksum);
         }
         if (tags.isEmpty()) tags = EnumSet.of(Scope.MAIN);
         return new Lockfile.Artifact(
@@ -561,13 +568,27 @@ final class LockfileAssembler {
                         mod.version(),
                         source,
                         checksum,
-                        null,
+                        file,
                         new ArrayList<>(tags),
                         mod.deps(),
                         constraints.pinnedBy(coord.group() + ":" + coord.artifact(), mod.version()),
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilderFor.apply(mod.module())))
                 .withPlatforms(platforms);
+    }
+
+    /**
+     * The file a snapshot's row pins when its repository keeps each build under a name of its own
+     * ({@link MavenRepo#buildFile}): the next deploy leaves that file and its bytes as they are, so
+     * another machine still fetches what this lock pins. Offline, the held row's of the same bytes.
+     */
+    private @Nullable String buildFile(MavenRepo repo, Resolution.ResolvedModule mod, Coordinate coord, String checksum)
+            throws InterruptedException {
+        if (!Versions.isNonUniqueSnapshot(mod.version())) return null;
+        if (!SessionContext.current().config().offlineOr(false))
+            return repo.buildFile(coord).orElse(null);
+        Lockfile.Artifact row = held.get(mod.module() + "@" + mod.version());
+        return row != null && checksum.equals(row.checksum()) ? row.path() : null;
     }
 
     /** The licences {@code coord}'s effective POM declares, as SPDX ids where they map; null when it cannot be read. */
