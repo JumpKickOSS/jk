@@ -1417,7 +1417,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 			}
 			continue
 		}
-		if err != nil && ctx.Err() == nil && errors.As(err, &we) && !we.OutOfMemory && !we.Stale && launch != nil {
+		if err != nil && ctx.Err() == nil && errors.As(err, &we) && !we.OutOfMemory && !we.Stale && !we.AtCap && launch != nil {
 			if died != nil {
 				return out, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
 			}
@@ -1816,7 +1816,8 @@ func (x *Executor) grower(pa *PlannedAction, w *worker, children *proc.Grant, st
 // runExec runs pa's process. Its ceiling (${memoryBytes}) is what the action declared, or what an
 // earlier run's retries raised it to; its reservation what it last held (learn.go). A process
 // that died the way the action's outOfMemory says runs again with twice the memory, at most
-// MemoryRetries times, each retry a warning on the step.
+// MemoryRetries times, each retry a warning on the step. One killed while within its own memory
+// (the machine's ran out, or somebody killed it) runs again once, at the same size.
 func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents) error {
 	e := pa.Run.Exec
 	declared := e.MemoryBytes
@@ -1835,15 +1836,16 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		mem = max(declared, limit)
 	}
 	var tried []int64
+	killed := false
 	for {
-		exit, peak, err := x.runExecOnce(ctx, pa, p, outs, step, ev, mem, reservation(mem, mem, 0, samples, scale))
+		exit, kill, peak, err := x.runExecOnce(ctx, pa, p, outs, step, ev, mem, reservation(mem, mem, 0, samples, scale))
 		if peak > 0 || raised {
 			x.m.remember(key, journal.MemorySample{Peak: peak, Ceiling: mem, Scale: scale, Raised: raised})
 		}
 		if err == nil || ctx.Err() != nil || exit == nil || exit.Success() {
 			return err
 		}
-		d := readMemoryDeath(e.OutOfMemory, exit, ev.lines())
+		d := readMemoryDeath(e.OutOfMemory, exit, kill, ev.lines())
 		if d.limit != nil {
 			// It ran out of a limit apart from its ceiling: twice the ceiling does not cure it.
 			var size int64
@@ -1857,6 +1859,18 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 			x.m.logf("%s", line)
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			ev.forget()
+			if err := x.clearOutputs(pa); err != nil {
+				return err
+			}
+			continue
+		}
+		if !d.ceiling && d.killed && !killed {
+			killed = true
+			line := fmt.Sprintf("%s %s; ran it again", pa.ID, kill)
+			x.m.logf("%s", line)
+			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
+				Severity: protocol.SeverityWarning, Code: CodeWorkerReplay, Message: line}})
 			ev.forget()
 			if err := x.clearOutputs(pa); err != nil {
 				return err
@@ -1888,14 +1902,14 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 func execMemoryKey(pa *PlannedAction) string { return pa.Pack + "/exec/" + pa.ID }
 
 // runExecOnce is one run of pa's process at mem bytes (its ceiling), reserving reserved: how it
-// ended (nil when it did not start), the most it held resident, and the step's error.
-func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepared, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents, mem, reserved int64) (*proc.Exit, int64, error) {
+// ended (nil when it did not start) and who killed it, the most it held resident, and the step's error.
+func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepared, outs map[string]OutputInfo, step *sched.Step, ev *stepEvents, mem, reserved int64) (*proc.Exit, proc.MemoryKill, int64, error) {
 	e := pa.Run.Exec
 	home := ""
 	if strings.Contains(strings.Join(append(append([]string{}, e.Argv...), mapValues(e.Env)...), " "), "${toolchain}") {
 		var err error
 		if home, err = x.m.resolveToolchain(x.withJobEnv(ctx), pa.Toolchain); err != nil {
-			return nil, 0, fmt.Errorf("%s: toolchain %s: %w", pa.ID, pa.Toolchain, err)
+			return nil, proc.MemoryKill{}, 0, fmt.Errorf("%s: toolchain %s: %w", pa.ID, pa.Toolchain, err)
 		}
 	}
 	packDir := ""
@@ -1904,12 +1918,12 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	stateDir, err := x.stateDir(pa)
 	if err != nil {
-		return nil, 0, err
+		return nil, proc.MemoryKill{}, 0, err
 	}
 	times := ""
 	if asksTestTimes(e) {
 		if times, err = x.writeTestTimes(pa); err != nil {
-			return nil, 0, err
+			return nil, proc.MemoryKill{}, 0, err
 		}
 		defer os.Remove(times)
 	}
@@ -1968,9 +1982,9 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	g, err := x.m.cfg.Leases.Acquire(ctx, proc.Demand{Bytes: reserved, Ceiling: mem, Slot: true, Owner: pa.ID, OnWait: holdFor(step)})
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, 0, ctx.Err()
+			return nil, proc.MemoryKill{}, 0, ctx.Err()
 		}
-		return nil, 0, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
+		return nil, proc.MemoryKill{}, 0, fmt.Errorf("%s: memory lease: %w", pa.ID, err)
 	}
 	defer g.Release()
 	ev.problems, ev.problemDir = compileProblems(e.Problems), dir
@@ -1988,7 +2002,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		if cp == nil {
 			f, err := os.Create(outs[c.name].Path)
 			if err != nil {
-				return nil, 0, fmt.Errorf("%s: %w", pa.ID, err)
+				return nil, proc.MemoryKill{}, 0, fmt.Errorf("%s: %w", pa.ID, err)
 			}
 			cp = &capture{f: f}
 			captures[c.name] = cp
@@ -2009,10 +2023,13 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 				ended = x.opts.OnProcess(pid)
 			}
 		},
+		OnExit: func(int) {
+			if ended != nil {
+				ended()
+			}
+		},
 	})
-	if ended != nil {
-		ended()
-	}
+	kill := x.m.killOf(exit)
 	p.tail.finish()
 	for _, c := range captures {
 		if cerr := c.close(); cerr != nil && err == nil {
@@ -2020,15 +2037,15 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		}
 	}
 	if ctx.Err() != nil {
-		return exit, g.Peak(), ctx.Err()
+		return exit, kill, g.Peak(), ctx.Err()
 	}
 	if err != nil {
-		return exit, g.Peak(), fmt.Errorf("%s: %w", pa.ID, err)
+		return exit, kill, g.Peak(), fmt.Errorf("%s: %w", pa.ID, err)
 	}
 	if !exit.Success() {
-		return exit, g.Peak(), &actionFailed{msg: pa.ID + " " + describeExit(exit, nil), ev: ev}
+		return exit, kill, g.Peak(), &actionFailed{msg: pa.ID + " " + describeExit(exit, kill, nil), ev: ev}
 	}
-	return exit, g.Peak(), nil
+	return exit, kill, g.Peak(), nil
 }
 
 // loginGranter answers the worker/logins of pa's execution: for each registry asked that pa

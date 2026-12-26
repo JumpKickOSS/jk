@@ -32,8 +32,8 @@ type PressureSource interface {
 	Level() PressureLevel
 }
 
-// LivePressure reads this host: Linux pressure stall information (this process's cgroup, else the
-// host), macOS kern.memorystatus_vm_pressure_level, normal elsewhere.
+// LivePressure reads this host: Linux pressure stall information (the worst of the host, this
+// process's cgroups and the workers' group), macOS kern.memorystatus_vm_pressure_level, normal elsewhere.
 type LivePressure struct{}
 
 // Level implements PressureSource.

@@ -82,7 +82,7 @@ func TestNextDaemonReapsADeadDaemonsGroups(t *testing.T) {
 	// A live daemon (this test's other helper) with a live group: never reaped.
 	live, liveChild, _ := startDaemonHelper(t, filepath.Join(t.TempDir(), "other"))
 	liveRec := filepath.Join(dir, ownerName(OwnerOf(live.Process.Pid)))
-	if err := os.WriteFile(liveRec, []byte(fmt.Sprintf("%d %d\n", liveChild, OwnerOf(liveChild).StartMillis)), 0o600); err != nil {
+	if err := os.WriteFile(liveRec, []byte(OwnerOf(liveChild).String()+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

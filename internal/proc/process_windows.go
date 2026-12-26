@@ -14,10 +14,12 @@ import (
 // keeps descendants). The child starts before it is assigned, so a grandchild it spawns in that
 // first instant escapes the job: os/exec does not expose a suspended start.
 type sysProc struct {
-	mu   sync.Mutex
-	job  windows.Handle
-	pid  int
-	keep bool
+	mu        sync.Mutex
+	job       windows.Handle
+	proc      windows.Handle // the child's: while it is open the OS gives its pid to no other process
+	pid       int            // 0 once released
+	keep      bool
+	peakBytes int64 // the job's peak, read at release
 }
 
 func newSysProc(cmd *exec.Cmd, keep bool) *sysProc {
@@ -41,12 +43,12 @@ func (s *sysProc) afterStart(pid int) {
 		_, _ = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 			uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	}
-	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, uint32(pid))
 	if err != nil {
 		windows.CloseHandle(job)
 		return
 	}
-	defer windows.CloseHandle(h)
+	s.proc = h
 	if err := windows.AssignProcessToJobObject(job, h); err != nil {
 		windows.CloseHandle(job)
 		return
@@ -59,10 +61,32 @@ func (s *sysProc) afterStart(pid int) {
 // the kill after the grace then ends it.
 func (s *sysProc) terminate() {
 	s.mu.Lock()
-	pid := s.pid
+	defer s.mu.Unlock()
+	if s.pid > 0 {
+		_ = windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(s.pid))
+	}
+}
+
+// awaitExit blocks until the child has ended; false when it has no handle to wait on. The handle is
+// closed by release, which only wait calls, after this.
+func (s *sysProc) awaitExit() bool {
+	s.mu.Lock()
+	h := s.proc
 	s.mu.Unlock()
-	if pid > 0 {
-		_ = windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
+	if h == 0 {
+		return false
+	}
+	ev, err := windows.WaitForSingleObject(h, windows.INFINITE)
+	return err == nil && ev == windows.WAIT_OBJECT_0
+}
+
+// reaped: os/exec's wait closed its handle of the child, and there was none here to keep the pid
+// from reuse, so only the job is ended from now on.
+func (s *sysProc) reaped() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.proc == 0 {
+		s.pid = 0
 	}
 }
 
@@ -78,25 +102,33 @@ func (s *sysProc) kill() {
 	}
 }
 
+// release lets go of the job, the handle and the pid: nothing is signalled or ended after it.
 func (s *sysProc) release() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.job != 0 {
+		s.peakBytes = jobPeak(s.job)
 		forgetJob(s.pid, s)
 		windows.CloseHandle(s.job)
 		s.job = 0
 	}
+	if s.proc != 0 {
+		windows.CloseHandle(s.proc)
+		s.proc = 0
+	}
+	s.pid = 0
 }
 
 // peak is the job's peak committed memory, the whole tree's.
 func (s *sysProc) peak(*os.ProcessState) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.job == 0 {
-		return 0
-	}
+	return s.peakBytes
+}
+
+func jobPeak(job windows.Handle) int64 {
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	err := windows.QueryInformationJobObject(s.job, windows.JobObjectExtendedLimitInformation,
+	err := windows.QueryInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil)
 	if err != nil {
 		return 0

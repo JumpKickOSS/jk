@@ -457,3 +457,47 @@ func TestAYieldWhileTheWorkerStartsRetiresItOnceUp(t *testing.T) {
 	}
 	other.Done(true)
 }
+
+// A yield is remembered for a worker that is still starting, and for none that is gone: the ledger
+// may ask one whose entry has left the pool, and a pool that lives for weeks must not hold every
+// such worker (JK-VEZAS).
+func TestAYieldOfAWorkerThatIsGoneIsNotRemembered(t *testing.T) {
+	t.Parallel()
+	p := NewPool[*slottedWorker](PoolConfig{Clock: NewFakeClock(epoch)})
+	remembered := func() int { p.mu.Lock(); defer p.mu.Unlock(); return len(p.yielded) }
+	take := func(start func(context.Context) (*slottedWorker, error)) (*Lease[*slottedWorker], error) {
+		return p.TakeShared(context.Background(), "a", GiB, offer(1), start)
+	}
+	gone := &slottedWorker{accept: 1}
+	p.Resident(gone).Yield()
+	if n := remembered(); n != 0 {
+		t.Errorf("%d yields remembered with nothing starting", n)
+	}
+	// Asked while it starts, a worker retires once it is up; one gone, asked beside it, is let go.
+	w := &slottedWorker{fakeWorker: fakeWorker{id: 1}, accept: 1}
+	l, err := take(func(context.Context) (*slottedWorker, error) {
+		p.Resident(gone).Yield()
+		p.Resident(w).Yield()
+		return w, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := remembered(); n != 0 {
+		t.Errorf("%d yields remembered after the start", n)
+	}
+	l.Done(true)
+	if w.closed.Load() != 1 {
+		t.Error("a worker asked to yield while it started stayed up")
+	}
+	// A start that fails lets go of them too.
+	if _, err := take(func(context.Context) (*slottedWorker, error) {
+		p.Resident(w).Yield()
+		return nil, errors.New("no start")
+	}); err == nil {
+		t.Fatal("no error")
+	}
+	if n := remembered(); n != 0 {
+		t.Errorf("%d yields remembered after a failed start", n)
+	}
+}

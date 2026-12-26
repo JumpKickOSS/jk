@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jumpkick.build/jk/internal/rpc"
@@ -42,17 +43,21 @@ type Job struct {
 	cancel    context.CancelCauseFunc
 	controlMu sync.Mutex // serialises suspend and resume
 
+	// mu guards what follows. It is held for memory work only, never across a write to a client
+	// or the settling of the job's record (finish), and no other lock of the daemon or of a
+	// session is taken under it (Daemon's lock order).
 	mu          sync.Mutex
 	log         eventLog
 	transient   []int64       // seqs of the output events still held, oldest first
 	passed      []int64       // seqs of the quiet events still held (passed cases, quiet nested containers), oldest first
 	outBytes    int64         // their bytes
 	outPeak     int64         // the most outBytes reached (logged when the job settles)
-	logBytes    int64         // bytes of every event still in log
+	logBytes    atomic.Int64  // bytes of every event still in log; written under mu
 	changed     chan struct{} // closed and replaced on every append and stream advance someone waits for
 	watched     bool          // someone took changed to wait on since it was made
 	stalledAt   int64         // the streams\' lowest sent seq when an emitter last stopped waiting for them
-	finished    bool
+	settling    bool          // job-finished is being recorded: nothing more is appended but it
+	finished    bool          // job-finished is appended
 	outcome     protocol.JobOutcome
 	done        chan struct{}
 	lastEventAt time.Time
@@ -91,7 +96,7 @@ func (j *Job) Started() time.Time { return j.start }
 func (j *Job) Emit(e protocol.JobEvent) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.finished {
+	if j.settling {
 		return
 	}
 	j.appendLocked(e)
@@ -143,10 +148,20 @@ func (j *Job) awaitStreamsLocked() {
 	}
 }
 
-// appendLocked appends e and returns its seq and the event as recorded. It is the one place a
-// job's events are recorded and fanned out, so it is where the job's secrets are masked: the
-// replay log, the journal's record and transcript, and every observer see the masked event.
-func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
+// appendLocked records e and appends it to the job's stream; it returns its seq.
+func (j *Job) appendLocked(e protocol.JobEvent) int64 {
+	e, raw := j.nextLocked(e)
+	if j.rec != nil {
+		j.rec.Consume(e)
+	}
+	j.publishLocked(e, raw)
+	return j.log.last
+}
+
+// nextLocked is e as the job's next event, with its encoding. Every event of a job passes here
+// before it is recorded or fanned out, so it is where the job's secrets are masked: the replay
+// log, the journal's record and transcript, and every observer see the masked event.
+func (j *Job) nextLocked(e protocol.JobEvent) (protocol.JobEvent, json.RawMessage) {
 	seq := j.log.last + 1
 	protocol.Stamp(e, j.ID, seq)
 	raw, err := json.Marshal(e)
@@ -154,11 +169,15 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 		// A runner bug; say so in the stream rather than lose the slot.
 		raw, _ = json.Marshal(protocol.Stamp(&protocol.Note{Text: fmt.Sprintf("unencodable %s event: %v", e.EventType(), err)}, j.ID, seq))
 	}
-	e, raw = j.mask(e, raw)
+	return j.mask(e, raw)
+}
+
+// publishLocked appends e, encoded as raw by nextLocked, to the replay log and fans it out.
+func (j *Job) publishLocked(e protocol.JobEvent, raw json.RawMessage) {
 	_, isCase := e.(*protocol.TestCase)
 	q := quiet(e)
-	j.log.append(raw, isCase && q)
-	j.logBytes += int64(len(raw))
+	seq := j.log.append(raw, isCase && q)
+	j.logBytes.Add(int64(len(raw)))
 	if transient(e) || lingering(j, e) {
 		if q {
 			j.passed = append(j.passed, seq)
@@ -170,12 +189,8 @@ func (j *Job) appendLocked(e protocol.JobEvent) (int64, protocol.JobEvent) {
 		j.trimOutputLocked()
 	}
 	j.lastEventAt = j.d.now()
-	if j.rec != nil {
-		j.rec.Consume(e)
-	}
 	j.d.observe(j, e, raw)
 	j.broadcastLocked()
-	return seq, e
 }
 
 // maxJobOutputBytes bounds the transient events a job holds in memory (for late attachers and
@@ -238,7 +253,7 @@ func (j *Job) trimOutputLocked() {
 	free := func(seq int64) {
 		n := int64(j.log.drop(seq))
 		j.outBytes -= n
-		j.logBytes -= n
+		j.logBytes.Add(-n)
 	}
 	np := 0
 	if len(j.subs) > 0 {
@@ -303,14 +318,25 @@ func (j *Job) lastSeq() int64 {
 	return j.log.last
 }
 
-// finish appends job-finished with the outcome and settles the job. Only the first call counts.
+// finish settles the job: job-finished with the outcome is recorded, which writes the run's
+// files, and then appended, so whoever sees it finds the run on disk. The record settles outside
+// the job's lock (the disk, and another daemon's lock on the workspace's history, take as long as
+// they take); until it has, the job reads as running and takes no other event. Only the first
+// call counts.
 func (j *Job) finish(o protocol.JobOutcome) {
 	j.mu.Lock()
-	if j.finished {
+	if j.settling {
 		j.mu.Unlock()
 		return
 	}
-	_, e := j.appendLocked(&protocol.JobFinished{Outcome: o})
+	j.settling = true
+	e, raw := j.nextLocked(&protocol.JobFinished{Outcome: o})
+	j.mu.Unlock()
+	if j.rec != nil {
+		j.rec.Consume(e)
+	}
+	j.mu.Lock()
+	j.publishLocked(e, raw)
 	j.finished = true
 	j.outcome = o
 	if f, ok := e.(*protocol.JobFinished); ok {
@@ -390,10 +416,10 @@ func (j *Job) setSuspended(suspend bool) (bool, int64, string) {
 	j.controlMu.Lock()
 	defer j.controlMu.Unlock()
 	j.mu.Lock()
-	finished, suspended, control := j.finished, !j.suspendedAt.IsZero(), j.control
+	settling, suspended, control := j.settling, !j.suspendedAt.IsZero(), j.control
 	j.mu.Unlock()
 	switch {
-	case finished:
+	case settling:
 		return false, 0, "job has finished"
 	case suspend && suspended:
 		return false, 0, "already suspended"
@@ -407,20 +433,18 @@ func (j *Job) setSuspended(suspend bool) (bool, int64, string) {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.finished {
+	if j.settling {
 		return false, 0, "job has finished"
 	}
 	if suspend {
 		j.suspendedAt = j.d.now()
 		j.runnable = make(chan struct{})
-		seq, _ := j.appendLocked(&protocol.JobSuspended{})
-		return true, seq, ""
+		return true, j.appendLocked(&protocol.JobSuspended{}), ""
 	}
 	held := j.d.now().Sub(j.suspendedAt)
 	j.suspendedAt = time.Time{}
 	close(j.runnable)
-	seq, _ := j.appendLocked(&protocol.JobResumed{SuspendedMs: held.Milliseconds()})
-	return true, seq, ""
+	return true, j.appendLocked(&protocol.JobResumed{SuspendedMs: held.Milliseconds()}), ""
 }
 
 // AskEnv asks the submitting client for environment variables the request did not carry
@@ -428,9 +452,9 @@ func (j *Job) setSuspended(suspend bool) (bool, int64, string) {
 // the answer is unset.
 func (j *Job) AskEnv(ctx context.Context, names []string) (map[string]string, error) {
 	j.mu.Lock()
-	owner, finished := j.owner, j.finished
+	owner, settling := j.owner, j.settling
 	j.mu.Unlock()
-	if finished {
+	if settling {
 		return nil, ErrJobFinished
 	}
 	if owner == nil || owner.conn == nil {
@@ -615,9 +639,5 @@ func (j *Job) mask(e protocol.JobEvent, raw json.RawMessage) (protocol.JobEvent,
 	return me, masked
 }
 
-// heldBytes is the size of the events the job holds.
-func (j *Job) heldBytes() int64 {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.logBytes
-}
+// heldBytes is the size of the events the job holds. It takes no lock.
+func (j *Job) heldBytes() int64 { return j.logBytes.Load() }

@@ -63,6 +63,9 @@ type Spec struct {
 	// OnStart runs right after the child starts, before any output is delivered: the place to
 	// contain it and to name its pid on a lease.
 	OnStart func(pid int)
+	// OnExit runs once the child has ended, before it is reaped where the OS allows it: whoever
+	// signals the pid OnStart gave lets go of it here, while it cannot name another process.
+	OnExit func(pid int)
 }
 
 // StopReason says why this package ended a child; empty when the child ended on its own.
@@ -117,6 +120,11 @@ func (e *Exit) String() string {
 }
 
 // Process is a started child.
+//
+// Its pid and process group are its own only until it is reaped: the OS may then hand both to a
+// process of somebody else. sysProc is the one place that signals them, and wait lets go of them
+// there (release) before it reaps, so Stop and Kill of a child that has ended, whenever they come,
+// signal nobody.
 type Process struct {
 	spec    Spec
 	cmd     *exec.Cmd
@@ -332,13 +340,25 @@ func (p *Process) watch(ctx context.Context) {
 
 func (p *Process) wait(readers *sync.WaitGroup) {
 	defer close(p.done)
-	werr := p.cmd.Wait()
+	var werr error
+	ended := p.sys.awaitExit()
+	if !ended { // the OS cannot say without reaping it
+		werr = p.cmd.Wait()
+		p.sys.reaped()
+	}
 	wall := time.Since(p.started)
 	if !p.spec.KeepDescendants {
 		// The child is gone; what it left running is stopped either way, so nothing it started
 		// keeps the output open or holds memory nobody counts.
 		p.sys.kill()
 		trackExit(p.cmd.Process.Pid)
+	}
+	if p.spec.OnExit != nil {
+		p.spec.OnExit(p.cmd.Process.Pid)
+	}
+	p.sys.release()
+	if ended {
+		werr = p.cmd.Wait()
 	}
 	read := make(chan struct{})
 	go func() { readers.Wait(); close(read) }()
@@ -374,7 +394,6 @@ func (p *Process) wait(readers *sync.WaitGroup) {
 		e.SysCPU = st.SystemTime()
 		e.PeakRSS = p.sys.peak(st)
 	}
-	p.sys.release()
 	p.exit = e
 	var exitErr *exec.ExitError
 	if werr != nil && !errors.As(werr, &exitErr) && !errors.Is(werr, exec.ErrWaitDelay) {

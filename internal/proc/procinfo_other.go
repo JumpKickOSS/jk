@@ -20,5 +20,8 @@ func ProcessAlive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
+// startWord is unknown on this OS.
+func startWord(int) string { return "" }
+
 // ProcessStart is unknown on this OS.
 func ProcessStart(int) (time.Time, bool) { return time.Time{}, false }

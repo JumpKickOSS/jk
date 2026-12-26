@@ -86,14 +86,14 @@ func TestStoppedDaemonLeavesNothingInTheTree(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		for _, o := range running {
-			if o.StartMillis > 0 && o.Alive() {
+			if o.Start != "" && o.Alive() {
 				proc.StopOwner(o)
 			}
 		}
 	})
 	e.stopDaemon()
 	for i, o := range running {
-		if o.StartMillis > 0 && o.Alive() {
+		if o.Start != "" && o.Alive() {
 			t.Errorf("%s (pid %d), which the daemon had running at its stop, outlived it", below[i].comm, o.PID)
 		}
 	}

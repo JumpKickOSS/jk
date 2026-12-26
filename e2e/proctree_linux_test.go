@@ -37,7 +37,7 @@ func processTable() ([]procEntry, time.Time) {
 		}
 		ppid, _ := strconv.Atoi(f[1])
 		created, _ := proc.ProcessStart(pid)
-		rows = append(rows, procEntry{pid: pid, ppid: ppid, comm: s[open+1 : end], created: created})
+		rows = append(rows, procEntry{pid: pid, ppid: ppid, comm: s[open+1 : end], created: created, start: proc.OwnerOf(pid).Start})
 	}
 	return rows, time.Time{}
 }

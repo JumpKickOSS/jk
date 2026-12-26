@@ -94,6 +94,7 @@ type HostLeases struct {
 	stop           func([]Owner) int
 	log            func(string)
 	fresh          time.Duration
+	replace        func(path, text string) error
 
 	mu           sync.Mutex
 	published    *HostLine
@@ -123,6 +124,8 @@ type HostLeasesConfig struct {
 	Log func(string)
 	// fresh, for tests: how long Recent reuses a reading (default hostFresh).
 	fresh time.Duration
+	// replace, for tests: how the file is written (default replaceFile).
+	replace func(path, text string) error
 }
 
 // NewHostLeases returns this process's share of cfg.Dir's file. It touches no file.
@@ -135,10 +138,14 @@ func NewHostLeases(cfg HostLeasesConfig) *HostLeases {
 		stop:         cfg.Stop,
 		log:          cfg.Log,
 		fresh:        cfg.fresh,
+		replace:      cfg.replace,
 		publishedSeq: -1,
 	}
 	if h.fresh <= 0 {
 		h.fresh = hostFresh
+	}
+	if h.replace == nil {
+		h.replace = replaceFile
 	}
 	if h.self.PID == 0 {
 		h.self = CurrentOwner()
@@ -164,33 +171,44 @@ func NewHostLeases(cfg HostLeasesConfig) *HostLeases {
 }
 
 // Exchange, under the file lock, hands the other processes' reading to mine, which answers this
-// process's line (nil keeps the one recorded), and records it. It returns that reading. mine runs
-// with the file locked and may take a ledger's lock; HostLeases holds none of its own while it runs.
+// process's line (nil keeps the one recorded), and records it. It returns that reading. mine is
+// called exactly once, whatever fails: with the last reading known when the file cannot be read, and
+// with the fresh one when it was read and the line then could not be written (RecordedSeq says
+// so). It may decide a grant, which must not be decided twice. mine runs with the file locked and
+// may take a ledger's lock; HostLeases holds none of its own while it runs.
 func (h *HostLeases) Exchange(mine func(HostReading) *Publication) HostReading {
 	asked := time.Now()
 	unlock, err := lockFile(h.lockPath)
 	if err == nil {
+		defer unlock()
 		if time.Since(asked) >= hostContended {
 			h.mu.Lock()
 			h.lockWaits++
 			h.mu.Unlock()
 		}
-		var r HostReading
-		r, err = h.exchangeLocked(mine)
-		unlock()
-		if err == nil {
+		var f hostFile
+		if f, err = h.readLocked(); err == nil {
+			r, werr := h.recordLocked(f, mine(f.others))
+			if werr != nil {
+				h.warnOnce("not written", werr)
+			}
 			return r
 		}
 	}
-	h.mu.Lock()
-	if !h.warned {
-		h.warned = true
-		h.log(fmt.Sprintf("worker leases of other processes unreadable at %s; leasing against their last known total: %v", h.file, err))
-	}
-	kept := h.last
-	h.mu.Unlock()
+	h.warnOnce("unreadable", err)
+	kept := h.Cached()
 	mine(kept)
 	return kept
+}
+
+// warnOnce logs the first failure of the shared file.
+func (h *HostLeases) warnOnce(what string, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.warned {
+		h.warned = true
+		h.log(fmt.Sprintf("worker leases shared with other processes %s at %s; leasing against their last known total: %v", what, h.file, err))
+	}
 }
 
 // Publish records line, number seq; it touches no file when line is unchanged or older than the
@@ -277,10 +295,22 @@ func (h *HostLeases) Counts() HostCounts {
 	return HostCounts{LockWaits: h.lockWaits, Reclaims: h.reclaims}
 }
 
-func (h *HostLeases) exchangeLocked(mine func(HostReading) *Publication) (HostReading, error) {
+// hostFile is the shared file as read under its lock: the lines to keep, this process's an empty
+// one at selfAt, and what the other processes hold.
+type hostFile struct {
+	kept       []string
+	selfAt     int
+	firstOwner int  // the first other live process's pid
+	changed    bool // lines were dropped, so the file is written even when this process's line stays
+	others     HostReading
+}
+
+// readLocked reads the shared file, reclaiming the lines of processes that are gone. Under the
+// file's lock.
+func (h *HostLeases) readLocked() (hostFile, error) {
 	raw, err := os.ReadFile(h.file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return HostReading{}, err
+		return hostFile{}, err
 	}
 	var kept []string
 	selfAt := -1
@@ -328,17 +358,21 @@ func (h *HostLeases) exchangeLocked(mine func(HostReading) *Publication) (HostRe
 		selfAt = len(kept)
 		kept = append(kept, "")
 	}
-	firstIsSelf := selfAt == 0
-	if firstIsSelf {
+	if selfAt == 0 {
 		others.Budget, others.SlotCap = 0, 0
 	}
 	h.mu.Lock()
 	h.last = others
 	h.read = true
 	h.mu.Unlock()
+	return hostFile{kept: kept, selfAt: selfAt, firstOwner: firstOwner, changed: changed, others: others}, nil
+}
 
-	offered := mine(others)
-
+// recordLocked writes the file f with this process's line, the one offered or the one recorded
+// before, and returns the others' reading with the budget and slot cap in force. Under the file's
+// lock.
+func (h *HostLeases) recordLocked(f hostFile, offered *Publication) (HostReading, error) {
+	others := f.others
 	h.mu.Lock()
 	before := h.published
 	var line HostLine
@@ -350,21 +384,21 @@ func (h *HostLeases) exchangeLocked(mine func(HostReading) *Publication) (HostRe
 	}
 	h.mu.Unlock()
 
-	if firstIsSelf {
+	if f.selfAt == 0 {
 		others.Budget, others.SlotCap = line.Budget, line.SlotCap
 	} else {
-		h.noteRecorded(others, line, firstOwner)
+		h.noteRecorded(others, line, f.firstOwner)
 	}
-	if changed || before == nil || !line.equal(*before) {
-		kept[selfAt] = renderHostLine(h.self, line)
+	if f.changed || before == nil || !line.equal(*before) {
+		f.kept[f.selfAt] = renderHostLine(h.self, line)
 		var b strings.Builder
-		for _, l := range kept {
+		for _, l := range f.kept {
 			if l != "" {
 				b.WriteString(l)
 				b.WriteByte('\n')
 			}
 		}
-		if err := replaceFile(h.file, b.String()); err != nil {
+		if err := h.replace(h.file, b.String()); err != nil {
 			return others, err
 		}
 	}
@@ -419,44 +453,40 @@ func plural(n int, one, many string) string {
 
 func renderHostLine(o Owner, l HostLine) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d %d %d %d %d %d %d", o.PID, o.StartMillis, max(0, l.Budget), max(0, l.SlotCap),
+	fmt.Fprintf(&b, "%s %d %d %d %d %d", o, max(0, l.Budget), max(0, l.SlotCap),
 		max(0, l.Bytes), max(0, l.Slots), max(0, l.Waiting))
 	for _, w := range l.Workers {
-		fmt.Fprintf(&b, " %d:%d", w.PID, w.StartMillis)
+		fmt.Fprintf(&b, " %s", w)
 	}
 	return b.String()
 }
 
 func parseHostLine(text string) (Owner, HostLine, bool) {
 	f := strings.Fields(text)
-	if len(f) < 7 {
+	if len(f) < 6 {
 		return Owner{}, HostLine{}, false
 	}
-	var n [7]int64
+	owner, ok := ParseOwner(f[0])
+	if !ok {
+		return Owner{}, HostLine{}, false
+	}
+	var n [5]int64
 	for i := range n {
-		v, err := strconv.ParseInt(f[i], 10, 64)
-		if err != nil {
+		v, err := strconv.ParseInt(f[1+i], 10, 64)
+		if err != nil || v < 0 {
 			return Owner{}, HostLine{}, false
 		}
 		n[i] = v
 	}
-	if n[0] <= 0 || n[0] > pidMax || n[2] < 0 || n[3] < 0 || n[4] < 0 || n[5] < 0 || n[6] < 0 {
-		return Owner{}, HostLine{}, false
-	}
-	line := HostLine{Budget: n[2], SlotCap: int(n[3]), Bytes: n[4], Slots: int(n[5]), Waiting: int(n[6])}
-	for _, w := range f[7:] {
-		p, s, ok := strings.Cut(w, ":")
-		if !ok || p == "" {
+	line := HostLine{Budget: n[0], SlotCap: int(n[1]), Bytes: n[2], Slots: int(n[3]), Waiting: int(n[4])}
+	for _, w := range f[6:] {
+		worker, ok := ParseOwner(w)
+		if !ok {
 			return Owner{}, HostLine{}, false
 		}
-		pid, err1 := strconv.Atoi(p)
-		start, err2 := strconv.ParseInt(s, 10, 64)
-		if err1 != nil || err2 != nil {
-			return Owner{}, HostLine{}, false
-		}
-		line.Workers = append(line.Workers, Owner{PID: pid, StartMillis: start})
+		line.Workers = append(line.Workers, worker)
 	}
-	return Owner{PID: int(n[0]), StartMillis: n[1]}, line, true
+	return owner, line, true
 }
 
 // replaceFile writes text to path through a sibling temporary file and a rename, so a reader never

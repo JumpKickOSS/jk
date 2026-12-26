@@ -75,6 +75,9 @@ const (
 	maxInFlight = 32
 	// requestTimeout is longer than any parked call: the daemon's own wait cap answers first.
 	requestTimeout = 65 * time.Minute
+	// endTimeout bounds the end of the session when the bridge is done: a daemon that does not
+	// answer ends it by itself, later (internal/mcp).
+	endTimeout     = 2 * time.Second
 	connectTimeout = 10 * time.Second
 )
 
@@ -84,7 +87,7 @@ const toolsChanged = `{"jsonrpc":"2.0","method":"notifications/tools/list_change
 const initializedNote = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 
 // Run relays until In reaches EOF (it then waits for every request in flight and returns nil),
-// ctx is done, or Out fails. When ctx ends first, a goroutine blocked reading In stays blocked
+// ctx is done, or Out fails, then ends its session with the daemon. When ctx ends first, a goroutine blocked reading In stays blocked
 // until In yields; the process is expected to exit.
 func Run(ctx context.Context, c Config) error {
 	if c.In == nil || c.Out == nil || c.Discover == nil {
@@ -99,6 +102,7 @@ func Run(ctx context.Context, c Config) error {
 	if c.Client == nil {
 		defer b.client.CloseIdleConnections()
 	}
+	defer b.endSession(context.WithoutCancel(ctx))
 
 	lines := make(chan string)
 	readErr := make(chan error, 1)
@@ -528,6 +532,33 @@ func (b *bridge) post(ctx context.Context, msg, session string) (answer, error) 
 	}
 	body, err := io.ReadAll(resp.Body)
 	return answer{resp.StatusCode, string(body)}, err
+}
+
+// endSession tells the daemon the session is over (DELETE), so it does not keep it for a client
+// that is gone. It asks only the daemon the bridge already talked to: one that is gone took the
+// session with it, and none is started for this.
+func (b *bridge) endSession(ctx context.Context) {
+	b.epMu.Lock()
+	ep := b.endpoint
+	b.epMu.Unlock()
+	session := b.currentSession()
+	if ep == nil || session == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, endTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, ep.URL, nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+ep.Token)
+	req.Header.Set(sessionHeader, session)
+	resp, err := b.client.Do(req)
+	if err != nil {
+		b.logf("ending the session: %v", err)
+		return
+	}
+	resp.Body.Close()
 }
 
 func isEventStream(contentType string) bool {

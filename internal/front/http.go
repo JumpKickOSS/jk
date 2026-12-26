@@ -106,10 +106,10 @@ func (b *httpBackends) JobEvents(ctx context.Context, id, afterSeq int64, max in
 	if j == nil {
 		return nil, false, &httpapi.Error{Code: httpapi.CodeUnknownJob, Message: "no job " + strconv.FormatInt(id, 10)}
 	}
-	if err := j.WaitEvents(ctx, afterSeq); err != nil {
+	raws, done, err := j.NextEvents(ctx, afterSeq, max)
+	if err != nil {
 		return nil, false, err
 	}
-	raws, done := j.Events(afterSeq, max)
 	out := make([]httpapi.Event, 0, len(raws))
 	for _, raw := range raws {
 		var h struct {

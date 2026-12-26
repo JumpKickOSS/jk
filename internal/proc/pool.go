@@ -3,6 +3,7 @@ package proc
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -70,7 +71,8 @@ type Pool[W PoolWorker] struct {
 	freed   chan struct{} // closed and replaced when a slot or room frees up
 	waiting int           // runs waiting on freed for a slot or room
 	// yielded holds workers asked to yield (Resident) before their entry was up: a lease ledger
-	// may ask while start is still running, and asks once.
+	// may ask while start is still running, and asks once. It is kept only while an entry is
+	// starting (startingEnded): a worker that is gone is asked too, and has nothing to yield.
 	yielded map[any]bool
 }
 
@@ -307,22 +309,34 @@ func (p *Pool[W]) start(ctx context.Context, e *pooled[W], start func(context.Co
 		e.err, e.closed = err, true
 		e.inflight--
 		p.remove(e)
+		p.startingEnded()
 		close(ready)
 		p.mu.Unlock()
 		return nil, err
 	}
 	e.w = w
-	if p.yielded[any(w)] {
-		delete(p.yielded, any(w))
-		e.retire = true
-	}
+	e.retire = p.yielded[any(w)]
 	if s, ok := any(w).(SlottedWorker); ok {
 		e.slots = max(1, min(e.slots, s.Slots()))
 	}
 	e.ready = nil
+	p.startingEnded()
 	close(ready)
 	p.mu.Unlock()
 	return &Lease[W]{p: p, e: e}, nil
+}
+
+// starting reports whether an entry is starting. Called with p.mu held.
+func (p *Pool[W]) starting() bool {
+	return slices.ContainsFunc(p.workers, func(e *pooled[W]) bool { return !e.started() })
+}
+
+// startingEnded forgets who was asked to yield before it was up once no entry is starting: what
+// is left was asked of workers that never came up. Called with p.mu held.
+func (p *Pool[W]) startingEnded() {
+	if !p.starting() {
+		p.yielded = nil
+	}
 }
 
 // unreserve gives back a slot reserved on e that no lease will use.
@@ -489,11 +503,14 @@ func (r poolResident[W]) Yield() {
 	r.p.mu.Lock()
 	e := r.find()
 	if e == nil {
-		// Still starting (its lease is taken before it is up): it retires once it is.
-		if r.p.yielded == nil {
-			r.p.yielded = map[any]bool{}
+		// Still starting (its lease is taken before it is up): it retires once it is. With
+		// nothing starting it is gone already.
+		if r.p.starting() {
+			if r.p.yielded == nil {
+				r.p.yielded = map[any]bool{}
+			}
+			r.p.yielded[any(r.w)] = true
 		}
-		r.p.yielded[any(r.w)] = true
 		r.p.mu.Unlock()
 		return
 	}
