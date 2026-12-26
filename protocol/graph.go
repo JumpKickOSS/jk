@@ -28,6 +28,14 @@ type GraphSite struct {
 	Grade  string `json:"grade"` // bound, declared, inferred, ambiguous
 }
 
+// GraphStringUse is a place in a string literal that names a symbol.
+type GraphStringUse struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Col    int    `json:"col"`
+	Target string `json:"target"` // the id of the symbol named
+}
+
 // GraphCoverage is how the files an answer depends on were read.
 type GraphCoverage struct {
 	Files     int `json:"files"`
@@ -115,8 +123,11 @@ type GraphUsagesResult struct {
 	Query   string        `json:"query"`
 	Targets []GraphSymbol `json:"targets,omitempty"`
 	Sites   []GraphSite   `json:"sites,omitempty"`
-	Closest []GraphSymbol `json:"closest,omitempty"`
-	Tally   GraphTally    `json:"tally"`
+	// Strings are, for types no code uses, the strings of the code that name one (at most 40):
+	// reflection, configuration or a message, which nothing checks.
+	Strings []GraphStringUse `json:"strings,omitempty"`
+	Closest []GraphSymbol    `json:"closest,omitempty"`
+	Tally   GraphTally       `json:"tally"`
 	// Verified counts the sites where a use is bound or declared; Unverified those matched by
 	// name only (inferred or ambiguous).
 	Verified   int           `json:"verified"`

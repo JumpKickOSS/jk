@@ -17,6 +17,10 @@ jkd keeps a graph of the workspace: declarations, references between them, files
 
 \* off the default MCP tool list; `skill(tool=…)` is its card and says how to run it.
 
+A type no code uses may still be named in a string (`Class.forName("shop.Inventory")`, a message):
+its usages list those places in the workspace's code, which nothing checks. Configuration files are
+not searched for them.
+
 A usages answer past its budget (2,000 tokens unless `--budget` / `token_budget` says) lists every
 file first, each with its count of sites and their lines while they fit, main sources before tests,
 then who uses it where while that fits; its first line says what was left out and the call that

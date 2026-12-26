@@ -1029,6 +1029,17 @@ type UsagesResult struct {
 	// implementations are the declarations that override a target, as "Label file:line", by
 	// file.
 	implementations []string
+	// Strings are, for types no code uses, the strings of the code that name one (textuse.Usages
+	// finds them: a query reads no file); MoreStrings says there were more than it lists.
+	Strings     []StringUse
+	MoreStrings bool
+}
+
+// StringUse is a place in a string literal that names a declaration: reflection, configuration or
+// a message, which nothing checks.
+type StringUse struct {
+	Target, File string
+	Span         graph.Span
 }
 
 // anchorHist is an anchor's history as an answer shows it ([graph.Graph.AnchorHistory]).
@@ -1333,7 +1344,9 @@ func (r UsagesResult) Text(budget int) string {
 		lines = append(lines, l)
 	}
 	if len(r.Sites) == 0 {
-		if len(r.gaps.hidden) > 0 {
+		if len(r.Strings) > 0 {
+			lines = append(lines, r.stringLines()...)
+		} else if len(r.gaps.hidden) > 0 {
 			lines = append(lines, "No use found.")
 		} else {
 			lines = append(lines, "Nothing uses it.")
@@ -1519,6 +1532,28 @@ func (r UsagesResult) declaredLine() string {
 		s += fmt.Sprintf("; implemented by %d: %s", n, strings.Join(impl, ", "))
 	}
 	return s + "."
+}
+
+// stringLines are the answer's lines for types no code uses that strings name, by file.
+func (r UsagesResult) stringLines() []string {
+	n := count(len(r.Strings), "string")
+	if r.MoreStrings {
+		n = "more than " + n
+	}
+	verb := map[bool]string{true: "names", false: "name"}[len(r.Strings) == 1 && !r.MoreStrings]
+	lines := []string{"No code uses it, but " + n + " " + verb + " it (reflection, configuration or a message; nothing checks these):"}
+	for i := 0; i < len(r.Strings); {
+		f := r.Strings[i].File
+		var at []int
+		for ; i < len(r.Strings) && r.Strings[i].File == f; i++ {
+			if l := r.Strings[i].Span.Line(); !slices.Contains(at, l) {
+				at = append(at, l)
+			}
+		}
+		slices.Sort(at)
+		lines = append(lines, "  "+f+":"+joinLines(at))
+	}
+	return lines
 }
 
 // wireLines are the answer's lines about the targets' JSON names: each mirror with its

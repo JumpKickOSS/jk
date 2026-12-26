@@ -9,6 +9,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/graph/textuse"
 )
 
 // What a rename leaves written under the old name, said in its answer: after a field's rename
@@ -40,7 +41,7 @@ const leftoverShown = 8
 // (the places the answer lists apart: the candidates left), each with why the rename left it
 // (leftoverWhy); renamed are the renamed declarations' old and new ids, never another's. The
 // files are read as they are now, after the rename's edits. Only a file that may hold the name is
-// read whole: one at most maxScan bytes, not binary (scanText).
+// read whole: one at most textuse.MaxFile bytes, not binary (textuse.Read).
 func leftovers(g *graph.Graph, root string, names []string, renamed map[string]bool, skip map[pathLine]bool) []leftover {
 	var words []string
 	nameOf := map[string]string{}
@@ -66,7 +67,7 @@ func leftovers(g *graph.Graph, root string, names []string, renamed map[string]b
 	paths = slices.Compact(paths)
 	var out []leftover
 	for _, f := range paths {
-		b := scanText(root, f)
+		b := textuse.Read(root, f)
 		if b == nil || !slices.ContainsFunc(words, func(w string) bool { return bytes.Contains(b, []byte(w)) }) {
 			continue
 		}
@@ -84,7 +85,7 @@ func leftovers(g *graph.Graph, root string, names []string, renamed map[string]b
 					}
 					s, e := off+j, off+j+len(w)
 					off = e
-					if s > 0 && (nameByte(l[s-1]) || l[s-1] >= 0x80) || e < len(l) && (nameByte(l[e]) || l[e] >= 0x80) {
+					if s > 0 && (textuse.NameByte(l[s-1]) || l[s-1] >= 0x80) || e < len(l) && (textuse.NameByte(l[e]) || l[e] >= 0x80) {
 						continue
 					}
 					if !read {

@@ -20,6 +20,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/graph/textuse"
 	"jumpkick.build/jk/internal/graphask"
 	"jumpkick.build/jk/internal/mcp"
 )
@@ -196,7 +197,7 @@ func usagesText(v GraphView, address string, transitive bool, maxHops, budget in
 		}
 		return r.Text(budget), &r.Coverage
 	}
-	r := query.Usages(g, address)
+	r := textuse.Usages(g, v.Root, address)
 	r.Form = form
 	return r.Text(budget), &r.Coverage
 }
