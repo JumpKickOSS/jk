@@ -237,7 +237,11 @@ func grAsk(t *testing.T, e *env, name, src string, qs grQuestions) []string {
 		case "callers":
 			tool, args = "usages", map[string]any{"address": owner + "." + name}
 		case "implementers":
-			tool, args = "find", map[string]any{"implements": q.Subject.Label}
+			by := "implements"
+			if strings.HasPrefix(q.Question, "What extends ") { // a class: another relation, another filter
+				by = "extends"
+			}
+			tool, args = "find", map[string]any{by: q.Subject.Label}
 		case "overrides":
 			tool, args = "find", map[string]any{"name": name, "kind": "method", "implements": owner}
 		default:
@@ -250,6 +254,9 @@ func grAsk(t *testing.T, e *env, name, src string, qs grQuestions) []string {
 			first = wall
 		}
 		rec, prec, hasPrec := grGrade(q.Kind, q.Truth, text)
+		if rec < 1 { // what a lower figure is about
+			t.Logf("%s: recall %.2f of %d: %s(%v)\n%s", q.ID, rec, len(q.Truth), tool, args, text[:min(len(text), 700)])
+		}
 		a := by[q.Kind]
 		if a == nil {
 			a = &agg{}
