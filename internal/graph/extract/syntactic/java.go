@@ -112,8 +112,7 @@ func (j *javaWalker) dotted(n *ts.Node) string {
 		return j.text(n)
 	case "scoped_identifier", "scoped_type_identifier", "field_access":
 		var parts []string
-		for i := 0; i < n.ChildCount(); i++ {
-			c := n.Child(i)
+		for _, c := range n.Children() {
 			if c.IsNamed() && !isComment(j.typ(c)) {
 				parts = append(parts, j.dotted(c))
 			}
@@ -150,8 +149,7 @@ type recovered struct {
 // scan sorts the top of the file into whole nodes and recovered types.
 func (j *javaWalker) scan(n *ts.Node, items []*ts.Node, units []*recovered) ([]*ts.Node, []*recovered) {
 	pending := ""
-	for i := 0; i < n.ChildCount(); i++ {
-		c := n.Child(i)
+	for _, c := range n.Children() {
 		t := j.typ(c)
 		var cur *recovered
 		if len(units) > 0 {
@@ -316,8 +314,8 @@ func (j *javaWalker) named(n *ts.Node) []*ts.Node {
 		return nil
 	}
 	var out []*ts.Node
-	for i := 0; i < n.ChildCount(); i++ {
-		if c := n.Child(i); c.IsNamed() && !isComment(j.typ(c)) {
+	for _, c := range n.Children() {
+		if c.IsNamed() && !isComment(j.typ(c)) {
 			out = append(out, c)
 		}
 	}
@@ -482,8 +480,7 @@ func (j *javaWalker) modifiers(n *ts.Node) (vis string, tags []string, static, f
 	if mods == nil {
 		return "", nil, false, false
 	}
-	for i := 0; i < mods.ChildCount(); i++ {
-		c := mods.Child(i)
+	for _, c := range mods.Children() {
 		switch t := j.typ(c); {
 		case t == "marker_annotation" || t == "annotation":
 			if name := j.name(c); name != nil {
@@ -509,8 +506,7 @@ func (j *javaWalker) modifiers(n *ts.Node) (vis string, tags []string, static, f
 func (j *javaWalker) sigStart(n *ts.Node) uint32 {
 	start := n.StartByte()
 	if mods := j.firstOf(n, "modifiers"); mods != nil && mods.StartByte() == start {
-		for i := 0; i < mods.ChildCount(); i++ {
-			c := mods.Child(i)
+		for _, c := range mods.Children() {
 			if t := j.typ(c); t == "marker_annotation" || t == "annotation" || isComment(t) {
 				start = c.EndByte()
 				continue
@@ -846,8 +842,8 @@ func (j *javaWalker) params(list *ts.Node) {
 }
 
 func (j *javaWalker) children(n *ts.Node) {
-	for i := 0; i < n.ChildCount(); i++ {
-		if c := n.Child(i); c.IsNamed() {
+	for _, c := range n.Children() {
+		if c.IsNamed() {
 			j.node(c, graph.RelRead)
 		}
 	}
