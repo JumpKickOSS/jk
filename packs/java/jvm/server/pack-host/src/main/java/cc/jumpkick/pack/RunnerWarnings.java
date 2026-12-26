@@ -20,6 +20,13 @@ final class RunnerWarnings {
     /** Its code for a test root none of whose classes declares a test: an empty run, green. */
     static final String NO_TEST_CLASSES = "no-test-classes";
 
+    /** Its code for classes a run names of which the tags in force leave none. */
+    static final String TAG_EXCLUDED = "tag-excluded";
+
+    /** Every code the runner emits, with the severity it is said at ({@code warningcodes_test.go} holds the list). */
+    private static final Map<String, String> SEVERITIES =
+            Map.of(NO_TESTS, "error", NO_TEST_CLASSES, "info", TAG_EXCLUDED, "warning");
+
     /** Where a diagnostic goes: severity, code and message. */
     @FunctionalInterface
     interface Sink {
@@ -43,7 +50,7 @@ final class RunnerWarnings {
             noTests = message;
             return;
         }
-        sink.say(code.equals(NO_TEST_CLASSES) ? "info" : "warning", "java:" + code, message);
+        sink.say(SEVERITIES.getOrDefault(code, "warning"), "java:" + code, message);
     }
 
     /** Whether a run that reported no case fails for it, the reason said as an error. */
