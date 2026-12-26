@@ -563,6 +563,7 @@ final class Plugins {
             extras.put(closure.extra(), repo.toString());
             keyed.add(TOOL + closure.token());
         }
+        StepPlaces.into(step, TestPick.workspaceRoot(m), m.dir(), extras, keyed);
         return extras;
     }
 
@@ -749,7 +750,8 @@ final class Plugins {
 
     /**
      * What {@code step} reads, by its declared inputs: the member's files, sibling members' trees,
-     * an earlier step's outputs, the compile or runtime classpath. {@code config} is keyed apart.
+     * an earlier step's outputs, the compile or runtime classpath. {@code config} is keyed apart,
+     * and {@code location} with the tools ({@link StepPlaces}).
      */
     private static StepInputs stepInputs(
             Members.Member m,
@@ -1026,7 +1028,8 @@ final class Plugins {
                     || input.equals("runtime-classpath")
                     || input.equals("runtime-entries")
                     || input.equals("test-runtime-entries")
-                    || input.equals("repositories");
+                    || input.equals("repositories")
+                    || input.equals(StepPlaces.INPUT);
             if (!ok) return "reads " + input + ", which the Java pack does not hand a plugin step yet";
         }
         return null;

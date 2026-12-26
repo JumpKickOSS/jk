@@ -39,20 +39,21 @@ coordinate = "io.quarkus.platform:quarkus-bom:${config.version}"
 
 # Single augment tool classpath: bootstrap-core + maven-resolver roots, resolved as ONE graph
 # under quarkus-bootstrap-bom (same idea as Maven plugin deps under a BOM). No freestyle dual
-# trees, no hard-coded smallrye pins — versions track ${config.version}.
+# trees, no hard-coded smallrye pins. ${config.version} here is the version the lock pinned the
+# platform BOM to, and exact: an application is augmented by its own release's bootstrap.
 [[contribute.step-dependency]]
 artifact   = "quarkus-bootstrap"
-coordinate = "io.quarkus:quarkus-bootstrap-core:^${config.version}"
-with       = ["io.quarkus:quarkus-bootstrap-maven-resolver:^${config.version}"]
+coordinate = "io.quarkus:quarkus-bootstrap-core:${config.version}"
+with       = ["io.quarkus:quarkus-bootstrap-maven-resolver:${config.version}"]
 transitive = true
-managed-by = "io.quarkus:quarkus-bootstrap-bom:^${config.version}"
+managed-by = "io.quarkus:quarkus-bootstrap-bom:${config.version}"
 
 # Platform properties for the augment's config expansion + alignment checks. `!properties` is a
 # packaging type: the engine fetches the artifact through jk's own repo stack into the CAS —
 # never through the user's ~/.m2/settings.xml — and hands the augment its path.
 [[contribute.step-dependency]]
 artifact   = "quarkus-platform-properties"
-coordinate = "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:^${config.version}!properties"
+coordinate = "io.quarkus.platform:quarkus-bom-quarkus-platform-properties:${config.version}!properties"
 
 # The extensions' build-time closure — each runtime extension's `-deployment` artifact and its
 # dependencies, with every POM Quarkus's resolver reads — is Quarkus's to decide (descriptors,
