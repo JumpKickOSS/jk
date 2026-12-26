@@ -441,6 +441,19 @@ class S3TransportTest {
         assertThat(seen.get(2).toString()).contains("Credential=AMBIENTAK/");
     }
 
+    /** A region a project names cannot turn AWS's host into another's, to which this machine's keys would go. */
+    @Test
+    void a_region_names_no_other_host() {
+        var chain = new AwsCredentialChain(k -> null, Path.of("/nonexistent"));
+        for (String region : List.of("evil.example/", "evil.example#", "x@evil.example/", "us-east-1.evil.example")) {
+            var cfg = new ObjectStoreConfig(region, null, null, null, null);
+            assertThatThrownBy(() -> S3Transport.forS3(new Http(), cfg, chain, k -> null))
+                    .as(region)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(region);
+        }
+    }
+
     @Test
     void anonymous_when_no_credentials_sends_no_authorization() throws Exception {
         AtomicReference<String> auth = new AtomicReference<>();

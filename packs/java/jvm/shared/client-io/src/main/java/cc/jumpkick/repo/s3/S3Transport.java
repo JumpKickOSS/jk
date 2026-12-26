@@ -97,12 +97,20 @@ public final class S3Transport implements ObjectStoreTransport {
         String endpoint = firstNonBlank(declared, shell.apply("AWS_ENDPOINT_URL"));
         return new S3Transport(
                 http,
-                URI.create(endpoint != null ? endpoint : "https://s3." + region + ".amazonaws.com"),
+                URI.create(endpoint != null ? endpoint : awsEndpoint(region)),
                 region,
                 explicit(cfg, region)
                         .or(() -> own.map(c ->
                                 new AwsCredentials(c.accessKeyId(), c.secretAccessKey(), c.sessionToken(), region))),
                 Clock.SYSTEM::instant);
+    }
+
+    /** AWS's host for {@code region}, which a project may name: one with a dot or a slash would name another's host. */
+    private static String awsEndpoint(String region) {
+        if (!region.chars().allMatch(c -> c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-')) {
+            throw new IllegalArgumentException("`" + region + "` is not an AWS region");
+        }
+        return "https://s3." + region + ".amazonaws.com";
     }
 
     /**
