@@ -310,3 +310,23 @@ func TestMainCutsAHungPackage(t *testing.T) {
 	}
 	t.Logf("cut after %v (bound 2 s, compiling included)", time.Since(start))
 }
+
+// The go test run here is not given the variables the Go pack leaves out of the step's key
+// (Withheld), and is given every other.
+func TestMainWithholdsJksOwn(t *testing.T) {
+	sh, err := exec.LookPath("env")
+	if err != nil {
+		t.Skip("no env command")
+	}
+	for _, n := range withheld {
+		t.Setenv(n, "withheld-value")
+	}
+	t.Setenv("TESTWATCH_PROBE", "given")
+	var out, errs bytes.Buffer
+	if code := Main([]string{"-unwatched", "--", sh}, &out, &errs); code != 0 {
+		t.Fatalf("exit %d: %s", code, &errs)
+	}
+	if strings.Contains(out.String(), "withheld-value") || !strings.Contains(out.String(), "TESTWATCH_PROBE=given") {
+		t.Errorf("the run's environment:\n%s", &out)
+	}
+}

@@ -56,6 +56,8 @@ type goEnv struct {
 	ccTag   string // the compiler's stamp, folded: an upgrade in place changes it
 	// goroot and modcache are where the toolchain and the module cache are.
 	goroot, modcache string
+	// work is the go.work the member builds under ("" for none, or GOWORK=off).
+	work string
 }
 
 // passed are the keyed values a go process is handed explicitly: all but the ones the go command
@@ -75,8 +77,9 @@ func (e *goEnv) passed() map[string]string {
 // cgo reports whether cgo is effectively on.
 func (e *goEnv) cgo() bool { return e.keyed["CGO_ENABLED"] == "1" }
 
-// goEnvCache remembers go env -json per go binary and the variables it reads, while the go env -w
-// file, the go binary and the C compiler keep their stamps.
+// goEnvCache remembers go env -json per go binary, directory (GOWORK is the nearest go.work at or
+// above it) and the variables it reads, while the go env -w file, the go binary, the C compiler and
+// every place a go.work was looked for keep their stamps.
 type goEnvCache struct {
 	mu      sync.Mutex
 	entries map[string]goEnvEntry
@@ -109,7 +112,7 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 		}
 	}
 	sort.Strings(parts)
-	key := goBin + "\x00" + strings.Join(parts, "\x00")
+	key := goBin + "\x00" + dir + "\x00" + strings.Join(parts, "\x00")
 	c.mu.Lock()
 	e, ok := c.entries[key]
 	c.mu.Unlock()
@@ -130,7 +133,10 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 			ge.keyed[k] = v
 		}
 	}
-	files := []string{goBin}
+	if w := all["GOWORK"]; w != "off" {
+		ge.work = w
+	}
+	files := append(workCandidates(dir, ge.work), goBin)
 	if f := all["GOENV"]; f != "" && f != "off" {
 		files = append(files, f)
 	}
@@ -155,8 +161,8 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 	if c.entries == nil {
 		c.entries = map[string]goEnvEntry{}
 	}
-	if len(c.entries) > 64 {
-		clear(c.entries) // one entry per distinct environment: bounded
+	if len(c.entries) > 512 {
+		clear(c.entries) // one entry per member and distinct environment: bounded
 	}
 	c.entries[key] = e
 	c.mu.Unlock()
@@ -164,6 +170,20 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 }
 
 func stampFiles(files []string) string { return stamp(files) }
+
+// workCandidates are the paths where a go.work would be the one a member at dir builds under: from
+// dir up to work, the one found, or to the file system's root. One made at any of them, or removed,
+// changes GOWORK.
+func workCandidates(dir, work string) []string {
+	var out []string
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		f := filepath.Join(d, "go.work")
+		out = append(out, f)
+		if f == work || d == filepath.Dir(d) {
+			return out
+		}
+	}
+}
 
 func firstField(s string) string {
 	if f := strings.Fields(s); len(f) > 0 {
