@@ -75,17 +75,17 @@ public final class InstallPlans {
             if (!isSnapshot(coord.version())) throw new Refusal(releaseSlot(coord, slot));
         }
         if (change != ModuleOutcome.Installed.Change.UNCHANGED) {
-            M2CompatWriter.MavenHashes jarH =
-                    HeldOpen.replace(m2Jar, () -> M2CompatWriter.copyToM2AndHash(jar, m2Jar, m2Root));
-            M2CompatWriter.writeMavenSidecars(m2Jar, jarH.sha1(), jarH.md5());
-            M2CompatWriter.MavenHashes pomH =
-                    HeldOpen.replace(m2Pom, () -> M2CompatWriter.writeBytesToM2(pomBytes, m2Pom, m2Root));
-            M2CompatWriter.writeMavenSidecars(m2Pom, pomH.sha1(), pomH.md5());
             // Maven marks what its own install wrote with an empty repository id; any other id makes
-            // a build without that repository refuse the file as one it cannot re-verify.
-            Path slot = Objects.requireNonNull(m2Jar.getParent());
+            // a build without that repository refuse the file as one it cannot re-verify. That mark
+            // and each file's sidecars go before the file: an install that ends between two files
+            // leaves a slot jk still knows as its own (checkSlot), not one it refuses for good.
+            Path slot = Files.createDirectories(Objects.requireNonNull(m2Jar.getParent()));
             M2CompatWriter.writeRemoteRepositories(slot, "", m2Jar.getFileName().toString());
             M2CompatWriter.writeRemoteRepositories(slot, "", m2Pom.getFileName().toString());
+            M2CompatWriter.writeMavenSidecars(m2Jar, Hashing.fileHex("SHA-1", jar), Hashing.fileHex("MD5", jar));
+            HeldOpen.replace(m2Jar, () -> M2CompatWriter.copyToM2AndHash(jar, m2Jar, m2Root));
+            M2CompatWriter.writeMavenSidecars(m2Pom, hex("SHA-1", pomBytes), hex("MD5", pomBytes));
+            HeldOpen.replace(m2Pom, () -> M2CompatWriter.writeBytesToM2(pomBytes, m2Pom, m2Root));
         }
         for (Path source : attachments) {
             Path dest = m2Jar.resolveSibling(source.getFileName());
@@ -106,11 +106,11 @@ public final class InstallPlans {
 
     /**
      * The install policy for a Maven-local slot, given the bytes about to be written. A slot with
-     * other bytes than ours is refused unless the version is a snapshot and jk's own memo says the
-     * slot still holds what jk wrote; a slot jk did not write is never replaced. With no memo (the
-     * store that keeps it was wiped, or another jk home did the install) the slot's files speak for
-     * themselves: each still bears the sidecar and {@code _remote.repositories} line jk install writes
-     * ({@link M2InstallMemo#installedByJk}).
+     * other bytes than ours is refused unless the version is a snapshot and jk wrote what the slot
+     * holds; a slot jk did not write is never replaced. A file is jk's when jk's own memo names its
+     * bytes, or (the store that keeps the memo was wiped, another jk home did the install, or the
+     * last install ended before its memo) when it speaks for itself: it still bears the sidecar and
+     * {@code _remote.repositories} line jk install writes ({@link M2InstallMemo#installedByJk}).
      *
      * @return {@code NEW} to write, {@code UNCHANGED} when both files already hold these bytes,
      *     {@code REPLACED} to overwrite a snapshot slot jk owns
@@ -126,10 +126,12 @@ public final class InstallPlans {
         if (differs) {
             M2InstallMemo memo = M2InstallMemo.read(M2InstallMemo.file(JkStores.store(), m2Root, coord))
                     .orElse(null);
-            boolean owned = memo != null
-                    ? memo.owns(jarOnDisk, pomOnDisk)
-                    : (jarOnDisk == null || M2InstallMemo.installedByJk(m2Jar))
-                            && (pomOnDisk == null || M2InstallMemo.installedByJk(m2Pom));
+            boolean owned = (memo != null && memo.owns(jarOnDisk, null)
+                            || jarOnDisk == null
+                            || M2InstallMemo.installedByJk(m2Jar))
+                    && (memo != null && memo.owns(null, pomOnDisk)
+                            || pomOnDisk == null
+                            || M2InstallMemo.installedByJk(m2Pom));
             Path dir = Objects.requireNonNull(m2Jar.getParent());
             if (!owned) throw new Refusal(foreignSlot(coord, dir));
             if (!isSnapshot(coord.version())) throw new Refusal(releaseSlot(coord, dir));
@@ -138,6 +140,10 @@ public final class InstallPlans {
         return jarOnDisk != null && pomOnDisk != null
                 ? ModuleOutcome.Installed.Change.UNCHANGED
                 : ModuleOutcome.Installed.Change.NEW;
+    }
+
+    private static String hex(String algorithm, byte[] bytes) {
+        return Hashing.hex(Hashing.newDigest(algorithm).digest(bytes));
     }
 
     /** Remember that jk wrote {@code coord}'s files in {@code m2Root} with these bytes. */
