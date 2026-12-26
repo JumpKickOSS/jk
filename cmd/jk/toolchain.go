@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"jumpkick.build/jk/internal/release"
 	"os"
 	"path/filepath"
 	"slices"
@@ -269,24 +268,11 @@ type packDescribe struct {
 	Programs    []string             `json:"programs"`
 }
 
-// packDescribes are the describe files of the packs on disk ($JK_PACKS, then <home>/packs: the
-// directories jkd reads), in that order, without starting anything.
+// packDescribes are the describe files of the packs on disk (packDirs), in jkd's order, without
+// starting anything.
 func (c *client) packDescribes() []packDescribe {
-	var dirs []string
-	env := c.envLookup()
-	for _, d := range filepath.SplitList(env("JK_PACKS")) {
-		if d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	if exe, err := os.Executable(); err == nil {
-		if p := release.PacksBeside(exe); p != "" {
-			dirs = append(dirs, p)
-		}
-	}
-	dirs = append(dirs, c.homePacks()...)
 	var out []packDescribe
-	for _, dir := range dirs {
+	for _, dir := range c.packDirs() {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			continue
