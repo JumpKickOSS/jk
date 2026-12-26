@@ -796,9 +796,9 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		}
 	}
 	tree := filepath.Join(t.TempDir(), "jk")
-	copySource(t, src, tree)
+	copyJavaTree(t, src, tree)
 	lockTree(t, e, tree)
-	rtGitInit(t, tree, e.vars)
+	gitInitCopy(t, tree, e.vars)
 	out := newRTOut(t, "jkd")
 	rtFormatTools(t, e, out)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
@@ -821,13 +821,19 @@ func TestRuntimeHostsJkd(t *testing.T) {
 			out.logf(t, "%s: exit %d; %s; %d error diagnostics", name, r.code, lastLabel(r.stdout), strings.Count(r.stdout, `"severity":"error"`))
 		}
 		if name == "whole test suite" {
-			ok = r.code == 0 || r.code == 4 // failed cases are counted (the copy's known ones), not fatal
 			var total, failed int
+			var first []string
 			for _, m := range workspaceMembers(t, tree) {
 				c := countCases(t, r.stdout, m)
 				total, failed = total+c.total, failed+c.failed
+				if c.failed > 0 {
+					first = append(first, m+": "+c.firstFailures)
+				}
 			}
 			out.logf(t, "tests: %d cases, %d failed (exit %d)", total, failed, r.code)
+			if failed > 0 {
+				t.Errorf("whole test suite: %d of %d cases failed: %s", failed, total, strings.Join(first, "; "))
+			}
 			// A test JVM that ended before its suite did is a failure of the run, never a timing
 			// (JK-AZ9ZS: 14 members' JVMs could not load the launcher, the suite ended in 40 s
 			// and the bench timed that).
@@ -855,7 +861,7 @@ func TestRuntimeHostsJkd(t *testing.T) {
 		if r := e.jk(tree, build...); r.code != 0 {
 			t.Fatalf("teaching build: %s", r)
 		}
-		// A red suite still teaches (exit 1 or 4: tests failed; the harness fails some of jk's own).
+		// A red suite still teaches (exit 1 or 4: tests failed); the measured one fails the run.
 		if r := e.jk(tree, "-O", "jsonl", "test"); r.code != 0 && r.code != 1 && r.code != 4 {
 			t.Fatalf("teaching test run: %s", r)
 		}
@@ -875,32 +881,6 @@ func TestRuntimeHostsJkd(t *testing.T) {
 	rtSequence(t, out, tree, root, classify, run, build, []string{"-O", "jsonl", "test"}, []string{"-O", "jsonl", "format", "--check"},
 		[]string{"-O", "jsonl", "guard"})
 	stopAndWait(t, e)
-}
-
-// rtGitInit makes the copy a git repository of its own, as a checkout is: jk's tests run git in
-// their checkout (after every class, some of them), and a copy without one makes them fail
-// fast instead, or, with a worktree's .git file copied, run against the source repository.
-func rtGitInit(t *testing.T, tree string, vars []string) {
-	t.Helper()
-	if _, err := os.Lstat(filepath.Join(tree, ".git")); err == nil {
-		t.Fatal("the copy holds a .git: git in it would reach the source repository")
-	}
-	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=bench", "-c", "user.email=bench@localhost",
-		"-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "copy"}} {
-		c := exec.Command("git", args...)
-		c.Dir, c.Env = tree, vars
-		if b, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, b)
-		}
-		if args[0] == "init" {
-			c := exec.Command("git", "rev-parse", "--show-toplevel", "--absolute-git-dir")
-			c.Dir, c.Env = tree, vars
-			b, err := c.Output()
-			if want := tree + "\n" + filepath.Join(tree, ".git") + "\n"; err != nil || string(b) != want {
-				t.Fatalf("git in the copy resolves to %q (%v), want its own repository", b, err)
-			}
-		}
-	}
 }
 
 // rtWrapperJDK makes a JDK whose bin/java rewrites the collector and heap flags of the Java
@@ -1018,7 +998,7 @@ func TestRuntimeHostsGC(t *testing.T) {
 	tree := filepath.Join(t.TempDir(), "jk")
 	copySource(t, src, tree)
 	lockTree(t, e, tree)
-	rtGitInit(t, tree, e.vars)
+	gitInitCopy(t, tree, e.vars)
 	out := newRTOut(t, "gc-"+cell)
 	root := func() int { return transport.ReadPID(transport.Paths(e.home)) }
 	classify := func(pid, root int, argv []string) string {
