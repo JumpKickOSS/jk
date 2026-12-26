@@ -188,3 +188,39 @@ func TestHostAsksForALogin(t *testing.T) {
 		}
 	}
 }
+
+// TestJobEnv: job/env answers the variables a pack names out of the environment of the job its token
+// names, never of another's or of one that has ended, and none jkd withholds from packs.
+func TestJobEnv(t *testing.T) {
+	m := New(Config{})
+	off := &offlineCalls{}
+	defer off.serving("r1", callJob{env: map[string]string{"A": "one", "B": "two"}, by: m})()
+	defer off.serving("r2", callJob{by: m})()
+	mux := rpc.NewMux()
+	m.registryMethods("toy", off, nil, func(token, _ string) (*Manager, error) {
+		if by := off.jobOf(token).by; by != nil {
+			return by, nil
+		}
+		return nil, errors.New("is not running")
+	})(mux)
+	for _, c := range []struct {
+		params string
+		want   string
+	}{
+		{`{"names":["A","C"],"token":"r1"}`, `{"vars":{"A":"one"}}`},
+		{`{"names":["A"],"token":"r2"}`, `{"unknown":true}`},
+		{`{"names":["A"],"token":"r9"}`, "is not running"},
+	} {
+		got, err := mux.Handle(context.Background(), &rpc.Request{Method: "job/env", Params: []byte(c.params)})
+		b, _ := json.Marshal(got)
+		if err != nil {
+			b = []byte(err.Error())
+		}
+		if string(b) != c.want {
+			t.Errorf("%s: %s, want %s", c.params, b, c.want)
+		}
+	}
+	if s := fmt.Sprintf("%v %#v", protocol.JobEnvResult{Vars: map[string]string{"A": "one"}}, protocol.JobEnvResult{Vars: map[string]string{"A": "one"}}); strings.Contains(s, "one") {
+		t.Errorf("a printed answer holds a value: %s", s)
+	}
+}

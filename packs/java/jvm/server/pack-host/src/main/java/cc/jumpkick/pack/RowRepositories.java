@@ -8,7 +8,10 @@ import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.RepoMirrors;
 import cc.jumpkick.resolver.MavenPackageSource;
+import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -60,6 +63,19 @@ final class RowRepositories {
         RepositorySpec repo = declared(eff, source);
         URI base = RepoMirrors.urlFor(repo.name(), repo.url()).orElse(repo.url());
         return new From(slashed(base), repo.equals(RepositorySpec.MAVEN_CENTRAL) ? null : repo.name());
+    }
+
+    /** The file of {@code coord} with {@code sha256}, fetched by this process into its content store. */
+    Path fetched(Coordinate coord, String sha256) throws IOException {
+        try {
+            return repos().tryFetchArtifact(coord, sha256)
+                    .orElseThrow(() -> new IOException("no repository has it"))
+                    .fetched()
+                    .cachePath();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("fetching " + coord.toGav());
+        }
     }
 
     /** Why no repository may be asked for {@code module}, a row of {@code source} ({@link #of} answers null): for a person. */

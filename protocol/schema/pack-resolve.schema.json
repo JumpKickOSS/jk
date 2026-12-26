@@ -713,6 +713,16 @@
         "ifNoneMatch": {
           "type": "string",
           "description": "GET: the ETag of the copy the pack holds; notModified answers that it is current."
+        },
+        "signed": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^([Aa]uthorization|[Xx]-[A-Za-z0-9-]+)$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "GET: the headers of a request the pack signed itself (an object store's): sent as they are, with no login of jkd's, past no redirect, and said in no error and no log."
         }
       },
       "required": [
@@ -940,6 +950,43 @@
         }
       },
       "required": ["forge", "host"],
+      "additionalProperties": false
+    },
+    "JobEnvParams": {
+      "description": "job/env (pack → jkd, request): variables of the environment of the job or request token names, by name.",
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "token": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": ["names"],
+      "additionalProperties": false
+    },
+    "JobEnvResult": {
+      "description": "The names that are set. unknown: jkd holds no environment for the call.",
+      "type": "object",
+      "properties": {
+        "vars": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "unknown": {
+          "type": "boolean"
+        }
+      },
       "additionalProperties": false
     },
     "FetchErrorData": {

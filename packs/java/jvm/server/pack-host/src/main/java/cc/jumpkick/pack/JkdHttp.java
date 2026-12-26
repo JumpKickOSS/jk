@@ -7,6 +7,7 @@ import cc.jumpkick.http.Http;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.model.RepositorySpec;
+import cc.jumpkick.repo.s3.SigV4Signer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.Authenticator;
@@ -23,7 +24,9 @@ import java.nio.file.Path;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -93,7 +96,8 @@ final class JkdHttp extends HttpClient {
                         method,
                         body == null ? null : body.toString(),
                         request.headers().firstValue("Content-Type").orElse(null),
-                        request.headers().firstValue("If-None-Match").orElse(null));
+                        request.headers().firstValue("If-None-Match").orElse(null),
+                        signed(request));
                 etag = J.str(r, "etag");
                 if (J.bool(r, "notFound")) {
                     status = 404;
@@ -119,6 +123,22 @@ final class JkdHttp extends HttpClient {
         } finally {
             if (body != null) Files.deleteIfExists(body);
         }
+    }
+
+    /**
+     * The signature of a request an object store's transport signed ({@code S3Transport}): its
+     * {@code Authorization} and the {@code x-} headers it covers. Any other login a client of this
+     * process set is left here: jkd holds the one that is sent.
+     */
+    static Map<String, String> signed(HttpRequest request) {
+        if (!SigV4Signer.isSignature(
+                request.headers().firstValue("Authorization").orElse(""))) return Map.of();
+        Map<String, String> out = new LinkedHashMap<>();
+        request.headers().map().forEach((name, values) -> {
+            if (name.equalsIgnoreCase("Authorization")
+                    || name.toLowerCase(Locale.ROOT).startsWith("x-")) out.put(name, values.getFirst());
+        });
+        return out;
     }
 
     /** {@code request}'s body, read from its publisher. */

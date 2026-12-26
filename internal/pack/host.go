@@ -842,7 +842,7 @@ func (p *hostProc) answersFor(token, root string) (*Manager, error) {
 // none. Both are refused, sending nothing, when jkd is offline or
 // the request they serve asked for no network (off: by its token, or while an offline call that
 // carries none is in flight on the connection); a fetch is recorded in watches (nil: nowhere) under
-// its token while it runs. With a Config.Home it also serves trust/plugins:
+// its token while it runs. job/env answers variables of that call's job environment. With a Config.Home it also serves trust/plugins:
 // the plugin trust list under <Home>/state, checked and read by jkd.
 func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(token, root string) (*Manager, error)) func(*rpc.Mux) {
 	return func(mux *rpc.Mux) {
@@ -867,6 +867,19 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				return r, refusedByRegistry(err)
 			}))
 		}
+		mux.Register("job/env", rpc.Typed(func(_ context.Context, p protocol.JobEnvParams) (protocol.JobEnvResult, error) {
+			if _, err := route(p.Token, p.Root); err != nil {
+				return protocol.JobEnvResult{}, err
+			}
+			env := off.jobOf(p.Token).env
+			r := protocol.JobEnvResult{Vars: map[string]string{}, Unknown: env == nil}
+			for _, n := range p.Names {
+				if v, ok := env[n]; ok {
+					r.Vars[n] = v
+				}
+			}
+			return r, nil
+		}))
 		if m.cfg.Home != "" {
 			// The plugin trust list, checked and read here (trust.LoadPlugins: no other account may
 			// write it, by owner and mode, or owner and ACL on Windows, which a pack's runtime may

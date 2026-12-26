@@ -25,6 +25,7 @@ import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.m2.MavenSettings;
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
@@ -39,6 +40,7 @@ import cc.jumpkick.repo.MavenMetadataCache;
 import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.repo.transport.RepoTransports;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.MemberSolves;
@@ -1317,7 +1319,7 @@ final class Resolutions {
         return RepoGroupBuilder.buildWithoutCredentials(
                 eff,
                 cas,
-                BuildEnv.ambient(),
+                JkdFetch.shell(through),
                 (id, own) -> through == null || !(own instanceof HttpTransport)
                         ? own
                         : new JkdFetch(through, id, own, cas.root().resolve("metadata"), stale));
@@ -1380,11 +1382,25 @@ final class Resolutions {
                 } else {
                     // Through the mirror this machine declares for it, as the solve was.
                     RowRepositories.From at = from.of(g + ":" + n, a.version(), a.source());
-                    url = at == null
-                            ? null
-                            : reachable(at.base() + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
-                    if (at != null) realm = at.realm();
-                    else unavailable = from.refusal(g + ":" + n, a.source());
+                    if (at == null) {
+                        url = null;
+                        unavailable = from.refusal(g + ":" + n, a.source());
+                    } else if (RepoTransports.objectStore(URI.create(at.base()))) {
+                        // Its requests are signed here, not by jkd: fetched now, for jkd to take from this machine.
+                        try {
+                            Path got = from.fetched(
+                                    new Coordinate(g, n, a.version(), classifier.isEmpty() ? null : classifier, ext),
+                                    hex);
+                            url = got.toUri().toString();
+                            size = Files.size(got);
+                        } catch (IOException e) {
+                            url = null;
+                            unavailable = e.getMessage();
+                        }
+                    } else {
+                        url = reachable(at.base() + g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + file);
+                        realm = at.realm();
+                    }
                     if (Rpc.TIMINGS) {
                         Log.info("pack-host: " + id + "@" + a.version() + " from " + url + " (not in the store; " + m2
                                 + (Files.isRegularFile(m2) ? " has another digest)" : " absent)"));

@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // ---- descriptor and lifecycle ----
 
@@ -1047,6 +1050,11 @@ type PackageFile struct {
 //
 // Method POST (with BodyPath, a file the sender owns, and ContentType) is a registry's query API
 // that takes a body, such as an advisory database's batch query; GET is the default.
+//
+// Signed are the headers (Authorization and X-…, nothing else) of a GET the pack signed itself, for
+// a store whose every request carries a signature over it instead of a login (an object store): jkd
+// sends them as they are, adds no login of its own, follows no redirect with them, and says them in
+// no error and no log.
 type FetchParams struct {
 	URL   string `json:"url"`
 	Realm string `json:"realm,omitempty"`
@@ -1059,7 +1067,8 @@ type FetchParams struct {
 	BodyPath    string `json:"bodyPath,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
 	// IfNoneMatch is the ETag of the copy the pack holds: a GET answers NotModified for it.
-	IfNoneMatch string `json:"ifNoneMatch,omitempty"`
+	IfNoneMatch string            `json:"ifNoneMatch,omitempty"`
+	Signed      map[string]string `json:"signed,omitempty"`
 }
 
 // FetchResult is where jkd put the body: a file under the pack's cache directory, which the
@@ -1172,6 +1181,28 @@ type CredsLoginParams struct {
 	Token string `json:"token,omitempty"`
 	Root  string `json:"root,omitempty"`
 }
+
+// JobEnvParams: job/env (pack → jkd). Variables of the environment of the job or request that Token
+// names (Root as for fetch/get), which the pack's own process does not have: what the user's
+// configuration or a signature names. No secret jkd keeps from packs is among them.
+type JobEnvParams struct {
+	Names []string `json:"names"`
+	Token string   `json:"token,omitempty"`
+	Root  string   `json:"root,omitempty"`
+}
+
+// JobEnvResult answers job/env: the Names that are set. Unknown says jkd holds no environment for the
+// call (jkd's own background work).
+type JobEnvResult struct {
+	Vars    map[string]string `json:"vars,omitempty"`
+	Unknown bool              `json:"unknown,omitempty"`
+}
+
+// String says no value: a variable may be a secret.
+func (r JobEnvResult) String() string { return "env(" + strconv.Itoa(len(r.Vars)) + " variables)" }
+
+// GoString is String, for %#v.
+func (r JobEnvResult) GoString() string { return r.String() }
 
 // CredsForgeParams: creds/forge (pack → jkd). The token jkd holds for a git forge (Forge, its id:
 // "github", "gitlab", "gitea", "bitbucket") at Host, for a package registry the forge runs: from the
