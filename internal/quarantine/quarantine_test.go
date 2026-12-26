@@ -46,8 +46,8 @@ func TestTrackAndRelease(t *testing.T) {
 	}
 	q, _ := Read(root)
 	e, _ := q.Find("a", "com.acme.OrdersTest")
-	if e.IssueLabel() != "PROJ-88  https://example.test/88" {
-		t.Fatalf("issue %q", e.IssueLabel())
+	if e.Issue != "PROJ-88" || e.IssueURL != "https://example.test/88" {
+		t.Fatalf("issue %q %q", e.Issue, e.IssueURL)
 	}
 	if got, _ := Track(root, "Nothing", "1", ""); len(got) != 0 {
 		t.Fatal("tracked nothing")

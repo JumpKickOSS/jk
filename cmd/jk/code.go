@@ -85,7 +85,7 @@ func (c *client) codeCommand() *args.Command {
 	}
 	move := &args.Command{
 		Name: "move", Help: "Move a static Type.method or Type.field to another type; proven by a rebuild (a file moves by rename file:PATH)", OutputFormats: machineFormats,
-		Params:  []args.Param{{Name: "address", Help: "What to move", Arity: args.One}, {Name: "to", Help: "The type it moves to", Arity: args.One}},
+		Params: []args.Param{{Name: "address", Help: "What to move", Arity: args.One}, {Name: "to", Help: "The type it moves to", Arity: args.One}},
 		Run: func(ctx context.Context, inv *args.Invocation) int {
 			p := inv.Positionals()
 			return c.cmdCodeTool(ctx, inv, "Move", "move", map[string]any{"address": p[0], "to": p[1]})

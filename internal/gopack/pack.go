@@ -1002,10 +1002,3 @@ func quoteField(s, sub string) string {
 	}
 	return "'" + s + "'"
 }
-
-func exeName(n string) string {
-	if runtime.GOOS == "windows" {
-		return n + ".exe"
-	}
-	return n
-}

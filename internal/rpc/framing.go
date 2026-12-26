@@ -153,4 +153,3 @@ func (lw *LineWriter) WriteLines(lines []byte) error {
 	_, err := lw.w.Write(lines)
 	return err
 }
-

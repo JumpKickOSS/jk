@@ -259,15 +259,6 @@ func (v *linkView) build() *Graph {
 	return b.finish()
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // ovCache is the last overlay the linker built, kept so the next one costs
 // only the files changed since (the others' edges and node versions are
 // carried over from its segment).

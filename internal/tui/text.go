@@ -47,18 +47,6 @@ func Human(d time.Duration) string {
 	return fmt.Sprintf("%dm %ds", mins, secs)
 }
 
-// CoarseFloor is a prediction, floored so it never over-states: <1s, 8s, 1m 20s.
-func CoarseFloor(ms int64) string {
-	s := ms / 1000
-	if ms <= 0 || s == 0 {
-		return "<1s"
-	}
-	if s >= 60 {
-		return fmt.Sprintf("%dm %ds", s/60, s%60)
-	}
-	return strconv.FormatInt(s, 10) + "s"
-}
-
 // OmitZero is the status-table face: 1d 4h 12s, 22s, 38ms, and "—" when negative.
 func OmitZero(ms int64) string {
 	if ms < 0 {

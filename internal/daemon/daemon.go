@@ -830,4 +830,3 @@ func (d *Daemon) liveJobList() []*Job {
 		return !live
 	})
 }
-

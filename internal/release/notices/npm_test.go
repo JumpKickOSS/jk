@@ -62,7 +62,11 @@ func TestNpm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(Names(cs), " "); got != "@solidjs/web solid-js vite" {
+	var names []string
+	for _, c := range cs {
+		names = append(names, c.Name)
+	}
+	if got := strings.Join(names, " "); got != "@solidjs/web solid-js vite" {
 		t.Errorf("shipped %s", got)
 	}
 	if c := cs[1]; c.Version != "2.0.6" || c.License != "MIT" || !strings.HasSuffix(c.Source, "solid-js-2.0.6.tgz") || len(c.Texts) != 1 {

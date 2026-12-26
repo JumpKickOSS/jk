@@ -18,5 +18,5 @@
 //   - Progress turns the events into a fraction that never goes backwards, the current stage, and,
 //     given a price model, a remaining-time estimate.
 //   - Gate implements the daemon's drain: stop refuses new jobs and waits for those in flight; force
-//     cancels them. Watch is a job's watchdog: a wall deadline, and a note when it falls silent.
+//     cancels them.
 package sched

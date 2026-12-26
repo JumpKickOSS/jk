@@ -1,7 +1,6 @@
 package sched
 
 import (
-	"sync"
 	"time"
 )
 
@@ -88,36 +87,3 @@ type SinkFunc func(Event)
 
 // Event calls f.
 func (f SinkFunc) Event(e Event) { f(e) }
-
-// Tee sends every event to each sink in turn.
-func Tee(sinks ...EventSink) EventSink {
-	return SinkFunc(func(e Event) {
-		for _, s := range sinks {
-			if s != nil {
-				s.Event(e)
-			}
-		}
-	})
-}
-
-// Activity records when a job last did something, for a watchdog's silence check.
-type Activity struct {
-	mu   sync.Mutex
-	last time.Time
-}
-
-// Event implements EventSink.
-func (a *Activity) Event(e Event) {
-	a.mu.Lock()
-	if e.At.After(a.last) {
-		a.last = e.At
-	}
-	a.mu.Unlock()
-}
-
-// Last is the instant of the latest event.
-func (a *Activity) Last() time.Time {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.last
-}
