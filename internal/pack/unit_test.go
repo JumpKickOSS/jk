@@ -183,9 +183,9 @@ func TestReadDescriptor(t *testing.T) {
 }
 
 func TestLaunchSubstitutions(t *testing.T) {
-	v := launchVals{pack: "/packs/java", toolchain: "/jdks/25", memoryBytes: 768 << 20}
-	got := v.argv([]string{"${toolchain}/bin/java", "-Xmx${memoryMiB}m", "-Dbudget=${memoryBytes}", "${pack}/host.jar", "${other}"})
-	want := []string{"/jdks/25/bin/java", "-Xmx768m", "-Dbudget=805306368", "/packs/java/host.jar", "${other}"}
+	v := launchVals{pack: "/packs/java", toolchain: "/jdks/25", memoryBytes: 768 << 20, tmp: "/home/state/tmp/jkd-1"}
+	got := v.argv([]string{"${toolchain}/bin/java", "-Dtmp=${tmp}", "-Xmx${memoryMiB}m", "-Dbudget=${memoryBytes}", "${pack}/host.jar", "${other}"})
+	want := []string{"/jdks/25/bin/java", "-Dtmp=/home/state/tmp/jkd-1", "-Xmx768m", "-Dbudget=805306368", "/packs/java/host.jar", "${other}"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("argv %v", got)
 	}

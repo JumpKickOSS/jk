@@ -21,7 +21,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,13 +45,13 @@ class JvmOptionsTest {
         List<String> out = new ArrayList<>(List.of("-XX:MaxMetaspaceSize=256m"));
         if (namedCollector) out.add("-XX:ActiveProcessorCount=" + cores(concurrency));
         out.addAll(List.of("-Xss512k", PreferIpv4.JVM_FLAG));
-        if (TMPDIR != null) out.add(TMPDIR);
+        out.add(TMPDIR);
         out.add("-XX:+ExitOnOutOfMemoryError");
         return out;
     }
 
-    /** jk's own forks keep their temporary files on disk ({@link HostTemp}); null off Linux. */
-    private static final @Nullable String TMPDIR = HostTemp.jvmFlag();
+    /** jk's own forks keep their temporary files where this JVM does ({@link HostTemp}). */
+    private static final String TMPDIR = HostTemp.jvmFlag();
 
     private static boolean collectorFlag(String flag) {
         return flag.startsWith("-XX:+Use") && flag.endsWith("GC");
@@ -83,7 +82,7 @@ class JvmOptionsTest {
         expected.remove("-XX:MaxMetaspaceSize=256m");
         expected.remove("-XX:+ExitOnOutOfMemoryError");
         expected.remove(PreferIpv4.JVM_FLAG);
-        if (TMPDIR != null) expected.remove(TMPDIR);
+        expected.remove(TMPDIR);
         assertThat(suite).containsExactlyElementsOf(expected);
     }
 

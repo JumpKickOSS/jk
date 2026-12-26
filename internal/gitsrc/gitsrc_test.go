@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -99,7 +100,7 @@ func TestResolveAndCheckout(t *testing.T) {
 	}
 	// Laid down once: a second checkout, offline, finds it.
 	again, err := s.Checkout(ctx, nil, u, first, true)
-	if err != nil || again != f {
+	if err != nil || !reflect.DeepEqual(again, f) {
 		t.Fatalf("second checkout %+v, %v; want %+v", again, err, f)
 	}
 	// A commit the mirror lacks is fetched online and refused offline.

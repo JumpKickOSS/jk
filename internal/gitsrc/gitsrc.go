@@ -100,6 +100,9 @@ type Fetched struct {
 	// Dir is the tree's directory. A build writes nothing into it; a change made there is found
 	// on the next Checkout, which refuses it.
 	Dir string
+	// Submodules are the tree's submodules, as slash paths: jk fetches none, so each is an empty
+	// folder in Dir.
+	Submodules []string
 }
 
 // CheckURL refuses what jk does not fetch as a git URL, with an error that does not repeat it: a
@@ -225,7 +228,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 	}
 	if m := s.holds(dir); m != nil {
 		used(dir)
-		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
+		return m.fetched(commit, dir), nil
 	}
 	if m, err := readManifest(dir); err == nil {
 		if err := m.verify(dir); err != nil {
@@ -233,7 +236,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 		}
 		s.remember(dir, m)
 		used(dir)
-		return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
+		return m.fetched(commit, dir), nil
 	}
 	db := filepath.Join(s.Dir, "db", key)
 	if !s.exists(db) || !s.has(ctx, env, db, commit) {
@@ -266,7 +269,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 		return Fetched{}, err
 	}
 	used(dir)
-	return Fetched{Commit: commit, Tree: m.Tree, Dir: dir}, nil
+	return m.fetched(commit, dir), nil
 }
 
 // lock holds key's repository (its mirror and trees) for the caller, against every other job and

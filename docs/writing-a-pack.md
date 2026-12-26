@@ -34,7 +34,8 @@ A pack is a directory jkd finds under `--packs`, `$JK_PACKS` or `<jk home>/packs
 `describe.json` lets jkd claim members and register toolchain kinds before any host runs; build it
 from the host itself (`node-pack --describe`) so it cannot drift. Substitutions in argv and env:
 `${pack}`, `${toolchain}` (the home the host runs on, chosen by `toolchain` and
-`toolchainRequest`), `${memoryBytes}`, `${memoryMiB}`, and the platform's `${exe}` (`.exe` on
+`toolchainRequest`), `${memoryBytes}`, `${memoryMiB}`, `${tmp}` (the daemon's own directory for
+temporary files, in the jk home and removed with the daemon), and the platform's `${exe}` (`.exe` on
 Windows), `${os}`, `${arch}` (Go spellings) and `${pathListSep}`. `platforms` overrides argv and
 env per `<os>` or `<os>-<arch>`. `name` is what people see the host process called (`jk status`,
 jkd's log; the Java pack's is `jk-java`); without it, `pack host <pack>`. A host that serves worker pools itself

@@ -12,6 +12,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.Variants;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -95,16 +96,16 @@ class VariantApplyTest {
         assertThat(config.string("application-id-suffix")).isEqualTo(".rel");
         assertThat(config.string("signing.store-file")).isEqualTo("/tmp/ks.jks");
         assertThat(config.string("signing.key-alias")).isEqualTo("upload");
-        // The secret never enters the config — it rides the side channel, resolved.
+        // The secret never enters the config: the side channel says which variable holds it.
         assertThat(config.values()).doesNotContainKey("signing.store-password");
-        assertThat(config.secrets()).containsExactly(Map.entry("signing.store-password", "s3cret"));
+        assertThat(config.secrets()).containsExactly(Map.entry("signing.store-password", "TEST_STORE_PASSWORD"));
         // Groups never ride the flat config; the overlay's string REFERENCE legitimately does.
         assertThat(config.values().get("signing")).isEqualTo("release");
     }
 
     /**
-     * A top-level {@code secret = true} key leaves the values for the plugin's own secrets, resolved
-     * through {@code env:NAME} or as written, and a variant may overlay it.
+     * A top-level {@code secret = true} key leaves the values for the plugin's own secrets, as the
+     * variable it names, with variants or without, and a variant may overlay it.
      */
     @Test
     void a_top_level_secret_leaves_the_values_for_the_plugins_secrets(@TempDir Path dir) throws Exception {
@@ -122,7 +123,7 @@ class VariantApplyTest {
                 jdbc-password = "env:TEST_DB_PASSWORD"
 
                 [java.variants.build-type.release.jooq]
-                jdbc-password = "written-out"
+                jdbc-password = "env:RELEASE_DB_PASSWORD"
                 """);
         JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
 
@@ -131,20 +132,39 @@ class VariantApplyTest {
                 .pluginConfig("jooq")
                 .orElseThrow();
         assertThat(debug.values()).doesNotContainKey("jdbc-password").containsEntry("jdbc-user", "app");
-        assertThat(debug.secrets()).containsExactly(Map.entry("jdbc-password", "s3cret"));
+        assertThat(debug.secrets()).containsExactly(Map.entry("jdbc-password", "TEST_DB_PASSWORD"));
         assertThat(debug.toString()).doesNotContain("s3cret");
 
         PluginConfig release = VariantApply.apply(build, dir, Variants.Selection.parse("release"), Map.of())
                 .pluginConfig("jooq")
                 .orElseThrow();
         assertThat(release.values()).doesNotContainKey("jdbc-password");
-        assertThat(release.secrets()).containsExactly(Map.entry("jdbc-password", "written-out"));
+        assertThat(release.secrets()).containsExactly(Map.entry("jdbc-password", "RELEASE_DB_PASSWORD"));
+        assertThat(VariantApply.secretsApart(build, dir).pluginConfig("jooq").orElseThrow())
+                .satisfies(plain -> assertThat(plain.values()).doesNotContainKey("jdbc-password"))
+                .satisfies(plain -> assertThat(plain.secrets()).isEqualTo(debug.secrets()));
+    }
+
+    /** A secret written into jk.toml is refused at its line, and the message does not repeat it. */
+    @Test
+    void a_secret_written_out_is_refused_by_name(@TempDir Path dir) throws Exception {
+        for (String table : List.of(
+                "[java.jooq]\njdbc-url = \"jdbc:h2:mem:a\"\njdbc-password = \"hunter2-fake\"\n",
+                "[java.generate.api]\ntool = \"org.acme:gen:1.0\"\nsecret-env = { P = \"hunter2-fake\" }\n",
+                "[java.jooq]\njdbc-url = \"jdbc:h2:mem:a\"\njdbc-password = \"env:\"\n")) {
+            Files.writeString(
+                    dir.resolve("jk.toml"),
+                    "name = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\n\n" + table);
+            assertThatThrownBy(() -> JkBuildParser.parse(dir.resolve("jk.toml")))
+                    .hasMessageContaining("is a secret and does not belong in jk.toml")
+                    .hasMessageContaining("env:NAME")
+                    .hasMessageNotContaining("hunter2-fake");
+        }
     }
 
     /**
      * An entry's secret string-map ({@code [generate.<name>] secret-env}) leaves each value for the
-     * plugin's secrets under {@code <entry>.<key>.<variable>}, resolved through {@code env:NAME} or
-     * as written; the entry keeps only each variable's secret key, so no token or describe sees it.
+     * plugin's secrets under {@code <entry>.<key>.<variable>}, as the variable it names; the entry keeps only each variable's secret key, so no token or describe sees it.
      */
     @Test
     void an_entrys_secret_map_leaves_its_values_for_the_plugins_secrets(@TempDir Path dir) throws Exception {
@@ -160,7 +180,7 @@ class VariantApplyTest {
                 tool       = "org.acme:gen:1.0"
                 inputs     = ["api/openapi.yaml"]
                 env        = { PROFILE = "ci" }
-                secret-env = { DB_PASSWORD = "env:TEST_DB_PASSWORD", API_TOKEN = "written-out" }
+                secret-env = { DB_PASSWORD = "env:TEST_DB_PASSWORD", API_TOKEN = "env:TEST_API_TOKEN" }
                 """);
         JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
 
@@ -178,12 +198,13 @@ class VariantApplyTest {
                                 "API_TOKEN", "api.secret-env.API_TOKEN"));
         assertThat(config.secrets())
                 .containsOnly(
-                        Map.entry("api.secret-env.DB_PASSWORD", "s3cret"),
-                        Map.entry("api.secret-env.API_TOKEN", "written-out"));
-        assertThat(config.toString()).doesNotContain("s3cret").doesNotContain("written-out");
+                        Map.entry("api.secret-env.DB_PASSWORD", "TEST_DB_PASSWORD"),
+                        Map.entry("api.secret-env.API_TOKEN", "TEST_API_TOKEN"));
+        assertThat(config.toString()).doesNotContain("s3cret");
         assertThat(build.pluginConfig("generator").orElseThrow().entries().get("api"))
                 .as("the parsed manifest is not changed")
-                .containsEntry("secret-env", Map.of("DB_PASSWORD", "env:TEST_DB_PASSWORD", "API_TOKEN", "written-out"));
+                .containsEntry(
+                        "secret-env", Map.of("DB_PASSWORD", "env:TEST_DB_PASSWORD", "API_TOKEN", "env:TEST_API_TOKEN"));
     }
 
     @Test

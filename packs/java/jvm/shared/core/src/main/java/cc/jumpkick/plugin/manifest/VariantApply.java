@@ -26,8 +26,9 @@ import org.jspecify.annotations.Nullable;
  * declared value; undeclared dimension selections are ignored.
  *
  * <p>Signing sub-tables flatten to {@code signing.*}; {@code env:NAME} resolves client env then
- * process env. A {@code secret = true} key, top-level, in a group or in an entry, is resolved the
- * same way and moved off the values onto the plugin's own {@link PluginConfig#secrets}.
+ * process env. A {@code secret = true} key, top-level, in a group or in an entry, moves off the
+ * values onto the plugin's own {@link PluginConfig#secrets}, as the variable it names: its value is
+ * not read here.
  */
 public final class VariantApply {
 
@@ -41,6 +42,21 @@ public final class VariantApply {
     public static JkBuild apply(
             JkBuild build, Path moduleDir, Selection selection, @Nullable Map<String, String> clientEnv) {
         return apply(build, moduleDir, selection, clientEnv, false);
+    }
+
+    /** {@code build}, which declares no variants, with each plugin's secrets apart from its values. */
+    public static JkBuild secretsApart(JkBuild build, Path moduleDir) {
+        JkBuild out = build;
+        for (PluginDescriptor manifest : PluginTableRegistry.manifestsFor(moduleDir, build.plugins())) {
+            PluginConfig config = out.pluginConfig(manifest.id()).orElse(null);
+            if (config == null) continue;
+            Map<String, Object> values = new LinkedHashMap<>(config.values());
+            Map<String, String> secrets = new LinkedHashMap<>(config.secrets());
+            divertSecrets(manifest, values, secrets);
+            if (secrets.equals(config.secrets())) continue;
+            out = out.withPluginConfig(new PluginConfig(config.id(), values, secrets, config.env()));
+        }
+        return out;
     }
 
     private static JkBuild apply(
@@ -152,36 +168,7 @@ public final class VariantApply {
                     c.value());
         }
 
-        // A top-level secret, as written or as a variant overlays it, leaves the values.
-        divertSecrets(values, manifest.schema(), "", manifest.path() + ".", secrets, clientEnv, moduleDir);
-
-        // An entry's secrets ([generate.api] secret-env) leave it under <entry>.<key>.
-        Map<String, PluginDescriptor.SchemaKey> entrySchema = manifest.entrySchema() == null
-                ? Map.of()
-                : manifest.subSchemas().getOrDefault(manifest.entrySchema(), Map.of());
-        if (entrySchema.values().stream().anyMatch(PluginDescriptor.SchemaKey::secret)
-                && values.get(PluginConfig.ENTRIES) instanceof Map<?, ?> entries) {
-            Map<String, Object> diverted = new LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : entries.entrySet()) {
-                String name = String.valueOf(e.getKey());
-                if (!(e.getValue() instanceof Map<?, ?> raw)) {
-                    diverted.put(name, e.getValue());
-                    continue;
-                }
-                Map<String, Object> entry = new LinkedHashMap<>();
-                raw.forEach((k, v) -> entry.put(String.valueOf(k), v));
-                divertSecrets(
-                        entry,
-                        entrySchema,
-                        name + ".",
-                        manifest.path() + "." + name + ".",
-                        secrets,
-                        clientEnv,
-                        moduleDir);
-                diverted.put(name, entry);
-            }
-            values.put(PluginConfig.ENTRIES, diverted);
-        }
+        divertSecrets(manifest, values, secrets);
 
         // Named-group references (signing = "release" → [java.android.signing.release] flattens to
         // signing.<key>, secrets diverted to the side channel).
@@ -201,18 +188,47 @@ public final class VariantApply {
                 PluginDescriptor.SchemaKey schemaKey = subSchema.get(e.getKey());
                 String flatKey = group.table() + "." + e.getKey();
                 if (schemaKey != null && schemaKey.secret()) {
-                    Object kept = divert(value, flatKey, where + e.getKey(), secrets, clientEnv, moduleDir);
+                    Object kept = divert(value, flatKey, secrets);
                     if (kept != null) values.put(flatKey, kept);
                     continue;
                 }
                 if (value instanceof String s) {
-                    if (s.startsWith(EnvRead.PLUGIN_PREFIX)) env.add(envName(s));
+                    if (s.startsWith(EnvRead.PLUGIN_PREFIX)) env.add(EnvRead.pluginName(s));
                     value = resolveEnv(s, clientEnv, moduleDir, where + e.getKey());
                 }
                 values.put(flatKey, value);
             }
         }
         return new PluginConfig(config.id(), values, secrets, env);
+    }
+
+    /**
+     * Moves {@code manifest}'s secrets off {@code values}: a top-level one, as written or as a
+     * variant overlays it, and an entry's ({@code [generate.api] secret-env}), under {@code
+     * <entry>.<key>}.
+     */
+    private static void divertSecrets(
+            PluginDescriptor manifest, Map<String, Object> values, Map<String, String> secrets) {
+        divertSecrets(values, manifest.schema(), "", secrets);
+        Map<String, PluginDescriptor.SchemaKey> entrySchema = manifest.entrySchema() == null
+                ? Map.of()
+                : manifest.subSchemas().getOrDefault(manifest.entrySchema(), Map.of());
+        if (entrySchema.values().stream().anyMatch(PluginDescriptor.SchemaKey::secret)
+                && values.get(PluginConfig.ENTRIES) instanceof Map<?, ?> entries) {
+            Map<String, Object> diverted = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : entries.entrySet()) {
+                String name = String.valueOf(e.getKey());
+                if (!(e.getValue() instanceof Map<?, ?> raw)) {
+                    diverted.put(name, e.getValue());
+                    continue;
+                }
+                Map<String, Object> entry = new LinkedHashMap<>();
+                raw.forEach((k, v) -> entry.put(String.valueOf(k), v));
+                divertSecrets(entry, entrySchema, name + ".", secrets);
+                diverted.put(name, entry);
+            }
+            values.put(PluginConfig.ENTRIES, diverted);
+        }
     }
 
     /**
@@ -223,50 +239,35 @@ public final class VariantApply {
             Map<String, Object> values,
             Map<String, PluginDescriptor.SchemaKey> schema,
             String prefix,
-            String where,
-            Map<String, String> secrets,
-            @Nullable Map<String, String> clientEnv,
-            Path moduleDir) {
+            Map<String, String> secrets) {
         for (PluginDescriptor.SchemaKey key : schema.values()) {
             Object value = key.secret() ? values.get(key.name()) : null;
             if (value == null) continue;
-            Object kept = divert(value, prefix + key.name(), where + key.name(), secrets, clientEnv, moduleDir);
+            Object kept = divert(value, prefix + key.name(), secrets);
             if (kept == null) values.remove(key.name());
             else values.put(key.name(), kept);
         }
     }
 
     /**
-     * Puts a secret's resolved value on {@code secrets} under {@code key} and returns what stays in
-     * the values: nothing for a string; for a string-map, each variable's value goes under {@code
-     * key.<variable>} and the map stays naming those keys, so a step knows which secret is which
-     * variable while no value reaches the config.
+     * Puts the variable a secret names on {@code secrets} under {@code key} and returns what stays
+     * in the values: nothing for a string; for a string-map, each of its variables goes under
+     * {@code key.<variable>} and the map stays naming those keys, so a step knows which secret is
+     * which variable while no config says where it comes from.
      */
-    private static @Nullable Object divert(
-            Object value,
-            String key,
-            String where,
-            Map<String, String> secrets,
-            @Nullable Map<String, String> clientEnv,
-            Path moduleDir) {
+    private static @Nullable Object divert(Object value, String key, Map<String, String> secrets) {
         if (!(value instanceof Map<?, ?> map)) {
-            secrets.put(key, resolveEnv(String.valueOf(value), clientEnv, moduleDir, where));
+            secrets.put(key, EnvRead.pluginName(String.valueOf(value)));
             return null;
         }
         Map<String, String> keys = new LinkedHashMap<>();
         for (Map.Entry<?, ?> e : map.entrySet()) {
             String variable = String.valueOf(e.getKey());
             String secretKey = key + "." + variable;
-            secrets.put(
-                    secretKey, resolveEnv(String.valueOf(e.getValue()), clientEnv, moduleDir, where + "." + variable));
+            secrets.put(secretKey, EnvRead.pluginName(String.valueOf(e.getValue())));
             keys.put(variable, secretKey);
         }
         return keys;
-    }
-
-    /** The variable an {@code env:NAME} value names. */
-    private static String envName(String raw) {
-        return raw.substring(EnvRead.PLUGIN_PREFIX.length()).trim();
     }
 
     /**
@@ -277,7 +278,7 @@ public final class VariantApply {
     private static String resolveEnv(
             String raw, @Nullable Map<String, String> clientEnv, Path moduleDir, String where) {
         if (!raw.startsWith(EnvRead.PLUGIN_PREFIX)) return raw;
-        String name = envName(raw);
+        String name = EnvRead.pluginName(raw);
         // Prefer the client-shipped map (caller's shell) then BuildEnv (.env + session + process).
         String v = clientEnv == null ? null : clientEnv.get(name);
         if (v == null && moduleDir != null) {

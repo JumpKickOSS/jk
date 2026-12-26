@@ -79,9 +79,7 @@ final class CaseLaunches {
             picked.missing.addAll(resolved.missing());
             picked.known.addAll(resolved.discovered());
             leftOut(a, sel, resolved.suites());
-            List<String> roots = new ArrayList<>(List.of(a.l.testRoot()));
-            roots.addAll(suiteRoots);
-            if (!pick.mayMatch(m, sel, roots)) launches = List.of();
+            if (!pick.mayMatch(m, sel, testSourceRoots(m, suiteRoots))) launches = List.of();
             else if (!sel.classes().isEmpty()) picked.matched = true;
         }
         if (launches.isEmpty()) return;
@@ -414,6 +412,11 @@ final class CaseLaunches {
                 a.testJdk.home(),
                 "workspace",
                 m.dir().toString(),
+                // Where a failure's file is looked for: not keyed, for a red run is not cached.
+                TestSites.SPEC,
+                new ArrayList<Object>(testSourceRoots(m, a.suiteRoots)),
+                TestSites.SPEC_GENERATED,
+                a.generatedTestSources(),
                 "readsFile",
                 reads.readsFile().toString(),
                 "readsWorkspace",
@@ -460,6 +463,17 @@ final class CaseLaunches {
      */
     static List<String> testJvmArgs(JkBuild b) {
         return new ArrayList<>(b.build().testJvm().flags());
+    }
+
+    /**
+     * The member's test sources: every language's test root, the selection's {@code suiteRoots}, and
+     * each {@code [java.test] extra-src} entry, a directory or one file.
+     */
+    static List<String> testSourceRoots(Members.Member m, List<String> suiteRoots) {
+        Set<String> out = new LinkedHashSet<>(Langs.roots(m, true));
+        out.addAll(suiteRoots);
+        out.addAll(m.build().build().testExtraSrc());
+        return List.copyOf(out);
     }
 
     /** The suffixes of the test sources {@link #testSources} counts: Java's, as the cold split always has. */

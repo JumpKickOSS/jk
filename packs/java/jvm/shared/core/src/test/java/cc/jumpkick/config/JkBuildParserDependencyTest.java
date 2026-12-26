@@ -82,7 +82,7 @@ class JkBuildParserDependencyTest {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
                 [java.dependencies]
                 natives = { group = "org.lwjgl", name = "lwjgl", version = "3.3.4", classifier = "natives-linux", optional = true, exclude = ["a:b"], features = ["x"], default-features = false }
-                lib = { git = "https://example.com/acme/lib.git", tag = "v1.0.0", path = "lib", submodules = false, verify-signed = false }
+                lib = { git = "https://example.com/acme/lib.git", tag = "v1.0.0", path = "lib", verify-signed = false }
 
                 [java.test-dependencies]
                 helpers = { workspace = true, kind = "tests", fixtures = true }

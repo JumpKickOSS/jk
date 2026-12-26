@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -76,7 +77,7 @@ func TestEvictByUse(t *testing.T) {
 		}
 	}
 	again, err := s.Checkout(ctx, nil, url, commit, false)
-	if err != nil || again != f {
+	if err != nil || !reflect.DeepEqual(again, f) {
 		t.Fatalf("the next checkout: %+v %v, want %+v", again, err, f)
 	}
 }

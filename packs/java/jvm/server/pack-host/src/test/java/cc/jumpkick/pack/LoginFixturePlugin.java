@@ -6,6 +6,7 @@ import cc.jumpkick.plugin.PluginManifest;
 import cc.jumpkick.plugin.ProtocolWriter;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.plugin.protocol.PluginSpec;
+import cc.jumpkick.plugin.protocol.StepLogins;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -23,7 +24,8 @@ import java.util.List;
  * from the test's own classpath. It reads its spec as jk's plugins do, asks {@code <url>/probe.txt}
  * of each repository with the route's login, and writes {@code <id> <status>} per repository to
  * {@code <spec>.out}, then whether a route's secret is on its command line or in its environment
- * to {@code <spec>.proc}.
+ * to {@code <spec>.proc}. A secret of its own handed under {@code db-password} goes to {@code
+ * <spec>.own}.
  */
 public final class LoginFixturePlugin implements Plugin {
 
@@ -61,6 +63,12 @@ public final class LoginFixturePlugin implements Plugin {
                 onCommandLine |= commandLine.contains(r.secret());
                 for (String v : System.getenv().values()) inEnvironment |= v.contains(r.secret());
             }
+        }
+        String own = StepLogins.secret("db-password");
+        if (own != null) {
+            onCommandLine |= commandLine.contains(own);
+            for (String v : System.getenv().values()) inEnvironment |= v.contains(own);
+            Files.writeString(Path.of(spec + ".own"), own, StandardCharsets.UTF_8);
         }
         Files.write(Path.of(spec + ".out"), lines, StandardCharsets.UTF_8);
         Files.writeString(

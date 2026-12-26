@@ -7,6 +7,7 @@ import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
@@ -864,8 +865,13 @@ final class GradleModelImporter {
         for (GradleModel.SourceSet s : p.sourceSets()) {
             if (s.name().equals("testFixtures")) {
                 Path dir = buildRoot.resolve(p.dir());
-                if (s.resources().stream().anyMatch(r -> holdsFiles(dir.resolve(r)))) {
-                    local.warning("testFixtures: resources not imported");
+                // The resources directory beside the java root is the fixtures' own (FixtureRoots).
+                String root =
+                        s.java().isEmpty() ? "src/testFixtures/java" : s.java().getFirst();
+                FixtureRoots taken = FixtureRoots.of(BuildBlock.EMPTY.withFixtures(root), false);
+                for (String r : s.resources()) {
+                    if (taken != null && r.equals(taken.resources())) continue;
+                    if (holdsFiles(dir.resolve(r))) local.warning("testFixtures: resources of " + r + " not imported");
                 }
                 continue;
             }

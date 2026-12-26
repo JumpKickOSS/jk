@@ -4,6 +4,7 @@ package cc.jumpkick.boot;
 import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TreeContent;
+import cc.jumpkick.plugin.build.UniqueFileNames;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Reader;
@@ -340,37 +341,13 @@ public final class BootJarPackager {
             }
         }
 
-        /**
-         * Two coordinates can share an {@code artifact-version.jar} name across groups; nested
-         * entries must be unique, so later collisions get their coordinate group prepended —
-         * {@code com.example.b-util-1.0.jar}. The group is the fact that actually distinguishes
-         * them and the only one a reader can act on. A workspace sibling has no coordinate, and a
-         * group can in principle repeat a file name (two classifiers of one artifact), so an
-         * ordinal follows as the last resort: a counter that reads like a counter.
-         *
-         * <p>Never the jar's parent directory. Entries are served out of the content-addressed
-         * store, so that directory is two hex characters of a SHA-256 — unique enough by accident,
-         * meaningless to a reader, and content-derived, so bumping either colliding dependency
-         * renamed a nested entry and churned both index files.
-         */
+        /** {@code libs} under names of their own ({@link UniqueFileNames}): nested entries must be unique. */
         private static List<Lib> dedupeFileNames(List<Lib> libs) {
-            Set<String> seen = new LinkedHashSet<>();
+            UniqueFileNames names = new UniqueFileNames();
             List<Lib> out = new ArrayList<>(libs.size());
             for (Lib lib : libs) {
-                Lib effective = lib;
-                if (!seen.add(lib.fileName())) {
-                    String prefixed =
-                            lib.group().isEmpty() ? "dup-" + lib.fileName() : lib.group() + "-" + lib.fileName();
-                    // The ordinal goes before the extension: launchers and tools look for ".jar".
-                    int dot = prefixed.lastIndexOf('.');
-                    String stem = dot > 0 ? prefixed.substring(0, dot) : prefixed;
-                    String ext = dot > 0 ? prefixed.substring(dot) : "";
-                    int n = 2;
-                    String candidate = prefixed;
-                    while (!seen.add(candidate)) candidate = stem + "-" + n++ + ext;
-                    effective = new Lib(candidate, lib.jar(), lib.snapshot(), lib.group());
-                }
-                out.add(effective);
+                String name = names.take(lib.fileName(), lib.group());
+                out.add(name.equals(lib.fileName()) ? lib : new Lib(name, lib.jar(), lib.snapshot(), lib.group()));
             }
             return List.copyOf(out);
         }

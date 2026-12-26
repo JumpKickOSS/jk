@@ -115,6 +115,7 @@ final class PackageActions {
                 packaging.run());
         if (a.want.program()
                 && packaging.program()
+                && !launchesClasses(a)
                 && (packaging.scansMain() || !Planner.mainClass(a.m).isEmpty())) {
             // The artifact is the whole program: jk run starts it with java -jar.
             List<Object> argv = Planner.launchArgv(a.b);
@@ -132,7 +133,12 @@ final class PackageActions {
     static void program(MemberActions a, Plugins.@Nullable Packaging packaging, List<Object> out) throws IOException {
         JkBuild.Application app = a.b.application();
         if (a.want.program() && !Planner.mainClass(a.m).isEmpty() && !(packaging != null && packaging.program())) {
-            out.add(launch(a));
+            out.add(launch(a, null));
+        } else if (a.want.program() && packaging != null && packaging.program() && develops(a)) {
+            if (launchesClasses(a)) out.add(launch(a, packaging));
+            else
+                a.diags.add(
+                        a.diagnostic("warning", "java:dev-dependencies", a.m.name() + ": " + notLaunched(packaging)));
         }
         if (a.want.jar() && app != null && (app.assembly() || app.libDir() != null)) {
             List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r);
@@ -141,15 +147,38 @@ final class PackageActions {
         }
     }
 
+    /** Whether the member has packages of its development scopes, for its runs alone. */
+    private static boolean develops(MemberActions a) {
+        return !a.r.launched().equals(a.r.runtime());
+    }
+
+    /**
+     * Whether {@code jk run} starts the member's classes and not the program its packager writes:
+     * a boot jar is what ships, and holds no development dependency.
+     */
+    private static boolean launchesClasses(MemberActions a) {
+        return develops(a) && PluginShapes.nestsClasses(a.b, a.m.dir());
+    }
+
+    private static String notLaunched(Plugins.Packaging packaging) {
+        return "jk run and jk dev start the program " + packaging.plugin() + " packages, which holds no package of"
+                + " [java.dev-dependencies] or [java.test-dev-dependencies]: they are on no class path of it";
+    }
+
     /**
      * jk run: the thin jar with every runtime jar laid out beside it, its manifest naming them and
-     * the main class, started on the member's JDK.
+     * the main class, started on the member's JDK. The development scopes' jars are among them.
+     * With {@code packaging} the member's jar is a program of its own shape: the classes are taken
+     * in its place, their main class found where none is declared.
      */
-    private static Map<String, Object> launch(MemberActions a) throws IOException {
+    private static Map<String, Object> launch(MemberActions a, Plugins.@Nullable Packaging packaging)
+            throws IOException {
+        String attrs = packaging == null ? null : MiniJson.write(new LinkedHashMap<>(new TreeMap<>(a.b.manifest())));
         Members.Member m = a.m;
         List<Object> ins = new ArrayList<>();
-        ins.add(J.obj("role", "jar", "action", a.prefix + "java:jar", "output", "jar"));
-        ins.addAll(a.seams.graph().runtimeDeps(m, a.r));
+        if (packaging == null) ins.add(J.obj("role", "jar", "action", a.prefix + "java:jar", "output", "jar"));
+        else ins.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));
+        ins.addAll(a.seams.graph().runtimeDeps(m, a.r.launched()));
         // The JVM modules a carried plugin asks for (JvmModules: JavaFX's): laid into modules/
         // beside lib/, the module path of the program's arguments.
         List<JvmModules.Use> modules = JvmModules.of(a.b, m.dir());
@@ -160,6 +189,7 @@ final class PackageActions {
             outs.add(J.obj("name", JvmModules.OUTPUT, "path", "launch/" + JvmModules.OUTPUT, "kind", "dir"));
         List<Object> argv = Planner.launchArgv(a.b);
         argv.addAll(argv.indexOf("-jar"), JvmModules.runArgs(modules));
+        if (packaging != null) argv.addAll(argv.indexOf("-jar"), packaging.runArgs());
         return J.obj(
                 "id",
                 a.prefix + "java:launch",
@@ -184,6 +214,8 @@ final class PackageActions {
                         Planner.mainClass(m),
                         "dir",
                         "lib",
+                        "attributes",
+                        attrs,
                         "jvmModules",
                         JvmModules.token(a.b, m.dir())),
                 "run",
@@ -194,6 +226,8 @@ final class PackageActions {
                         Planner.mainClass(m),
                         "dir",
                         "lib",
+                        "attributes",
+                        packaging == null ? null : new LinkedHashMap<>(new TreeMap<>(a.b.manifest())),
                         JvmModules.SPEC,
                         JvmModules.spec(modules))),
                 "program",
@@ -276,9 +310,26 @@ final class PackageActions {
                 "toolchain",
                 a.toolchain,
                 "key",
-                Planner.key(a.code, "main", main, "dir", dirName, "exclude", String.join(",", libDir.exclude())),
+                Planner.key(
+                        a.code,
+                        "main",
+                        main,
+                        "dir",
+                        dirName,
+                        "exclude",
+                        String.join(",", libDir.exclude()),
+                        "unversioned",
+                        libDir.versions() ? null : "true"),
                 "run",
-                worker(J.obj("op", "lib-dir", "mainClass", main, "dir", dirName)));
+                worker(J.obj(
+                        "op",
+                        "lib-dir",
+                        "mainClass",
+                        main,
+                        "dir",
+                        dirName,
+                        "unversioned",
+                        libDir.versions() ? null : true)));
     }
 
     /** A run on the javac worker pool with {@code spec}. */

@@ -74,21 +74,23 @@ class LibraryCatalogLayeringTest {
                 .isEqualTo("com.acme:internal");
     }
 
-    /** The search for the catalog root stops where every upward search does. */
+    /** Above a ceiling lies no workspace of the project, so none of its short names either. */
     @Test
-    void a_catalog_root_is_never_above_a_search_ceiling(@TempDir Path tmp) throws Exception {
+    void a_ceiling_keeps_an_outer_workspaces_names_out(@TempDir Path tmp) throws Exception {
         Path ws = tmp.toAbsolutePath().normalize();
-        Path mod = Files.createDirectories(ws.resolve("fence/a"));
-        Files.writeString(ws.resolve("jk.toml"), "[workspace]\nmembers = [\"fence/a\"]\n");
-        Files.writeString(mod.resolve("jk.toml"), "name = \"a\"\n");
-        assertThat(LibraryCatalog.catalogRoot(mod)).isEqualTo(ws);
+        Path app = Files.createDirectories(ws.resolve("fence/app"));
+        Files.writeString(ws.resolve("jk.toml"), "[workspace]\nmembers = [\"fence/app\"]\n");
+        Files.writeString(ws.resolve("jk-libs.toml"), "[libraries]\ninternal = \"com.acme:internal\"\n");
+        Files.writeString(app.resolve("jk.toml"), "name = \"app\"\n");
+        assertThat(LibraryCatalog.catalogRoot(app)).isEqualTo(ws);
 
-        String overlay = "jk.env." + SearchCeiling.ENV;
-        System.setProperty(overlay, ws.resolve("fence").toString());
+        String ceiling = "jk.env." + SearchCeiling.ENV;
+        System.setProperty(ceiling, ws.resolve("fence").toString());
         try {
-            assertThat(LibraryCatalog.catalogRoot(mod)).isEqualTo(mod);
+            assertThat(LibraryCatalog.catalogRoot(app)).isEqualTo(app);
+            assertThat(LibraryCatalog.forProject(app).lookup("internal")).isEmpty();
         } finally {
-            System.clearProperty(overlay);
+            System.clearProperty(ceiling);
         }
     }
 

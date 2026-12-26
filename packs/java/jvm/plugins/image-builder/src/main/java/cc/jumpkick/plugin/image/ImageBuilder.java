@@ -2,6 +2,7 @@
 package cc.jumpkick.plugin.image;
 
 import cc.jumpkick.host.Errors;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TreeContent;
 import cc.jumpkick.image.ImageConfig;
@@ -600,7 +601,7 @@ public final class ImageBuilder {
         // ones. A cache that lives only as long as this build cannot remember a previous one; the
         // kept layers alone are seeded into it, from a store keyed by more than Jib reads. The
         // base-image layer cache is untouched: those layers are content-addressed by the registry.
-        Path applicationLayers = Files.createTempDirectory("jk-image-layers-");
+        Path applicationLayers = HostTemp.directory("jib");
         try {
             for (KeptLayer layer : released) layer.seed(applicationLayers);
             JibContainer built = auth.containerize(builder, containerizer.setApplicationLayersCache(applicationLayers));

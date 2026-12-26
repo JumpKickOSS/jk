@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.ResourceFilter;
 import cc.jumpkick.model.BuildBlock;
 import java.nio.file.Files;
@@ -52,6 +53,11 @@ record Resources(
     static Resources test(Members.Member m, Planner.Layout l) {
         BuildBlock.Resources r = m.build().build().resources();
         return of(m, l.testResources(), r.testDirs(), r.testFiltered(), List.of(), List.of());
+    }
+
+    /** The test fixtures' resources, copied as they are. */
+    static Resources fixtures(FixtureRoots roots) {
+        return new Resources(List.of(roots.resources()), List.of(), List.of(), Map.of(), List.of(), List.of());
     }
 
     private static Resources of(

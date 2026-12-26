@@ -206,13 +206,11 @@ final class GuardRun {
         // The files the text rules can read and the directories they sit in, walked once: the
         // lane verdicts' key below and the reads jkd keys the result over (reads) both cover them.
         TreeCorpus.Scan tree = TreeCorpus.scan(root);
-        // jk's lane verdicts: a lane that came back green over the same inputs is
-        // not judged again; a red one always is. The inputs here are one key for every lane: the
-        // rules and baseline, every manifest's text and the lock, every member's facts and the
-        // action's inputs, and the tree's corpus (each file's stat, each directory's names).
-        GuardVerdicts verdicts =
-                GuardVerdicts.open(x.stateDir(), GuardVerdicts.worldKey(root, spec, load, at.facts(), x, tree));
-        Lanes lanes = new Lanes(x, root, load, baseline, verdicts, ConcurrentHashMap.newKeySet());
+        // jk's lane verdicts: a lane that came back green over the same inputs (LaneKeys: its own,
+        // not every lane's) is not judged again; a red one always is.
+        GuardVerdicts verdicts = GuardVerdicts.open(x.stateDir());
+        LaneKeys keys = new LaneKeys(root, spec, load, at.facts(), x, tree, at.workspace(), at.dirs());
+        Lanes lanes = new Lanes(x, root, load, baseline, verdicts, keys, ConcurrentHashMap.newKeySet());
         int red = 0;
         int rules = 0;
         List<Judged> judged = new ArrayList<>();
@@ -390,6 +388,7 @@ final class GuardRun {
             LoadResult load,
             Baseline baseline,
             GuardVerdicts verdicts,
+            LaneKeys keys,
             Set<String> ran) {
 
         /**
@@ -403,7 +402,8 @@ final class GuardRun {
             rules.removeIf(r -> Evaluators.unjudged(r) != null);
             if (!LaneRun.judges(lane, rules)) return new Judged(0, 0);
             ran.add(taskId);
-            GuardVerdicts.Green kept = verdicts.green(taskId, rules);
+            String key = keys.of(bare);
+            GuardVerdicts.Green kept = verdicts.green(taskId, key, rules);
             if (kept != null) {
                 for (List<String> w : kept.warnings()) diag(x, "warning", w.get(0), w.get(1), null, w.get(0));
                 return new Judged(0, rules.size());
@@ -428,7 +428,7 @@ final class GuardRun {
                 diag(x, "warning", r.id(), GuardMessages.outcome(r), null, r.id());
                 warnings.add(List.of(r.id(), GuardMessages.outcome(r)));
             }
-            if (result.redReports().isEmpty()) verdicts.keep(taskId, root, rules, warnings);
+            if (result.redReports().isEmpty()) verdicts.keep(taskId, key, root, rules, warnings);
             return new Judged(result.redReports().size(), rules.size());
         }
     }

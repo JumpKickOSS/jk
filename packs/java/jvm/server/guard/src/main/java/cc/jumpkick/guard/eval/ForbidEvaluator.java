@@ -12,8 +12,10 @@ import cc.jumpkick.guard.facts.Fingerprints;
 import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.guard.rules.Allow;
 import cc.jumpkick.guard.rules.Rule;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -508,14 +510,25 @@ final class ForbidEvaluator implements Evaluator {
     }
 
     private static boolean namesAClassElsewhere(String in, EvalContext ctx) {
-        for (var e : WorkspaceModel.classModules(ctx).entrySet()) {
-            if (e.getValue().equals(ctx.module())) continue;
+        Map<String, String> modules = WorkspaceModel.classModules(ctx);
+        Set<String> holding = ctx.workspace().derived(new Named(ctx.root(), in), k -> modulesNamed(k.in(), modules));
+        return holding.size() > 1 || holding.size() == 1 && !holding.contains(ctx.module());
+    }
+
+    /** An allow entry's glob over the workspace at {@code root}: what the modules it names are kept under. */
+    private record Named(Path root, String in) {}
+
+    /** The modules holding a class {@code in} names, of {@code modules} (each class's, by internal name). */
+    private static Set<String> modulesNamed(String in, Map<String, String> modules) {
+        Set<String> out = new HashSet<>();
+        for (var e : modules.entrySet()) {
+            if (out.contains(e.getValue())) continue;
             String binary = e.getKey().replace('/', '.');
             int dot = binary.lastIndexOf('.');
             String pkg = dot < 0 ? "" : binary.substring(0, dot);
-            if (namesClass(in, binary, pkg)) return true;
+            if (namesClass(in, binary, pkg)) out.add(e.getValue());
         }
-        return false;
+        return out;
     }
 
     /**

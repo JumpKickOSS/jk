@@ -76,12 +76,8 @@ final class Projects {
     /** project/templates: every template jk's index finds (shipped, catalogue, local), filtered by {@code lang}. */
     Map<String, Object> templates(Map<String, Object> p) {
         String lang = J.str(p, "lang");
-        String dir = J.str(p, "dir");
-        List<Path> roots = dir == null
-                ? Giter8TemplateIndex.defaultSearchRoots(List.of())
-                : Giter8TemplateIndex.searchRoots(Path.of(dir));
         List<Object> out = new ArrayList<>();
-        for (TemplateSpec t : Giter8TemplateIndex.picker(roots)) {
+        for (TemplateSpec t : Giter8TemplateIndex.picker(Giter8TemplateIndex.searchRoots())) {
             if (lang != null && !lang.isBlank() && !t.language().equalsIgnoreCase(lang)) continue;
             out.add(J.obj(
                     "id", t.id(),

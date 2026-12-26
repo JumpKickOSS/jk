@@ -953,6 +953,22 @@ class GradleModelImporterTest {
         assertThat(result.pinsResolved()).isTrue();
     }
 
+    /** The fixtures' own resources come with their root; another directory's are said to be left. */
+    @Test
+    void fixtures_resources_elsewhere_are_reported(@TempDir Path root) throws Exception {
+        for (String dir : List.of("src/testFixtures/resources", "shared-resources")) {
+            Files.createDirectories(root.resolve("arch").resolve(dir));
+            Files.writeString(root.resolve("arch").resolve(dir).resolve("a.txt"), "a");
+        }
+        String model = TEST_FIXTURES.replace(
+                "\"src/testFixtures/resources\"", "\"src/testFixtures/resources\",\"shared-resources\"");
+        assertThat(messages(GradleModelImporter.importModel(model, root, RefreshVersions.NONE)
+                        .report()))
+                .filteredOn(m -> m.contains("testFixtures"))
+                .singleElement()
+                .satisfies(m -> assertThat(m).contains("shared-resources"));
+    }
+
     private static JkBuild module(GradleBuildImport.Result result, String path) {
         return Objects.requireNonNull(result.modules().get(path), path);
     }

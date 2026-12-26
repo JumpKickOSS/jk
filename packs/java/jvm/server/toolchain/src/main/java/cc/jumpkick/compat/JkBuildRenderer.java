@@ -771,7 +771,6 @@ public final class JkBuildRenderer {
                 case GitRefSpec.Rev r -> sb.append(", rev = ").append(quote(r.sha()));
             }
             if (s.path() != null) sb.append(", path = ").append(quote(s.path()));
-            if (!s.submodules()) sb.append(", submodules = false");
             if (s.verifySignature()) sb.append(", verify-signed = true");
         } else {
             sb.append("group = ").append(quote(d.group()));

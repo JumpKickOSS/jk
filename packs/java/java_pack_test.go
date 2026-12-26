@@ -84,6 +84,9 @@ commons-lang3 = "3.21.0"
 junit-jupiter = "6.1.3"
 `
 
+// junitDeps is the test scope of a member whose tests run on JUnit.
+const junitDeps = "[java.test-dependencies]\njunit-jupiter = \"6.1.3\"\n"
+
 // fixture writes a single-module Java project and returns its directory.
 func fixture(t *testing.T) string {
 	t.Helper()
@@ -331,6 +334,8 @@ type builder struct {
 	verb    string
 	request *protocol.BuildRequest
 	plan    *pack.Plan
+	// siblings are the workspace's other members, planned with the first (workspaceBuilder).
+	siblings []pack.Member
 	// fetcher lays down package files (default fileFetcher: the private stores only).
 	fetcher pack.PackageFetcher
 	// force is the next build's --force (jk build -F / -r).
@@ -398,7 +403,7 @@ func (b *builder) build() (map[string]string, *sched.Result) {
 		}
 		lookup = func(k string) (string, bool) { v, ok := planEnv[k]; return v, ok }
 	}
-	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: verb, Request: b.request, Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock, Bind: b.bind, Env: planEnv})
+	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: verb, Request: b.request, Members: append([]pack.Member{b.member}, b.siblings...), ResolveMode: protocol.ResolveLock, Bind: b.bind, Env: planEnv})
 	if err != nil {
 		b.t.Fatalf("plan: %v", err)
 	}
@@ -597,7 +602,7 @@ func TestFrozenLock(t *testing.T) {
 	b := newBuilder(t, f, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveLock})
+	plan, err := b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: append([]pack.Member{b.member}, b.siblings...), ResolveMode: protocol.ResolveLock})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +615,7 @@ func TestFrozenLock(t *testing.T) {
 		Toolchains: jdkResolver(f.home), Packages: f.fetcher(), Env: f.env, Timeout: 5 * time.Minute,
 		ResolveMode: protocol.ResolveFrozen, Locks: map[string]json.RawMessage{"java": lock},
 	})
-	_, err = b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: []pack.Member{b.member}, ResolveMode: protocol.ResolveFrozen})
+	_, err = b.m.Plan(ctx, pack.PlanRequest{Verb: "build", Members: append([]pack.Member{b.member}, b.siblings...), ResolveMode: protocol.ResolveFrozen})
 	var pe *pack.PlanError
 	if !errors.As(err, &pe) {
 		t.Fatalf("frozen without a lock: %v, want a refused plan", err)

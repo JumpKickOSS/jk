@@ -130,8 +130,7 @@ public final class InputTrees {
      * A retained walk: every regular file, and every directory the walk entered with its identity
      * at the time.
      */
-    public record Listing(
-            Path root, String skipId, List<FileRef> files, List<Path> directoryLinks, List<FileRef> directories)
+    public record Listing(Path root, String skipId, List<FileRef> files, List<FileRef> directories)
             implements Snapshot {
         Listing prefix(Path subRoot) {
             Path abs = subRoot.toAbsolutePath().normalize();
@@ -139,15 +138,11 @@ public final class InputTrees {
             for (FileRef f : files) {
                 if (f.path.startsWith(abs)) sub.add(f);
             }
-            List<Path> links = new ArrayList<>();
-            for (Path l : directoryLinks) {
-                if (l.toAbsolutePath().normalize().startsWith(abs)) links.add(l);
-            }
             List<FileRef> dirs = new ArrayList<>();
             for (FileRef d : directories) {
                 if (d.path.startsWith(abs)) dirs.add(d);
             }
-            return new Listing(abs, skipId, List.copyOf(sub), List.copyOf(links), List.copyOf(dirs));
+            return new Listing(abs, skipId, List.copyOf(sub), List.copyOf(dirs));
         }
 
         @Override
@@ -295,7 +290,6 @@ public final class InputTrees {
             return live(root, skipId);
         }
         List<FileRef> files = new ArrayList<>();
-        List<Path> links = new ArrayList<>();
         List<FileRef> dirs = new ArrayList<>();
         long[] used = {0};
         table.walks.incrementAndGet();
@@ -317,11 +311,6 @@ public final class InputTrees {
                     used[0] += add;
                     return ref;
                 }
-
-                @Override
-                public void directoryLink(Path link) {
-                    links.add(link.toAbsolutePath().normalize());
-                }
             });
         } catch (WalkLimitExceeded limit) {
             files.clear();
@@ -338,7 +327,7 @@ public final class InputTrees {
         if (dirs.isEmpty()) return new Overflow(root, skipId);
         table.bytes += used[0];
         table.nodes += files.size();
-        return new Listing(root, skipId, List.copyOf(files), List.copyOf(links), List.copyOf(dirs));
+        return new Listing(root, skipId, List.copyOf(files), List.copyOf(dirs));
     }
 
     /**

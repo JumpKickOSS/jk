@@ -3,6 +3,7 @@ package cc.jumpkick.quarkus;
 
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
@@ -158,7 +159,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         String packageType =
                 normalizePackageType(exec.config().stringOpt("package").orElse("fast-jar"));
         // The routes file carries credentials: written inside the try, so the finally removes it.
-        Path notices = Files.createTempFile("jk-quarkus-notices-", ".txt");
+        Path notices = HostTemp.file("quarkus-notices", ".txt");
         Path routes = null;
         TaskExec.ToolRun.Result run;
         try {
@@ -214,7 +215,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         Path scratch = exec.scratch();
         Path list = writeRuntimeList(entries, scratch.resolve(name + "-jars.tsv"));
         Path out = scratch.resolve(name + ".txt");
-        Path notices = Files.createTempFile("jk-quarkus-notices-", ".txt");
+        Path notices = HostTemp.file("quarkus-notices", ".txt");
         Path routes = null;
         TaskExec.ToolRun.Result run;
         try {
@@ -275,7 +276,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         Path outDir = exec.outputDir(TEST_MODEL_DIR);
         Path listFile = writeRuntimeList(exec, exec.scratch().resolve("test-runtime-jars.tsv"));
         exec.label("quarkus test model (" + exec.project().name() + ")");
-        Path notices = Files.createTempFile("jk-quarkus-notices-", ".txt");
+        Path notices = HostTemp.file("quarkus-notices", ".txt");
         Path routes = null;
         TaskExec.ToolRun.Result run;
         try {
@@ -350,7 +351,7 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
      * cache keeps. The caller deletes it once the fork has returned.
      */
     private static Path writeRepositoryRoutes(TaskExec exec) throws IOException {
-        Path routes = Files.createTempFile("jk-quarkus-repositories-", ".jsonl");
+        Path routes = HostTemp.file("quarkus-repositories", ".jsonl");
         try {
             RepositoryRoutes.write(exec.repositories(), routes);
         } catch (IOException | RuntimeException e) {

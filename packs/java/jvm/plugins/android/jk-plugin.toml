@@ -82,9 +82,9 @@ signing               = { type = "string" }                   # names an [java.a
 # a side channel the engine never renders into tokens, describe payloads, or logs.
 [sub-schema.signing]
 store-file      = { type = "string", required = true, example = "env:KEYSTORE_FILE" }
-store-password  = { type = "string", secret = true }
+store-password  = { type = "string", secret = true, example = "env:KEYSTORE_PASSWORD", hint = "env:NAME, never the password itself" }
 key-alias       = { type = "string", required = true }
-key-password    = { type = "string", secret = true }
+key-password    = { type = "string", secret = true, example = "env:KEY_PASSWORD", hint = "env:NAME, never the password itself" }
 
 [sub-tables.signing]
 schema = "signing"

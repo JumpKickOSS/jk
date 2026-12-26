@@ -1403,10 +1403,6 @@ in     = "cc.jumpkick.guard.eval.ClassPredicates#DOTTED"
 reason = "content-keyed: a compiled package pattern by its text"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.guard.eval.EvalContext#HIERARCHIES"
-reason = "live registry: the type hierarchy of each evaluation context alive now, held weakly"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.guard.eval.EvalContext#MEMOS"
 reason = "live registry: the memos of each evaluation context alive now, held weakly"
 
@@ -1907,3 +1903,15 @@ hit      = 'version = "1.2.3"'
 miss     = 'name = "jk-host"'
 instead  = "drop the `version` key and inherit the root jk.toml version"
 why      = "an SDK with its own version drifts from the release the moment the release moves"
+
+# jkd gives every JVM jk starts one temporary directory in the jk home and sweeps it by the names
+# HostTemp makes. The overloads that take a directory are the caller's own business.
+[guards.temp-files-owner]
+kind       = "forbid"
+signatures = [
+  "java.nio.file.Files#createTempDirectory(java.lang.String,java.nio.file.attribute.FileAttribute[])",
+  "java.nio.file.Files#createTempFile(java.lang.String,java.lang.String,java.nio.file.attribute.FileAttribute[])",
+]
+owner      = "cc.jumpkick.host.HostTemp"
+instead    = "HostTemp.directory(name) or HostTemp.file(name, suffix); a step's own scratch when it has one"
+why        = "an entry under another name is never swept, and 4,300 of them once filled a machine's /tmp"

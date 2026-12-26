@@ -322,6 +322,7 @@ final class Plugins {
             List<Object> actions,
             List<Object> compileInputs,
             List<Object> testCompileInputs,
+            List<Object> testSourceDirs,
             List<Object> testJvmInputs,
             StepJvmArgs.Tools testJvmTools,
             boolean oneTestJvm,
@@ -330,6 +331,7 @@ final class Plugins {
             List<String> nativeOnly,
             List<String> errors) {
         static final Planned NONE = new Planned(
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -398,6 +400,7 @@ final class Plugins {
         List<Object> actions = new ArrayList<>();
         List<Object> compileIns = new ArrayList<>();
         List<Object> testCompileIns = new ArrayList<>();
+        List<Object> testSourceDirs = new ArrayList<>();
         List<Object> testJvmIns = new ArrayList<>();
         StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
         boolean oneTestJvm = false;
@@ -473,7 +476,7 @@ final class Plugins {
                 try {
                     extras = stepTools(tools, m, b, id, step, r.lock(), repos, picked, keyed);
                     probe = KeyProbes.plan(
-                            m, id, a.config().env(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
+                            m, id, a.config(), code, step, extras, in.ins(), toolchain, forkHome, packCode);
                 } catch (IOException | RuntimeException e) {
                     errors.add("[" + a.manifest().path() + "] step " + step.name() + ": " + e.getMessage());
                     continue;
@@ -513,6 +516,7 @@ final class Plugins {
                 for (String rel : step.contributesTestSources()) {
                     testCompileIns.add(
                             J.obj("role", ROLE_GENERATED_SOURCES, "action", stepId, "output", outputName(rel)));
+                    testSourceDirs.add(outputPath(step, rel));
                 }
             }
         }
@@ -520,6 +524,7 @@ final class Plugins {
                 actions,
                 compileIns,
                 testCompileIns,
+                testSourceDirs,
                 testJvmIns,
                 testJvmTools,
                 oneTestJvm,
@@ -889,7 +894,7 @@ final class Plugins {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
         for (String out : step.outputs()) {
-            outs.add(J.obj("name", outputName(out), "path", "plugin/" + step.name() + "/" + out, "kind", "dir"));
+            outs.add(J.obj("name", outputName(out), "path", outputPath(step, out), "kind", "dir"));
         }
         // A step's findings (a check's every one) go to a report jkd reads after the run and on a
         // cache hit, as a compile's do, so a warning below the step's threshold is said again.
@@ -926,7 +931,9 @@ final class Plugins {
                 "entries",
                 in.entries().isEmpty() ? null : in.entries(),
                 "repositories",
-                in.repositories().isEmpty() ? null : in.repositories());
+                in.repositories().isEmpty() ? null : in.repositories(),
+                StepSecrets.SPEC,
+                StepSecrets.named(a.config()));
         if (more != null) spec.putAll(more);
         return J.obj(
                 "id",
@@ -957,9 +964,14 @@ final class Plugins {
                                 "tools",
                                 String.join("\n", keyed),
                                 "more",
-                                more == null ? null : MiniJson.write(more)),
+                                more == null ? null : MiniJson.write(more),
+                                StepSecrets.SPEC,
+                                StepSecrets.keyed(a.config())),
                         "spec",
                         a.config().env()),
+                // The worker reads the secrets the step names from it.
+                "jobEnv",
+                a.config().secrets().isEmpty() ? null : true,
                 "cost",
                 J.obj("childBytes", STEP_CHILD_BYTES),
                 "reports",
@@ -1032,6 +1044,11 @@ final class Plugins {
             if (!ok) return "reads " + input + ", which the Java pack does not hand a plugin step yet";
         }
         return null;
+    }
+
+    /** Where a step's output lies below the member's outputs. */
+    private static String outputPath(TaskDecl step, String rel) {
+        return "plugin/" + step.name() + "/" + rel;
     }
 
     /** An output's action-output name: its path with {@code /} spelled {@code -}. */
