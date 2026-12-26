@@ -60,6 +60,7 @@ expect() {
       echo "ok    $1$3: $4 (uid $("$podman" inspect -f '{{.Config.User}}' "$name-$1"))"
       return
     fi
+    [ "$("$podman" inspect -f '{{.State.Running}}' "$name-$1")" = true ] || break
     sleep 0.1
   done
   echo "FAIL  $1$3: want $4, got: $got" >&2
@@ -69,16 +70,17 @@ expect() {
 for lang in Go Java; do
   prefix=
   [ $lang = Go ] || prefix=java-
-  # Two images: the front end finds its backend under the name api.
-  start "${prefix}api" "${prefix}api" --network-alias api
+  # Two images: the front end finds its backend under the name api, given here by address: podman's own
+  # name service fails on a machine where it outlived its network namespace.
+  start "${prefix}api" "${prefix}api"
+  api=$("$podman" inspect -f "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$name-${prefix}api")
   for front in site:8080 server:3000; do
     f=${front%:*}
-    start "$lang-$f" "$f" -p "127.0.0.1::${front#*:}"
+    start "$lang-$f" "$f" --add-host "api:$api" -p "127.0.0.1::${front#*:}"
   done
   expect "$lang-site" 8080 / "the shop"
   expect "$lang-site" 8080 /api/hello "hello from $lang"
   expect "$lang-server" 3000 / "the shop: hello from $lang"
-  # The name api is the next backend's.
   "$podman" rm -f -t 1 "$name-${prefix}api" >/dev/null
   # One image.
   start "$lang-shop" "${prefix}shop" -p 127.0.0.1::8080
