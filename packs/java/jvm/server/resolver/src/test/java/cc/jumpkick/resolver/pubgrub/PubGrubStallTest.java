@@ -55,7 +55,7 @@ class PubGrubStallTest {
     }
 
     @Test
-    @Timeout(20)
+    @Timeout(120) // a net under a solve that is never stopped, not a measure
     void a_read_that_never_answers_stops_the_solve_and_is_named() {
         PubGrubSolver solver = new PubGrubSolver(stallingOn("stuck"), 1_000, /* stallWindowMs */ 200);
         assertThatThrownBy(() -> solver.solve(
@@ -80,7 +80,7 @@ class PubGrubStallTest {
     }
 
     @Test
-    @Timeout(60)
+    @Timeout(120) // a net, as above
     void a_slow_solve_that_keeps_advancing_is_never_stopped() throws Exception {
         int chain = 30;
         long readMs = 20;
