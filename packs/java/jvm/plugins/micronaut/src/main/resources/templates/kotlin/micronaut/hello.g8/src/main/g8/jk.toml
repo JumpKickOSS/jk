@@ -3,14 +3,14 @@ version = "0.1.0"
 
 [java]
 group = "$organization$"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 [java.application]
 main = "$package$.ApplicationKt"
 assembly = true
 
 [java.micronaut]
-version = "5.2.3"
+version = "5.2.11"
 
 [java.dependencies]
 micronaut-http-server-netty = { group = "io.micronaut", name = "micronaut-http-server-netty" }

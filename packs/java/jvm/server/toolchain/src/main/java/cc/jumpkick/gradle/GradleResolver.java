@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 public final class GradleResolver {
 
     /** jk's bundled default when no wrapper is present. */
-    public static final String DEFAULT_VERSION = "9.8.0";
+    public static final String DEFAULT_VERSION = "9.9.4";
 
     // gradle-<version>-(bin|all).zip
     private static final Pattern FILENAME_VERSION = Pattern.compile("gradle-(?<v>[^/]+)-(?:bin|all)\\.zip$");

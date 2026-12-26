@@ -16,7 +16,7 @@ version = 25
 group = "com.example"
 
 [java.dependencies]
-commons-lang3 = "3.21.0"
+commons-lang3 = "3.22.0"
 
 [java.test-dependencies]
 junit-jupiter = "6.1.3"

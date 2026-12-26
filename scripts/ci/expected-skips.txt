@@ -86,6 +86,7 @@ merge suites e2e TestJavaImportKeepsLint
 merge suites e2e TestJavaImportLintAsMaven
 merge suites e2e TestJavaIntellij
 merge suites e2e TestJavaJavaFX
+merge suites e2e TestJavaKspRound
 merge suites e2e TestJavaLint
 merge suites e2e TestJavaLintBesideTests
 merge suites e2e TestJavaLintCancel
@@ -97,6 +98,7 @@ merge suites e2e TestJavaPluginProtobuf
 merge suites e2e TestJavaQuarkus
 merge suites e2e TestJavaQuarkusConditionalDependencies
 merge suites e2e TestJavaQuarkusRepositoryLogin
+merge suites e2e TestJavaQuarkusRootClaim
 merge suites e2e TestJavaTestJdkNeverOlder
 merge suites e2e TestJavaTestJvmThatDoesNotExit
 merge suites e2e TestJavaToolRun

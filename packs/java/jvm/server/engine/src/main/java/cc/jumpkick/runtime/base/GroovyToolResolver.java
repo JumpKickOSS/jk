@@ -31,7 +31,7 @@ public final class GroovyToolResolver {
      *
      * @param repos the repositories to resolve against
      * @param cas the content-addressed store the jars land in
-     * @param groovyVersion the exact Groovy version to match (e.g. {@code 5.0.4}); one below the
+     * @param groovyVersion the exact Groovy version to match (e.g. {@code 6.0.2}); one below the
      *     floor resolves {@link GroovyResolver#DEFAULT_VERSION}'s closure
      */
     public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String groovyVersion)

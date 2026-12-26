@@ -42,9 +42,9 @@ class MavenResolverTest {
     }
 
     @Test
-    void without_a_wrapper_the_newest_known_3_9_is_provisioned_unless_the_enforcer_asks_for_more(@TempDir Path dir)
+    void without_a_wrapper_the_newest_known_maven_3_is_provisioned_unless_the_enforcer_asks_for_more(@TempDir Path dir)
             throws Exception {
-        assertThat(MavenResolver.DEFAULT_VERSION).startsWith("3.9.");
+        assertThat(MavenResolver.DEFAULT_VERSION).startsWith("3.");
         assertThat(new MavenResolver().resolve(dir).version()).isEqualTo(MavenResolver.DEFAULT_VERSION);
         // A floor the default satisfies leaves the default in place.
         assertThat(new MavenResolver()
@@ -52,14 +52,14 @@ class MavenResolverTest {
                         .version())
                 .isEqualTo(MavenResolver.DEFAULT_VERSION);
         // A floor above it is provisioned as the floor itself.
-        ToolDistribution above = new MavenResolver().resolve(EnforcerMavenVersionTest.pom(dir, "3.9.99", ""));
-        assertThat(above.version()).isEqualTo("3.9.99");
-        assertThat(above.downloadUri().toString()).endsWith("/3.9.99/apache-maven-3.9.99-bin.zip");
+        ToolDistribution above = new MavenResolver().resolve(EnforcerMavenVersionTest.pom(dir, "3.99.0", ""));
+        assertThat(above.version()).isEqualTo("3.99.0");
+        assertThat(above.downloadUri().toString()).endsWith("/3.99.0/apache-maven-3.99.0-bin.zip");
     }
 
     @Test
     void a_wrapper_wins_over_the_enforcer_floor(@TempDir Path dir) throws Exception {
-        Path project = EnforcerMavenVersionTest.pom(dir, "3.9.99", "");
+        Path project = EnforcerMavenVersionTest.pom(dir, "3.99.0", "");
         wrapper(
                 project,
                 "distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.6/apache-maven-3.9.6-bin.zip\n");

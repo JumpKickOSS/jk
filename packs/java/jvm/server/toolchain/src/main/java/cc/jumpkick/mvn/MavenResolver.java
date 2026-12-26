@@ -22,16 +22,15 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Picks the Maven distribution: the wrapper's {@code distributionUrl} when the project has one,
- * else the newest Maven 3.9.x jk knows — or the higher floor the POM's enforcer rule states
+ * else the newest Maven 3 jk knows — or the higher floor the POM's enforcer rule states
  * ({@link EnforcerMavenVersion}), so a repo that requires a newer Maven is not run on an older one.
  */
 public final class MavenResolver {
 
     /**
-     * The newest Maven 3.9.x jk knows: the release the Maven spy ({@code clients/maven-spy})
-     * compiles against, moved together with that pin.
+     * The newest Maven 3 jk knows. Maven 4 has no stable release.
      */
-    public static final String DEFAULT_VERSION = "3.9.16";
+    public static final String DEFAULT_VERSION = "3.10.3";
 
     /** Apache Maven's own distribution zips, published to Central like any other artifact. */
 

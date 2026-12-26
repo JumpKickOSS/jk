@@ -19,7 +19,7 @@ lib-exclude = [
 
 [java.dependencies]
 # Asked for by its users as 1.11, years old: named here so the pack ships a current one.
-commons-codec = "1.22.1"
+commons-codec = "1.23.0"
 jk-host.workspace = true
 jk-core.workspace = true
 jk-io.workspace = true

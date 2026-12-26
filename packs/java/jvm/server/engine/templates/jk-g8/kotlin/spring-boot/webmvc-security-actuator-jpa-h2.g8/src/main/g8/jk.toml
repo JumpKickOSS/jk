@@ -4,13 +4,13 @@ version = "0.1.0"
 [java]
 group = "$organization$"
 version = $java$
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 [java.application]
 main = "$package$.ApplicationKt"
 
 [java.spring-boot]
-version = "4.1.1"
+version = "4.2.1"
 
 # `git.properties` and Boot's `META-INF/build-info.properties` in the jar, so `/actuator/info`
 # reports the commit and version the build came from.
@@ -22,7 +22,7 @@ starter-validation = "org.springframework.boot:spring-boot-starter-validation"
 starter-actuator = "org.springframework.boot:spring-boot-starter-actuator"
 starter-data-jpa = "org.springframework.boot:spring-boot-starter-data-jpa"
 h2 = "com.h2database:h2"
-kotlin-reflect = "2.4.21"
+kotlin-reflect = "2.5.0"
 jackson-kotlin = "com.fasterxml.jackson.module:jackson-module-kotlin"
 
 [java.dev-dependencies]

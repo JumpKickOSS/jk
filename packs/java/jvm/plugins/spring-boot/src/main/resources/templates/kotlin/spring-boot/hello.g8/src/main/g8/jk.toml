@@ -3,13 +3,13 @@ version = "0.1.0"
 
 [java]
 group = "$organization$"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 
 [java.application]
 main = "$package$.ApplicationKt"
 
 [java.spring-boot]
-version = "4.1.1"
+version = "4.2.1"
 
 [java.dependencies]
 starter-webmvc = { group = "org.springframework.boot", name = "spring-boot-starter-webmvc" }

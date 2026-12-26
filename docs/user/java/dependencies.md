@@ -6,7 +6,7 @@ the old jk's own resolver and lock code, run in its host; every remote request g
 
 ```toml
 [java.dependencies]
-commons-lang3 = "3.21.0"
+commons-lang3 = "3.22.0"
 
 [java.test-dependencies]
 junit-jupiter = "6.1.3"
