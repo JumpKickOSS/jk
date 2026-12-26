@@ -351,11 +351,12 @@ public final class PackWorkerMain {
 
     private Outcome compile(Exec x, Map<String, Object> spec, @Nullable Path previous) throws IOException {
         String at = x.key().toString();
+        long began = CompileClasspaths.begin();
         long phase = PhaseTrace.start();
         List<Path> sources = compileSources(x, spec);
         List<Path> classpath = PluginProvided.compileClasspath(x, spec);
         // What a type move's analysis of the member reads its sources against (TypeMoves).
-        CompileClasspaths.record(x.cwd(), libraries(x));
+        CompileClasspaths.record(x.cwd(), J.str(x.params, "action", ""), began, libraries(x));
         // A Kotlin or Groovy compile's classes ahead of this one (Langs): read, and laid into ours.
         List<Path> langClasses = x.inputs(Langs.ROLE_CLASSES);
         classpath.addAll(0, langClasses);
