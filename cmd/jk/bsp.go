@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -82,77 +83,122 @@ func (c *client) cmdBsp(ctx context.Context, inv *args.Invocation) int {
 // bspBackend is the BSP server's jkd: one connection for the session, its job events routed to
 // the job that asked.
 type bspBackend struct {
-	c    *client
-	dir  string
-	root string // the workspace's, where a diagnostic's relative file is
-	conn Daemon
-	mux  *rpc.Mux
-	on   atomic.Pointer[bspListener]
-	seq  atomic.Int64
+	c   *client
+	dir string
+	seq atomic.Int64
+
+	dialing sync.Mutex // held while dialing, so requests at once dial once
+	mu      sync.Mutex
+	root    string // the workspace's, where a diagnostic's relative file is
+	conn    Daemon
+	on      map[string]*bspListener // the runs under way, by origin
 }
 
+// bspListener is one run: job is its id once jkd said it (0 before).
 type bspListener struct {
-	origin string
-	job    atomic.Int64
-	fn     func(protocol.DiagnosticEvent)
+	job atomic.Int64
+	fn  func(protocol.DiagnosticEvent)
 }
 
 func (b *bspBackend) close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.conn != nil {
 		_ = b.conn.Close()
 	}
 }
 
-func (b *bspBackend) connect(ctx context.Context) (Daemon, error) {
-	if b.conn != nil {
-		return b.conn, nil
+// drop forgets conn when err says it closed (jkd stopped, restarted or crashed), so the next
+// request dials again; it reports whether it did.
+func (b *bspBackend) drop(conn Daemon, err error) bool {
+	if !errors.Is(err, rpc.ErrClosed) {
+		return false
 	}
-	b.mux = rpc.NewMux()
-	b.mux.Register(protocol.MethodJobEvent, rpc.Notification(func(_ context.Context, raw json.RawMessage) {
+	_ = conn.Close()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.conn == conn {
+		b.conn = nil
+	}
+	return true
+}
+
+// event hands a job's event to the run that asked for the job.
+func (b *bspBackend) event(e protocol.JobEvent) {
+	h := e.Header()
+	switch v := e.(type) {
+	case *protocol.JobQueued:
+		b.began(v.Origin, h.Job)
+	case *protocol.JobStarted:
+		b.began(v.Origin, h.Job)
+	case *protocol.DiagnosticEvent:
+		b.mu.Lock()
+		var hear []func(protocol.DiagnosticEvent)
+		for _, l := range b.on {
+			if l.job.Load() == h.Job {
+				hear = append(hear, l.fn)
+			}
+		}
+		b.mu.Unlock()
+		for _, fn := range hear {
+			fn(*v)
+		}
+	}
+}
+
+func (b *bspBackend) began(origin string, job int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if l := b.on[origin]; l != nil {
+		l.job.Store(job)
+	}
+}
+
+func (b *bspBackend) connect(ctx context.Context) (Daemon, error) {
+	b.dialing.Lock()
+	defer b.dialing.Unlock()
+	b.mu.Lock()
+	conn := b.conn
+	b.mu.Unlock()
+	if conn != nil {
+		return conn, nil
+	}
+	mux := rpc.NewMux()
+	mux.Register(protocol.MethodJobEvent, rpc.Notification(func(_ context.Context, raw json.RawMessage) {
 		e, err := protocol.DecodeJobEvent(raw)
-		if err != nil {
-			return
-		}
-		l := b.on.Load()
-		if l == nil {
-			return
-		}
-		h := e.Header()
-		switch v := e.(type) {
-		case *protocol.JobQueued:
-			if v.Origin == l.origin {
-				l.job.Store(h.Job)
-			}
-		case *protocol.JobStarted:
-			if v.Origin == l.origin {
-				l.job.Store(h.Job)
-			}
-		case *protocol.DiagnosticEvent:
-			if h.Job == l.job.Load() {
-				l.fn(*v)
-			}
+		if err == nil {
+			b.event(e)
 		}
 	}))
-	b.mux.Register("env/ask", rpc.Typed(func(_ context.Context, p protocol.EnvAskParams) (protocol.EnvAskResult, error) {
+	mux.Register("env/ask", rpc.Typed(func(_ context.Context, p protocol.EnvAskParams) (protocol.EnvAskResult, error) {
 		return tui.EnvAnswer(p, b.c.environ(), b.c.windows), nil
 	}))
-	conn, _, err := b.c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true, Handler: b.mux})
+	conn, _, err := b.c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true, Handler: mux})
 	if err != nil {
 		return nil, errors.New(errText(err))
 	}
+	b.mu.Lock()
 	b.conn = conn
+	b.mu.Unlock()
 	return conn, nil
 }
 
 func (b *bspBackend) Answers(ctx context.Context) (bsp.Answers, error) {
 	var out bsp.Answers
-	conn, err := b.connect(ctx)
-	if err != nil {
-		return out, err
-	}
 	var r protocol.IdeModelResult
-	if err := conn.Call(ctx, "ide/model", protocol.IdeModelParams{Dir: b.dir, Env: envMap(b.c.environ()), Bsp: true, Sources: true}, &r); err != nil {
-		return out, errors.New(projectError(err))
+	for again := false; ; again = true {
+		conn, err := b.connect(ctx)
+		if err != nil {
+			return out, err
+		}
+		r = protocol.IdeModelResult{}
+		err = conn.Call(ctx, "ide/model", protocol.IdeModelParams{Dir: b.dir, Env: envMap(b.c.environ()), Bsp: true, Sources: true}, &r)
+		if err == nil {
+			break
+		}
+		if !b.drop(conn, err) || again || ctx.Err() != nil {
+			return out, errors.New(projectError(err))
+		}
 	}
 	for _, d := range r.Diagnostics {
 		fmt.Fprintf(b.c.stderr, "jk bsp: %s: %s\n", d.Severity, d.Message)
@@ -177,22 +223,40 @@ func (b *bspBackend) Answers(ctx context.Context) (bsp.Answers, error) {
 		return out, errors.New("no pack of this workspace gives BSP answers")
 	}
 	if root := ideRoot(r.Models); root != "" {
+		b.mu.Lock()
 		b.root = root
+		b.mu.Unlock()
 	}
 	return out, nil
 }
 
-// Run submits the job with the members' directories relative to the client's directory.
+// Run submits the job with the members' directories relative to the client's directory. One a
+// closed connection took before jkd accepted it is submitted once more, to the daemon that answers
+// now; one jkd had accepted is not run twice.
 func (b *bspBackend) Run(ctx context.Context, job bsp.Job, on func(protocol.DiagnosticEvent)) (int, error) {
+	code, accepted, err := b.submit(ctx, job, on)
+	if err != nil && !accepted && ctx.Err() == nil && errors.Is(err, rpc.ErrClosed) {
+		code, _, err = b.submit(ctx, job, on)
+	}
+	if err != nil {
+		return 0, errors.New(errText(err))
+	}
+	return code, nil
+}
+
+func (b *bspBackend) submit(ctx context.Context, job bsp.Job, on func(protocol.DiagnosticEvent)) (code int, accepted bool, err error) {
 	conn, err := b.connect(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
+	b.mu.Lock()
 	root := b.root
+	b.mu.Unlock()
 	if root == "" {
 		root = b.dir
 	}
-	l := &bspListener{origin: "jk-bsp-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(b.seq.Add(1), 10) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36),
+	origin := "jk-bsp-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(b.seq.Add(1), 10) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	l := &bspListener{
 		fn: func(ev protocol.DiagnosticEvent) {
 			if loc := ev.Diagnostic.Location; loc != nil && loc.File != "" && !filepath.IsAbs(loc.File) {
 				l := *loc
@@ -201,8 +265,17 @@ func (b *bspBackend) Run(ctx context.Context, job bsp.Job, on func(protocol.Diag
 			}
 			on(ev)
 		}}
-	b.on.Store(l)
-	defer b.on.CompareAndSwap(l, nil)
+	b.mu.Lock()
+	if b.on == nil {
+		b.on = map[string]*bspListener{}
+	}
+	b.on[origin] = l
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		delete(b.on, origin)
+		b.mu.Unlock()
+	}()
 	req := &protocol.BuildRequest{SkipTests: job.Verb == "build"}
 	for _, d := range job.Dirs {
 		// jkd names d by its real path; b.dir may be spelled through a link.
@@ -214,11 +287,11 @@ func (b *bspBackend) Run(ctx context.Context, job bsp.Job, on func(protocol.Diag
 	}
 	if job.Verb == "test" {
 		req.TestOnly = true
-		if job.Suite != "" {
-			req.Tests = &protocol.TestSelection{Suites: []string{job.Suite}}
+		if len(job.Suites) > 0 {
+			req.Tests = &protocol.TestSelection{Suites: job.Suites}
 		}
 	}
-	params := protocol.SubmitParams{Origin: l.origin, Verb: job.Verb, Dir: b.dir, Build: req, Trigger: "bsp", Env: envMap(b.c.environ())}
+	params := protocol.SubmitParams{Origin: origin, Verb: job.Verb, Dir: b.dir, Build: req, Trigger: "bsp", Env: envMap(b.c.environ())}
 	var outcome protocol.JobOutcome
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -233,7 +306,8 @@ func (b *bspBackend) Run(ctx context.Context, job bsp.Job, on func(protocol.Diag
 		}
 	}()
 	if err := conn.Call(callCtx, "job/submit", params, &outcome); err != nil {
-		return 0, errors.New(errText(err))
+		b.drop(conn, err)
+		return 0, l.job.Load() != 0, err
 	}
-	return outcome.ExitCode, nil
+	return outcome.ExitCode, true, nil
 }

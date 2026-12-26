@@ -121,7 +121,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 		emit(&protocol.DiagnosticEvent{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityError, Message: f.Msg, Code: "core:dev"}})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitFailed, Errors: 1}, nil
 	case errors.Is(err, devloop.ErrStopping):
-		emit(&protocol.Note{Text: "jk dev: jkd is stopping; the session ended and stopped every process it started"})
+		emit(&protocol.Note{Text: "jk dev: jkd is stopping; the session ended and stopped every process it started", Kind: protocol.NoteResult})
 		return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
 	case ctx.Err() != nil:
 		return protocol.JobOutcome{Status: protocol.JobCancelled}, nil
@@ -240,7 +240,7 @@ func fingerprint(keys []string, run *protocol.RunCommand) string {
 // ownPoller watches root, a change that is jk's own write (the lock, the agent wiring; ownwrite)
 // waking nothing.
 func (p *Pipeline) ownPoller(root string) *fswatch.Poller {
-	w := fswatch.NewPoller(root, 0)
+	w := fswatch.NewPoller(root, 0, workspace.ClimbNames(p.claims)...)
 	home := p.cfg.Home
 	w.Own = func(path string) bool { return ownwrite.Mine(home, path) }
 	return w

@@ -40,8 +40,14 @@ const (
 	// MemoryRetries is how many times a run that died of memory runs again, each on twice the
 	// ceiling of the one before (h, 2h, 4h, 8h).
 	MemoryRetries = 3
-	// CodeMemoryRetry is the warning a retry leaves on its step.
+	// CodeMemoryRetry is the info diagnostic a retry leaves on its step: the run went on with more,
+	// and the size that worked is remembered. A retry that does not work fails the step, which says
+	// what to do.
 	CodeMemoryRetry = "core:memory-retry"
+	// CodeInputChanged is the warning of a step whose input was edited while it ran. It stays a
+	// warning: what the run answered may be of neither the old content nor the new, so the person
+	// must build again.
+	CodeInputChanged = "core:input-changed"
 	// CodeWorkerReplay is the warning of an execution run again because its worker died of
 	// something other than memory, or an exec action's process was killed while within its own.
 	CodeWorkerReplay = "core:worker-replay"
@@ -342,7 +348,7 @@ func limitRetry(who, action string, l *protocol.MemoryLimit, size int64, key str
 	return 0, "", errors.New(msg)
 }
 
-// retryLine is the warning a retry leaves: who ran out at from running action, and runs it at to.
+// retryLine is what a retry leaves: who ran out at from running action, and runs it at to.
 func retryLine(who, action string, from, to int64, retry int) string {
 	return fmt.Sprintf("%s ran out of memory at %s running %s; ran it again at %s (retry %d of %d)",
 		who, proc.FormatBytes(from), action, proc.FormatBytes(to), retry, MemoryRetries)

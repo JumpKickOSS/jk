@@ -33,6 +33,7 @@ import (
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packs/java/javatest"
+	"jumpkick.build/jk/protocol/validate"
 )
 
 // bin is where TestMain built the binaries ("" when go is missing).
@@ -1080,9 +1081,21 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
-// events reads -O jsonl output: one object per line, as the client prints them.
+var lineValidator = sync.OnceValues(validate.New)
+
+// validatedPerType is how many lines of one type events validates in one output: a replayed suite
+// prints tens of thousands of the same.
+const validatedPerType = 100
+
+// events reads -O jsonl output: one object per line, as the client prints them. Each line is one
+// the published schema of its type accepts (validate.Line).
 func events(t *testing.T, out string) []map[string]any {
 	t.Helper()
+	v, err := lineValidator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
 	var evs []map[string]any
 	sc := bufio.NewScanner(strings.NewReader(out))
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
@@ -1094,6 +1107,13 @@ func events(t *testing.T, out string) []map[string]any {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(line), &m); err != nil {
 			t.Fatalf("not JSON: %s", line)
+		}
+		if typ, ok := m["type"].(string); ok && m["schema"] != nil {
+			if seen[typ]++; seen[typ] <= validatedPerType {
+				if err := v.Line([]byte(line)); err != nil {
+					t.Errorf("a line no published schema accepts: %s\n%v", line, err)
+				}
+			}
 		}
 		evs = append(evs, m)
 	}

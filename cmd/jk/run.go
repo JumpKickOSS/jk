@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -11,6 +10,7 @@ import (
 
 	xterm "golang.org/x/term"
 
+	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/tui"
@@ -23,13 +23,13 @@ import (
 // status: a signal's 128+n on Unix, as the shell reports it. While it runs, jk does not exit on
 // an interrupt: the program gets it (from the terminal, as the foreground process group's member;
 // forwarded by jk when there is no terminal) and decides.
-func (c *client) runProgram(cmd *protocol.RunCommand, args []string) int {
-	return c.runProgramEnv(cmd, args, nil)
+func (c *client) runProgram(inv *args.Invocation, cmd *protocol.RunCommand, extra []string) int {
+	return c.runProgramEnv(inv, cmd, extra, nil)
 }
 
 // runProgramEnv is runProgram with env set over jk's own environment (a resolved tool's).
-func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[string]string) int {
-	argv := append(append([]string{}, cmd.Argv...), args...)
+func (c *client) runProgramEnv(inv *args.Invocation, cmd *protocol.RunCommand, extra []string, env map[string]string) int {
+	argv := append(append([]string{}, cmd.Argv...), extra...)
 	if c.startProgram != nil {
 		return c.startProgram(argv)
 	}
@@ -38,8 +38,7 @@ func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[
 	p.Stdin = c.stdinFile()
 	p.Stdout, p.Stderr = c.stdout, c.stderr
 	if err := p.Start(); err != nil {
-		_, _ = fmt.Fprintf(c.stderr, "jk: run %s: %v\n", cmd.Program, err)
-		return tui.ExitFailure
+		return c.failAlone(inv, "Run", cmd.Program+": "+err.Error(), tui.ExitFailure)
 	}
 	f, isFile := p.Stdin.(*os.File)
 	tty := isFile && xterm.IsTerminal(int(f.Fd()))
@@ -57,8 +56,7 @@ func (c *client) runProgramEnv(cmd *protocol.RunCommand, args []string, env map[
 	case errors.As(err, &ee):
 		return exitStatus(ee.ProcessState)
 	default:
-		_, _ = fmt.Fprintf(c.stderr, "jk: run %s: %v\n", cmd.Program, err)
-		return tui.ExitFailure
+		return c.failAlone(inv, "Run", cmd.Program+": "+err.Error(), tui.ExitFailure)
 	}
 }
 

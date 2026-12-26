@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,9 +230,9 @@ func TestJournalVerbs(t *testing.T) {
 		want   []string
 		stdout string // exact stdout, when set
 	}{
-		{argv: []string{"history"}, want: []string{"Build history", "| ! | 27 | shop    | test  | cli      | 3.1s  | 2m ago | 1 failed |", "| + | 26 | shop    | build | mcp - s1 | 812ms | 2h ago |"}},
+		{argv: []string{"history"}, want: []string{"Build history", "| x | 27 | shop    | test  | cli      | 3.1s  | 2m ago | 1 failed |", "| + | 26 | shop    | build | mcp - s1 | 812ms | 2h ago |"}},
 		{argv: []string{"history", "list", "-O", "jsonl"}, want: []string{`"type":"history-entry","workspace":"/w/shop","buildNumber":27`}},
-		{argv: []string{"history", "show", "27"}, code: 1, want: []string{"Build 27", "  status:   failed (exit 4)", "  tests:    3 total, 2 passed, 1 failed, 0 skipped", "Members:", "  ! shop-app  3.0s", "  cached  shop-app compile  3ms  - cached", "  [error] test: MainTest.fails() -- expected 4"}},
+		{argv: []string{"history", "show", "27"}, code: 1, want: []string{"Build 27", "  status:   failed (exit 4)", "  tests:    3 total, 2 passed, 1 failed, 0 skipped", "Members:", "  x shop-app  3.0s", "  cached  shop-app compile  3ms  - cached", "  [error] test: MainTest.fails() -- expected 4"}},
 		{argv: []string{"history", "show", "x"}, code: 1},
 		{argv: []string{"history", "show", "99"}, code: 1},
 		{argv: []string{"results"}, stdout: "# Build 27\nfailed\n"},
@@ -308,17 +310,32 @@ func TestJournalFallbacksAndErrors(t *testing.T) {
 
 func TestDotEnvAndEnv(t *testing.T) {
 	vals := map[string]string{"A": "it's", "B": "two\nlines", "C": "set"}
-	if got := exportLines(vals, map[string]string{"C": "x"}, false); got != "export A='it'\\''s'\nexport B='two\nlines'\n" {
+	if got := exportLines(vals, map[string]string{"C": "x"}, "sh"); got != "export A='it'\\''s'\nexport B='two\nlines'\n" {
 		t.Errorf("posix %q", got)
 	}
-	if got := exportLines(vals, nil, true); got != "set \"A=it's\"\nrem B left out: its value holds a line break, a quote or a percent sign, which cmd would interpret\nset \"C=set\"\n" {
+	if got := exportLines(vals, nil, "cmd"); got != "set \"A=it's\"\nrem B left out: its value holds a line break, a quote or a percent sign, which cmd would interpret\nset \"C=set\"\n" {
 		t.Errorf("windows %q", got)
 	}
 	// A repository's .env must not run a command through cmd: a quote would end `set "…"`.
 	for _, v := range []string{`x"&calc&rem "`, `a%PATH%b`} {
-		got := exportLines(map[string]string{"EVIL": v}, nil, true)
+		got := exportLines(map[string]string{"EVIL": v}, nil, "cmd")
 		if strings.Contains(got, "calc") || strings.Contains(got, "PATH") || !strings.HasPrefix(got, "rem EVIL left out") {
 			t.Errorf("windows, a value cmd would interpret: %q", got)
+		}
+	}
+	if got := exportLines(vals, nil, "pwsh"); got != "$Env:A = 'it''s'\n$Env:B = 'two'+\"`n\"+'lines'\n$Env:C = 'set'\n" {
+		t.Errorf("pwsh %q", got)
+	}
+	// Nor through PowerShell, which reads a typographic quote as the plain one.
+	if got := exportLines(map[string]string{"EVIL": "x\u2019; calc #"}, nil, "pwsh"); got != "$Env:EVIL = 'x\u2019\u2019; calc #'\n" {
+		t.Errorf("pwsh, a quote it would close on: %q", got)
+	}
+	for _, d := range []struct {
+		windows     bool
+		shell, want string
+	}{{false, "/usr/bin/fish", "sh"}, {true, "", "pwsh"}, {true, "/usr/bin/bash", "sh"}} {
+		if got := defaultExportShell(d.windows, d.shell); got != d.want {
+			t.Errorf("windows %v, SHELL=%s: %s", d.windows, d.shell, got)
 		}
 	}
 
@@ -327,23 +344,43 @@ func TestDotEnvAndEnv(t *testing.T) {
 	writeFile(t, filepath.Join(ws, "jk.toml"), "[workspace]\n")
 	writeFile(t, filepath.Join(member, "jk.toml"), "[project]\n")
 	writeFile(t, filepath.Join(ws, ".env"), "DB_URL=jdbc:h2:mem:t\nTOKEN=abcdefgh\n")
-	writeFile(t, filepath.Join(member, ".env"), "PORT=8080\n")
+	writeFile(t, filepath.Join(member, ".env"), "PORT=8080\nPIN=4711\n")
 	h := newHarness(t, map[string]string{})
 	h.c.getwd = func() (string, error) { return member, nil }
-	h.c.environ = func() []string { return []string{"DB_URL=from-shell", "JK_HOME=/h", "PATH=/bin"} }
+	h.c.environ = func() []string {
+		return []string{"DB_URL=from-shell", "PIN=0815", "JK_HOME=/h", "PATH=/bin",
+			"JK_GPG_PASSPHRASE=made-up-phrase", "JK_REPO_ACME_USERNAME=made-up-user", "JK_GITHUB_TOKEN=made-up-token", "NPM_TOKEN=made-up-npm"}
+	}
+	// No value of a secret's name shows, whichever layer set it and however it is asked for.
+	secret := []string{"from-shell", "jdbc:h2", "0815", "4711", "8080", "abcdefgh", "made-up"}
+	for _, argv := range [][]string{{"env"}, {"env", "-v"}, {"env", "-A", "-v"}, {"env", "-A", "-v", "-O", "jsonl"}} {
+		h.run(argv...)
+		for _, s := range secret {
+			if strings.Contains(h.out.String()+h.err.String(), s) {
+				t.Errorf("jk %s shows %q:\n%s", strings.Join(argv, " "), s, h.out.String())
+			}
+		}
+		if slices.Contains(argv, "jsonl") {
+			for _, n := range []string{"DB_URL", "JK_GPG_PASSPHRASE", "NPM_TOKEN"} {
+				if !regexp.MustCompile(`"name":"` + n + `","value":"\*\*\*","source":"shell[^"]*","secret":true`).MatchString(h.out.String()) {
+					t.Errorf("%s is not a secret in:\n%s", n, h.out.String())
+				}
+			}
+		}
+		h.out.b.Reset()
+	}
 	h.run("env", "-v")
 	for _, w := range []string{
-		"DB_URL    from-shell  shell (shadows .env (workspace: .env))",
+		"shell (shadows .env (workspace: .env))",
 		"shadowed file: ***",
-		"JK_HOME   /h", "PORT      ***", ".env (member: .env)  secret",
-		"TOKEN     ***", ".env (workspace: .env)",
+		".env (member: .env)  secret",
 	} {
 		if !strings.Contains(h.out.String(), w) {
 			t.Errorf("env lacks %q:\n%s", w, h.out.String())
 		}
 	}
-	if strings.Contains(h.out.String(), "PATH") {
-		t.Error("PATH listed without -A")
+	if !regexp.MustCompile(`JK_HOME +/h +shell\n`).MatchString(h.out.String()) || strings.Contains(h.out.String(), "/bin") {
+		t.Errorf("JK_HOME shown, PATH only under -A:\n%s", h.out.String())
 	}
 	h.out.b.Reset()
 	h.run("env", "-e")
@@ -642,17 +679,85 @@ func TestJkxAsksToolResolve(t *testing.T) {
 	}
 }
 
+// The launcher has jk run what was installed: the jk beside it, or this one when the home has none.
 func TestToolLauncher(t *testing.T) {
-	path, body := launcherFor("/home/u/.jk/bin", "gjf", []string{"/jdk/bin/java", "-cp", "/a b/x.jar", "it's.Main"})
-	if runtime.GOOS == "windows" {
-		if !strings.HasSuffix(path, "gjf.cmd") || !strings.Contains(body, `"/a b/x.jar"`) || !strings.HasSuffix(body, " %*\r\n") {
-			t.Errorf("%s %q", path, body)
-		}
-		return
+	h := newHarness(t, nil)
+	h.c.homeDir = filepath.Join(t.TempDir(), "it's 100%")
+	record := filepath.Join(h.c.toolsDir(), "gjf", "tool.json")
+	exe := filepath.Join(h.c.binDir(), "jk")
+	writeFile(t, exe, "")
+	writeFile(t, exe+".exe", "")
+	quoted := func(p string) string { return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'" }
+	path, body, err := h.c.launcherFor("gjf", record, false)
+	if err != nil || path != filepath.Join(h.c.binDir(), "gjf") || !strings.HasPrefix(body, "#!/bin/sh\n") ||
+		!strings.HasSuffix(body, "\nexec "+quoted(exe)+" tool exec "+quoted(record)+" \"$@\"\n") {
+		t.Errorf("%s %q %v", path, body, err)
 	}
-	want := "exec '/jdk/bin/java' '-cp' '/a b/x.jar' 'it'\\''s.Main' \"$@\"\n"
-	if path != "/home/u/.jk/bin/gjf" || !strings.HasPrefix(body, "#!/bin/sh\n") || !strings.HasSuffix(body, want) {
-		t.Errorf("%s %q", path, body)
+	path, body, err = h.c.launcherFor("gjf", record, true)
+	twice := func(p string) string { return `"` + strings.ReplaceAll(p, "%", "%%") + `"` }
+	if err != nil || path != filepath.Join(h.c.binDir(), "gjf.cmd") || body != "@echo off\r\n"+twice(exe+".exe")+" tool exec "+twice(record)+" %*\r\n" {
+		t.Errorf("%s %q %v", path, body, err)
+	}
+	if err := os.Remove(exe); err != nil {
+		t.Fatal(err)
+	}
+	self, _ := os.Executable()
+	if _, body, err = h.c.launcherFor("gjf", record, false); err != nil || !strings.Contains(body, quoted(self)+" tool exec") {
+		t.Errorf("no jk in the home: %q %v", body, err)
+	}
+}
+
+// An installed tool starts as jk tool run starts it, with the environment its harness resolved and
+// the caller's own where that has a say; no install replaces a file jk tool install did not write,
+// jk itself first.
+func TestToolInstall(t *testing.T) {
+	h := newHarness(t, nil)
+	h.d.running = true
+	answer := &protocol.ToolResolveResult{Pack: "java", Name: "mvn", Identity: "maven:x:y:1", Argv: []string{"/bin/sh", "-c", `echo "$JAVA_HOME|$MADE_UP|$*"`, "mvn"},
+		Env: map[string]string{"JAVA_HOME": "/made/up/jdk"}, EnvDefault: map[string]string{"MADE_UP": "default"}, ArgvDefault: []string{"-Dhome=${MADE_UP_HOME}", "-Dno=${MADE_UP_UNSET}"}}
+	h.d.answers = map[string]any{"tool/resolve": answer}
+	bin := h.c.binDir()
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".cmd"
+	}
+	writeFile(t, filepath.Join(bin, "jk"), "jk itself")
+	writeFile(t, filepath.Join(bin, "mine"+ext), "the owner's")
+	for name, say := range map[string]string{"jk": "jk's own name", "JKX": "jk's own name", "mine": "did not write it"} {
+		for _, force := range []bool{false, true} {
+			argv := []string{"tool", "install", "x:y", "-n", name, "--no-ansi"}
+			if force {
+				argv = append(argv, "-F")
+			}
+			h.err.b.Reset()
+			if code := h.run(argv...); code == 0 || !strings.Contains(strings.Join(strings.Fields(h.err.String()), " "), say) {
+				t.Errorf("%q: exit %d %q", argv, code, h.err.String())
+			}
+		}
+	}
+	for f, want := range map[string]string{"jk": "jk itself", "mine" + ext: "the owner's"} {
+		if b, _ := os.ReadFile(filepath.Join(bin, f)); string(b) != want {
+			t.Errorf("%s now holds %q", f, b)
+		}
+	}
+	if code := h.run("tool", "install", "x:y"); code != 0 {
+		t.Fatalf("install: %s", h.err.String())
+	}
+	if code := h.run("tool", "install", "x:y", "-F"); code != 0 {
+		t.Errorf("a second one with -F: %s", h.err.String())
+	}
+	if runtime.GOOS != "windows" {
+		t.Setenv("JAVA_HOME", "/the/shell's")
+		t.Setenv("MADE_UP", "")
+		t.Setenv("MADE_UP_HOME", "/h")
+		h.out.b.Reset()
+		record := filepath.Join(h.c.toolsDir(), "mvn", "tool.json")
+		if code := h.run("tool", "exec", record, "-v", "--help", "a b"); code != 0 || h.out.String() != "/made/up/jdk|default|-Dhome=/h -v --help a b\n" {
+			t.Errorf("exec: %d %q %q", code, h.out.String(), h.err.String())
+		}
+	}
+	if code := h.run("tool", "uninstall", "mvn"); code != 0 || fileExists(filepath.Join(bin, "mvn"+ext)) {
+		t.Errorf("uninstall: %d", code)
 	}
 }
 

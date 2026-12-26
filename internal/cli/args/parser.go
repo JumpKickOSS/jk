@@ -144,15 +144,22 @@ func (p Parser) parseShort(byName map[string]*Opt, out *Invocation, args []strin
 			return i, &ParseError{Kind: UnknownOption, Token: short, Msg: "unrecognized option " + short}
 		}
 		if opt.TakesValue {
-			var inline *string
-			if rest := tok[c+1:]; rest != "" {
-				inline = &rest
-			}
+			inline := inlineShort(tok[c+1:])
 			return consume(out, opt, args, i, inline)
 		}
 		out.setFlag(opt.Canonical(), true)
 	}
 	return i, nil
+}
+
+// inlineShort is the value written onto a short option, rest being what follows its letter: -j=4 is
+// -j4, as --jobs=4 is --jobs 4. nil when nothing follows.
+func inlineShort(rest string) *string {
+	if rest == "" {
+		return nil
+	}
+	rest = strings.TrimPrefix(rest, "=")
+	return &rest
 }
 
 // isNumber reports whether s is digits alone.
@@ -352,10 +359,7 @@ func scanShort(byName map[string]*Opt, out *Invocation, args []string, i int, to
 			return i
 		}
 		if opt.TakesValue {
-			var inline *string
-			if rest := tok[c+1:]; rest != "" {
-				inline = &rest
-			}
+			inline := inlineShort(tok[c+1:])
 			if next, err := consume(out, opt, args, i, inline); err == nil {
 				return next
 			}

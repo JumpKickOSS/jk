@@ -121,8 +121,8 @@ func TestBuildStreamPlainPipe(t *testing.T) {
 		" |     app/src/test/java/app/MainTest.java:20",
 		" |     AssertionFailedError thrown at line 20",
 		" +--",
-		"! [2 of 2] app -- failed",
-		"jk: ! Build > Failed to build app - took 2.6s",
+		"x [2 of 2] app -- failed",
+		"jk: x Build > Failed to build app - took 2.6s",
 		"",
 		"",
 	}, "\n")
@@ -168,7 +168,7 @@ func TestBuildStreamPlainCadence(t *testing.T) {
 		" |     AssertionFailedError thrown at line 20",
 		" +--",
 		"",
-		"jk: ! Build > Failed to build app - took 2.6s",
+		"jk: x Build > Failed to build app - took 2.6s",
 		"",
 		"",
 	}, "\n")
@@ -277,7 +277,7 @@ func TestPlainHeartbeatSaysWhatAWaitingStepWaitsFor(t *testing.T) {
 	for _, w := range []string{
 		"jk: * Test > shop :: 0% (ETA ~1m 30s) - start",
 		"jk: * Test > e2e :: 9% (ETA ~59s) - running tests = Waiting for a free daemon thread...",
-		"jk: ! Test > Failed to test test is not implemented yet",
+		"jk: x Test > Failed to test test is not implemented yet",
 	} {
 		if !strings.Contains(got, w+"\n") {
 			t.Errorf("missing %q in\n%s", w, got)
@@ -296,7 +296,7 @@ func TestRefusedSubmit(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 	c.Close()
-	if out.String() != "\njk: ! Build > Failed to build build is not implemented yet\n\n" {
+	if out.String() != "\njk: x Build > Failed to build build is not implemented yet\n\n" {
 		t.Errorf("%q", out.String())
 	}
 	var jl bytes.Buffer

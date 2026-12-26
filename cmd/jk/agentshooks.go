@@ -24,7 +24,7 @@ func (c *client) checkHooks(ctx context.Context) []doctorCheck {
 	if err != nil {
 		return nil
 	}
-	root := workspaceRoot(wd)
+	root := c.workspaceRoot(wd)
 	var out []doctorCheck
 	for _, h := range agents.HookedHosts {
 		label := "hook " + h.Host

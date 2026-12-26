@@ -30,6 +30,8 @@ Errors are `{"error": "<message>", "code": <JSON-RPC code>, "data"?: …}`. Code
 | Route | Body / answer | Client-contract method | Java predecessor |
 |---|---|---|---|
 | `GET /api/identity` | `Options.Identity`, **no token** (names nothing secret) | — | `GET /api/identity` |
+| `POST /api/signin/codes` | → `{code}`: signs one page in, once, within two minutes. `jk web` puts it in the address it prints and opens (`#c=<code>`), so the token is in no address, process list or transcript | — | none |
+| `POST /api/signin` | `{code}` → `{token}`, **no token** (the page has none yet); a code used, old or unknown is **401** | — | none |
 | `GET /api/status` | `StatusResult`; header `X-Jk-Daemon-Epoch` | `daemon/status` | `GET /api/status` (Java fields: heap, worker JVMs, MCP counts, `engineEpoch` in the body) |
 | `POST /api/jobs` | `SubmitParams` → **202** `JobOutcome` (status `detached`, `job`). Any verb. `env` dropped (the daemon's minimal environment); `detach` forced true; `trigger` defaults `web`, `origin` `http-<n>`. A `lock` job repairs a broken lock, as `jk lock` does, only with `build.relock` true. Same-project job in flight: 409 with its job in `data` | `job/submit` (detached) | `POST /api/build` (its own field set: `kind`, `modules`, `classes`, `skip_tests`, …) |
 | `GET /api/jobs/{id}` | `JobInfo.Summary` (a `JobSummary`) | `daemon/status` `jobs[]` entry | — (Java had only the history row) |

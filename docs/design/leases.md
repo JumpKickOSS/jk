@@ -241,7 +241,7 @@ larger ceiling does not raise, each by the texts its death prints, the remedy a 
 and the launch argument that sets it (`{name, lines, remedy, arg}`). They are read first: a death
 one names never climbs the ladder. When `arg` is set and exactly one argument of the launch sets
 it (the pack's own; one a person added beside it, as `JK_PACK_HOST_JVM_ARGS` does, makes two), jkd
-runs the work again once with that size doubled, a `core:memory-retry` warning ("jk-java ran out
+runs the work again once with that size doubled, a `core:memory-retry` info diagnostic ("jk-java ran out
 of Metaspace at 1 GiB running app:java:compile; ran it again with -XX:MaxMetaspaceSize=2g"), and
 launches the process at the doubled size for as long as the daemon runs (in memory: the journal's
 samples hold one ceiling per key). Otherwise, and on a second death, the step fails saying what ran
@@ -254,7 +254,7 @@ action that did, runs again on a ceiling twice the one that ran out, at most 3 t
 the ledger's budget nor the pool's `JK_WORKER_MEMORY` budget; it stops when doubling gives
 nothing more. Every in-flight execution of a shared worker that died retries (the old compiler
 pool's replay), and they raise the pool's ceiling together (the largest wins). Each retry is one
-warning line on the step, code `core:memory-retry`: "worker java/javac ran out of memory at 1.2
+info line on the step, code `core:memory-retry`: "worker java/javac ran out of memory at 1.2
 GiB running app:java:compile; ran it again at 2.4 GiB (retry 1 of 3)". A retry that succeeds
 leaves the step green and the ceiling remembered as raised. A spent ladder fails the step:
 "… ran out of memory at 1.2, 2.4 and 4.8 GiB; giving up (the most this machine's budget leases)".
@@ -1128,7 +1128,7 @@ memory from before the job to its end. Jobs: jk's Java tree cold `build -S`, ass
 `test --continue` cold (20,504 cases), and both at once in one daemon. Each run starts from the same
 state: jkd stopped, no action records or outputs, the journal as two teaching runs left it.
 Recorded: success, wall, the jkd tree's peak, the scope's peak (`memory.peak`, reset per run),
-OOM kills (`memory.events`), `core:memory-retry` warnings, memory holds (`step-waiting` for
+OOM kills (`memory.events`), `core:memory-retry` lines, memory holds (`step-waiting` for
 memory), give-ups, PSI stall seconds and the highest `avg10`, cuts. Alternated arms, the first arm
 rotating from pair to pair. The workstation: 24 cores, 30 GiB, zram swap 8 GiB, other workers
 beside (load 4–18 during the runs), every run under `/var/tmp/jkd-heavy.lock`.

@@ -47,7 +47,8 @@ Inside `src/`:
    draws nothing.
 7. **Nothing from another origin.** Fonts, scripts and styles come out of the bundle.
 8. **The token is in memory and in the `Authorization` header, nowhere else**: no storage, no cache,
-   no log, no address but the fragment that `jk web` opens and `core/token.ts` clears. The page's
+   no log, no address but the fragment that a reload of the page's own leaves and `core/token.ts` clears
+   (`jk web` opens the page with a one-use code for it). The page's
    worker (`pwa/keep.ts`) keeps the files that the build lists, and nothing it was asked for.
 9. **A build's text is untrusted**, and so is a file's: it is text in JSX, never `innerHTML`. A
    grammar's result goes in as tokens (`files/tokenizer.ts`), and console text without its escapes

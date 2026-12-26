@@ -61,6 +61,19 @@ class DotEnvTest {
         assertThat(parse("B='has # hash'")).containsEntry("B", "has # hash");
     }
 
+    /** The Go side's cases too: internal/secrets/dotenv_test.go, which reads the same dialect. */
+    @Test
+    void a_comment_may_follow_the_closing_quote() {
+        assertThat(parse("A=\"made up\" # prod", "B='made # up'  # prod", "C=\"say \\\"hi\\\"\" # x \"y\"", "D='it's'"))
+                .containsExactly(
+                        Map.entry("A", "made up"),
+                        Map.entry("B", "made # up"),
+                        Map.entry("C", "say \"hi\""),
+                        Map.entry("D", "it's"));
+        // Not a quoted value: it stays as written.
+        assertThat(parse("A=\"open", "B=\"a\" b", "C=\"")).containsEntry("A", "\"open").containsEntry("B", "\"a\" b").containsEntry("C", "\"");
+    }
+
     @Test
     void there_is_no_expansion_inside_the_file() {
         // Deliberate: the file stays dumb. Expansion happens in jk.toml, at whitelisted positions.

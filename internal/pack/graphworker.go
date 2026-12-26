@@ -82,10 +82,10 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 	what := pack + " exact pass of " + p.Member
 	params := protocol.WorkerExtractParams{ExtractParams: p, Cwd: memberDir(p.Root, p.Member)}
 	params.Tier = "exact"
-	var warns []protocol.Diagnostic
-	warn := func(code, line string) {
+	var said []protocol.Diagnostic
+	note := func(s protocol.Severity, code, line string) {
 		m.logf("%s", line)
-		warns = append(warns, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: code, Message: line})
+		said = append(said, protocol.Diagnostic{Severity: s, Code: code, Message: line})
 	}
 	var tried []int64
 	var key string
@@ -99,7 +99,7 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			if len(tried) > 0 && key != "" {
 				m.rememberProcess(key, journal.MemorySample{Ceiling: m.cfg.Hosts.raised.get(key), Raised: true})
 			}
-			res.Diagnostics = append(warns, res.Diagnostics...)
+			res.Diagnostics = append(said, res.Diagnostics...)
 			return res, nil
 		case ctx.Err() != nil || !errors.As(err, &we):
 			return res, err
@@ -113,14 +113,14 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			if lerr != nil {
 				return protocol.ExtractResult{}, fmt.Errorf("%s: %w", what, lerr)
 			}
-			warn(CodeMemoryRetry, line)
+			note(protocol.SeverityInfo, CodeMemoryRetry, line)
 			continue
 		case !we.OutOfMemory && !we.Stale && !we.AtCap:
 			if died != nil {
 				return res, fmt.Errorf("%w (and %s before, run again on a fresh worker)", err, died.How)
 			}
 			died = we
-			warn(CodeWorkerReplay, fmt.Sprintf("%s %s while running the %s; ran it again on a fresh worker", we.Worker, we.How, what))
+			note(protocol.SeverityWarning, CodeWorkerReplay, fmt.Sprintf("%s %s while running the %s; ran it again on a fresh worker", we.Worker, we.How, what))
 			continue
 		case !we.OutOfMemory:
 			return res, err
@@ -139,7 +139,7 @@ func (m *Manager) ExtractOnWorker(ctx context.Context, pack string, bound func(k
 			return protocol.ExtractResult{}, fmt.Errorf("%s: %s", what, spentLine(we.Worker, what, tried, limit))
 		}
 		m.cfg.Hosts.raised.raise(key, next)
-		warn(CodeMemoryRetry, retryLine(we.Worker, what, we.Ceiling, next, len(tried)))
+		note(protocol.SeverityInfo, CodeMemoryRetry, retryLine(we.Worker, what, we.Ceiling, next, len(tried)))
 	}
 }
 

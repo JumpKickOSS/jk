@@ -18,5 +18,5 @@ exit 1
 
 src/bad.ts:3:29: error: Argument of type 'string' is not assignable to parameter of type 'number'.
 src/bad.ts:6:27: error: Type '"square"' is not assignable to type '"circle"'.
-jk: ! Build > Failed to build app - took <T>
+jk: x Build > Failed to build app - took <T>
 

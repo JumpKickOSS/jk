@@ -644,6 +644,9 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		if loc.Home != "" {
 			msg += fmt.Sprintf("; the search ended at your home, %s: a %s there makes it a project", loc.Home, workspace.ManifestName)
 		}
+		for _, f := range loc.Foreign {
+			msg += "; " + f.String()
+		}
 		return nil, loc, &noWorkspaceError{&workspace.Error{Msg: msg}}
 	}
 	p.mu.Lock()

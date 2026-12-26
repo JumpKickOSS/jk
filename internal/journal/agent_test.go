@@ -48,6 +48,31 @@ func TestAgentVerdict(t *testing.T) {
 		not  []string
 	}{
 		{name: "ok", rec: base, want: []string{"OK build " + filepath.Base(ws) + " · go:build ran now · 1.2s\n"}, not: []string{"E "}},
+		// An input edited while its step ran: the result may be of either content, so run again. The
+		// steps past the first are counted.
+		{name: "an input moved", rec: func() *Record {
+			r := base()
+			for _, s := range []string{"a:compile", "b:compile", "c:compile"} {
+				r.Diagnostics = append(r.Diagnostics, DiagRecord{Member: ".", Step: s, Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning,
+					Code: "core:input-changed", Message: "calc/calc.go changed while " + s + " ran; its result is not cached, and the next build runs it again"}})
+			}
+			return r
+		}, want: []string{"\nW calc/calc.go changed while a:compile ran; its result is not cached, and the next build runs it again\nW the same of 2 more steps: jk results\n"}, not: []string{"b:compile"}},
+		// The ranking a person's live terminal leaves out, in one line; what was replayed was not timed.
+		{name: "the slowest tests", rec: func() *Record { r := base(); r.Verb = "test"; return r }, tr: &TestReport{
+			Containers: []ContainerRecord{
+				{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.Quick"}, DurationMs: 999}},
+				{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.Second"}, DurationMs: 2000}},
+				{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.First"}, DurationMs: 12_300, Slow: []protocol.SlowCase{{Case: "ships()", DurationMs: 9800}}}},
+				{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.Third"}, DurationMs: 1500}},
+				{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.Fourth"}, DurationMs: 1000}},
+				{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.Old"}, DurationMs: 50_000, ReplayedFrom: 3}},
+			}},
+			want: []string{"\nnote: slowest tests: 12.3s a.First, 2.0s a.Second, 1.5s a.Third, +1 more; 9.8s a.First#ships()\n"},
+			not:  []string{"Quick", "Old", "Fourth"}},
+		{name: "no slow test", rec: func() *Record { r := base(); r.Verb = "test"; return r }, tr: &TestReport{
+			Containers: []ContainerRecord{{Member: ".", Result: protocol.TestContainerResult{Container: []string{"a.Quick"}, DurationMs: 999}}}},
+			not: []string{"slowest"}},
 		// The checks that ran are named, before the tests: an agent need not run them again.
 		{name: "ok names the checks", rec: func() *Record {
 			r := base()

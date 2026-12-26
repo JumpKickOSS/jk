@@ -14,8 +14,8 @@ import (
 )
 
 // LoadOrMintToken returns the bearer token persisted at path, or mints one (32 random bytes,
-// base64url) and persists it. The token is stable across restarts so an open dashboard tab and a
-// bookmarked `#t=` link keep working; rotating it is deleting the file and restarting.
+// base64url) and persists it. The token is stable across restarts so an open dashboard tab keeps
+// working; rotating it is deleting the file and restarting.
 //
 // write persists a new token owner-only. nil uses the default: the directory is created 0700 and
 // the file written 0600 through a temporary file and a rename. That is owner-only on POSIX; on

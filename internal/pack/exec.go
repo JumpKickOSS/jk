@@ -733,7 +733,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if p.uncacheable == "" && unkept != "" {
 		x.m.logf("action %s: not cached: %s", pa.ID, unkept)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: "core:input-changed",
+			Severity: protocol.SeverityWarning, Code: CodeInputChanged,
 			Message: unkept + "; its result is not cached, and the next build runs it again"}})
 		return nil
 	}
@@ -745,7 +745,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			p.unkept = moved
 			x.mu.Unlock()
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-				Severity: protocol.SeverityWarning, Code: "core:input-changed",
+				Severity: protocol.SeverityWarning, Code: CodeInputChanged,
 				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
 			return nil
 		}
@@ -1452,7 +1452,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 			}
 			x.m.logf("%s", line)
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+				Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 			ev.forget()
 			if err := x.clearOutputs(pa); err != nil {
 				return nil, err
@@ -1506,7 +1506,7 @@ func (x *Executor) runWorker(ctx context.Context, pa *PlannedAction, p *prepared
 		line := retryLine(who, pa.ID, we.Ceiling, next, len(tried))
 		x.m.logf("%s", line)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 		ev.forget()
 		if err := x.clearOutputs(pa); err != nil {
 			return nil, err
@@ -1900,7 +1900,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 			}
 			x.m.logf("%s", line)
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-				Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+				Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 			ev.forget()
 			if err := x.clearOutputs(pa); err != nil {
 				return err
@@ -1930,7 +1930,7 @@ func (x *Executor) runExec(ctx context.Context, pa *PlannedAction, p *prepared, 
 		line := retryLine(pa.ID, pa.ID, mem, next, len(tried))
 		x.m.logf("%s", line)
 		x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
-			Severity: protocol.SeverityWarning, Code: CodeMemoryRetry, Message: line}})
+			Severity: protocol.SeverityInfo, Code: CodeMemoryRetry, Message: line}})
 		x.m.raised.raise(key, next)
 		mem, raised, samples = next, true, nil
 		ev.forget()

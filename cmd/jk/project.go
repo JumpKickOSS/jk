@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/agents"
 	"jumpkick.build/jk/internal/cli/args"
@@ -198,7 +200,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	defer conn.Close()
 	var r protocol.NewProjectResult
 	if err := conn.Call(ctx, "project/new", req, &r); err != nil {
-		return c.fail(con, title, projectError(err))
+		return c.fail(con, title, belowDir(d, cwd, projectError(err)))
 	}
 	var wired *protocol.AgentsSetupResult
 	if r.Workspace == "" && !req.DryRun {
@@ -255,13 +257,25 @@ func wiredSummary(t tui.Theme, w *protocol.AgentsSetupResult, verbose bool) []st
 	if who == "" {
 		who = "AGENTS.md only"
 	}
-	out := []string{fmt.Sprintf("  agents: %s %s", who, t.Dim("("+fileCount(len(w.Changes))+")"))}
+	out := []string{fmt.Sprintf("  agents: %s %s", nameFew(w.Wired, who), t.Dim("("+fileCount(len(w.Changes))+")"))}
 	if verbose {
 		for _, ch := range w.Changes {
 			out = append(out, t.Dim(fmt.Sprintf("    %s %s", ch.Change, ch.File)))
 		}
 	}
 	return out
+}
+
+// namedAgents is how many agents a person's line names; the record names them all.
+const namedAgents = 4
+
+// nameFew is the names a line has room for, the rest counted ("claude, cursor, vscode, gemini and
+// 10 more"); all is the line's text when there are no more than that.
+func nameFew(names []string, all string) string {
+	if len(names) <= namedAgents+1 {
+		return all
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:namedAgents], ", "), len(names)-namedAgents)
 }
 
 // templateBase is the name a template gives a project nobody named: its last path element,
@@ -284,6 +298,40 @@ func (c *client) agentsMode(all bool) string {
 		return string(agents.None)
 	}
 	return ""
+}
+
+// belowDir is a pack's message as a person in dir reads it: a path below dir is said from there, as
+// the person types it. -O jsonl keeps the message as the pack wrote it.
+func belowDir(d output.Decision, dir, msg string) string {
+	if d.Machine {
+		return msg
+	}
+	// jkd names a directory by its real path, which the shell may spell otherwise.
+	if real := osfile.RealPath(dir); real != dir {
+		msg = cutPrefixes(real, msg)
+	}
+	return cutPrefixes(dir, msg)
+}
+
+// cutPrefixes is msg without dir where one of its paths begins with it.
+func cutPrefixes(dir, msg string) string {
+	if len(dir) < 2 {
+		return msg
+	}
+	prefix := strings.TrimSuffix(dir, string(filepath.Separator)) + string(filepath.Separator)
+	var b strings.Builder
+	for {
+		i := strings.Index(msg, prefix)
+		if i < 0 {
+			return b.String() + msg
+		}
+		b.WriteString(msg[:i])
+		// Only where the path begins: /a/b/ inside /mnt/a/b/ is another directory.
+		if r, _ := utf8.DecodeLastRuneInString(msg[:i]); i > 0 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-/\\:", r)) {
+			b.WriteString(prefix)
+		}
+		msg = msg[i+len(prefix):]
+	}
 }
 
 // relWithin is p relative to base when p is base or below it (relUnder), else p as it is.
@@ -432,7 +480,7 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 	defer conn.Close()
 	var r protocol.ImportResult
 	if err := conn.Call(ctx, "project/import", req, &r); err != nil {
-		return c.fail(con, title, projectError(err))
+		return c.fail(con, title, belowDir(d, cwd, projectError(err)))
 	}
 	var wired *protocol.AgentsSetupResult
 	if r.Exit == 0 && !req.DryRun && out == "" {
@@ -467,14 +515,14 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 		con.Out("  report " + relWithin(cwd, r.Report))
 	}
 	for _, is := range r.Issues {
-		con.Warn(title, is)
+		con.Warn(title, belowDir(d, cwd, is))
 	}
 	if r.Exit != 0 {
 		msg := r.Error
 		if msg == "" {
 			msg = fmt.Sprintf("the import stopped (exit %d)", r.Exit)
 		}
-		c.fail(con, title, msg)
+		c.fail(con, title, belowDir(d, cwd, msg))
 		return r.Exit
 	}
 	name := relWithin(cwd, filepath.Dir(r.Source))

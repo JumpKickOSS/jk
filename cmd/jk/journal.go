@@ -178,10 +178,16 @@ func (c *client) fail(con *tui.Console, title, msg string) int {
 // usageFail is a verb's refusal of its arguments, before it made a console: the failure (an
 // error record under -O jsonl) and the usage exit.
 func (c *client) usageFail(inv *args.Invocation, title, msg string) int {
+	return c.failAlone(inv, title, msg, args.ExitUsage)
+}
+
+// failAlone is a failure said while the verb has no console open (it closed its own for a program's
+// output, or never made one): the failure's line, or its error record under -O jsonl, and exit.
+func (c *client) failAlone(inv *args.Invocation, title, msg string, exit int) int {
 	con := c.console(c.decide(inv, true))
 	defer con.Close()
 	con.Fail(title, msg)
-	return args.ExitUsage
+	return exit
 }
 
 // ---- history ----

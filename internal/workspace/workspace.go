@@ -94,10 +94,12 @@ type Workspace struct {
 	// Manifest is the root's jk.toml; nil when the root is a member known only by native files.
 	Manifest *Manifest
 	Claims   *Claims
-	members  []*Member
-	byID     map[string]*Member
-	graph    *Graph
-	print    *Fingerprint
+	// Foreign is what Open left aside above it (Location.Foreign).
+	Foreign []ForeignFile
+	members []*Member
+	byID    map[string]*Member
+	graph   *Graph
+	print   *Fingerprint
 }
 
 // LoadOptions tune Load.

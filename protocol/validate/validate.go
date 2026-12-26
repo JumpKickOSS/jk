@@ -86,3 +86,30 @@ func (v *Validator) Validate(ref string, value any) error {
 	}
 	return v.ValidateJSON(ref, raw)
 }
+
+// Line validates one line a client printed under -O jsonl against the published schema of its type:
+// a job's event (it has seq, and a job) against JobEvent, less the envelope's schema and ts; every
+// other against its record in client-output.schema.json. A type neither names is an error.
+func (v *Validator) Line(raw []byte) error {
+	var line map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &line); err != nil {
+		return err
+	}
+	if _, ok := line["seq"]; ok && string(line["job"]) != "0" {
+		if err := v.ValidateJSON("client-output.schema.json#/$defs/JobEventLine", raw); err != nil {
+			return err
+		}
+		delete(line, "schema")
+		delete(line, "ts")
+		event, err := json.Marshal(line)
+		if err != nil {
+			return err
+		}
+		return v.ValidateJSON("client-events.schema.json#/$defs/JobEvent", event)
+	}
+	var typ string
+	if err := json.Unmarshal(line["type"], &typ); err != nil {
+		return fmt.Errorf("a line with no type: %w", err)
+	}
+	return v.ValidateJSON("client-output.schema.json#/$defs/"+typ, raw)
+}

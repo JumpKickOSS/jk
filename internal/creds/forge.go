@@ -1,6 +1,7 @@
 package creds
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -175,7 +176,7 @@ func (s ForgeStore) Resolve(f Forge, host string) (t ForgeToken, ok bool, err er
 }
 
 // runTokenCLI runs a forge CLI's token command, found on Env's PATH and run with Env, best
-// effort: "" when it is not there, fails or takes more than two seconds.
+// effort: "" when it is not there, fails or takes more than forgeCLIWait.
 func (s ForgeStore) runTokenCLI(argv []string) string {
 	exe := ""
 	for _, d := range filepath.SplitList(s.getenv("PATH")) {
@@ -190,25 +191,24 @@ func (s ForgeStore) runTokenCLI(argv []string) string {
 	if exe == "" {
 		return ""
 	}
-	cmd := proc.Command(exe, argv[1:]...)
+	ctx, cancel := context.WithTimeout(context.Background(), forgeCLIWait)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, exe, argv[1:]...)
 	cmd.Env = s.Env
-	cmd.Stdin = nil
-	done := make(chan struct{})
-	var out []byte
-	go func() {
-		out, _ = cmd.Output()
-		close(done)
-	}()
-	select {
-	case <-done:
-		return strings.TrimSpace(string(out))
-	case <-time.After(2 * time.Second):
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+	cmd.WaitDelay = forgeCLIDrain
+	out, err := cmd.Output()
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return ""
 	}
+	return strings.TrimSpace(string(out))
 }
+
+// forgeCLIWait bounds a forge CLI's token command; forgeCLIDrain, what is waited for its output
+// once it ended, when a process it left behind still holds that open.
+var (
+	forgeCLIWait  = 2 * time.Second
+	forgeCLIDrain = 500 * time.Millisecond
+)
 
 // ErrKeychain is a stored login whose token an OS keychain holds: jkd reads none yet.
 var ErrKeychain = errors.New("the token is in an OS keychain, which this jk does not read: run jk auth login again")

@@ -655,7 +655,8 @@ func (l *liveRenderer) Finish(outcome *protocol.JobOutcome, err error) int {
 		}
 	}
 	lines = append(lines, l.held.settle(l.run.outcome)...)
-	lines = append(lines, l.run.slowest.Lines(l.t)...)
+	// No slowest-tests block: a person watching sees the result, not a ranking that pushes it off
+	// the screen. The append renderer (plain output, and any terminal under -v) prints it.
 	if len(lines) > 0 || l.shownAbove > 0 {
 		lines = append(lines, "")
 	}

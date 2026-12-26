@@ -18,14 +18,16 @@ const (
 	GlyphWaiting   = "○"
 	GlyphEllipsis  = "…"
 
-	PlainCheck     = "+"
-	PlainCross     = "!"
+	PlainCheck = "+"
+	// A failure and a warning differ in plain output too: x and !. What was stopped on purpose is
+	// what was cancelled: o.
+	PlainCross     = "x"
 	PlainBang      = "!"
 	PlainUp        = "^"
 	PlainCancelled = "o"
 	PlainPending   = "[ ]"
 	PlainPlay      = ">"
-	PlainStop      = "x"
+	PlainStop      = "o"
 	PlainBullet    = "-"
 	PlainMenu      = "="
 	PlainPulse     = "*"
@@ -62,7 +64,7 @@ func fillGlyph(i int) string {
 // form.
 var asciiRewrites = map[rune]string{
 	'…': "...", '•': "-", '●': "*", '○': "o", '›': ">", '│': "|",
-	'✓': "+", '✔': "+", '✘': "!", '✗': "!", '‼': "!", '▶': ">", '■': "x", '≡': "=",
+	'✓': "+", '✔': "+", '✘': "x", '✗': "x", '‼': "!", '▶': ">", '■': "o", '≡': "=",
 	'□': "[ ]", '·': "-", '⠒': "-", '↑': "^", '⊛': "o", '—': "--", '–': "-",
 	'→': "->", '➜': "->", '←': "<-", '∩': "&", '▰': "#", '▱': "-", '⎋': "^",
 }

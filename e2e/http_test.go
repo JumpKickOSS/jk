@@ -221,13 +221,21 @@ func httpSurface(t *testing.T, e *env) {
 		t.Errorf("dashboard: %d %.200s", resp.StatusCode, body)
 	}
 	// The client finds the same endpoint and token.
-	if r := e.jk(dir, "web"); r.code != 0 || strings.TrimSpace(r.stdout) != h.base+"/#t="+h.token {
+	r := e.jk(dir, "web")
+	code, signs := strings.CutPrefix(strings.TrimSpace(r.stdout), h.base+"/#c=")
+	if r.code != 0 || !signs || strings.Contains(r.stdout+r.stderr, h.token) {
 		t.Errorf("jk web: %s", r)
+	}
+	for i, want := range []int{200, 401} {
+		resp, body = h.do("POST", "/api/signin", map[string]string{"code": code}, false)
+		if resp.StatusCode != want || strings.Contains(string(body), h.token) != (want == 200) {
+			t.Errorf("sign-in %d with the code: %d, want %d", i+1, resp.StatusCode, want)
+		}
 	}
 	if r := e.jk(dir, "-O", "jsonl", "web", "-T"); r.code != 0 || !strings.Contains(r.stdout, `"token":"`+h.token+`"`) {
 		t.Errorf("jk web -T -O jsonl: %s", r)
 	}
-	if r := e.jk(dir, "-O", "jsonl", "web"); r.code != 0 || strings.Contains(r.stdout, `"token"`) {
+	if r := e.jk(dir, "-O", "jsonl", "web"); r.code != 0 || strings.Contains(r.stdout, `"token"`) || strings.Contains(r.stdout, h.token) || strings.Contains(r.stdout, "#c=") {
 		t.Errorf("jk web -O jsonl carries the token unasked: %s", r)
 	}
 }

@@ -628,12 +628,17 @@ func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch boo
 // writes in (Windows refuses to rename one a process holds a file under).
 var daemonExitWait = 15 * time.Second
 
+// aliveCheck is how a daemon's process is seen alive.
+func (c *client) aliveCheck() func(proc.Owner) bool {
+	if c.daemonAlive != nil {
+		return c.daemonAlive
+	}
+	return proc.Owner.Alive
+}
+
 // awaitExit waits for the daemon o names to exit, for at most within (0: until ctx ends).
 func (c *client) awaitExit(ctx context.Context, o proc.Owner, within time.Duration) error {
-	alive := c.daemonAlive
-	if alive == nil {
-		alive = proc.Owner.Alive
-	}
+	alive := c.aliveCheck()
 	deadline := time.Now().Add(within)
 	for alive(o) {
 		if within > 0 && !time.Now().Before(deadline) {
@@ -652,6 +657,9 @@ func (c *client) awaitExit(ctx context.Context, o proc.Owner, within time.Durati
 const exitPoll = 20 * time.Millisecond
 
 func stoppedText(ranMs int64) string { return "Daemon stopped. Ran for " + tui.Uptime(ranMs) + "." }
+
+// drainAnswerWait is how long one look at a draining daemon waits for its answer.
+var drainAnswerWait = 2 * time.Second
 
 // drainPoll is how often the drain view asks the daemon how many jobs remain.
 const drainPoll = 200 * time.Millisecond
@@ -701,6 +709,7 @@ func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.Hello
 	forced := false
 	tick := time.NewTicker(drainPoll / 2)
 	defer tick.Stop()
+	alive := c.aliveCheck()
 	for n := 0; ; n++ {
 		select {
 		case <-watchCtx.Done():
@@ -720,12 +729,15 @@ func (c *client) drainOnTTY(ctx context.Context, d Daemon, hello *protocol.Hello
 		if n%2 != 0 {
 			continue
 		}
-		sctx, scancel := context.WithTimeout(ctx, 2*time.Second)
+		sctx, scancel := context.WithTimeout(ctx, drainAnswerWait)
 		var s protocol.StatusResult
 		err := d.Call(sctx, "daemon/status", protocol.StatusParams{}, &s)
 		scancel()
-		if err != nil {
+		if errors.Is(err, rpc.ErrClosed) || err != nil && !alive(owner) {
 			break // the connection went with the daemon
+		}
+		if err != nil {
+			continue // slow to answer, and still finishing its jobs
 		}
 		live := 0
 		for _, j := range s.Jobs {

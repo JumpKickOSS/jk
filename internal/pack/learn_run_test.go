@@ -40,8 +40,8 @@ func (w *ws) memoryRetries() []string {
 	var out []string
 	for _, e := range w.events {
 		if d, ok := e.(*protocol.DiagnosticEvent); ok && d.Diagnostic.Code == CodeMemoryRetry {
-			if d.Diagnostic.Severity != protocol.SeverityWarning {
-				w.t.Errorf("a memory retry is a %s, want a warning", d.Diagnostic.Severity)
+			if d.Diagnostic.Severity != protocol.SeverityInfo {
+				w.t.Errorf("a memory retry is a %s, want an info: it worked", d.Diagnostic.Severity)
 			}
 			out = append(out, d.Diagnostic.Message)
 		}
@@ -50,7 +50,7 @@ func (w *ws) memoryRetries() []string {
 }
 
 // A worker that dies of memory (the toy's pool declares how) runs the compile again on a worker
-// twice its size: the step is green, the run says so in one warning, and the larger ceiling is
+// twice its size: the step is green, the run says so in one info line, and the larger ceiling is
 // remembered, so the next manager's workers of the pool start there with no retry.
 func TestOutOfMemoryRunsAgainWithMore(t *testing.T) {
 	book := &fakeBook{}
