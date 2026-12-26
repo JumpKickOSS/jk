@@ -211,6 +211,9 @@ func TestNoAnswerIsNoReport(t *testing.T) {
 // This repository's own files are read whole: each pin of pins.toml still matches.
 func TestThisTree(t *testing.T) {
 	w := watch{root: filepath.Join("..", "..", "..")}
+	if _, err := os.Stat(filepath.Join(w.root, filepath.FromSlash(javaLock))); os.IsNotExist(err) {
+		t.Skip("no Java tree here: remote-windows.sh copies none")
+	}
 	deps, err := w.packages()
 	if err != nil {
 		t.Fatal(err)
