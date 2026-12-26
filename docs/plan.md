@@ -3373,8 +3373,8 @@ maps back to the same name, script and template alike (`tshost/vue.cjs`; `typesc
 problems, all "Cannot find module './X.vue'", are gone, and 174 files answer exactly where 67 did.
 Not done: components on TypeScript 7 (the tooling has no route through the native API), Vue's
 template-only names (kebab-case tags, `v-bind` shorthands that do not spell the name).
-Container images of Go, Node and static members are built by jkd itself (`internal/image`,
-`docs/design/images.md`, JK-T6535); the Java pack's still by Jib (JK-9APC7).
+Container images of every pack's members are built by jkd itself (`internal/image`,
+`docs/design/images.md`, JK-T6535).
 Not done: `jk dev` Node servers, project references (JK-BEDVM). Before it, the contracts a
 delegate-depth pack needs were in place (above). Decided with measurements, awaiting the owner (branch `tsdecide`, 2026-11-29,
 `docs/design/typescript.md`, prototypes in `docs/spikes/typescript/`): exact facts from the

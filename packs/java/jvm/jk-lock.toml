@@ -2,7 +2,7 @@
 form = 2
 
 [inputs]
-java = "sha256:c04b5260c846c25053c9df10a497d7b488e6dad591998a97fb247527b7b10bf5"
+java = "sha256:14155d7ebc426870870959f638b26347612cc55ee821fb8ec842d760c9ab89da"
 
 [pack.java]
 platforms = [
@@ -113,7 +113,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["provided", "test"]
 "plugins/avro" = ["test"]
-"plugins/image-builder" = ["main"]
 "plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
@@ -127,7 +126,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["provided", "test"]
 "plugins/avro" = ["test"]
-"plugins/image-builder" = ["main"]
 "plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
@@ -145,7 +143,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["provided", "test"]
 "plugins/avro" = ["test"]
-"plugins/image-builder" = ["main"]
 "plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
@@ -163,22 +160,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["provided", "test"]
 "plugins/json-schema" = ["test"]
-
-[[pack.java.artifact]]
-name = "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:"
-version = "2.23.1"
-checksum = "sha256:fbc23ad6b34329ca7a7722e0f6d8a646d619e0f561f5b102ff36f8a99a8ad2c5"
-deps = [
-  "com.fasterxml.jackson.core:jackson-annotations:jar:@2.23",
-  "com.fasterxml.jackson.core:jackson-core:jar:@2.23.1",
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
-]
-licenses = ["Apache-2.0"]
-pinned-by = "jk.toml:jackson-datatype-jsr310"
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "com.fasterxml.woodstox:woodstox-core:jar:"
@@ -214,7 +195,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -279,7 +259,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -374,7 +353,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -388,38 +366,9 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
-
-[[pack.java.artifact]]
-name = "com.google.auth:google-auth-library-credentials:jar:"
-version = "1.10.0"
-checksum = "sha256:7ba26f607ab1b2dffb0d4d8b2c7efe1ab6cb3ff5d5a7991cee6e6e484d0c7b9c"
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-
-[[pack.java.artifact]]
-name = "com.google.auth:google-auth-library-oauth2-http:jar:"
-version = "1.10.0"
-checksum = "sha256:99463bcfee2925c9198d2788d9e639511db95640ad7335f3f760af3fba617e28"
-deps = [
-  "com.google.auth:google-auth-library-credentials:jar:@1.10.0",
-  "com.google.auto.value:auto-value-annotations:jar:@1.9",
-  "com.google.code.findbugs:jsr305:jar:@3.0.2",
-  "com.google.guava:guava:jar:@33.8.0-jre",
-  "com.google.http-client:google-http-client-gson:jar:@2.2.0",
-  "com.google.http-client:google-http-client:jar:@2.2.0",
-]
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "com.google.auto.service:auto-service-annotations:jar:"
@@ -438,7 +387,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -492,7 +440,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -528,16 +475,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/sigstore" = ["processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
-
-[[pack.java.artifact]]
-name = "com.google.auto.value:auto-value-annotations:jar:"
-version = "1.9"
-checksum = "sha256:fa5469f4c44ee598a2d8f033ab0a9dcbc6498a0c5e0c998dfa0c2adf51358044"
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "com.google.auto:auto-common:jar:"
@@ -557,7 +494,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -593,37 +529,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/sigstore" = ["processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
-
-[[pack.java.artifact]]
-name = "com.google.cloud.tools:jib-build-plan:jar:"
-version = "0.4.0"
-checksum = "sha256:9b74d6be551b8bf079d711148769150d566512db5a50b1e9c7c445c69c08d182"
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-
-[[pack.java.artifact]]
-name = "com.google.cloud.tools:jib-core:jar:"
-version = "0.28.4"
-checksum = "sha256:27faef4c7df69c03df978a8dce0f5ebb598eaef37ec91d402572b15f8aad7060"
-deps = [
-  "com.fasterxml.jackson.core:jackson-databind:jar:@2.23.1",
-  "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:@2.23.1",
-  "com.google.auth:google-auth-library-oauth2-http:jar:@1.10.0",
-  "com.google.cloud.tools:jib-build-plan:jar:@0.4.0",
-  "com.google.guava:guava:jar:@33.8.0-jre",
-  "com.google.http-client:google-http-client-apache-v2:jar:@1.42.2",
-  "com.google.http-client:google-http-client:jar:@2.2.0",
-  "org.apache.commons:commons-compress:jar:@1.28.0",
-  "org.ow2.asm:asm:jar:@9.9",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "com.google.code.findbugs:annotations:jar:"
@@ -646,7 +551,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["test"]
-"plugins/image-builder" = ["main"]
 "plugins/json-schema" = ["test"]
 "plugins/lint" = ["test"]
 "plugins/publisher" = ["main"]
@@ -673,7 +577,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/lint" = ["test"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
@@ -709,7 +612,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -775,7 +677,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/lint" = ["test"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
@@ -798,7 +699,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -864,7 +764,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -936,7 +835,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -995,7 +893,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1060,7 +957,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1135,7 +1031,6 @@ pinned-by = "jk.toml:guava"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main", "processor"]
 "plugins/lint" = ["test", "processor"]
 "plugins/publisher" = ["main", "processor"]
 "server/pack-host" = ["main"]
@@ -1215,7 +1110,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1254,21 +1148,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/wire" = ["processor"]
 
 [[pack.java.artifact]]
-name = "com.google.http-client:google-http-client-apache-v2:jar:"
-version = "1.42.2"
-checksum = "sha256:949ae5257aa1774b00f4bff1e81fe7c6b8985aba390cccd0abeb79a8d290ab75"
-deps = [
-  "com.google.http-client:google-http-client:jar:@2.2.0",
-  "org.apache.httpcomponents:httpclient:jar:@4.5.14",
-  "org.apache.httpcomponents:httpcore:jar:@4.4.16",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-
-[[pack.java.artifact]]
 name = "com.google.http-client:google-http-client-apache-v5:jar:"
 version = "2.2.0"
 checksum = "sha256:30175271ea9bf3465db1e108851db1846febd0f7dd43b9be32e6a57665b48be9"
@@ -1282,7 +1161,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1299,7 +1177,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1323,7 +1200,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1372,7 +1248,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1421,7 +1296,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1438,7 +1312,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1456,7 +1329,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1475,7 +1347,6 @@ licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -1497,7 +1368,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["main", "processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1715,7 +1585,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -1798,7 +1667,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["test"]
 "plugins/avro" = ["test"]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "commons-codec:commons-codec:jar:"
@@ -1840,7 +1708,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/avro" = ["test"]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "commons-io:commons-io:jar:"
@@ -1862,7 +1729,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/lint" = ["test"]
 
 [[pack.java.artifact]]
@@ -1890,7 +1756,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
@@ -1960,7 +1825,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -2005,7 +1869,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2027,7 +1890,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -2077,7 +1939,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2091,7 +1952,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2114,7 +1974,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2136,7 +1995,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2155,7 +2013,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2176,7 +2033,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2195,7 +2051,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2214,7 +2069,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2228,7 +2082,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2242,7 +2095,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2255,7 +2107,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -2777,7 +2628,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -2883,7 +2733,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/generator" = ["test"]
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/jaxb" = ["test"]
@@ -3167,21 +3016,6 @@ checksum = "sha256:e1522945218456f3649a39bc4afd70ce4bd466221519dba7d378f2141a464
 deps = [
   "commons-codec:commons-codec:jar:@1.19.0",
   "commons-io:commons-io:jar:@2.20.0",
-  "org.apache.commons:commons-lang3:jar:@3.18.0",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.apache.commons:commons-compress:jar:"
-version = "1.28.0"
-checksum = "sha256:e1522945218456f3649a39bc4afd70ce4bd466221519dba7d378f2141a4642ca"
-deps = [
-  "commons-codec:commons-codec:jar:@1.19.0",
-  "commons-io:commons-io:jar:@2.20.0",
   "org.apache.commons:commons-lang3:jar:@3.20.0",
 ]
 licenses = ["Apache-2.0"]
@@ -3204,16 +3038,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
 "plugins/asyncapi" = ["test"]
-
-[[pack.java.artifact]]
-name = "org.apache.commons:commons-lang3:jar:"
-version = "3.18.0"
-checksum = "sha256:4eeeae8d20c078abb64b015ec158add383ac581571cddc45c68f0c9ae0230720"
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.apache.commons:commons-lang3:jar:"
@@ -3315,7 +3139,6 @@ pinned-by = "jk.toml:httpclient5"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "shared/sigstore" = ["main"]
 
@@ -3345,7 +3168,6 @@ pinned-by = "jk.toml:httpcore5-h2"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -3359,7 +3181,6 @@ pinned-by = "jk.toml:httpcore5"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -3376,21 +3197,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.artifact.members]
 "plugins/publisher" = ["main"]
 "shared/sigstore" = ["main"]
-
-[[pack.java.artifact]]
-name = "org.apache.httpcomponents:httpclient:jar:"
-version = "4.5.14"
-checksum = "sha256:c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6"
-deps = [
-  "commons-codec:commons-codec:jar:@1.19.0",
-  "commons-logging:commons-logging:jar:@1.4.0",
-  "org.apache.httpcomponents:httpcore:jar:@4.4.16",
-]
-licenses = ["Apache-2.0"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 
 [[pack.java.artifact]]
 name = "org.apache.httpcomponents:httpclient:jar:"
@@ -3439,7 +3245,6 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -4001,7 +3806,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -4067,7 +3871,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/generator" = ["test"]
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/jaxb" = ["test"]
@@ -4125,7 +3928,6 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
@@ -4148,7 +3950,6 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
@@ -4171,7 +3972,6 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "shared/sigstore" = ["main"]
 
 [[pack.java.artifact]]
@@ -4203,7 +4003,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -4258,7 +4057,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -4303,7 +4101,6 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/publisher" = ["main"]
 "server/pack-host" = ["main"]
 "shared/sigstore" = ["main"]
@@ -4451,7 +4248,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -4505,7 +4301,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -5128,7 +4923,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["main", "test", "processor"]
 "plugins/groovy-compiler" = ["main", "test", "processor"]
 "plugins/hibernate" = ["main", "test", "processor"]
-"plugins/image-builder" = ["main", "test", "processor"]
 "plugins/intellij" = ["main", "test", "processor"]
 "plugins/java-compiler" = ["main", "test", "processor"]
 "plugins/javafx" = ["main", "test", "processor"]
@@ -5189,7 +4983,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5250,7 +5043,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5310,7 +5102,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5370,7 +5161,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5426,7 +5216,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5487,7 +5276,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5547,7 +5335,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5602,7 +5389,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["test"]
 "plugins/groovy-compiler" = ["test"]
 "plugins/hibernate" = ["test"]
-"plugins/image-builder" = ["test"]
 "plugins/intellij" = ["test"]
 "plugins/java-compiler" = ["test"]
 "plugins/javafx" = ["test"]
@@ -5775,16 +5561,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/toolchain" = ["main"]
 
 [[pack.java.artifact]]
-name = "org.ow2.asm:asm:jar:"
-version = "9.9"
-checksum = "sha256:03d99a74ad1ee5c71334ef67437f4ef4fe3488caa7c96d8645abc73c8e2017d4"
-licenses = ["BSD-3-Clause"]
-source = "central+https://repo.maven.apache.org/maven2/"
-
-[pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
-
-[[pack.java.artifact]]
 name = "org.pcollections:pcollections:jar:"
 version = "5.0.0"
 checksum = "sha256:d42da212e052cbeedfea5eb20641b74ee574bc02302c584a16718db5376fa92c"
@@ -5801,7 +5577,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -5892,7 +5667,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -6372,7 +6146,6 @@ licenses = ["MIT"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
-"plugins/image-builder" = ["main"]
 "plugins/java-compiler" = ["test"]
 "plugins/publisher" = ["main"]
 "shared/sigstore" = ["main"]
@@ -6517,7 +6290,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/grails" = ["processor"]
 "plugins/groovy-compiler" = ["processor"]
 "plugins/hibernate" = ["processor"]
-"plugins/image-builder" = ["processor"]
 "plugins/intellij" = ["processor"]
 "plugins/java-compiler" = ["processor"]
 "plugins/javafx" = ["processor"]
@@ -6610,9 +6382,6 @@ digest = "sha256:ca81b20dd04dd04d429689bf443523a2b20cda0d5ac475012f7555ce70ffa4b
 
 [pack.java.members."plugins/hibernate"]
 digest = "sha256:5cd8897f3c237a7965a605c674c18df96b42fe46ee7d5ed947bdf9f699523824"
-
-[pack.java.members."plugins/image-builder"]
-digest = "sha256:b35cf609b6ad054dd788a3fa7818e508c44eaadddaa35f3ddbd02c9cb83c59f4"
 
 [pack.java.members."plugins/intellij"]
 digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"

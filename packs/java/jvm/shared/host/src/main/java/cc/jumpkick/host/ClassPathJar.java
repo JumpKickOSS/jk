@@ -25,8 +25,8 @@ public final class ClassPathJar {
 
     /**
      * Copy {@code from} to {@code to} with {@code classPath} (relative URLs, forward slashes) as its
-     * {@code Class-Path}, and {@code mainClass} as its {@code Main-Class} unless the source names
-     * one or {@code mainClass} is empty. An empty {@code classPath} leaves the attribute out.
+     * {@code Class-Path}, and {@code mainClass} as its {@code Main-Class}, the source's own where
+     * {@code mainClass} is empty. An empty {@code classPath} leaves the attribute out.
      *
      * <p>Every entry, the manifest included, is pinned by {@link DeterministicZip}, so the same
      * input yields the same bytes. That is why the manifest is written by hand rather than through
@@ -38,9 +38,7 @@ public final class ClassPathJar {
             if (manifest == null) manifest = new Manifest();
             Attributes main = manifest.getMainAttributes();
             main.putIfAbsent(Attributes.Name.MANIFEST_VERSION, "1.0");
-            if (main.getValue(Attributes.Name.MAIN_CLASS) == null && !mainClass.isEmpty()) {
-                main.put(Attributes.Name.MAIN_CLASS, mainClass);
-            }
+            if (!mainClass.isEmpty()) main.put(Attributes.Name.MAIN_CLASS, mainClass);
             if (classPath.isEmpty()) {
                 main.remove(Attributes.Name.CLASS_PATH);
             } else {

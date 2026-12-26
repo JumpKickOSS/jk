@@ -113,10 +113,6 @@ why        = "a hand-rolled fork is where the wrong JDK and the missing .exe get
 in     = "cc.jumpkick.asyncapi.Protoc"
 reason = "runs inside a generator step's forked JVM, which carries nothing of jk's: protoc is the path the step handed as ${extra:protoc}"
 
-[[guards.plugin-fork-owner.allow]]
-in     = "cc.jumpkick.plugin.image.AotCacheTrainer"
-reason = "three container-runtime forks (docker/podman info, run, stop): the runtime is a PATH name the user may configure, and ToolRun absolutises its executable head"
-
 # jk's lint and Quarkus plugins run inside the pack host's JVM (InHostPlugins): their classes, and
 # the SDK and host classes their jars carry, share that JVM with every compile in it. A call that
 # ends the JVM there ends them all; only the plugins' fork entry points, which run in JVMs of their
@@ -708,19 +704,11 @@ reason = "repository uploads use the client-safe HTTP/file/object-store transpor
 
 [[guards.plugin-sdk-boundary.allow]]
 in     = "plugins/publisher -> shared/sigstore"
-reason = "a signed publish signs with Sigstore and wraps its provenance in DSSE, the one signer jk image's signed provenance uses too"
-
-[[guards.plugin-sdk-boundary.allow]]
-in     = "plugins/image-builder -> shared/sigstore"
-reason = "a signed push wraps the image's provenance in DSSE with the keyless signer jk publish uses"
+reason = "a signed publish signs with Sigstore and wraps its provenance in DSSE"
 
 [[guards.plugin-sdk-boundary.allow]]
 in     = "plugins/auditor -> shared/client-io"
 reason = "OSV queries go through Http, the one client jk routes through the configured proxy"
-
-[[guards.plugin-sdk-boundary.allow]]
-in     = "plugins/image-builder -> shared/jk-api"
-reason = "image configuration and repository credentials are public model types"
 
 [[guards.plugin-sdk-boundary.allow]]
 in     = "plugins/minified -> shared/dynamic-surface"

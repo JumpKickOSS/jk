@@ -16,7 +16,6 @@ public enum PluginJar {
     JAVA_COMPILER("jk-java-compiler", "jk.java.plugin.jar"),
     AUDITOR("jk-auditor", "jk.auditor.plugin.jar"),
     PUBLISHER("jk-publisher", "jk.publisher.plugin.jar"),
-    IMAGE_BUILDER("jk-image-builder", "jk.image-builder.plugin.jar"),
     FORMATTER("jk-formatter", "jk.formatter.plugin.jar"),
     SPRING_BOOT("jk-spring-boot", "jk.spring-boot.plugin.jar"),
     GRAILS("jk-grails", "jk.grails.plugin.jar"),

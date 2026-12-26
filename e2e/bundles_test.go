@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -225,6 +224,7 @@ type ociRegistry struct {
 	manifests map[string]ociManifest // "<name>@<tag or digest>"
 	uploads   map[string][]byte
 	n         int
+	html      string // answers what the path holds this with a page and 200, as some proxies do
 }
 
 type ociManifest struct {
@@ -251,12 +251,25 @@ func (r *ociRegistry) host() string { return strings.TrimPrefix(r.srv.URL, "http
 // seedBase stores a linux/amd64 base image of one layer (a file /etc/base-image) under name:tag.
 func (r *ociRegistry) seedBase(t *testing.T, name, tag string) {
 	t.Helper()
+	r.seedImage(t, name, tag, func(tw *tar.Writer) error {
+		content := []byte("e2e base\n")
+		_ = tw.WriteHeader(&tar.Header{Name: "etc/base-image", Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg})
+		_, err := tw.Write(content)
+		return err
+	})
+}
+
+// seedImage stores a linux/amd64 image of the one layer fill writes under name:tag.
+func (r *ociRegistry) seedImage(t *testing.T, name, tag string, fill func(tw *tar.Writer) error) {
+	t.Helper()
 	var tarBuf bytes.Buffer
 	tw := tar.NewWriter(&tarBuf)
-	content := []byte("e2e base\n")
-	_ = tw.WriteHeader(&tar.Header{Name: "etc/base-image", Mode: 0o644, Size: int64(len(content)), Typeflag: tar.TypeReg})
-	_, _ = tw.Write(content)
-	_ = tw.Close()
+	if err := fill(tw); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
 	_, _ = zw.Write(tarBuf.Bytes())
@@ -287,6 +300,10 @@ func (r *ociRegistry) serve(w http.ResponseWriter, q *http.Request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := q.URL.Path
+	if r.html != "" && strings.Contains(p, r.html) {
+		_, _ = io.WriteString(w, "<html>sign in</html>")
+		return
+	}
 	if p == "/v2/" || p == "/v2" {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -400,142 +417,6 @@ func (r *ociRegistry) uploadOp(w http.ResponseWriter, q *http.Request, name, id 
 		done(q.URL.Query().Get("digest"), all)
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-// tarEntries lists a docker-format image archive: its manifest.json's layers and every file
-// those layers hold.
-func tarEntries(t *testing.T, archive string) (manifest string, files []string) {
-	t.Helper()
-	f, err := os.Open(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	tr := tar.NewReader(f)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := io.ReadAll(tr)
-		if h.Name == "manifest.json" || h.Name == "index.json" {
-			manifest += string(b)
-			continue
-		}
-		zr, err := gzip.NewReader(bytes.NewReader(b))
-		if err != nil {
-			continue // a config blob
-		}
-		lr := tar.NewReader(zr)
-		for {
-			lh, err := lr.Next()
-			if err != nil {
-				break
-			}
-			files = append(files, lh.Name)
-		}
-	}
-	return manifest, files
-}
-
-// TestJavaImage is jk image through the real jk and jkd, against a registry on loopback (never a
-// real one): --tarball writes the image built on the registry's base with jk's image builder
-// (Jib), its layers holding the jar and the runtime jars; --registry pushes it there; a signed push
-// is refused.
-func TestJavaImage(t *testing.T) {
-	e := javaEnv(t)
-	reg := newOCIRegistry(t)
-	reg.seedBase(t, "e2e/base", "25-jre")
-	dir := bundleApp(t, `
-[image]
-base = "`+reg.host()+`/e2e/base:25-jre"
-`)
-	archive := filepath.Join(t.TempDir(), "hello.tar")
-	r := firstJavaBuild(t, e, dir, "-O", "jsonl", "image", "--tarball", archive)
-	if r.code != 0 {
-		t.Fatalf("jk image --tarball: %s", r)
-	}
-	manifest, files := tarEntries(t, archive)
-	if !strings.Contains(manifest, "hello") {
-		t.Errorf("the archive's manifest names no hello image: %s", manifest)
-	}
-	var hasLib, hasApp, hasBase bool
-	for _, f := range files {
-		hasLib = hasLib || strings.HasSuffix(f, "/commons-lang3-3.21.0.jar")
-		hasApp = hasApp || (strings.Contains(f, "hello") && strings.HasSuffix(f, ".jar")) || strings.HasSuffix(f, "hello/Main.class")
-		hasBase = hasBase || strings.HasSuffix(f, "etc/base-image")
-	}
-	if !hasLib || !hasApp || !hasBase {
-		t.Errorf("the image's layers: lib %v, app %v, base %v; files %v", hasLib, hasApp, hasBase, files)
-	}
-
-	r = e.jk(dir, "-O", "jsonl", "image", "--registry", reg.host())
-	if r.code != 0 {
-		t.Fatalf("jk image --registry: %s", r)
-	}
-	// Tagged with the version the build ships: the next release's snapshot outside git.
-	if m, ok := reg.manifest("hello", "1.2.0-SNAPSHOT"); !ok || !strings.Contains(string(m.body), "layers") {
-		t.Errorf("the registry holds no hello:1.2.0-SNAPSHOT manifest after the push (%v)", ok)
-	}
-
-	r = e.jk(dir, "image", "--registry", reg.host(), "--sigstore")
-	if r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Sigstore") {
-		t.Errorf("a signed push: want a refusal naming Sigstore, got %s", r)
-	}
-}
-
-// TestJavaImageWorkspace is jk image in a workspace of a program and the library it is built from:
-// the program's image is built, whole or by -m, with the library's jar inside it and no word of
-// the library; a workspace of libraries alone is refused in one line that names them.
-func TestJavaImageWorkspace(t *testing.T) {
-	e := javaEnv(t)
-	reg := newOCIRegistry(t)
-	reg.seedBase(t, "e2e/base", "25-jre")
-	dir := filepath.Join(t.TempDir(), "shop")
-	java := "\n[java]\ngroup = \"com.example\"\nversion = 25\n"
-	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"core\", \"api\", \"app\"]\n"+java)
-	writeFile(t, filepath.Join(dir, "core/jk.toml"), "name = \"core\"\n")
-	writeFile(t, filepath.Join(dir, "core/src/main/java/core/Core.java"), "package core;\n\npublic final class Core {\n    public static String hi() {\n        return \"hi\";\n    }\n}\n")
-	writeFile(t, filepath.Join(dir, "api/jk.toml"), "name = \"api\"\n")
-	writeFile(t, filepath.Join(dir, "api/src/main/java/api/Api.java"), "package api;\n\npublic interface Api {}\n")
-	writeFile(t, filepath.Join(dir, "app/jk.toml"), `name = "app"
-
-[java.application]
-main = "app.Main"
-
-[java.dependencies]
-core.workspace = true
-
-[image]
-base = "`+reg.host()+`/e2e/base:25-jre"
-`)
-	writeFile(t, filepath.Join(dir, "app/src/main/java/app/Main.java"), "package app;\n\npublic final class Main {\n    public static void main(String[] args) {\n        System.out.println(core.Core.hi());\n    }\n}\n")
-
-	for _, sel := range [][]string{nil, {"-m", "app"}} {
-		archive := filepath.Join(t.TempDir(), "app.tar")
-		r := firstJavaBuild(t, e, dir, append([]string{"image", "--tarball", archive}, sel...)...)
-		if r.code != 0 {
-			t.Fatalf("jk image %v: %s", sel, r)
-		}
-		if strings.Contains(r.String(), "main class") {
-			t.Errorf("jk image %v speaks of a library's main class: %s", sel, r)
-		}
-		if _, files := tarEntries(t, archive); !slices.Contains(files, "app/libs/core-1.2.0-SNAPSHOT.jar") {
-			t.Errorf("jk image %v: the library's jar is not in the image: %v", sel, files)
-		}
-	}
-
-	if err := os.RemoveAll(filepath.Join(dir, "app")); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"1.2.0\"\n\n[workspace]\nmembers = [\"core\", \"api\"]\n"+java)
-	r := e.jk(dir, "image")
-	if r.code == 0 || !strings.Contains(r.String(), "no image to build: none of api, core has a main class") {
-		t.Errorf("a workspace with nothing runnable: %s", r)
 	}
 }
 

@@ -85,12 +85,16 @@ func TestImageSettingsInherit(t *testing.T) {
 		for m, p := range packs {
 			w.Member(m).Primary = p
 		}
-		return &images{w: w}
+		return &images{w: w, user: func() (workspace.Image, error) { return workspace.Image{Base: "person", Engine: "podman"}, nil }}
 	}
 	const root = "[workspace]\nmembers = [\"a\", \"b\"]\n\n[image]\nregistry = \"r.example\"\n"
 	one := load(root+"base = \"b:1\"\n", map[string]string{"a": "x", "b": "x"})
 	if s, asked, err := one.settings("a"); err != nil || s.Base != "b:1" || s.Registry != "r.example" || asked {
 		t.Errorf("one language: %+v %v %v", s, asked, err)
+	}
+	// The person's own lies under both; their base, which no core knows the language of, is not taken.
+	if s, _, err := load(root, map[string]string{"a": "x", "b": "x"}).settings("a"); err != nil || s.Engine != "podman" || s.Base != "" {
+		t.Errorf("the person's own: %+v %v", s, err)
 	}
 	two := load(root+"base = \"b:1\"\n", map[string]string{"a": "x", "b": "y"})
 	if _, _, err := two.settings("a"); err == nil || !strings.Contains(err.Error(), "several languages; write them in a/jk.toml") {

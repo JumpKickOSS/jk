@@ -31,7 +31,7 @@ public record ImageTable(
         @Nullable String dockerFile,
         /** {@code java.image.aot-cache} — train a JVM AOT cache into the image. */
         @Nullable Boolean aotCache,
-        /** {@code java.image.referrers} — attach the SBOM and provenance to a push; unset is on. */
+        /** {@code image.referrers} — attach the SBOM and provenance to a push; unset is on. */
         @Nullable Boolean referrers,
         /** {@code java.image.sigstore} — sign a push's provenance with Sigstore keyless; unset is off. */
         @Nullable Boolean sigstore) {

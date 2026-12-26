@@ -5,8 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The actions a verb exists for, marked in its plan ({@code Action.delivers}): the image of {@code
- * jk image}, the executable of {@code jk native}, the bundle of {@code jk assemble}, the javadoc
+ * The actions a verb exists for, marked in its plan ({@code Action.delivers}): the executable of {@code jk native}, the bundle of {@code jk assemble}, the javadoc
  * jar of {@code jk docs}, the install and the publish of theirs. jkd refuses such a verb's job when
  * no member it was asked for has one.
  */
@@ -16,7 +15,6 @@ final class Delivered {
 
     /** By verb, the actions that are its own, as their ids end. */
     private static final Map<String, List<String>> OWN = Map.of(
-            "image", List.of(":java:image"),
             "native", List.of(":java:native"),
             "assemble", List.of(":java:assemble", ":java:minified"),
             "docs", List.of(":java:javadoc"),

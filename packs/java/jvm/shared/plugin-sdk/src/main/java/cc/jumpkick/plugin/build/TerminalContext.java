@@ -9,12 +9,11 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The shared read surface behind the terminal-goal capabilities ({@link RunExtension}, {@link
- * ImageExtension}): a terminal goal consumes the finished module — the
+ * The shared read surface behind the terminal-goal capability ({@link RunExtension}): a terminal goal consumes the finished module — the
  * built main artifact and the runtime closure — rather than contributing a step to the build.
  *
- * <p>Terminal-goal <em>execution</em> (the {@code run}/{@code image} DAG nodes and
- * their worker ops) is wired in the extension-remodel plan's Stream 6; today these interfaces pin
+ * <p>Terminal-goal <em>execution</em> (the {@code run} DAG node and its
+ * worker op) is wired in the extension-remodel plan's Stream 6; today these interfaces pin
  * the authoring contract so the full phase surface is visible and third-party plugins can compile
  * against it.
  */
@@ -51,8 +50,7 @@ public interface TerminalContext {
     void label(String text);
 
     /**
-     * Something the goal left out of what it produced that the user asked for, such as an image
-     * shipped without the AOT cache its config names. The engine puts it on the verdict, a passing
+     * Something the goal left out of what it produced that the user asked for. The engine puts it on the verdict, a passing
      * build's included, as it does a step's {@link TaskExec#notice}. Not for progress or chatter.
      */
     default void notice(String message) {}

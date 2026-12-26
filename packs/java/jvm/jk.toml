@@ -65,7 +65,6 @@ members = [
   "plugins/groovy-compiler",
   "plugins/auditor",
   "plugins/publisher",
-  "plugins/image-builder",
   "plugins/minified",
   "plugins/formatter",
   "plugins/spring-boot",

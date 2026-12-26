@@ -462,7 +462,9 @@ var exampleResults = map[string][]any{
 				{Name: "app", Platform: "linux/amd64", Entries: []ImageEntry{
 					{Input: &Input{Role: "app", Action: "app:go:link:cmd/tool", Output: "bin"}, To: "/app/", Sub: "tool", Exclude: []string{"**/*.map"}, Served: true}}}},
 			Entrypoint: []string{"/app/tool"}, WorkingDir: "/app", User: "65532", Ports: []int{8080}, Env: map[string]string{"PORT": "8080"},
-			Output: &Input{Role: "app", Action: "app:go:link:cmd/tool", Output: "bin"}, Rides: true}}}},
+			Output: &Input{Role: "app", Action: "app:go:link:cmd/tool", Output: "bin"}, Rides: true,
+			OnBase: []ImageBaseUse{{Action: "app:go:link:cmd/tool", Platform: "linux/amd64"}},
+			Attach: []ImageDocument{{Type: "application/vnd.cyclonedx+json", Input: Input{Role: "document", Action: "app:go:link:cmd/tool", Output: "bin"}}}}}}},
 	"test/collect": {&CollectResult{Cases: []TestResult{exTestResult}, Containers: []TestContainerResult{exContainer}, Diagnostics: []Diagnostic{exDiag}}},
 	"graph/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Diagnostics: []Diagnostic{exDiag}},
 		&ExtractResult{Edits: []SpanEdit{{Path: "web/src/main.ts", Line: 1, Col: 22, EndLine: 1, EndCol: 30, Old: "./util", New: "./lib/util"}}},

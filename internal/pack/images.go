@@ -60,6 +60,29 @@ func (p *Plan) CoreAction(member string, m *Manager, a protocol.Action) *Planned
 	return pa
 }
 
+// Prune takes the actions ids out of the plan that nothing in it, and none of more, reads.
+func (p *Plan) Prune(ids []string, more []*PlannedAction) {
+	reads := func(pa *PlannedAction, id string) bool {
+		return slices.Contains(pa.Deps, id) || slices.ContainsFunc(pa.Inputs, func(in protocol.Input) bool { return in.Action == id })
+	}
+	for again := true; again; {
+		again = false
+		for _, id := range ids {
+			if p.Actions[id] == nil || slices.ContainsFunc(more, func(pa *PlannedAction) bool { return reads(pa, id) }) {
+				continue
+			}
+			read := false
+			for _, pa := range p.Actions {
+				read = read || reads(pa, id)
+			}
+			if !read {
+				delete(p.Actions, id)
+				again = true
+			}
+		}
+	}
+}
+
 // Source is input in of the member as a step may take it: a path another action writes into the
 // source tree becomes that action's output, and sub the part of it the path names. A glob's
 // directory is answered as root, absolute, for the matches to be placed below.
@@ -135,6 +158,24 @@ func (v *validator) images(plans []protocol.ImagePlan) []protocol.ImagePlan {
 		}
 		if (len(p.Layers) == 0) != (p.Base == "") || len(p.Layers) == 0 && p.Output == nil {
 			v.bad(id, "an image has a base and layers, and a member without one an output it offers")
+		}
+		for _, u := range p.OnBase {
+			if pa := v.known[u.Action]; pa == nil || pa.Member != p.Member {
+				v.bad(id, "action %q, which reads its base, is not one planned for the member", u.Action)
+			}
+			if len(p.Layers) == 0 {
+				v.bad(id, "action %s reads a base the image does not have", u.Action)
+			}
+		}
+		for _, d := range p.Attach {
+			if major, minor, ok := strings.Cut(d.Type, "/"); !ok || major == "" || minor == "" {
+				v.bad(id, "a document of the type %q: want a media type", d.Type)
+			}
+			if d.Input.Action == "" {
+				v.bad(id, "document %s: its source is an action's output", d.Type)
+				continue
+			}
+			v.inputs(id, []protocol.Input{d.Input}, nil, outputsOf)
 		}
 		layers := map[string]bool{}
 		for _, l := range p.Layers {

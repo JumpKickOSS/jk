@@ -336,7 +336,7 @@ JVM pack's.
 
 | Core `[image]` | `[java.image]` |
 |---|---|
-| `base`, `name`, `registry`, `tag`, `user`, `ports`, `env`, `labels`, `platforms`, `engine`, `files` (below) | `main` (the class to start), `aot-cache` and `training-env`, `docker-file`, `referrers`, `sigstore` |
+| `base`, `name`, `registry`, `tag`, `user`, `ports`, `env`, `labels`, `platforms`, `engine`, `referrers`, `files` (below) | `main` (the class to start), `aot-cache` and `training-env`, `docker-file`, `sigstore` |
 
 A core key written under `[java.image]` is refused with the place to write it.
 
@@ -398,8 +398,8 @@ Each is a place the rule needed a decision; the owner may move any of them.
   `command`, `cwd`, `env`, the three probe keys, `front-door`, `run-before`, `restart`); `jk dev`
   reads it (`internal/devloop`, `docs/user/dev.md`) and
   refuses any other key by name. No other verb reads it, and it is never part of a key.
-- `[image]` was split when a second pack made images. `aot-cache`, `referrers` and `sigstore` are the
-  JVM pack's until the core does them for every language.
+- `[image]` was split when a second pack made images. `aot-cache` is the
+  JVM pack's, and `sigstore` until the core signs images.
 - `[deny]` (license and source policy over Maven coordinates) is Java's whole.
 - `[publish] url`, `licenses`, `developers`, `scm` are project metadata any registry could use; they
   sit in `[java.publish]` because today they are POM fields (the owner's call).

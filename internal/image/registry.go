@@ -610,13 +610,13 @@ func (c *Client) uploadOnce(ctx context.Context, repo name.Repository, h v1.Hash
 	return true, nil
 }
 
-// putManifest stores a manifest or index under a tag or digest.
-func (c *Client) putManifest(ctx context.Context, repo name.Repository, id string, mt types.MediaType, b []byte) error {
+// putManifest stores a manifest or index under a tag or digest, and answers what the registry said.
+func (c *Client) putManifest(ctx context.Context, repo name.Repository, id string, mt types.MediaType, b []byte) (http.Header, error) {
 	resp, err := c.do(ctx, request{method: http.MethodPut, url: api(repo, "manifests/"+id), scope: push(repo), registry: host(repo),
 		header: http.Header{"Content-Type": {string(mt)}}, body: bytesBody(b)}, http.StatusCreated, http.StatusOK, http.StatusAccepted)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	drop(resp)
-	return nil
+	return resp.Header, nil
 }

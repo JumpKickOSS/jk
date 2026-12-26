@@ -112,11 +112,21 @@ public final class ManifestImage {
 
     /** The keys of {@code [image]}: every language's. {@code files} is the core's to read. */
     static final List<String> KEYS = List.of(
-            "base", "name", "user", "ports", "env", "labels", "registry", "tag", "platforms", "engine", "files");
+            "base",
+            "name",
+            "user",
+            "ports",
+            "env",
+            "labels",
+            "registry",
+            "tag",
+            "platforms",
+            "engine",
+            "files",
+            "referrers");
 
     /** The keys of {@code [java.image]}: a JVM image's alone. */
-    static final List<String> JAVA_KEYS =
-            List.of("main", "aot-cache", "training-env", "docker-file", "referrers", "sigstore");
+    static final List<String> JAVA_KEYS = List.of("main", "aot-cache", "training-env", "docker-file", "sigstore");
 
     /** {@link ImageTable#EMPTY} when the document has neither table. */
     static ImageTable parse(TomlTable root) {
@@ -145,7 +155,7 @@ public final class ManifestImage {
                 optionalString(core, "engine", "image.engine"),
                 optionalString(jvm, "docker-file", "java.image.docker-file"),
                 optionalBool(jvm, "aot-cache", "java.image.aot-cache"),
-                optionalBool(jvm, "referrers", "java.image.referrers"),
+                optionalBool(core, "referrers", "image.referrers"),
                 optionalBool(jvm, "sigstore", "java.image.sigstore"));
     }
 

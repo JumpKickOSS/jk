@@ -398,9 +398,9 @@ func TestJavaPluginSpringBoot(t *testing.T) {
 		}
 		files := layerFiles(t, archive)
 		names := slices.Sorted(maps.Keys(files))
-		app := files["app/classpath/sb_1.0.0-SNAPSHOT.jar"]
+		app := files["app/sb.jar"]
 		if app == nil {
-			t.Fatalf("the image %s has no app/classpath/sb_1.0.0-SNAPSHOT.jar: %v", c.name, names)
+			t.Fatalf("the image %s has no app/sb.jar: %v", c.name, names)
 		}
 		if m := zipEntries(t, app); m["sb/App.class"] == "" || !strings.Contains(m["META-INF/MANIFEST.MF"], "Implementation-Version: 1.0.0-e2e") {
 			t.Errorf("the image's jar %s: %v", c.name, m["META-INF/MANIFEST.MF"])
