@@ -6,6 +6,7 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ToolJars;
+import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.plugin.build.KeyProbe;
@@ -210,10 +211,10 @@ final class KeyProbes {
             List<Future<?>> readers = List.of(
                     JkThreads.platform().submit(() -> out.read(p.inputReader(StandardCharsets.UTF_8))),
                     JkThreads.platform().submit(() -> err.read(p.errorReader(StandardCharsets.UTF_8))));
-            long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limitMs);
+            long end = Clock.SYSTEM.nanos() + TimeUnit.MILLISECONDS.toNanos(limitMs);
             while (!p.waitFor(PluginFork.CANCEL_POLL_MS, TimeUnit.MILLISECONDS)) {
                 if (cancelled.getAsBoolean()) return new Answer("", "was cancelled");
-                if (System.nanoTime() - end >= 0)
+                if (Clock.SYSTEM.nanos() - end >= 0)
                     return new Answer("", "did not answer within " + limitMs / 1000 + " s; it was stopped");
             }
             for (Future<?> reader : readers) {
