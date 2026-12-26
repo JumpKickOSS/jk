@@ -229,49 +229,70 @@ final class Bundles {
                 .configValues(a.config().values())
                 .project(Plugins.facts(b, b.mainClass()));
         String stem = m.name() + "-" + m.version();
+        // What the packager writes beside the jar, under the jar's own name: the rules R8 ran with, and
+        // the names it gave when it renames.
+        List<Object> outputs = J.list(
+                J.obj("name", "jar", "path", stem + "-min.jar", "kind", "file"),
+                J.obj("name", "rules", "path", stem + "-min-keep.pro", "kind", "file"));
+        List<Object> beside = J.list("rules");
+        if (a.config().bool("obfuscate", false)) {
+            outputs.add(J.obj("name", "mapping", "path", stem + "-min-mapping.txt", "kind", "file"));
+            beside.add("mapping");
+        }
         String key = Hashing.sha256Hex(
                 (a.manifest().id() + "@" + Plugins.codeDigest(MINIFIED) + "\n" + String.join("\n", head.lines()) + "\n"
                                 + String.join("\n", keyed) + "\n" + entrySpecs(entries))
                         .getBytes(StandardCharsets.UTF_8));
         out.add(J.obj(
-                "id", prefix + "java:minified",
-                "member", m.id(),
-                "kind", Shipping.KIND_PACKAGE,
-                "label", "minified jar",
-                "stage", "package",
-                "inputs", ins,
-                "outputs", J.list(J.obj("name", "jar", "path", stem + "-min.jar", "kind", "file")),
-                "toolchain", c.toolchain(),
+                "id",
+                prefix + "java:minified",
+                "member",
+                m.id(),
+                "kind",
+                Shipping.KIND_PACKAGE,
+                "label",
+                "minified jar",
+                "stage",
+                "package",
+                "inputs",
+                ins,
+                "outputs",
+                outputs,
+                "toolchain",
+                c.toolchain(),
                 "key",
-                        Planner.tookEnv(
-                                Planner.key(c.code(), "op", "minified", "packager", key),
-                                "packager",
-                                a.config().env()),
-                "cost", J.obj("childBytes", MINIFIED_CHILD_BYTES),
+                Planner.tookEnv(
+                        Planner.key(c.code(), "op", "minified", "packager", key),
+                        "packager",
+                        a.config().env()),
+                "cost",
+                J.obj("childBytes", MINIFIED_CHILD_BYTES),
                 "run",
+                J.obj(
+                        "worker",
                         J.obj(
-                                "worker",
+                                "pool",
+                                PackWorkerMain.POOL_JAVAC,
+                                "spec",
                                 J.obj(
-                                        "pool",
-                                        PackWorkerMain.POOL_JAVAC,
-                                        "spec",
-                                        J.obj(
-                                                "op",
-                                                PluginFork.OP_PACKAGE,
-                                                "plugin",
-                                                MINIFIED,
-                                                "prefix",
-                                                Plugins.prefixOf(a),
-                                                "head",
-                                                new ArrayList<Object>(head.lines()),
-                                                "javaHome",
-                                                c.jdk().home(),
-                                                "moduleDir",
-                                                m.dir().toString(),
-                                                "entries",
-                                                entrySpecs(entries),
-                                                "extras",
-                                                extras)))));
+                                        "op",
+                                        PluginFork.OP_PACKAGE,
+                                        "plugin",
+                                        MINIFIED,
+                                        "prefix",
+                                        Plugins.prefixOf(a),
+                                        "head",
+                                        new ArrayList<Object>(head.lines()),
+                                        "javaHome",
+                                        c.jdk().home(),
+                                        "moduleDir",
+                                        m.dir().toString(),
+                                        "entries",
+                                        entrySpecs(entries),
+                                        "extras",
+                                        extras,
+                                        "besideFiles",
+                                        beside)))));
     }
 
     // ---- the war -------------------------------------------------------------------------------
