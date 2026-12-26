@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.run.JkThreads;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -132,23 +133,20 @@ class SessionPropagationTest {
     }
 
     @Test
-    void a_pool_task_meters_into_the_runs_ledger() throws Exception {
+    void a_started_thread_holds_the_runs_ledger_and_a_bare_one_does_not() throws Exception {
         IoLedger run = new IoLedger();
-        // The pool worker pre-dates the request, so it inherits no thread state — it reaches the
-        // run's ledger only through the propagated binding.
+        IoLedger[] seen = new IoLedger[2];
+        Thread[] started = new Thread[2];
         Request.of(1, run).run(() -> {
-            Session session = sessionAt("/tmp/jk-io-pool");
-            SessionContext.where(session, () -> CompletableFuture.supplyAsync(
-                            () -> {
-                                SessionContext.current().io().remoteDown(1_234);
-                                Session.defaults().io().remoteDown(1);
-                                return null;
-                            },
-                            JkThreads.platform())
-                    .get());
+            started[0] = SessionContext.startPlatform(
+                    "jk-ledger-test", () -> seen[0] = Session.defaults().io());
+            started[1] =
+                    Thread.ofPlatform().start(() -> seen[1] = Session.defaults().io());
         });
+        for (Thread t : started) assertThat(t.join(Duration.ofSeconds(30))).isTrue();
 
-        assertThat(run.totals().remoteDown()).isEqualTo(1_235);
+        assertThat(seen[0]).isSameAs(run);
+        assertThat(seen[1]).isNotSameAs(run);
     }
 
     @Test

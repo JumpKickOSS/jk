@@ -1018,8 +1018,6 @@ public final class Http {
         URI uri = request.uri();
         checkDenied(uri);
         checkAddress(uri);
-        if (RepositorySpec.isCentralHost(uri.getHost()))
-            SessionContext.current().io().centralRequest();
         if (!PhaseTrace.on()) return exchange(request, handler);
         long start = PhaseTrace.start();
         int status = -1;

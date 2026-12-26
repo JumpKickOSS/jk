@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.util.AccessLedger;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -228,10 +227,10 @@ class CasTest {
         assertThatThrownBy(() -> cas.pathFor("abcd../../x")).isInstanceOf(IllegalArgumentException.class);
     }
 
-    /** A digest names one blob in either case: one path, one ledger key, and a read that verifies. */
+    /** A digest names one blob in either case: one path, and a read that verifies. */
     @Test
     void an_uppercase_digest_names_the_blob_its_lowercase_names(@TempDir Path root) throws IOException {
-        Cas cas = Cas.tracked(root);
+        Cas cas = new Cas(root);
         byte[] payload = "either case".getBytes(StandardCharsets.UTF_8);
         String lower = Hashing.sha256Hex(payload);
         String upper = lower.toUpperCase(Locale.ROOT);
@@ -241,8 +240,5 @@ class CasTest {
         assertThat(cas.contains(upper)).isTrue();
         assertThat(cas.read(upper)).isEqualTo(payload);
         assertThat(cas.reuse(upper)).isPresent();
-        assertThat(AccessLedger.at(root.resolve(".access")).load())
-                .containsKey(Cas.useKey(lower))
-                .doesNotContainKey(Cas.useKey(upper));
     }
 }

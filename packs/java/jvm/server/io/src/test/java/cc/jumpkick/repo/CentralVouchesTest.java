@@ -5,8 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.config.IoLedger;
-import cc.jumpkick.config.Session;
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
@@ -14,7 +13,6 @@ import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.ProxiedCentral;
 import cc.jumpkick.model.Coordinate;
-import cc.jumpkick.task.TransferBoard;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -23,6 +21,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -181,36 +180,20 @@ class CentralVouchesTest {
         publishJar(TAMPERED, JAR_BYTES);
 
         MavenRepo repo = repo(tmp, true);
-        long landedBefore = board().artifactsLanded();
-        MavenRepo.Fetched fetched = repo.fetchArtifact(WIDGET, Hashing.sha256Hex(JAR_BYTES), () -> false);
+        List<String> warned = new ArrayList<>();
+        RunNotices.openSink(SessionContext.current().io(), (code, message) -> warned.add(message));
+        MavenRepo.Fetched fetched;
+        try {
+            fetched = repo.fetchArtifact(WIDGET, Hashing.sha256Hex(JAR_BYTES), () -> false);
+        } finally {
+            RunNotices.clear();
+        }
 
         assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
         assertThat(transport.requests).containsExactly(MIRROR + JAR, CENTRAL + JAR);
-        assertThat(board().artifactsLanded() - landedBefore)
-                .as("the lock rejected the mirror's bytes: one file landed, Central's")
-                .isEqualTo(1);
-    }
-
-    @Test
-    void only_requests_sent_to_centrals_own_hosts_are_counted(@TempDir Path tmp) throws Exception {
-        IoLedger io = new IoLedger();
-        try (RoutedCentral routed = new RoutedCentral(tmp)) {
-            Http http = ProxiedCentral.http(routed.server.getAddress(), routed.window, tmp.resolve("cooldown"));
-            SessionContext.where(Session.defaults().withIo(io), () -> {
-                assertThat(http.get(URI.create(ROUTED_MIRROR + JAR)).statusCode())
-                        .isEqualTo(404);
-                assertThat(io.lockNotes()).isEmpty();
-                assertThat(http.get(URI.create("http://repo.maven.apache.org/maven2/" + JAR))
-                                .statusCode())
-                        .isEqualTo(404);
-                assertThat(http.get(URI.create("http://repo1.maven.org/maven2/" + JAR))
-                                .statusCode())
-                        .isEqualTo(404);
-                return null;
-            });
-            assertThat(routed.requests).hasSize(3);
-        }
-        assertThat(io.lockNotes()).containsExactly("2 requests to Maven Central");
+        assertThat(warned)
+                .as("the run says which repository served bytes the lock does not pin")
+                .containsExactly(WIDGET + " from " + URI.create(MIRROR).getHost() + ": checksum mismatch");
     }
 
     /** Central's .sha1 is read the same way for either source, so a failed read is not a reason to ask Central for the body. */
@@ -274,16 +257,10 @@ class CentralVouchesTest {
         publishJar(TAMPERED, JAR_BYTES);
 
         MavenRepo repo = strict(tmp);
-        TransferBoard.Snapshot before = board().snapshot();
-        long landedBefore = board().artifactsLanded();
         MavenRepo.Fetched fetched = repo.fetchArtifact(WIDGET);
 
         assertThat(fetched.sha256()).isEqualTo(Hashing.sha256Hex(JAR_BYTES));
         assertThat(transport.requests).contains(CENTRAL + JAR).doesNotContain(MIRROR + JAR + ".sha1");
-        // The disowned copy streamed but did not land: the run's downloads count Central's alone.
-        assertThat(board().artifactsLanded() - landedBefore).isEqualTo(1);
-        assertThat(board().snapshot().files() - before.files()).isEqualTo(1);
-        assertThat(board().snapshot().inflight()).isZero();
         assertThat(repo.checksumNotes())
                 .singleElement()
                 .asString()
@@ -646,9 +623,5 @@ class CentralVouchesTest {
         public int putFile(URI uri, Path file, String contentType, RepoCredential credential) throws IOException {
             throw new IOException("read-only");
         }
-    }
-
-    private static TransferBoard board() {
-        return SessionContext.current().io().transfers();
     }
 }

@@ -53,7 +53,6 @@ public final class KspResolver {
         if (!refresh) {
             List<Path> cached = readCachedClosure(cacheFile, cas);
             if (cached != null) {
-                ToolClosure.stamp(cas, "ksp", entry);
                 return cached;
             }
         }
@@ -75,7 +74,6 @@ public final class KspResolver {
         }
         Files.createDirectories(cacheFile.getParent());
         Files.writeString(cacheFile, String.join("\n", shas), StandardCharsets.UTF_8);
-        ToolClosure.stamp(cas, "ksp", entry);
         return jars;
     }
 

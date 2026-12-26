@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.changes.ChangeJournal;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.util.FileLocks;
 import java.io.IOException;
@@ -49,13 +48,10 @@ public final class UserConfigEditor {
      * leaves the file as it is, when it already declares a repository of that name.
      */
     public static boolean addCredential(Path configFile, CredentialTable table) throws IOException {
-        return edit(
-                configFile,
-                text -> {
-                    if (declaresRepository(text, table.name())) return null;
-                    return appendCredential(text, table);
-                },
-                "added the credential for repository " + table.name());
+        return edit(configFile, text -> {
+            if (declaresRepository(text, table.name())) return null;
+            return appendCredential(text, table);
+        });
     }
 
     /** {@code text} rewritten, or {@code null} to leave the file as it is. */
@@ -70,7 +66,7 @@ public final class UserConfigEditor {
      * other's change, and by rename, so a reader (the engine loading credentials) never sees half a
      * file and a crash never truncates it. False when {@code rewrite} left it alone.
      */
-    private static boolean edit(Path configFile, Rewrite rewrite, String summary) throws IOException {
+    private static boolean edit(Path configFile, Rewrite rewrite) throws IOException {
         Path parent = configFile.getParent();
         if (parent != null) Files.createDirectories(parent);
         Path lock = configFile.resolveSibling(configFile.getFileName() + ".lock");
@@ -79,7 +75,6 @@ public final class UserConfigEditor {
             String after = rewrite.apply(text);
             if (after == null) return false;
             AtomicWrites.replaceDurably(configFile, after);
-            ChangeJournal.noteEdit(configFile, summary, text, after);
             return true;
         });
     }

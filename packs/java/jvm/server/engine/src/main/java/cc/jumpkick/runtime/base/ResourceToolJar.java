@@ -5,7 +5,6 @@ import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
@@ -60,11 +59,9 @@ public record ResourceToolJar(String family, String jarName, List<String> source
     /** The jar compiled against {@code classpath} (the runtime at {@code version}), building it once. */
     public Path ensure(List<Path> classpath, String version) throws IOException {
         Path toolsRoot = JkDirs.tools();
-        Path jar = ensureAt(
+        return ensureAt(
                 classpath,
                 toolsRoot.resolve(family).resolve(version + "-" + hash(version)).resolve(jarName));
-        ToolUse.record(toolsRoot, family, Objects.requireNonNull(jar.getParent()));
-        return jar;
     }
 
     /**

@@ -7,7 +7,6 @@ import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.ArchiveExtractor;
 import cc.jumpkick.task.FileHashMemo;
-import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
@@ -47,19 +46,13 @@ final class ToolArchives {
      * them too: the same archive taken whole and taken in part are different trees.
      */
     static Path unpack(Path archive, List<String> include, Path scratch) throws IOException {
-        Path dir = unpackInto(archive, include, scratch);
-        ToolUse.record(scratch, UNPACKED, dir);
-        return dir;
-    }
-
-    private static Path unpackInto(Path archive, List<String> include, Path toolsRoot) throws IOException {
         String sha = FileHashMemo.contentHash(archive.toAbsolutePath().normalize());
         if (!include.isEmpty()) {
             sha += "-"
                     + Hashing.sha256Hex(String.join("\n", include).getBytes(StandardCharsets.UTF_8))
                             .substring(0, 12);
         }
-        Path dir = toolsRoot.resolve(UNPACKED).resolve(sha);
+        Path dir = scratch.resolve(UNPACKED).resolve(sha);
         if (Files.isRegularFile(dir.resolve(COMPLETE))) return dir;
         Path staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".unpack-");
         try {

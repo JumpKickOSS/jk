@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.config;
 
-import cc.jumpkick.changes.ChangeActor;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -23,9 +22,8 @@ import org.jspecify.annotations.Nullable;
  *     the engine owns
  * @param job the engine job this request serves, positive, or {@code 0} for a request that is no job;
  *     kept by {@link #withId}
- * @param io the request's byte ledger; every {@link Session#defaults()} built under it meters here
+ * @param io the run's identity; every {@link Session#defaults()} built under it carries it
  * @param shell the environment of the shell that sent the request, or {@code null} for none
- * @param actor who the request's changes are recorded as, or {@code null} for the process default
  * @param callerDir the directory {@code jk} ran in, or the one {@code -C} names, absolute; {@code null}
  *     for a request no command line sent
  * @param slots values of types above this module, each under its {@link Slot}
@@ -35,16 +33,8 @@ public record Request(
         long job,
         IoLedger io,
         @Nullable RequestShell shell,
-        @Nullable ChangeActor actor,
         @Nullable Path callerDir,
         Map<Slot<?>, Object> slots) {
-
-    static {
-        ChangeActor.resolveWith(() -> {
-            Request r = current();
-            return r == null ? null : r.actor();
-        });
-    }
 
     public Request {
         Objects.requireNonNull(io);
@@ -80,7 +70,7 @@ public record Request(
 
     /** A request with {@code id} and {@code io} and nothing else: job {@code id} when it is positive. */
     public static Request of(long id, IoLedger io) {
-        return new Request(id, Math.max(0, id), io, null, null, null, Map.of());
+        return new Request(id, Math.max(0, id), io, null, null, Map.of());
     }
 
     /** A request that is no job, with a ledger of its own. */
@@ -97,15 +87,6 @@ public record Request(
     public static Request currentOrDetached() {
         Request r = current();
         return r != null ? r : detached();
-    }
-
-    /**
-     * Run {@code work} with {@code actor} as the actor of every change it records, on whatever
-     * thread it reaches: the current request's copy, or a request that is no job off one.
-     */
-    public static <T extends @Nullable Object, X extends Throwable> T actingAs(ChangeActor actor, Body<T, X> work)
-            throws X {
-        return currentOrDetached().withActor(actor).call(work);
     }
 
     /**
@@ -127,24 +108,20 @@ public record Request(
         Map<Slot<?>, Object> next = new IdentityHashMap<>(slots);
         if (value == null) next.remove(slot);
         else next.put(slot, value);
-        return new Request(id, job, io, shell, actor, callerDir, next);
+        return new Request(id, job, io, shell, callerDir, next);
     }
 
     /** This request under another id, the scope forks register to, serving the same job. */
     public Request withId(long next) {
-        return new Request(next, job, io, shell, actor, callerDir, slots);
+        return new Request(next, job, io, shell, callerDir, slots);
     }
 
     public Request withShell(@Nullable RequestShell next) {
-        return new Request(id, job, io, next, actor, callerDir, slots);
-    }
-
-    public Request withActor(@Nullable ChangeActor next) {
-        return new Request(id, job, io, shell, next, callerDir, slots);
+        return new Request(id, job, io, next, callerDir, slots);
     }
 
     public Request withCallerDir(@Nullable Path next) {
-        return new Request(id, job, io, shell, actor, next, slots);
+        return new Request(id, job, io, shell, next, slots);
     }
 
     /** Run {@code body} with this request bound, keeping the session bound now. */

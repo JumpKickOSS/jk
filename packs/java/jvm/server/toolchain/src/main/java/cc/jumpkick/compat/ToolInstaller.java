@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
-import cc.jumpkick.changes.Change;
-import cc.jumpkick.changes.ChangeJournal;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
@@ -11,7 +8,6 @@ import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.ArchiveExtractor;
 import cc.jumpkick.node.PackageManagerShims;
-import cc.jumpkick.task.TransferBoard;
 import cc.jumpkick.util.JkOwnership;
 import java.io.IOException;
 import java.io.InputStream;
@@ -129,11 +125,6 @@ public final class ToolInstaller {
         } finally {
             Files.deleteIfExists(archive);
         }
-        ChangeJournal.note(
-                dist.tool().displayName() + " " + dist.version(),
-                Change.INSTALL,
-                "installed " + dist.tool().displayName() + " " + dist.version() + " into " + target,
-                "from " + dist.downloadUri() + ", checked against " + expected.source());
         return new Installed(new InstalledTool(dist.tool(), dist.version(), target), expected.source());
     }
 
@@ -201,11 +192,7 @@ public final class ToolInstaller {
             }
             long length = response.headers().firstValueAsLong("content-length").orElse(0L);
             progress.downloading(name, 0, length);
-            // The run's board shows this archive beside every other download of the run.
-            try (OutputStream out = Files.newOutputStream(archive);
-                    TransferBoard.Transfer transfer =
-                            SessionContext.current().io().transfers().open(name)) {
-                transfer.started(Http.declaredLength(response));
+            try (OutputStream out = Files.newOutputStream(archive)) {
                 byte[] buf = new byte[64 * 1024];
                 long read = 0;
                 for (int n; (n = body.read(buf)) > 0; ) {
@@ -216,12 +203,9 @@ public final class ToolInstaller {
                     out.write(buf, 0, n);
                     read += n;
                     progress.downloading(name, read, length);
-                    transfer.advanced(read);
                 }
-                transfer.finished();
             }
         }
-        SessionContext.current().io().remoteDown(archive);
     }
 
     private static boolean isFile(URI uri) {

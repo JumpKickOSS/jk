@@ -586,7 +586,6 @@ public final class RepoGroup {
             }
             if (source != null && repo != source) {
                 fetched = source.placePinnedFallback(coord, fetched, expectedSha256Hex);
-                SessionContext.current().io().alternateLockedFile();
                 return Optional.of(new RepoFetched(source, fetched));
             }
             return Optional.of(new RepoFetched(repo, fetched));

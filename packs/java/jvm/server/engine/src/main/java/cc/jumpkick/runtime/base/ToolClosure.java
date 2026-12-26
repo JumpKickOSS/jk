@@ -10,7 +10,6 @@ import cc.jumpkick.repo.ArtifactFanOut;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.PubGrubResolver;
 import cc.jumpkick.resolver.Resolution;
-import cc.jumpkick.util.ToolUse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -48,7 +47,6 @@ final class ToolClosure {
         if (!refresh) {
             List<Path> cached = readCachedClosure(cacheFile, cas);
             if (cached != null) {
-                stamp(cas, tool, entry);
                 return cached;
             }
         }
@@ -73,7 +71,6 @@ final class ToolClosure {
                     + ":" + version);
         }
         writeCachedClosure(cacheFile, shas);
-        stamp(cas, tool, entry);
         return jars;
     }
 
@@ -89,12 +86,6 @@ final class ToolClosure {
 
     /** What parts a version from the name of the claims it was resolved under. */
     static final String CLAIMED = "-claims-";
-
-    /** Record a use of {@code tool}'s {@code version} so the tools collector can age it by use. */
-    static void stamp(Cas cas, String tool, String version) {
-        Path toolsRoot = cas.root().resolve("tools");
-        ToolUse.record(toolsRoot, tool, toolsRoot.resolve(tool).resolve(version));
-    }
 
     /**
      * Fetch one exact artifact into the CAS and return its path. Already in the CAS after

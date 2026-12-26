@@ -4,7 +4,6 @@ package cc.jumpkick.runtime;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.JkM2Config;
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
@@ -242,7 +241,7 @@ public final class LockClosures {
         public synchronized Path materialize() throws IOException, InterruptedException {
             if (built || ToolClosures.complete(dir)) {
                 built = true;
-                return ToolClosures.used(cas, dir);
+                return dir;
             }
             Path staging = Files.createTempDirectory(Files.createDirectories(dir.getParent()), ".repo-");
             try {
@@ -256,7 +255,7 @@ public final class LockClosures {
                         e);
             }
             built = true;
-            return ToolClosures.used(cas, dir);
+            return dir;
         }
     }
 
@@ -330,9 +329,7 @@ public final class LockClosures {
             }
         }
         if (!missing.isEmpty()) {
-            var board = SessionContext.current().io().transfers();
-            for (Map.Entry<Coordinate, Path> fetched : ArtifactFanOut.all(
-                    missing, hit -> board.claimLanding(hit.getKey().toString()))) {
+            for (Map.Entry<Coordinate, Path> fetched : ArtifactFanOut.all(missing)) {
                 out.put(fetched.getKey(), fetched.getValue());
             }
         }

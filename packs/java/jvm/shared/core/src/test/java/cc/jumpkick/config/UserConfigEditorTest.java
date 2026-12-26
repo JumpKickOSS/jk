@@ -3,8 +3,6 @@ package cc.jumpkick.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cc.jumpkick.changes.Change;
-import cc.jumpkick.changes.ChangeJournal;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -135,26 +133,6 @@ class UserConfigEditorTest {
         assertThat(UserConfigEditor.declaresRepositoryAt(config, GITLAB)).isTrue();
         Files.writeString(config, "[repositories]\ngitlab = \"https://elsewhere.example/\"\n");
         assertThat(UserConfigEditor.declaresRepositoryAt(config, GITLAB)).isFalse();
-    }
-
-    @Test
-    void an_added_credential_is_journaled_with_its_secret_masked(@TempDir Path dir) throws Exception {
-        Path config = dir.resolve("config.toml");
-        Path journal = dir.resolve("changes");
-        var table = new UserConfigEditor.CredentialTable(
-                "nexus",
-                URI.create("https://nexus.example/repo"),
-                Map.of("username", "deploy", "password", "pa55-literal"));
-
-        ChangeJournal.into(journal, () -> UserConfigEditor.addCredential(config, table));
-
-        Change entry = new ChangeJournal(journal).page(null, 10).entries().getFirst();
-        assertThat(entry.summary()).contains("nexus");
-        assertThat(entry.diff())
-                .contains("+[repositories.nexus]")
-                .contains("+password = \"***\"")
-                .doesNotContain("pa55-literal");
-        assertThat(Files.readString(config)).contains("pa55-literal");
     }
 
     private static int countOccurrences(String haystack, String needle) {

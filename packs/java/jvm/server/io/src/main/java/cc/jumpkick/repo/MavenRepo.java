@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
@@ -1014,7 +1015,6 @@ public final class MavenRepo {
                     throw refusedAgain(again);
                 }
             }
-            SessionContext.current().io().remoteDown(stored.size());
             misses.forget(uri);
             return landing.land(stored);
         } catch (ArtifactNotFoundException missing) {
@@ -1036,8 +1036,11 @@ public final class MavenRepo {
         }
     }
 
+    /** Warn that {@code repository} served bytes the lock does not pin; another repository is asked. */
     static void notePinnedMismatch(Coordinate coord, String repository) {
-        SessionContext.current().io().lockNote(coord + " from " + repository + ": checksum mismatch");
+        RunNotices.warnOnce(
+                "pinned-mismatch:" + coord + "@" + repository,
+                () -> coord + " from " + repository + ": checksum mismatch");
     }
 
     /** Store an alternate repository's bytes in the locked origin's tree. */

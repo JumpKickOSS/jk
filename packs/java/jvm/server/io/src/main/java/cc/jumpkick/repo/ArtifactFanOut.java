@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
-import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.run.JkThreads;
-import cc.jumpkick.task.TransferBoard;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -18,7 +16,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Predicate;
 
 /**
  * A known set of fetches, side by side: a tool's resolved closure, a depth of a worker's POM walk.
@@ -40,56 +37,26 @@ public final class ArtifactFanOut {
         T fetch() throws IOException, InterruptedException;
     }
 
-    /** One coordinate's answer, kept beside the coordinate so the board can tell a download. */
-    private record Hit(Coordinate coord, Optional<RepoGroup.RepoFetched> fetched) {}
-
     /**
-     * {@code coords}' artifacts, fetched at once as a declared set on the run's board, each empty
-     * where no repository has it.
+     * {@code coords}' artifacts, fetched at once, each empty where no repository has it.
      */
     public static List<Optional<RepoGroup.RepoFetched>> artifacts(RepoGroup repos, List<Coordinate> coords)
             throws IOException, InterruptedException {
-        TransferBoard board = SessionContext.current().io().transfers();
-        List<Fetch<Hit>> fetches = new ArrayList<>(coords.size());
-        for (Coordinate c : coords) fetches.add(() -> new Hit(c, repos.tryFetchArtifact(c)));
-        List<Optional<RepoGroup.RepoFetched>> out = new ArrayList<>(coords.size());
-        for (Hit h : all(
-                fetches,
-                h -> h.fetched().isPresent() && board.claimLanding(h.coord().toString()))) {
-            out.add(h.fetched());
-        }
-        return out;
+        List<Fetch<Optional<RepoGroup.RepoFetched>>> fetches = new ArrayList<>(coords.size());
+        for (Coordinate c : coords) fetches.add(() -> repos.tryFetchArtifact(c));
+        return all(fetches);
+    }
+
+    /** Every fetch, side by side as {@link #concurrently} runs them; a set of one runs on the caller. */
+    public static <T> List<T> all(List<Fetch<T>> fetches) throws IOException, InterruptedException {
+        if (fetches.size() != 1) return concurrently(fetches);
+        List<T> one = new ArrayList<>(1);
+        one.add(fetches.getFirst().fetch());
+        return one;
     }
 
     /**
-     * Every fetch, side by side as {@link #concurrently} runs them, as a declared set on the run's
-     * board: {@code downloaded} says whether an answer's bytes came down the wire (else the store
-     * already held them), so a set of files already on disk never shows as a download. A set of one runs on the caller.
-     */
-    public static <T> List<T> all(List<Fetch<T>> fetches, Predicate<T> downloaded)
-            throws IOException, InterruptedException {
-        try (TransferBoard.Plan plan = SessionContext.current().io().transfers().plan(fetches.size())) {
-            List<Fetch<T>> settling = new ArrayList<>(fetches.size());
-            for (Fetch<T> f : fetches) {
-                settling.add(() -> {
-                    T answer = f.fetch();
-                    plan.settled(downloaded.test(answer));
-                    return answer;
-                });
-            }
-            if (settling.size() <= 1) {
-                List<T> one = new ArrayList<>(1);
-                for (Fetch<T> f : settling) one.add(f.fetch());
-                return one;
-            }
-            return concurrently(settling);
-        }
-    }
-
-    /**
-     * Every fetch, {@link DownloadSlots#width()} of them at once, answered in order, with no set
-     * declared: for work whose parts are not files (a tool each), whose own fetches declare theirs.
-     * A part may fan out in turn, on threads of its own, but may wait for another part only once that
+     * Every fetch, {@link DownloadSlots#width()} of them at once, answered in order. A part may fan out in turn, on threads of its own, but may wait for another part only once that
      * one runs.
      */
     public static <T> List<T> concurrently(List<Fetch<T>> fetches) throws IOException, InterruptedException {

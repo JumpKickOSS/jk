@@ -55,7 +55,6 @@ public final class ScalaToolResolver {
         if (!refresh) {
             List<Path> cached = readValidatedClosure(libDir, cacheFile);
             if (cached != null) {
-                ToolClosure.stamp(cas, "scala", entry);
                 return cached;
             }
         }
@@ -93,7 +92,6 @@ public final class ScalaToolResolver {
                     + " and its dependencies");
         }
         List<Path> jars = install(libDir, cacheFile, fetched);
-        ToolClosure.stamp(cas, "scala", entry);
         return jars;
     }
 

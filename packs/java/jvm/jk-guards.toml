@@ -1073,10 +1073,6 @@ in     = "cc.jumpkick.resolver.MemberSolves#runInOrder"
 reason = "the member-solve pool's factory; every task is wrapped by ContextPropagator on the submitting thread"
 
 [[guards.request-thread-carries-session.allow]]
-in     = "cc.jumpkick.util.AccessLedger#<clinit>"
-reason = "the shutdown hook that flushes the access ledgers"
-
-[[guards.request-thread-carries-session.allow]]
 in     = "cc.jumpkick.config.CredentialHelpers#drain"
 reason = "byte pump for a credential helper's output; the request is read on the calling thread"
 
@@ -1451,10 +1447,6 @@ in     = "cc.jumpkick.plugin.manifest.PluginTableRegistry#BY_TABLE"
 reason = "live registry: the plugins installed now by owned table; installs and removals replace it"
 
 [[guards.engine-static-memo.allow]]
-in     = "cc.jumpkick.util.AccessLedger#OPEN"
-reason = "live registry: one ledger per access directory per process, buffering uses until it flushes (at exit too); a process uses a handful of stores"
-
-[[guards.engine-static-memo.allow]]
 in     = "cc.jumpkick.util.FileLocks#ENTRIES"
 reason = "lock registry: one entry per lock file this JVM has locked, never a second, since closing a second channel would release the first's OS lock"
 
@@ -1622,10 +1614,6 @@ why      = "a scoped value nobody carries reads as unbound on the first pool thr
 [[guards.scoped-value-carried.allow]]
 in     = "shared/core/src/main/java/cc/jumpkick/config/SessionContext.java"
 reason = "INVOCATION is the CLI invocation's own thread; what a pool task needs of it, the session, rides the carried binding pinned on the submitter"
-
-[[guards.scoped-value-carried.allow]]
-in     = "shared/core/src/main/java/cc/jumpkick/changes/ChangeJournal.java"
-reason = "test seam: the journal directory a test's writes on its own thread go to"
 
 [[guards.scoped-value-carried.allow]]
 in     = "server/engine/src/main/java/cc/jumpkick/engine/plugin/WorkerEnv.java"
