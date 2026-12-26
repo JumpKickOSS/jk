@@ -540,8 +540,6 @@ func phaseStatus(key string) string {
 		return statusRunningTests
 	case "package", "packaging":
 		return "packaging"
-	case "train", "training":
-		return "training"
 	case "native":
 		return "native compiling"
 	case "image":

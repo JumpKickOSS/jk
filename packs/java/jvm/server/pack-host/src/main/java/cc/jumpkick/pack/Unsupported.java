@@ -77,7 +77,6 @@ final class Unsupported {
         ownVerb(t, "native", "the native image is built by `jk native`");
         ownVerb(t, "image", "the OCI image is built by `jk image`");
         built(t, "dokka", "the dokka documentation is not built by the Java pack yet");
-        built(t, "train", "the AOT training run is not done by the Java pack yet");
         testsWithout(
                 t,
                 "node",

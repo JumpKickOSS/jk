@@ -43,8 +43,8 @@ public record WorkspaceGroup(
 
     /** The verbs that run at a group root over its members, in the order groups.md lists them. */
     public static final List<String> ROOT_VERBS = List.of(
-            "build", "compile", "test", "native", "image", "sync", "train", "install", "guard", "format", "explain",
-            "clean", "lock");
+            "build", "compile", "test", "native", "image", "sync", "install", "guard", "format", "explain", "clean",
+            "lock");
 
     /**
      * One member.
