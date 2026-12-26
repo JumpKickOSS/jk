@@ -421,7 +421,7 @@ final class CaseRun {
             w.write(quote("-Duser.dir=" + x.cwd().normalize()) + "\n");
             for (String flag : UserHome.flags(childEnv)) w.write(quote(flag) + "\n");
             for (String flag : readFlags) w.write(quote(flag) + "\n");
-            for (String a : StepJvmArgs.after(spec, x, cp)) w.write(quote(a) + "\n");
+            for (String a : StepJvmArgs.after(spec, x, cp, tmpDir)) w.write(quote(a) + "\n");
             // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
             // every JVM that runs tests, never the discovery one, as jk's launcher has them.
             if (worker >= 0) for (String a : Coverage.jvmFlags(spec)) w.write(quote(a) + "\n");

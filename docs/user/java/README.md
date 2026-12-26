@@ -284,7 +284,8 @@ junit = "junit:junit:4.13.2"        # the platform's test bases are JUnit 3 Test
   `modules/`, `bin/` and the named bundled plugins) when the tests first run. A build that runs no
   test does not unpack it.
 - **Tests.** The test JVMs run on the distribution's own jars plus the platform test framework,
-  with the distribution's launcher flags from its `product-info.json`, a sandbox under
+  with the distribution's launcher flags from its `product-info.json`, configuration and
+  system directories of the run's own (new for each run), logs under
   `target/intellij-sandbox/<version>/`, the module's `plugin.xml` read from the classpath and the
   jars of every bundled plugin the named ones need (the `intellij-test-env` step, cached on the
   table). All of a module's tests run in one JVM, as one IDE. The IDE under test collects and sends
