@@ -20,7 +20,7 @@ bindings  = { type = "string-list", default = [], example = "[\"src/main/xjb\"]"
 encoding  = { type = "string", hint = "the generated sources' encoding" }
 extension = { type = "bool", default = false, hint = "allow vendor extensions in the bindings (-extension)" }
 arguments = { type = "string-list", default = [], hint = "further xjc arguments, as written on its command line (-npa, -mark-generated, …)" }
-version   = { type = "string", default = "4.0.9", example = "4.0.9", hint = "the jaxb-xjc release; a bare version is exact, and the module's jaxb-runtime is expected on the same line" }
+version   = { type = "string", default = "4.0.10", example = "4.0.10", hint = "the jaxb-xjc release; a bare version is exact, and the module's jaxb-runtime is expected on the same line" }
 
 # The compiler and its closure (jaxb-core, codemodel, xsom, rngom) come together; the JAXB runtime
 # rides beside it, since xjc binds its own configuration through the API it compiles for.
