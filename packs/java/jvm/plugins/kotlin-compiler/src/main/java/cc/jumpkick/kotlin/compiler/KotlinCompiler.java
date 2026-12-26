@@ -162,7 +162,7 @@ public final class KotlinCompiler implements Plugin {
             JvmCompilationOperation.Builder op = jvm.jvmCompilationOperationBuilder(sources, spec.outputDir.toPath());
             // Destination is a first-class builder param above; everything else jk
             // controls as raw kotlinc arguments parsed into the typed argument model.
-            applyArguments(op, buildArgs(spec));
+            applyArguments(op, buildArgs(spec, toolchains.getCompilerVersion()));
             if (!spec.plugins.isEmpty()) {
                 // Compiler plugins must go through the typed COMPILER_PLUGINS argument —
                 // raw -Xplugin/-P strings are silently ignored by the BTA execution path.
@@ -337,8 +337,10 @@ public final class KotlinCompiler implements Plugin {
      * Translate the spec into raw Kotlin compiler arguments (destination excluded — it's a builder
      * parameter). The plugin sets only what the spec describes; jk owns all policy (e.g. {@code
      * -no-stdlib}) via {@code ARG} entries appended verbatim at the end.
+     *
+     * @param kotlin the compiler's version
      */
-    static List<String> buildArgs(CompileSpec spec) {
+    static List<String> buildArgs(CompileSpec spec, String kotlin) {
         List<String> args = new ArrayList<>();
         args.add("-jvm-target");
         args.add(kotlinJvmTarget(spec.jvmTarget));
@@ -361,8 +363,8 @@ public final class KotlinCompiler implements Plugin {
         if (!spec.friendPaths.isEmpty()) {
             args.add("-Xfriend-paths=" + joinCommas(spec.friendPaths));
         }
-        if (spec.incremental()) {
-            // Required whenever the FIR (K2) incremental runner is selected.
+        if (spec.incremental() && kotlin.startsWith("2.4.")) {
+            // The incremental runner needs it there; 2.5.0 has it on and warns of it.
             args.add("-Xuse-fir-ic");
         }
         args.addAll(spec.extraArgs);

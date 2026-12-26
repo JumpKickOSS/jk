@@ -231,6 +231,8 @@ func TestJavaKotlinVersionsShareAHome(t *testing.T) {
 		write(t, src, readFile(t, src)+fmt.Sprintf("\nfun round%d() = %d\n", i, i)) // compiled, not replayed
 		if r := e.jk(dir, "test"); r.code != 0 {
 			t.Fatalf("with Kotlin %s: %s", v, tail(r.stdout+r.stderr, 40))
+		} else if out := r.stdout + r.stderr; strings.Contains(out, "deprecated") || strings.Contains(out, "non-incremental") {
+			t.Errorf("Kotlin %s warns of what jk asks of it: %s", v, tail(out, 40))
 		}
 	}
 }
