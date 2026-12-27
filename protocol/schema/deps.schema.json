@@ -248,6 +248,13 @@
             "type": "string"
           }
         },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemberChange"
+          },
+          "description": "Client → jkd, in place of member, add and remove: several members' changes made as one edit, all written or none."
+        },
         "dryRun": {
           "type": "boolean"
         },
@@ -265,6 +272,43 @@
           "type": "string"
         }
       },
+      "additionalProperties": false
+    },
+    "MemberChange": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepChange"
+          }
+        }
+      },
+      "required": [
+        "member",
+        "add"
+      ],
+      "additionalProperties": false
+    },
+    "MemberDeclared": {
+      "type": "object",
+      "properties": {
+        "member": {
+          "type": "string"
+        },
+        "declared": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "member"
+      ],
       "additionalProperties": false
     },
     "DepChange": {
@@ -299,6 +343,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemberDeclared"
+          },
+          "description": "What was declared, by member, for an edit of several (jkd → client)."
         },
         "changed": {
           "type": "array",

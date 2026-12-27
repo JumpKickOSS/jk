@@ -131,6 +131,28 @@ func TestUpdateRelocksWhatItsEditsReach(t *testing.T) {
 	}
 }
 
+// The members jk update moves are one edit, and one that fails has no lock job after it.
+func TestUpdateIsOneEdit(t *testing.T) {
+	one := []protocol.DepUpdate{{Package: "x:one", Current: "1", Selector: "1", Latest: "2", Compatible: "2", Direct: true}}
+	h := newHarness(t, nil)
+	h.d.answers = map[string]any{
+		"deps/outdated": protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "app", Updates: one}, {Member: "lib", Updates: one}}},
+		"deps/edit":     protocol.DepsEditResult{Diagnostics: []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "x:edit", Message: "no table to write"}}},
+	}
+	h.d.submit = func(context.Context, *rpc.Request, protocol.SubmitParams) (any, error) {
+		t.Error("a lock job after an edit that failed")
+		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
+	}
+	code := h.run("update")
+	var asked protocol.DepsEditParams
+	if err := json.Unmarshal(h.d.asked["deps/edit"], &asked); err != nil || len(asked.Members) != 2 {
+		t.Errorf("asked %s: %v", h.d.asked["deps/edit"], err)
+	}
+	if said := h.out.String() + h.err.String(); code != 1 || !strings.Contains(said, "no table to write") {
+		t.Errorf("exit %d: %s", code, said)
+	}
+}
+
 // What jk update reports moved, and has the lock move by name, is what the edits changed: a pin at
 // its version already, as a shared one another member's edit moved is, is neither. A line two
 // members' edits share is said once.

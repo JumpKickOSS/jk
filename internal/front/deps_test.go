@@ -31,12 +31,14 @@ func (f *fakeDepsPipeline) DepsEdit(_ context.Context, in protocol.DepsEditParam
 		return protocol.DepsEditResult{}, errors.New("no repository serves nope")
 	}
 	var changed []string
-	for _, a := range in.Add {
-		if in.Update {
+	var members []protocol.MemberDeclared
+	for _, m := range in.Members {
+		for _, a := range m.Add {
 			changed = append(changed, a.Package)
 		}
+		members = append(members, protocol.MemberDeclared{Member: m.Member, Declared: []string{"declared"}})
 	}
-	return protocol.DepsEditResult{Changed: changed, Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"declared " + in.Member}, Relock: []string{"app", "web"}}, nil
+	return protocol.DepsEditResult{Changed: changed, Members: members, Edits: []protocol.FileEdit{{File: "/w/jk.toml"}}, Declared: []string{"declared " + in.Member}, Relock: []string{"app", "web"}}, nil
 }
 
 func TestMCPDepsOverThePipeline(t *testing.T) {
@@ -83,10 +85,10 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 		t.Errorf("the relock names %v", plan.Relock)
 	}
 	last := p.edits[len(p.edits)-1]
-	if !slices.Equal(plan.Moved, []string{"maven:g:pinned"}) || !last.DryRun || !last.Update || last.Add[0].Version != "1.2" || len(last.Add) != 1 {
+	if !slices.Equal(plan.Moved, []string{"maven:g:pinned"}) || !last.DryRun || !last.Update || len(last.Members) != 1 || len(last.Members[0].Add) != 1 || last.Members[0].Add[0].Version != "1.2" || !slices.Equal(plan.Notes, []string{"app: declared"}) {
 		t.Errorf("update %+v, edit %+v", plan, last)
 	}
-	if _, _ = d.Update(ctx, tools.DepsUpdate{Dir: "/w", Major: true, Packages: []string{"g:pinned"}}); p.edits[len(p.edits)-1].Add[0].Version != "2.0" {
+	if _, _ = d.Update(ctx, tools.DepsUpdate{Dir: "/w", Major: true, Packages: []string{"g:pinned"}}); p.edits[len(p.edits)-1].Members[0].Add[0].Version != "2.0" {
 		t.Errorf("update major: %+v", p.edits[len(p.edits)-1])
 	}
 

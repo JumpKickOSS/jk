@@ -137,6 +137,9 @@ type DepsEditParams struct {
 	// Add are dependencies to declare (or whose version to change); Remove, by package or name.
 	Add    []DepChange `json:"add,omitempty"`
 	Remove []string    `json:"remove,omitempty"`
+	// Members (client → jkd), in place of Member, Add and Remove, are several members' changes made as
+	// one edit (jk update's): each member's manifest is written or none is.
+	Members []MemberChange `json:"members,omitempty"`
 	// DryRun answers the edits without writing them (client → jkd).
 	DryRun bool `json:"dryRun,omitempty"`
 	// Update is that the edit is jk update's (DepsParams.Update): each package's version changes
@@ -150,6 +153,30 @@ type DepsEditParams struct {
 	Token   string `json:"token,omitempty"`
 	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
+}
+
+// MemberChange is what one member of an edit of several declares.
+type MemberChange struct {
+	Member string      `json:"member"`
+	Add    []DepChange `json:"add"`
+}
+
+// Moves are the changes jk update makes to members' manifests: every pin DepUpdate.Move moves.
+func Moves(members []MemberDeps, names []string, major bool) []MemberChange {
+	var out []MemberChange
+	for _, m := range members {
+		c := MemberChange{Member: m.Member}
+		for _, u := range m.Updates {
+			if to := u.Move(names, major); to != "" {
+				scope, _, _ := strings.Cut(u.Scope, ",")
+				c.Add = append(c.Add, DepChange{Package: u.Package, Version: to, Scope: scope})
+			}
+		}
+		if len(c.Add) > 0 {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // DepChange is one dependency to declare.
@@ -168,6 +195,9 @@ type DepsEditResult struct {
 	// Declared says, one line each, what the manifest now declares that it did not ("commons-lang3
 	// = 3.21.0 in [java.dependencies]"), and what it no longer does.
 	Declared []string `json:"declared,omitempty"`
+	// Members (jkd → client) is Declared by member, for an edit of several: a line about a version they
+	// share is each one's here, and once in Declared.
+	Members []MemberDeclared `json:"members,omitempty"`
 	// Changed are the packages whose version an update's edits change; one that is at its version
 	// already is not among them.
 	Changed []string `json:"changed,omitempty"`
@@ -179,6 +209,12 @@ type DepsEditResult struct {
 	// (BuildRequest.undo) and puts them back unless it succeeds. Empty when nothing was written.
 	Undo        string       `json:"undo,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+}
+
+// MemberDeclared is what an edit of several members changed in one's manifest.
+type MemberDeclared struct {
+	Member   string   `json:"member"`
+	Declared []string `json:"declared,omitempty"`
 }
 
 // FileEdit is the whole new text of a file.

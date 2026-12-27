@@ -84,3 +84,94 @@ func TestAnEditDoesNotWriteOverAnother(t *testing.T) {
 		t.Errorf("the other program's change is gone:\n%s", b)
 	}
 }
+
+// An edit of several members, the last of which cannot be made, leaves every manifest as it was; one
+// that is made is one edit to its lock job, which takes all of it back.
+func TestAnEditOfSeveralMembersIsWholeOrNothing(t *testing.T) {
+	before := map[string]string{"lib/jk.toml": "name = \"lib\"\npack = \"demo\"\n", "app/jk.toml": "name = \"app\"\npack = \"demo\" # kept\n"}
+	for _, c := range []struct {
+		name string
+		fail func(ctx context.Context, cancel func(), app string) (protocol.DepsEditResult, error) // the second member's answer; nil: it is edited
+		said string
+	}{
+		{"both edited", nil, ""},
+		{"an error", func(context.Context, func(), string) (r protocol.DepsEditResult, _ error) {
+			return r, fmt.Errorf("no such package")
+		}, "no such package"},
+		{"a diagnostic", func(context.Context, func(), string) (r protocol.DepsEditResult, _ error) {
+			r.Diagnostics = []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "demo:edit", Message: "no table to write"}}
+			return r, nil
+		}, "no table to write"},
+		{"a file that is not there", func(_ context.Context, _ func(), app string) (r protocol.DepsEditResult, _ error) {
+			r.Edits = []protocol.FileEdit{{File: app, Text: "x"}}
+			return r, os.Remove(app)
+		}, "changed while it was being edited"},
+		{"cancelled", func(ctx context.Context, cancel func(), _ string) (r protocol.DepsEditResult, _ error) {
+			cancel()
+			<-ctx.Done()
+			return r, ctx.Err()
+		}, "cancel"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFiles(t, root, before)
+			writeFiles(t, root, map[string]string{"jk.toml": "name = \"ws\"\n\n[workspace]\nmembers = [\"lib\", \"app\"]\n", "lib/a.demo": "", "app/a.demo": ""})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			host := &includingHost{d: protocol.Descriptor{Pack: "demo", Version: "1", Contract: protocol.ContractVersion, Depth: protocol.DepthIntercept, Resolution: "none",
+				NativeFiles: []protocol.NativeFile{{Pattern: "a.demo", Role: "marker"}},
+				Methods:     []string{"member/read", "deps/edit"}}}
+			var dirs sync.Map // where jkd says each member is
+			host.read = func(p protocol.MemberReadParams) (r protocol.MemberReadResult) {
+				dirs.Store(filepath.Base(p.Dir), p.Dir)
+				return r
+			}
+			host.more = func(mux *rpc.Mux) {
+				mux.Register("deps/edit", rpc.Typed(func(rctx context.Context, p protocol.DepsEditParams) (r protocol.DepsEditResult, err error) {
+					dir, _ := dirs.Load(filepath.Base(p.Member))
+					f := filepath.Join(dir.(string), "jk.toml")
+					if c.fail != nil && filepath.Base(p.Member) == "app" {
+						if b, _ := os.ReadFile(filepath.Join(root, "lib", "jk.toml")); string(b) == before["lib/jk.toml"] {
+							t.Error("lib is not edited yet: this proves nothing")
+						}
+						return c.fail(rctx, cancel, f)
+					}
+					b, err := os.ReadFile(f)
+					r.Edits = []protocol.FileEdit{{File: f, Text: string(b) + "# " + p.Add[0].Package + "\n"}}
+					r.Declared, r.Changed = []string{p.Add[0].Package + " 2"}, []string{p.Add[0].Package}
+					return r, err
+				}))
+			}
+			p, err := New(Config{Home: t.TempDir(), HelperDir: t.TempDir(), InProcess: []InProcessPack{{Descriptor: host.d, New: func() InProcessHost { return host }}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { p.Close(context.Background()) })
+			one := []protocol.DepChange{{Package: "one", Version: "2"}}
+			r, err := p.DepsEdit(ctx, protocol.DepsEditParams{Dir: root, Update: true, Members: []protocol.MemberChange{{Member: "lib", Add: one}, {Member: "app", Add: one}}})
+			said := fmt.Sprint(err)
+			for _, d := range r.Diagnostics {
+				said += d.Message
+			}
+			if !strings.Contains(said, c.said) {
+				t.Errorf("said %q, want %q", said, c.said)
+			}
+			if c.fail == nil {
+				if len(r.Edits) != 2 || len(r.Declared) != 1 || len(r.Changed) != 1 || len(r.Members) != 2 || r.Undo == "" {
+					t.Fatalf("%+v", r)
+				}
+				p.settleEdits(root, []string{r.Undo}, false, func(protocol.JobEvent) {})
+			} else if len(r.Edits) != 0 || r.Undo != "" {
+				t.Errorf("answered as edited: %+v", r)
+			}
+			for f, want := range before {
+				if c.name == "a file that is not there" && f == "app/jk.toml" {
+					continue
+				}
+				if b, err := os.ReadFile(filepath.Join(root, f)); err != nil || string(b) != want {
+					t.Errorf("%s: %q, %v; want it as before", f, b, err)
+				}
+			}
+		})
+	}
+}
