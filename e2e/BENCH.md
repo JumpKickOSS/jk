@@ -17086,15 +17086,30 @@ There a restore takes half of npm's time.
 
 ## On Linux
 
-The workstation, btrfs, Node 24.15, npm 11.13, 19:42 to 19:44 EST, three pairs in the first three orders above;
-load 2 at the start and 6 at the most, of 24 processors, the series' own work with it.
+The workstation, btrfs, Node 24.15, npm 11.13. Pairs 1 to 3 at 19:42 to 19:44 EST, load 2 at the start and 6 at
+the most, of 24 processors, the series' own work with it. Pairs 4 and 5 (in the first two orders again) at 21:24:57 to
+21:26:06, load 6.8 at the start, of which not all was the series': pair 4's front has the old store's slowest run.
 
-| | front | icons |
+| | front, pairs 1 to 5 | icons, pairs 1 to 5 |
 |---|---|---|
-| `npm ci` | 1.98, 1.96, 1.89 s | 2.92, 2.94, 2.98 s |
-| **what jk adds to the npm it ran, new store** | **0.21 s** (0.20 to 0.26) | **0.36 s** (0.34 to 0.36) |
-| the same, old store | 1.21 s (1.15 to 1.56) | 2.21 s (2.10 to 2.25) |
-| restore, new store | 0.57, 0.67, 0.30 s | 1.02, 1.02, 0.69 s |
-| restore, old store | 0.51, 2.96, 1.32 s | 1.35, 1.16, 1.27 s |
-| no-op, new store / old | 0.01 / 0.07 s | 0.01 / 0.13 s |
-| jkd's peak after both, new / old (medians) | 70 / 82 MiB | 86 / 128 MiB |
+| `npm ci` | 1.98, 1.96, 1.89, 2.13, 1.94 s | 2.92, 2.94, 2.98, 2.97, 2.92 s |
+| **what jk adds to the npm it ran, new store, median** | **0.22 s** (0.20 to 0.48) | **0.35 s** (0.34 to 0.36) |
+| the same, old store, pairs 1 to 3 | 1.21 s (1.15 to 1.56) | 2.21 s (2.10 to 2.25) |
+| restore, new store | 0.57, 0.67, 0.30, 0.78, 0.50 s | 1.02, 1.02, 0.69, 0.96, 1.02 s |
+| restore, old store | 0.51, 2.96, 1.32, 0.55, 0.51 s | 1.35, 1.16, 1.27, 1.28, 1.14 s |
+| no-op, new store / old, most | 0.03 / 0.09 s | 0.01 / 0.13 s |
+| jkd's peak after both, new / old (medians, pairs 1 to 3) | 70 / 82 MiB | 86 / 128 MiB |
+
+## The TypeScript package of JK-HQ2Z2, cold
+
+One small package and its TypeScript (1,129 files, 73 MB): `npm ci` alone, and `jk build` (install, compile, 4 tests) in a new
+jk home by three jks. No network. 21:23:57 to 21:24:18 EST, load 1.4 to 1.7, five rounds, the order turning by one:
+
+| | median | rounds 1 to 5 | the install step |
+|---|---|---|---|
+| `npm ci` alone | 0.416 s | 0.421, 0.416, 0.416, 0.416, 0.426 | |
+| jk that keeps no installed tree (before JK-2ZB5B) | 1.100 s | 1.124, 1.097, 1.101, 1.100, 1.080 | 447 ms |
+| jk with a blob a file | 1.165 s | 1.187, 1.152, 1.165, 1.154, 1.195 | 551 ms |
+| **jk with bundles** | **1.102 s** | 1.124, 1.102, 1.077, 1.107, 1.079 | 491 ms, 59 of them keeping the tree |
+
+Keeping the tree cost 65 ms of the command with a blob a file and is not seen in the command with bundles.
