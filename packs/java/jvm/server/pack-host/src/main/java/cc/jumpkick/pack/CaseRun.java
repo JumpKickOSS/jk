@@ -583,6 +583,8 @@ final class CaseRun {
      */
     private volatile boolean anyHung;
 
+    private final CaseNames names = new CaseNames();
+
     /** Where test JVM {@code worker} (0 for a suite in one JVM) marks its heap exhaustion. */
     private static Path marks(Path scratch, int worker) {
         return scratch.resolve("oom").resolve(Integer.toString(worker));
@@ -1067,6 +1069,7 @@ final class CaseRun {
         if (!test && J.num(e, "tests_skipped", 0) > 0) return;
         Map<String, Object> id = testId(uid, J.str(e, "display"));
         if (id == null) return;
+        id = names.apart(id, uid);
         int child = uid.lastIndexOf("/[");
         if (test && child > 0) parentsOfCases.caseUnder(uid.substring(0, child));
         String outcome = kind.equals("skipped")

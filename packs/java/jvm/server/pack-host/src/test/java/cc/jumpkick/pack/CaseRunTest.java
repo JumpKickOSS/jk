@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.test.SuiteEnvReads;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,33 @@ class CaseRunTest {
         assertThat(id).isNotNull();
         assertThat(id.get("container")).isEqualTo(List.of(container.split(",")));
         assertThat(id.get("case")).isEqualTo(leaf); // a container on its own has no case
+    }
+
+    /** Two cases of one display name are two cases; one reported again (a rerun) is the one it was. */
+    @Test
+    void casesOfOneDisplayNameStayApart() {
+        CaseNames names = new CaseNames();
+        String template = "[engine:junit-jupiter]/[class:a.P]/[test-template:p(int)]/[test-template-invocation:#";
+        List<Object> cases = new ArrayList<>();
+        for (String uid : List.of(
+                template + "1]",
+                template + "2]",
+                template + "1]",
+                template + "2]",
+                "[engine:junit-jupiter]/[class:a.P]/[method:x()]")) {
+            Map<String, Object> id = CaseRun.testId(uid, "apple");
+            assertThat(id).isNotNull();
+            cases.add(names.apart(id, uid).get("case"));
+        }
+        assertThat(cases).containsExactly("apple", "apple (#2)", "apple", "apple (#2)", "apple");
+
+        Set<Object> distinct = new HashSet<>();
+        for (int i = 0; i < 10_000; i++) {
+            Map<String, Object> id = CaseRun.testId(template + i + "]", "pear");
+            assertThat(id).isNotNull();
+            distinct.add(names.apart(id, template + i + "]").get("case"));
+        }
+        assertThat(distinct).hasSize(10_000);
     }
 
     private static final Map<String, String> CALLER = Map.of(

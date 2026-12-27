@@ -3,11 +3,21 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ToolProgramsTest {
+
+    private static final Path JDK = Path.of("jdks", "host");
+
+    /** The host's JDK is only a default: a caller's JAVA_HOME decides what Gradle or Maven runs on. */
+    @Test
+    void theCallersJavaHomeIsKept() {
+        assertThat(ToolPrograms.envDefault(true, JDK)).containsEntry("JAVA_HOME", JDK.toString());
+        assertThat(ToolPrograms.envDefault(false, JDK)).containsEntry("JAVA_HOME", JDK.toString());
+    }
 
     /**
      * jk gradle and jk mvn follow the caller's HOME: the JVM takes user.home from the
@@ -15,10 +25,8 @@ class ToolProgramsTest {
      */
     @Test
     void gradleAndMavenTakeTheirUserHomeFromTheCallersHome() {
-        assertThat(ToolPrograms.envDefault(true))
-                .containsExactlyEntriesOf(Map.of("GRADLE_USER_HOME", "${HOME}/.gradle"));
-        assertThat(ToolPrograms.envDefault(false))
-                .containsExactlyEntriesOf(Map.of("MAVEN_OPTS", "-Duser.home=${HOME}"));
+        assertThat(ToolPrograms.envDefault(true, JDK)).containsEntry("GRADLE_USER_HOME", "${HOME}/.gradle");
+        assertThat(ToolPrograms.envDefault(false, JDK)).containsEntry("MAVEN_OPTS", "-Duser.home=${HOME}");
         assertThat(ToolPrograms.argvDefault(true)).containsExactly("-Duser.home=${HOME}");
         assertThat(ToolPrograms.argvDefault(false)).isEmpty();
     }

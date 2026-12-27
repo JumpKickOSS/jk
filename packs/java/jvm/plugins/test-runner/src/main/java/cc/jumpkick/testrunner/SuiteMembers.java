@@ -65,8 +65,26 @@ final class SuiteMembers {
         };
     }
 
-    /** The binary name of the class holding {@code descriptor}: its own source's, else the nearest container's. */
+    /**
+     * The binary name of the class that places {@code descriptor} in a suite of the run: the one
+     * holding it, a nested class by its own name. A class run by another that is no enclosing class
+     * of it (a JUnit {@code @Suite}, a JUnit 4 {@code Suite}) is there because that one was chosen,
+     * as Surefire and Gradle choose classes, so that one's name is read.
+     */
     private static @Nullable String className(TestDescriptor descriptor) {
+        String holder = holder(descriptor);
+        String outermost = null;
+        for (Optional<TestDescriptor> at = Optional.of(descriptor);
+                at.isPresent();
+                at = at.get().getParent()) {
+            if (at.get().getSource().orElse(null) instanceof ClassSource type) outermost = type.getClassName();
+        }
+        if (holder == null || outermost == null || holder.startsWith(outermost + "$")) return holder;
+        return outermost;
+    }
+
+    /** The binary name of the class holding {@code descriptor}: its own source's, else the nearest container's. */
+    private static @Nullable String holder(TestDescriptor descriptor) {
         for (Optional<TestDescriptor> at = Optional.of(descriptor);
                 at.isPresent();
                 at = at.get().getParent()) {
