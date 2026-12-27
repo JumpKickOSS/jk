@@ -65,11 +65,9 @@ const isHousekeeping = (step: string): boolean =>
 export function memberSummary(run: Run): string {
   const count = (state: MemberRun['state']) => run.members.filter((m) => m.state === state).length;
   const n = run.members.length - count('waiting');
-  const [failed, unchanged, built] = [count('failed'), count('unchanged'), count('success')];
+  const [failed, built] = [count('failed'), count('success')];
   if (n === 0) return '';
   if (failed > 0) return `${modules(n)} · ${failed} failed`;
-  if (built === 0 && unchanged > 0) return `Built before, same inputs (${modules(unchanged)} checked)`;
-  if (built > 0 && unchanged > 0) return `Built ${modules(built)}, ${unchanged} unchanged`;
   if (built > 0) return `Built ${modules(built)}`;
   return modules(n);
 }

@@ -86,7 +86,6 @@ const DOT: Record<MemberState, string> = {
   waiting: 'bg-strong',
   running: 'bg-run',
   success: 'bg-ok',
-  unchanged: 'bg-ok/55',
   failed: 'bg-error',
   cancelled: 'bg-dim',
 };
