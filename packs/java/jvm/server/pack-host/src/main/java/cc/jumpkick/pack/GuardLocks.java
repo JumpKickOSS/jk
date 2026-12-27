@@ -34,6 +34,7 @@ final class GuardLocks {
      * then, and a pack it lacks is the guard's refusal, "run jk lock"). A pack that
      * cannot be pinned is an error naming it, where it was looked for and what to do, and its prior
      * row stays ({@link GuardPins#pin}): the lock is not written over a pin that could not be read.
+     * A starter pack is among a root's {@link #pins} and has no row ({@link GuardPins.Pin#locked}).
      * An update asks for newer pins only for a root with a member it moves: one whose members are
      * all in {@code hold} keeps its rows as a lock does.
      */
@@ -76,11 +77,16 @@ final class GuardLocks {
                 for (String problem : warnings) diags.add(GuardPins.diag("warning", root, problem));
                 if (pins.isEmpty()) byRel.remove(rel);
                 else byRel.put(rel, pins);
+                this.pins.put(root, List.copyOf(pins));
+            } else {
+                List<GuardPins.Pin> pins = new ArrayList<>(byRel.getOrDefault(rel, List.of()));
+                pins.addAll(GuardPins.starters(root, rel));
+                this.pins.put(root, List.copyOf(pins));
             }
-            pins.put(root, List.copyOf(byRel.getOrDefault(rel, List.of())));
         }
         List<Object> rows = new ArrayList<>();
-        byRel.values().forEach(pins -> pins.forEach(pin -> rows.add(pin.row())));
+        byRel.values()
+                .forEach(pins -> pins.stream().filter(GuardPins.Pin::locked).forEach(pin -> rows.add(pin.row())));
         return rows;
     }
 

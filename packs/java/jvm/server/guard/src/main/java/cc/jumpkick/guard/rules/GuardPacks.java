@@ -20,8 +20,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Rule packs: {@code [guards] extends = ["g:a:v", …]} in the root rules file names jars whose entries
  * are a {@code jk-guards.toml} fragment and {@code guard-fixtures/**}. A pack is fetched and pinned
- * like any artifact: its {@code plugin} row in {@code jk-lock.toml} carries the coordinate, the
- * version, the {@code source} it came from and its sha256, whoever publishes it. The loader locates
+ * like any artifact: its {@code plugin} row in the lock carries the coordinate, the
+ * version, the {@code source} it came from and its sha256. A starter pack ({@link
+ * #FIRST_PARTY_GROUP}) ships inside jk and is published nowhere: it is named without a version, its
+ * rules are the running jk's, and jk hands the guard its pin with no row in {@code jk-lock.toml}. The loader locates
  * the jar offline through that pin, refuses bytes that are not the pinned ones, and unpacks it once
  * per sha under {@code
  * target/jk-guards/guard-packs/<group>/<artifact>/}, where the loader reads it as the {@code PACK} layer and
@@ -32,33 +34,48 @@ public final class GuardPacks {
     public static final String FRAGMENT = GuardsPresence.RULES_FILE;
     static final String STAMP = ".pack-sha256";
 
-    /** The Maven group every rule pack that ships inside jk publishes under. */
+    /** The group of the starter packs, which ship inside jk. */
     public static final String FIRST_PARTY_GROUP = "cc.jumpkick.guards";
 
     private GuardPacks() {}
 
-    /** One declared pack: {@code group:artifact:version}. */
+    /** One declared pack: {@code group:artifact:version}, the version empty for a starter pack. */
     public record Coordinate(String group, String artifact, String version) {
+        /** The pack as {@code [guards] extends} writes it. */
         public String gav() {
-            return group + ":" + artifact + ":" + version;
+            return version.isEmpty() ? ga() : ga() + ":" + version;
         }
 
         public String ga() {
             return group + ":" + artifact;
         }
 
-        /** True for a pack JumpKick publishes with each release ({@link #FIRST_PARTY_GROUP}). */
+        /** True for a starter pack ({@link #FIRST_PARTY_GROUP}). */
         public boolean isFirstParty() {
             return FIRST_PARTY_GROUP.equals(group);
         }
 
-        /** {@code g:a:v} exactly; anything else is {@code null} — a floating version has no pin to read. */
+        /**
+         * {@code g:a:v} exactly, or a starter pack's {@code g:a}; anything else is {@code null}, and
+         * {@link #malformed} says why: a floating version has no pin to read.
+         */
         public static @Nullable Coordinate parse(String text) {
-            String[] parts = text.strip().split(":");
-            if (parts.length != 3) return null;
+            String[] parts = text.strip().split(":", -1);
             for (String p : parts) if (p.isBlank()) return null;
-            return new Coordinate(parts[0], parts[1], parts[2]);
+            boolean starter = parts[0].equals(FIRST_PARTY_GROUP);
+            if (parts.length != (starter ? 2 : 3)) return null;
+            return new Coordinate(parts[0], parts[1], starter ? "" : parts[2]);
         }
+    }
+
+    /** What is wrong with a {@code [guards] extends} entry that {@link Coordinate#parse} does not read. */
+    public static String malformed(String text) {
+        String[] parts = text.strip().split(":", -1);
+        if (parts[0].equals(FIRST_PARTY_GROUP) && parts.length > 2) {
+            return "[guards] extends: `" + text + "` ships inside jk and takes no version: write `" + parts[0] + ":"
+                    + parts[1] + "`";
+        }
+        return "[guards] extends: `" + text + "` is not group:artifact:version; pin a pack exactly";
     }
 
     /** The {@code [guards] extends} coordinates of the root rules file, as written (unparsed). */
@@ -85,7 +102,8 @@ public final class GuardPacks {
         } catch (IOException | RuntimeException unreadable) {
             return "pack " + c.gav() + " cannot be read where it is unpacked (" + unreadable.getMessage() + ")";
         }
-        return "pack " + c.gav() + " is not unpacked at the bytes jk-lock.toml pins for it; run jk build";
+        return "pack " + c.gav() + " is not unpacked at the bytes "
+                + (c.isFirstParty() ? "this jk ships" : "jk-lock.toml pins") + " for it; run jk build";
     }
 
     /**
@@ -169,16 +187,16 @@ public final class GuardPacks {
         List<String> problems = new ArrayList<>();
         for (String text : declared(root)) {
             Coordinate c = Coordinate.parse(text);
-            if (c == null) {
-                problems.add("[guards] extends: `" + text + "` is not group:artifact:version");
-                continue;
-            }
+            if (c == null) continue; // the loader says what is wrong with it
             Lockfile.PluginEntry pin = pin(c);
             Path dir = unpackedDir(root, c);
             if (pin == null) {
                 // The unpacked directory is the artifact's, whatever version unpacked it: reading it
                 // here would serve another pin's rules under this one.
-                problems.add("pack " + c.gav() + " is not in jk-lock.toml; run jk lock");
+                problems.add(
+                        c.isFirstParty()
+                                ? "pack " + c.gav() + " is not one this jk ships"
+                                : "pack " + c.gav() + " is not in jk-lock.toml; run jk lock");
                 continue;
             }
             String hex = pin.sha256Hex();

@@ -1,6 +1,6 @@
 # cc.jumpkick.guards:quarkus — the Quarkus starter pack. Extend it from the root jk-guards.toml:
 #   [guards]
-#   extends = ["cc.jumpkick.guards:quarkus:<jk version>"]
+#   extends = ["cc.jumpkick.guards:quarkus"]
 
 [guards.no-system-out]
 kind       = "forbid"

@@ -1045,9 +1045,9 @@ jk's. (The 0.70.0 and 0.70.1 SDK POMs lost that edge, JK-SKECW: a plugin on them
   the release rather than shortening the list). No javadoc jar: jumpkick.build does not ask for one.
   `jk-repo-<v>.sha256` lists every file with its digest and is a release file (in `SHA256SUMS`, so
   signed with the release key); `upload-repo.sh` refuses a file it does not list or that differs.
-- **The starter guard packs** (`cc.jumpkick.guards:<name>:<v>`, `packs/java/guards/*`) are not
+- **The starter guard packs** (`cc.jumpkick.guards:<name>`, `packs/java/guards/*`) are not
   published: they ship inside the Java pack (`guards/` beside `lib/`, in `jk-pack-java-<v>.tar.gz`)
-  and the pack host resolves them from there (`GuardPins`) at the pack's version only.
+  and the pack host takes them from there (`GuardPins`). A project names one without a version.
 - **Compatibility policy.** A plugin built against SDK X declares `sdk = "X"` in its
   `jk-plugin.toml` (and may declare `jk-compat = ">=Y"`). The consumer's lock pins
   `jk-plugin-sdk` and `jk-host` at X from the repository, with their digests, and the plugin always
@@ -1269,7 +1269,8 @@ without being read.
     - An update from the previous release, when that release's signatures are SSH signatures too: a
       home on it that built a Java project, `jk self update` says `Updated jk <previous> → $V` and
       shows the Java pack's `$V` files downloaded (`Download  java pack $V`); that project builds and `jk guard` passes in it
-      with its `jk-guards.toml` untouched. A home on 0.71.0 or earlier cannot `jk self update`
+      with its `jk-guards.toml` untouched (one made by 0.75.0 names its starter guard pack with a version:
+      delete it, then `jk lock`). A home on 0.71.0 or earlier cannot `jk self update`
       across the change to SSH signatures: run the installer again.
     - macOS: the same. `/usr/bin/ssh-keygen` verifies the signatures.
     - Windows: `$env:JK_HOME="$env:TEMP\jk-clean"; irm https://jumpkick.build/install.ps1 | iex`, then

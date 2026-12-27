@@ -12,7 +12,6 @@ import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.RepoStoreDirs;
 import cc.jumpkick.model.Coordinate;
-import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -37,11 +37,12 @@ import org.jspecify.annotations.Nullable;
  * which the guard is handed as jk's {@code plugin} rows ({@link Quality#guard}).
  *
  * <p>The starter packs ({@code cc.jumpkick.guards:<name>}, the ones {@code jk new}'s templates extend)
- * ship inside the pack ({@code guards/<name>/} beside {@code lib/}) at the pack's own version: each
+ * ship inside the pack ({@code guards/<name>/} beside {@code lib/}) and are published nowhere: each
  * is made a jar here, byte for byte the same from the same files (entries sorted, stored, one
- * timestamp), so its digest is a function of its rules alone. A starter pack pinned at another
- * version is refused, naming the pin that takes this jk's. Any other pack is fetched as jk's lock
- * fetches one: a first-party shelf, else the project's repositories. The jar the guard's loader reads is staged in the store's content-addressed tree,
+ * timestamp), so its digest is a function of its rules alone. They are named without a version and
+ * have no lock row, which no other release of jk could honour: a project guards with the rules of
+ * the jk that runs, whichever release locked it, and the guard's key holds their digest. Any other
+ * pack is fetched from the project's repositories. The jar the guard's loader reads is staged in the store's content-addressed tree,
  * where {@link GuardPacks#locateJar} finds it by the pin's digest.
  */
 final class GuardPins {
@@ -70,6 +71,11 @@ final class GuardPins {
                             J.str(row, "sha256", ""),
                             J.str(row, "source", "")))
                     .toList();
+        }
+
+        /** Whether {@code jk-lock.toml} has a row for it: not for a starter pack, which every jk has its own of. */
+        boolean locked() {
+            return !source.equals(SHIPPED_SOURCE);
         }
 
         Lockfile.PluginEntry plugin() {
@@ -143,29 +149,6 @@ final class GuardPins {
         return bytes.toByteArray();
     }
 
-    /** The shipped jar for {@code c}: a starter pack at this pack's version; null for any other. */
-    static @Nullable Shipped shippedFor(GuardPacks.Coordinate c) throws IOException {
-        return shippedFor(c, shipped());
-    }
-
-    static @Nullable Shipped shippedFor(GuardPacks.Coordinate c, Map<String, Shipped> shipped) {
-        if (!c.isFirstParty() || !c.version().equals(PackHostMain.VERSION)) return null;
-        return shipped.get(c.artifact());
-    }
-
-    /**
-     * The refusal of a starter pack this jk ships pinned at another version, or null: the starter
-     * packs ship inside the Java pack at its version alone, so the pin names rules no release of this
-     * jk carries.
-     */
-    static @Nullable String otherVersion(GuardPacks.Coordinate c, Map<String, Shipped> shipped) {
-        if (!c.isFirstParty() || c.version().equals(PackHostMain.VERSION) || !shipped.containsKey(c.artifact()))
-            return null;
-        return "rule pack " + c.gav() + ": this jk (" + PackHostMain.VERSION + ") ships its starter packs at "
-                + PackHostMain.VERSION + " only: pin " + c.ga() + ":" + PackHostMain.VERSION
-                + " in [guards] extends, then run `jk lock`";
-    }
-
     /**
      * Put every starter pack's jar in {@code store}'s content-addressed tree ({@code
      * sha256/ab/cd/<rest>}) where it is not yet, so the guard's loader finds a pinned one by digest.
@@ -189,13 +172,31 @@ final class GuardPins {
         RepoGroup get() throws IOException;
     }
 
+    /** The pin of the starter pack {@code c} among {@code shipped}; null when it is none of them. */
+    static @Nullable Pin starter(GuardPacks.Coordinate c, String rel, Map<String, Shipped> shipped) {
+        Shipped s = c.isFirstParty() ? shipped.get(c.artifact()) : null;
+        return s == null ? null : new Pin(rel, c.ga(), c.version(), s.sha256(), SHIPPED_SOURCE);
+    }
+
+    /** The pins of the starter packs {@code root}'s rules file extends, which no lock holds. */
+    static List<Pin> starters(Path root, String rel) throws IOException {
+        List<Pin> out = new ArrayList<>();
+        if (!Files.isRegularFile(GuardsPresence.rulesFile(root))) return out;
+        for (String declared : GuardPacks.declared(root)) {
+            GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
+            Pin starter = c == null ? null : starter(c, rel, shipped());
+            if (starter != null) out.add(starter);
+        }
+        return out;
+    }
+
     /**
      * The pins for every pack {@code root}'s rules file extends, as {@code rel} (the root relative to
-     * jkd's workspace root) names the root. A starter pack this pack ships is pinned to its jar at
-     * this jk's version and refused at any other ({@link #otherVersion}). Any other pack
+     * jkd's workspace root) names the root. A starter pack is pinned to the jar this pack ships
+     * ({@link Pin#locked} is false: the lock has no row for it). Any other pack
      * keeps its {@code prior} row (the lock's, same pack and version) while the store holds that
-     * jar, as a lock-mode resolve keeps what the lock holds; else it is fetched, a first-party
-     * shelf first, then the project's repositories. With {@code refresh} (a resolve that moves pins)
+     * jar, as a lock-mode resolve keeps what the lock holds; else it is fetched from the project's
+     * repositories. With {@code refresh} (a resolve that moves pins)
      * it is fetched whatever the prior row, and a fetch that finds it takes its bytes.
      *
      * <p>A pack that cannot be pinned is an error in {@code problems} naming the pack, where it was
@@ -220,17 +221,16 @@ final class GuardPins {
         for (String declared : GuardPacks.declared(root)) {
             GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
             if (c == null) {
-                problems.add("[guards] extends: `" + declared + "` must be an exact group:artifact:version");
+                problems.add(GuardPacks.malformed(declared));
                 continue;
             }
-            String refused = otherVersion(c, shipped());
-            if (refused != null) {
-                problems.add(refused);
-                continue;
-            }
-            Shipped s = shippedFor(c);
-            if (s != null) {
-                out.add(new Pin(rel, c.ga(), c.version(), s.sha256(), SHIPPED_SOURCE));
+            if (c.isFirstParty()) {
+                Pin starter = starter(c, rel, shipped());
+                if (starter != null) out.add(starter);
+                else
+                    problems.add("rule pack " + c.gav() + ": this jk (" + PackHostMain.VERSION
+                            + ") ships no such starter pack; it ships "
+                            + String.join(", ", new TreeSet<>(shipped().keySet())));
                 continue;
             }
             Pin kept = null;
@@ -250,14 +250,15 @@ final class GuardPins {
             }
             String failure;
             try {
-                Pin fetched = fetched(c, rel, repos, store);
+                Pin fetched = fetched(c, rel, repos);
                 if (fetched != null
                         && (kept == null || refresh || fetched.sha256().equals(kept.sha256()))) {
                     out.add(fetched);
                     continue;
                 }
                 failure = fetched == null
-                        ? unresolvable(c, where(c, repos, store))
+                        ? "rule pack " + c.gav() + " is not in any repository the project reads (looked in: "
+                                + where(c, repos) + "); check the version, or add the repository that publishes it"
                         : "rule pack " + c.gav() + ": " + fetched.source() + " serves sha256 "
                                 + fetched.sha256().substring(0, 12) + "…, not the bytes jk-lock.toml pins";
             } catch (IOException e) {
@@ -281,8 +282,6 @@ final class GuardPins {
 
     /** What to say of {@code kept}, a row from a repository that may not serve its group; null for any other. */
     private static @Nullable String elsewhere(GuardPacks.Coordinate c, Pin kept, Repos repos) throws IOException {
-        // A first-party pack may come from this machine's shelf, which no claim keeps from it.
-        if (c.isFirstParty()) return null;
         Coordinate coord = Coordinate.of(c.group(), c.artifact(), c.version());
         if (repos.get().answersFrom(kept.source(), coord)) return null;
         return "rule pack " + c.gav() + ": jk-lock.toml pins it from " + kept.source() + ", and another repository"
@@ -313,12 +312,8 @@ final class GuardPins {
     }
 
     /** Where {@link #pin} looked for {@code c}, for its refusal. */
-    private static String where(GuardPacks.Coordinate c, Repos repos, Path store) {
+    private static String where(GuardPacks.Coordinate c, Repos repos) {
         List<String> places = new ArrayList<>();
-        if (c.isFirstParty()) {
-            places.add("the starter packs this jk (" + PackHostMain.VERSION + ") ships");
-            if (!RepoArtifactStore.firstParty(store).isEmpty()) places.add("this machine's first-party shelf");
-        }
         try {
             for (var r : repos.get().repositoriesFor(Coordinate.of(c.group(), c.artifact(), c.version()))) {
                 places.add(r.name() + " (" + withoutUserInfo(r.baseUrl()) + ")");
@@ -337,31 +332,9 @@ final class GuardPins {
         return u.getScheme() + "://" + authority.substring(authority.indexOf('@') + 1) + path;
     }
 
-    /**
-     * The refusal for a pack nothing serves, naming where it was looked for; a first-party pack this
-     * jk does not ship names the starter packs it does.
-     */
-    static String unresolvable(GuardPacks.Coordinate c, String where) throws IOException {
-        String base = "rule pack " + c.gav() + " is not in any repository the project reads (looked in: " + where + ")";
-        if (!c.isFirstParty()) return base + "; check the version, or add the repository that publishes it";
-        return base + "; this jk (" + PackHostMain.VERSION + ") ships the starter packs "
-                + String.join(", ", shipped().keySet());
-    }
-
-    /** A pack from a first-party shelf, else from the repositories, as jk's lock fetches one. */
-    private static @Nullable Pin fetched(GuardPacks.Coordinate c, String rel, Repos repos, Path store)
+    /** A pack from the project's repositories, as jk's lock fetches one. */
+    private static @Nullable Pin fetched(GuardPacks.Coordinate c, String rel, Repos repos)
             throws IOException, InterruptedException {
-        String jar = c.group().replace('.', '/') + "/" + c.artifact() + "/" + c.version() + "/" + c.artifact() + "-"
-                + c.version() + ".jar";
-        if (c.isFirstParty()) {
-            for (RepoArtifactStore shelf : RepoArtifactStore.firstParty(store)) {
-                Optional<Path> hit = shelf.locate(jar);
-                String source = shelf.lockSource();
-                if (hit.isPresent() && source != null) {
-                    return new Pin(rel, c.ga(), c.version(), Hashing.sha256Hex(hit.get()), source);
-                }
-            }
-        }
         Optional<RepoGroup.RepoFetched> hit =
                 repos.get().tryFetchArtifact(Coordinate.of(c.group(), c.artifact(), c.version()));
         if (hit.isEmpty()) return null;

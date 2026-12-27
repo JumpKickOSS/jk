@@ -1,6 +1,6 @@
 # cc.jumpkick.guards:spring — the Spring Boot starter pack. Extend it from the root jk-guards.toml:
 #   [guards]
-#   extends = ["cc.jumpkick.guards:spring:<jk version>"]
+#   extends = ["cc.jumpkick.guards:spring"]
 # The root may add `allow` or `baseline` to any rule here; none is locked.
 
 [guards.no-system-out]

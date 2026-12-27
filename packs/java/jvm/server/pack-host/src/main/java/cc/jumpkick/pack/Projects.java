@@ -112,8 +112,7 @@ final class Projects {
         String name = J.str(p, "name");
         if (name == null || name.isBlank()) name = params.getOrDefault("name", String.valueOf(dir.getFileName()));
         params.putIfAbsent("name", name);
-        // The version a template pins JumpKick's own artifacts at (the starter guard packs, which
-        // this pack ships: GuardPins): the release this pack is, not the Java tree it was built from.
+        // The jk a template may name: the release this pack is, not the Java tree it was built from.
         params.putIfAbsent("jk_version", PackHostMain.VERSION);
         // And what only a release publishes (the plugin SDK the plugin template builds against):
         // the same release, asked of no site. The Java tree's own version is a -SNAPSHOT that no

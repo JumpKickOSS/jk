@@ -468,18 +468,19 @@ each member's tool pinning alone beside the next members' solves was measured in
 **Guard pack pins**: beside `members`, the section holds `guards`, one row per rule pack a guard
 root's `jk-guards.toml` extends (`[guards] extends`), written as `[[pack.java.guards]]` tables:
 `root` (the guard root relative to jkd's workspace root, `.`), `pack`
-(`group:artifact`), `version`, `sha256` (the jar's) and `source` (`pack:java` for a starter pack this
-pack ships, else `<repository>+<url>` as `plugin` rows say it). `lock` and `update` pin
+(`group:artifact`), `version`, `sha256` (the jar's) and `source` (`<repository>+<url>` as `plugin`
+rows say it). `lock` and `update` pin
 each root of the members they resolve again (`GuardPins`); `frozen` keeps the rows. The starter
 packs (`cc.jumpkick.guards:{library,spring,monorepo,quarkus,helidon,android}`, which `jk new`'s
-templates extend at the pack's version, `$jk_version$`) ship in `guards/<name>/` beside `lib/`, each
+templates extend) ship in `guards/<name>/` beside `lib/`, each
 made a jar byte for byte the same from the same files, so its digest is a function of its rules.
-They are published nowhere else and pinned at the pack's version only: a starter pack pinned at any
-other version is refused by name, saying to pin this version and run `jk lock`
-(`GuardPins.otherVersion`). Any other pack is fetched as jk's lock fetches one. `lock` keeps a row whose jar the store holds without
+They are published nowhere else, so no other release could honour a version or a row: `extends`
+names one as `cc.jumpkick.guards:<name>`, without a version (one with a version is refused, saying
+what to write), the lock has no row for it, and a project guards with the rules of the jk that runs,
+whose digest is in the guard's key (`GuardPins.starter`). Any other pack is fetched as jk's lock fetches one. `lock` keeps a row whose jar the store holds without
 asking a repository (as it keeps a member's pins); `update` fetches again. A pack that cannot be
-pinned is an error on the resolve naming the pack, where it was looked for (the starter packs, the
-first-party shelf, each repository, user information left out) and what to do, and its row is kept:
+pinned is an error on the resolve naming the pack, where it was looked for (each repository,
+user information left out) and what to do, and its row is kept:
 the resolve fails and the lock is not written, so a pin gone from its repository is never dropped
 (which left the guard saying "run jk lock" for ever).
 

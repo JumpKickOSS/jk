@@ -411,7 +411,7 @@ func TestParseLockNamesTheLine(t *testing.T) {
 // ([[pack.java.guards]], packs/java/DESIGN.md), written as TOML rows and read back as the same JSON.
 func TestLockPackSectionRowsRoundTrip(t *testing.T) {
 	sec := json.RawMessage(`{"members":{".":{}},"guards":[` +
-		`{"root":".","pack":"cc.jumpkick.guards:library","version":"0.70.0","sha256":"` + strings.Repeat("ab", 32) + `","source":"pack:java"},` +
+		`{"root":".","pack":"com.acme:house","version":"0.70.0","sha256":"` + strings.Repeat("ab", 32) + `","source":"corp+https://repo.acme.test"},` +
 		`{"root":"svc","pack":"com.acme:rules","version":"1.2","sha256":"` + strings.Repeat("cd", 32) + `","source":"central+https://repo.maven.apache.org/maven2"}]}`)
 	l := &Lock{Packs: map[string]json.RawMessage{"java": sec}}
 	data, err := l.Encode()

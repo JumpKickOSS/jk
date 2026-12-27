@@ -20,7 +20,7 @@ class GuardLockTest {
     private static final Lockfile.Artifact NEW = test("org.junit.jupiter:junit-jupiter", "6.1.3");
     private static final Lockfile.Artifact OLD = test("org.junit.jupiter:junit-jupiter", "6.0.3");
     private static final GuardPins.Pin PIN =
-            new GuardPins.Pin(".", "cc.jumpkick.guards:library", "0.75.0", "ab".repeat(32), "pack:java");
+            new GuardPins.Pin(".", "cc.jumpkick.guards:library", "", "ab".repeat(32), "pack:java");
 
     private static Lockfile.Artifact test(String ga, String version) {
         return LockRows.jar(ga, version, "0".repeat(64), Scope.TEST);

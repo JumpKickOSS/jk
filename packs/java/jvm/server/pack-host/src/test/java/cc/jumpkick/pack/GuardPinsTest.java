@@ -19,6 +19,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -53,7 +54,7 @@ class GuardPinsTest {
         Path store = tmp.resolve("store");
         GuardPins.stage(store, shipped.values());
         GuardPins.stage(store, shipped.values()); // a second stage leaves the first
-        GuardPacks.Coordinate c = GuardPacks.Coordinate.parse("cc.jumpkick.guards:library:" + PackHostMain.VERSION);
+        GuardPacks.Coordinate c = GuardPacks.Coordinate.parse("cc.jumpkick.guards:library");
         GuardPins.Pin pin = new GuardPins.Pin(".", c.ga(), c.version(), lib.sha256(), GuardPins.SHIPPED_SOURCE);
         Path jar = GuardPacks.locateJar(c, pin.plugin(), store);
         assertThat(jar).isNotNull();
@@ -66,45 +67,56 @@ class GuardPinsTest {
 
     @Test
     void aPinIsALockSectionRowAndAPluginRowOfTheGuardsLock() {
-        GuardPins.Pin pin = new GuardPins.Pin(
-                "svc", "cc.jumpkick.guards:spring", PackHostMain.VERSION, "ab".repeat(32), GuardPins.SHIPPED_SOURCE);
+        GuardPins.Pin pin =
+                new GuardPins.Pin("svc", "com.acme:rules", "1.0.0", "ab".repeat(32), "corp+https://repo.acme.test/");
         assertThat(GuardPins.Pin.of(Map.of("guards", List.of(pin.row())))).containsExactly(pin);
         assertThat(GuardPins.Pin.of(Map.of())).isEmpty();
 
         Lockfile lock = new Lockfile(List.of()).withPlugins(List.of(pin.plugin()));
         Lockfile.PluginEntry read = LockSection.canonical(lock).plugins().getFirst();
-        assertThat(read.coordinate()).isEqualTo("cc.jumpkick.guards:spring");
+        assertThat(read.coordinate()).isEqualTo("com.acme:rules");
         assertThat(read.sha256Hex()).isEqualTo("ab".repeat(32));
-        assertThat(read.source()).isEqualTo(GuardPins.SHIPPED_SOURCE);
+        assertThat(read.source()).isEqualTo(pin.source());
     }
 
     @Test
-    void aStarterPackIsShippedAtThisVersionAndRefusedAtAnyOther(@TempDir Path tmp) throws Exception {
+    void aStarterPackIsPinnedToTheOneShippedAndHasNoLockRow(@TempDir Path tmp) throws Exception {
         Path guards = tmp.resolve("guards");
         pack(guards.resolve("library"), "[guards.no-x]\nkind = \"forbid\"\n");
         Map<String, GuardPins.Shipped> shipped = GuardPins.shippedIn(guards);
-        GuardPins.Shipped now = shipped.get("library");
 
-        assertThat(GuardPins.shippedFor(at("library", PackHostMain.VERSION), shipped))
-                .isSameAs(now);
-        assertThat(GuardPins.otherVersion(at("library", PackHostMain.VERSION), shipped))
+        GuardPins.Pin pin = Objects.requireNonNull(GuardPins.starter(at("cc.jumpkick.guards:library"), ".", shipped));
+        assertThat(pin.sha256()).isEqualTo(shipped.get("library").sha256());
+        assertThat(pin.locked()).isFalse();
+        assertThat(GuardPins.starter(at("cc.jumpkick.guards:nosuch"), ".", shipped))
                 .isNull();
-        // Another version of a starter pack this jk ships: never answered, and refused naming the pin to write.
-        assertThat(GuardPins.shippedFor(at("library", "0.1.0"), shipped)).isNull();
-        assertThat(GuardPins.otherVersion(at("library", "0.1.0"), shipped))
-                .isEqualTo("rule pack cc.jumpkick.guards:library:0.1.0: this jk (" + PackHostMain.VERSION
-                        + ") ships its starter packs at " + PackHostMain.VERSION
-                        + " only: pin cc.jumpkick.guards:library:"
-                        + PackHostMain.VERSION + " in [guards] extends, then run `jk lock`");
-        // A pack this jk does not ship, and another group: neither shipped nor refused here.
-        assertThat(GuardPins.shippedFor(at("spring", PackHostMain.VERSION), shipped))
+        assertThat(GuardPins.starter(at("com.acme:library:1.0.0"), ".", shipped))
                 .isNull();
-        assertThat(GuardPins.otherVersion(at("spring", "0.1.0"), shipped)).isNull();
-        assertThat(GuardPins.shippedFor(
-                        GuardPacks.Coordinate.parse("com.acme:library:" + PackHostMain.VERSION), shipped))
-                .isNull();
-        assertThat(GuardPins.otherVersion(GuardPacks.Coordinate.parse("com.acme:library:0.1.0"), shipped))
-                .isNull();
+    }
+
+    /** A version in the name is another release's: refused with what to write, asking no repository. */
+    @Test
+    void aStarterPackNamedWithAVersionOrUnknownIsRefused(@TempDir Path tmp) throws Exception {
+        List<String> problems = new ArrayList<>();
+        for (String extended : List.of("cc.jumpkick.guards:library:0.75.0", "cc.jumpkick.guards:nosuch")) {
+            Path root = rules(tmp.resolve("proj"), extended);
+            assertThat(GuardPins.pin(
+                            root,
+                            ".",
+                            () -> {
+                                throw new AssertionError("asked a repository");
+                            },
+                            tmp.resolve("store"),
+                            List.of(),
+                            false,
+                            problems,
+                            new ArrayList<>()))
+                    .isEmpty();
+        }
+        assertThat(problems.getFirst()).contains("takes no version: write `cc.jumpkick.guards:library`");
+        assertThat(problems.getLast())
+                .startsWith(
+                        "rule pack cc.jumpkick.guards:nosuch: this jk (" + PackHostMain.VERSION + ") ships no such");
     }
 
     /** A file: repository that holds nothing. */
@@ -215,7 +227,7 @@ class GuardPinsTest {
                 .isEqualTo("https://repo.acme.test/m2/");
     }
 
-    private static GuardPacks.Coordinate at(String pack, String version) {
-        return GuardPacks.Coordinate.parse("cc.jumpkick.guards:" + pack + ":" + version);
+    private static GuardPacks.Coordinate at(String text) {
+        return Objects.requireNonNull(GuardPacks.Coordinate.parse(text));
     }
 }

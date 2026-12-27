@@ -27,6 +27,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk publish` writes to `s3://` and `gs://` repositories.** A published version is never replaced, the
   POM goes last so that a publish cut short is not offered to a resolve, and a store without conditional
   writes is refused. S3 takes files up to 5 GiB.
+- **A starter guard pack is named without a version.** In a project whose `jk-guards.toml` extends one,
+  delete the version: `extends = ["cc.jumpkick.guards:library"]`, then run `jk lock`. The rules are those
+  of the jk that runs, so an update of jk asks for no edit any more.
 - **A file's own line endings are no format finding, and `jk format` keeps them.** `CI=true jk guard`
   failed for every source in a clone whose git writes CRLF (`core.autocrlf`, usual on Windows). A file
   that mixes both gets the one most of its lines have.
