@@ -297,7 +297,11 @@ func TestJavaRootRepositoryServesTools(t *testing.T) {
 		}, map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"native"}, func(t *testing.T) []string {
 			return []string{"GRAALVM_HOME=" + standInGraalVM(t, "one")}
 		}, true},
-		{"declared plugin", []string{"com.claimed"}, func(c *claims) { c.module("com.claimed", "plug", "1.0") },
+		{"declared plugin", []string{"com.claimed"}, func(c *claims) {
+			c.module("com.claimed", "plug", "1.0")
+			writeZip(c.t, filepath.Join(c.private.dir, "com/claimed/plug/1.0/plug-1.0.jar"), map[string]string{ // a lock takes a plugin alone
+				"jk-plugin.toml": "[plugin]\nid = \"plug\"\ntable = \"plug\"\nversion = \"1.0\"\nsdk = \"" + sdkVersion + "\"\njk-compat = \">=0.13\"\n"})
+		},
 			func(c *claims) string {
 				return "[java.plugins]\nplug = { coordinate = \"com.claimed:plug:1.0\", sha256 = \"" + c.sha("com.claimed", "plug", "1.0") + "\" }\n"
 			}, map[string]string{"src/main/java/lib/Main.java": libMain}, []string{"build", "-S"}, nil, false},
