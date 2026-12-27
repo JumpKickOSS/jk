@@ -276,7 +276,7 @@ func (e *Early) plan(em *earlyMember) (_ []protocol.Action, why string) {
 func (e *Early) advance() {
 	for changed := true; changed; {
 		changed = false
-		for _, id := range sortedKeys(e.members) {
+		for _, id := range slices.Sorted(maps.Keys(e.members)) {
 			em := e.members[id]
 			if em.state != earlyPlanned {
 				continue
@@ -365,7 +365,7 @@ func (e *Early) start(em *earlyMember) {
 	}
 	var nodes []*sched.Node
 	upstream := map[string]*earlyAction{}
-	for _, id := range sortedKeys(own) {
+	for _, id := range slices.Sorted(maps.Keys(own)) {
 		pa := own[id]
 		pa.skip = inTree
 		n := node(pa, c.desc)
@@ -407,7 +407,7 @@ func (e *Early) start(em *earlyMember) {
 		defer e.survive(em.id, "its early run", nil)
 		fault("run", em.id)
 		// A sibling's early compile first: this member runs only on what it made.
-		for _, id := range sortedKeys(upstream) {
+		for _, id := range slices.Sorted(maps.Keys(upstream)) {
 			up := upstream[id]
 			select {
 			case <-up.done:
@@ -517,7 +517,7 @@ func (e *Early) Unfinished() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []string
-	for _, id := range sortedKeys(e.actions) {
+	for _, id := range slices.Sorted(maps.Keys(e.actions)) {
 		select {
 		case <-e.actions[id].done:
 		default:

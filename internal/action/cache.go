@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -766,7 +767,7 @@ func (c *Cache) putLatest(r *Record, text []byte) error {
 func derived(given map[string]string, outputs map[string]Output) map[string]string {
 	out := cloneMap(given)
 	var blobs []string
-	for _, k := range sortedKeys(outputs) {
+	for _, k := range slices.Sorted(maps.Keys(outputs)) {
 		if o := outputs[k]; o.IsBlob() {
 			blobs = append(blobs, k)
 		}
@@ -833,7 +834,7 @@ func (c *Cache) RestoreMapped(ctx context.Context, r *Record, place func(rel str
 		return false, nil
 	}
 	var rels, targets []string
-	for _, rel := range sortedKeys(r.Outputs) {
+	for _, rel := range slices.Sorted(maps.Keys(r.Outputs)) {
 		if t := place(rel); t != "" {
 			rels, targets = append(rels, rel), append(targets, t)
 		}

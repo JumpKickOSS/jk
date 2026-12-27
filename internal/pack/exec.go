@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -939,7 +940,7 @@ func (pa *PlannedAction) treeDigest(root string) (string, error) {
 // digest moved, or a glob that matches other files, is named (an edit made while the action
 // waited or ran). "" when nothing moved. Each check is a stat while the digest memo holds.
 func (p *prepared) inputsMoved(pa *PlannedAction) string {
-	for _, abs := range sortedKeys(p.checks) {
+	for _, abs := range slices.Sorted(maps.Keys(p.checks)) {
 		c := p.checks[abs]
 		var d string
 		var err error

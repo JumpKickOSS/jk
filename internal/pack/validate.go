@@ -2,10 +2,12 @@ package pack
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -502,7 +504,7 @@ func isDigest(s string) bool { return digestRE().MatchString(s) }
 func checkTreeOutputs(actions map[string]*PlannedAction, outputRoot string) (map[string]bool, []string) {
 	type owner struct{ action, output, path string }
 	var all []owner
-	for _, id := range sortedKeys(actions) {
+	for _, id := range slices.Sorted(maps.Keys(actions)) {
 		pa := actions[id]
 		for _, o := range pa.Outputs {
 			if o.Base != protocol.BaseMember && o.Base != protocol.BaseWorkspace {
@@ -531,7 +533,7 @@ func checkTreeOutputs(actions map[string]*PlannedAction, outputRoot string) (map
 // a restore of one would clobber the other.
 func checkOverlaps(byMember map[string][]*PlannedAction) []string {
 	var out []string
-	for _, member := range sortedKeys(byMember) {
+	for _, member := range slices.Sorted(maps.Keys(byMember)) {
 		type owner struct{ action, output, path string }
 		var all []owner
 		for _, a := range byMember[member] {

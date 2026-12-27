@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -212,7 +214,7 @@ func (w *ws) run(ctx context.Context, p *Plan) *sched.Result {
 // sayFailures logs why each failed step of r failed: a test that wanted another status prints the
 // statuses alone.
 func (w *ws) sayFailures(r *sched.Result) {
-	for _, id := range sortedKeys(r.Nodes) {
+	for _, id := range slices.Sorted(maps.Keys(r.Nodes)) {
 		if n := r.Nodes[id]; n.Err != nil {
 			w.t.Logf("%s %s: %v", id, n.Status, n.Err)
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strconv"
@@ -362,15 +363,15 @@ func (b *KeyBuilder) Build() (Spec, error) {
 	if s.Target != "" {
 		add("target", escape(s.Target))
 	}
-	for _, k := range sortedKeys(b.inputs) {
+	for _, k := range slices.Sorted(maps.Keys(b.inputs)) {
 		add("in", k+"="+escape(b.inputs[k]))
 		s.Inputs[unescape(k)] = b.inputs[k]
 	}
-	for _, k := range sortedKeys(b.values) {
+	for _, k := range slices.Sorted(maps.Keys(b.values)) {
 		add("value", escape(k)+"="+escape(b.values[k]))
 		s.Inputs["value:"+k] = b.values[k]
 	}
-	for _, k := range sortedKeys(b.lists) {
+	for _, k := range slices.Sorted(maps.Keys(b.lists)) {
 		items := b.lists[k]
 		if len(items) == 0 {
 			add("list", escape(k)+"[]=")
@@ -384,7 +385,7 @@ func (b *KeyBuilder) Build() (Spec, error) {
 		add("arg["+strconv.Itoa(i)+"]", escape(a))
 		s.Inputs[fmt.Sprintf("arg:%04d", i)] = a
 	}
-	for _, k := range sortedKeys(b.env) {
+	for _, k := range slices.Sorted(maps.Keys(b.env)) {
 		add("env", escape(k)+"="+escape(b.env[k]))
 		s.Env[k] = b.env[k]
 	}
@@ -396,15 +397,6 @@ func (b *KeyBuilder) Build() (Spec, error) {
 	h.Sum(s.Key[:0])
 	s.Material = lines
 	return s, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }
 
 const escaped = "%=:[]\r\n"

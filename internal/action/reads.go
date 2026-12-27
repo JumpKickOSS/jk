@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,12 +45,12 @@ func (s Spec) WithReads(inputs, env map[string]string) Spec {
 		out.Env[k] = v
 	}
 	lines := slices.Clone(s.Material)
-	for _, k := range sortedKeys(inputs) {
+	for _, k := range slices.Sorted(maps.Keys(inputs)) {
 		role, name, _ := cutPair(k)
 		lines = append(lines, "read="+escape(role)+":"+escape(name)+"="+escape(inputs[k]))
 		out.Inputs[k] = inputs[k]
 	}
-	for _, k := range sortedKeys(env) {
+	for _, k := range slices.Sorted(maps.Keys(env)) {
 		if _, keyed := s.Env[k]; keyed {
 			continue
 		}

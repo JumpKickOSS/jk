@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -279,7 +280,7 @@ func TestNoEarlyRunsOutsideALockModeResolveOnline(t *testing.T) {
 				t.Fatalf("host calls %s", got)
 			}
 			if len(j.early.actions) != 0 {
-				t.Fatalf("early actions %v", sortedKeys(j.early.actions))
+				t.Fatalf("early actions %v", slices.Sorted(maps.Keys(j.early.actions)))
 			}
 		})
 	}
@@ -646,7 +647,7 @@ func TestNoEarlyResolutionsForAVerbNoEarlyKindNames(t *testing.T) {
 				t.Fatalf("early resolutions asked %v: %s", asked, got)
 			}
 			if ran := len(j.early.actions) > 0; ran != tc.early {
-				t.Fatalf("early actions %v", sortedKeys(j.early.actions))
+				t.Fatalf("early actions %v", slices.Sorted(maps.Keys(j.early.actions)))
 			}
 		})
 	}

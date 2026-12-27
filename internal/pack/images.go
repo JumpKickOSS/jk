@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -99,7 +100,7 @@ func (p *Plan) Source(member string, in protocol.Input) (out protocol.Input, sub
 		return in, "", ""
 	}
 	abs := filepath.Join(dir, filepath.FromSlash(in.Path))
-	for _, id := range sortedKeys(p.Actions) {
+	for _, id := range slices.Sorted(maps.Keys(p.Actions)) {
 		pa := p.Actions[id]
 		for _, o := range pa.Outputs {
 			if o.Base != protocol.BaseMember && o.Base != protocol.BaseWorkspace {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -196,7 +197,7 @@ func readValues(stable, spec action.Spec) map[string]string {
 // movedReads says which of a kept run's reads moved: the first few, by name.
 func movedReads(was, now map[string]string) string {
 	var moved []string
-	for _, k := range sortedKeys(was) {
+	for _, k := range slices.Sorted(maps.Keys(was)) {
 		if now[k] != was[k] {
 			moved = append(moved, readName(k))
 		}

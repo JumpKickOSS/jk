@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -52,7 +53,7 @@ func TestKeepConsumed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			as := plan()
 			keepConsumed(as, c.want)
-			got := sortedKeys(as)
+			got := slices.Sorted(maps.Keys(as))
 			if !slices.Equal(got, c.kept) {
 				t.Errorf("kept %v, want %v", got, c.kept)
 			}
