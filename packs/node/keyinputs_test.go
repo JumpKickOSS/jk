@@ -43,6 +43,7 @@ func TestNodeKeyKinds(t *testing.T) {
 		platform  string
 		toolchain string
 		tsHost    string
+		noCache   bool // the pack has no cache directory
 	}
 	kinds := packtest.ReadKeyKinds(t, ".")
 	whole := true
@@ -75,6 +76,7 @@ func TestNodeKeyKinds(t *testing.T) {
 		{"the platform", "key platform", job{platform: "darwin"}},
 		{"the tests selected", "key selection", job{req: selected}},
 		{"jk's TypeScript host", "key checker", job{tsHost: "host.cjs"}},
+		{"the files that place jk's reporter in a script", "key placed", job{noCache: true}},
 		{"the Node", "toolchain", job{toolchain: "toolchain:node:24.22.0"}},
 	} {
 		whole = t.Run(c.name, func(t *testing.T) {
@@ -90,6 +92,9 @@ func TestNodeKeyKinds(t *testing.T) {
 				t.Helper()
 				p := New(Options{})
 				p.tsHost = j.tsHost
+				if !j.noCache {
+					p.cacheDir = filepath.Join(top, "cache")
+				}
 				in := protocol.PlanParams{Root: root, Verb: cmp.Or(c.job.verb, "build"), Request: j.req, Platform: protocol.Platform{OS: cmp.Or(j.platform, "linux"), Arch: "amd64"},
 					Env: map[string]string{"HOME": filepath.Join(top, "home")}}
 				for k, v := range j.env {

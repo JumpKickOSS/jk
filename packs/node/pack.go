@@ -197,6 +197,13 @@ func (p *Pack) Host() packsdk.Host {
 	}
 }
 
+// ownDir is the pack's own directory under jkd's caches, "" when it has none.
+func (p *Pack) ownDir() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cacheDir
+}
+
 func (p *Pack) describedPlatform() protocol.Platform {
 	p.mu.Lock()
 	defer p.mu.Unlock()

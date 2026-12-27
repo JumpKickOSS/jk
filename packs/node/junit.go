@@ -10,10 +10,6 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// ReportJUnit is the test report format of the pack's test actions: JUnit XML, as Vitest's junit
-// reporter and node --test's write it.
-const ReportJUnit = "junit"
-
 // collectJUnit reads JUnit reports into the neutral model: one container per suite (the test
 // file, as Vitest names it, or as node --test names its cases' file: relative to the member's
 // directory), below the member's label; one case per testcase. A failed case carries the selector
