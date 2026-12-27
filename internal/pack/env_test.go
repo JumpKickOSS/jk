@@ -155,17 +155,23 @@ func TestEnvInputNamesWhatWindowsAllows(t *testing.T) {
 	}
 }
 
-// TestSelectEnv: a name is taken as it is written, a prefix in any letter case.
+// TestSelectEnv: a name is taken as it is written, or on Windows in any letter case and given as it
+// was asked for; a prefix in any letter case everywhere.
 func TestSelectEnv(t *testing.T) {
-	env := map[string]string{"HOME": "h", "home": "x", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3", "TOO": "4", "OTHER": "5"}
-	got := SelectEnv([]string{"HOME", "tool_*"}, env)
-	if want := map[string]string{"HOME": "h", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3"}; !maps.Equal(got, want) {
-		t.Errorf("%v, want %v", got, want)
-	}
-	if got := SelectEnv([]string{"*"}, env); !maps.Equal(got, env) {
-		t.Errorf("*: %v", got)
-	}
-	if got := SelectEnv([]string{"NONE"}, env); got != nil {
-		t.Errorf("none: %v", got)
+	env := map[string]string{"HOME": "h", "home": "x", "Path": "p", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3", "TOO": "4", "OTHER": "5"}
+	for _, c := range []struct {
+		patterns []string
+		windows  bool
+		want     map[string]string
+	}{
+		{[]string{"HOME", "PATH", "tool_*"}, false, map[string]string{"HOME": "h", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3"}},
+		{[]string{"HOME", "PATH", "tool_*"}, true, map[string]string{"HOME": "h", "PATH": "p", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3"}},
+		{[]string{"*"}, false, env},
+		{[]string{"*"}, true, env},
+		{[]string{"NONE"}, true, nil},
+	} {
+		if got := selectEnv(c.patterns, env, c.windows); !maps.Equal(got, c.want) || c.want == nil && got != nil {
+			t.Errorf("%q, windows %v: %v, want %v", c.patterns, c.windows, got, c.want)
+		}
 	}
 }

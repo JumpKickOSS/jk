@@ -3,11 +3,15 @@ package nodepack
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -254,5 +258,58 @@ func TestFindToolWindows(t *testing.T) {
 				t.Error("not marked as started through Node")
 			}
 		})
+	}
+}
+
+// TestBunBatchFile: npm installs Bun on Windows as bun.cmd, which Node starts only through the command
+// interpreter: the wrapper runs it whatever its directory is called, passes its exit code on and
+// writes the marker after a good install only. A bun.exe beside it is still taken first.
+func TestBunBatchFile(t *testing.T) {
+	win := protocol.Platform{OS: "windows", Arch: "amd64"}
+	root := t.TempDir()
+	bin := filepath.Join(root, "a b & echo %PATH% (x)")
+	write(t, root, map[string]string{filepath.Base(bin) + "/bun.cmd": "@echo %~1 %~2>ran.txt\r\n@exit /b %BUN_EXIT%\r\n"})
+	exe := lookManager("bun", map[string]string{"PATH": bin}, win)
+	if exe != filepath.Join(bin, "bun.cmd") {
+		t.Fatalf("found %q", exe)
+	}
+	words, err := spawnWords([]string{exe, "install", "--frozen-lockfile"})
+	want := `/d /e:on /v:off /s /c ""` + strings.ReplaceAll(exe, "%", "%%cd:~,%") + `" install --frozen-lockfile"`
+	if err != nil || len(words) != 1 || words[0] != want {
+		t.Fatalf("%q, %v; want %q", words, err, want)
+	}
+	if words, err := spawnWords([]string{"/x/bun.exe", "install"}); err != nil || !slices.Equal(words, []string{"/x/bun.exe", "install"}) {
+		t.Errorf("an executable: %q, %v", words, err)
+	}
+	if _, err := spawnWords([]string{"/a\nb/bun.cmd", "install"}); err == nil {
+		t.Error("a line break in the path is passed on")
+	}
+
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node on PATH")
+	}
+	if runtime.GOOS != "windows" { // the interpreter runs on Windows alone; elsewhere there is no SystemRoot
+		cmd := exec.Command(node, append([]string{"-e", bunInstallScript, "marker"}, words...)...)
+		cmd.Dir, cmd.Env = t.TempDir(), []string{"PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.HasPrefix(string(out), "SystemRoot is not set") {
+			t.Errorf("without SystemRoot: %v, %s", err, out)
+		}
+		return
+	}
+	for _, code := range []string{"3", "0"} {
+		dir := t.TempDir()
+		cmd := exec.Command(node, append([]string{"-e", bunInstallScript, "node_modules/.jk-bun-install"}, words...)...)
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "BUN_EXIT="+code)
+		out, _ := cmd.CombinedOutput()
+		if got := strconv.Itoa(cmd.ProcessState.ExitCode()); got != code {
+			t.Errorf("exit %s, want %s: %s", got, code, out)
+		}
+		if ran, _ := os.ReadFile(filepath.Join(dir, "ran.txt")); strings.TrimSpace(string(ran)) != "install --frozen-lockfile" {
+			t.Errorf("bun.cmd was given %q: %s", ran, out)
+		}
+		if marked := osfile.IsFile(filepath.Join(dir, "node_modules", ".jk-bun-install")); marked != (code == "0") {
+			t.Errorf("exit %s: marker written %v", code, marked)
+		}
 	}
 }

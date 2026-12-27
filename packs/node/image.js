@@ -15,8 +15,12 @@ function fail(message) {
 const copy = (from, to) => fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 const exists = (p) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
+// run starts a command; a single word is a batch file's line for the command interpreter (spawnWords).
 function run(argv, cwd) {
-  const r = cp.spawnSync(argv[0], argv.slice(1), { cwd, stdio: "inherit", windowsHide: true });
+  const batch = argv.length === 1;
+  if (batch && !process.env.SystemRoot) fail("SystemRoot is not set, so cmd.exe is not found to run the install: " + argv[0]);
+  if (batch) argv = [process.env.SystemRoot + "\\System32\\cmd.exe", ...argv];
+  const r = cp.spawnSync(argv[0], argv.slice(1), { cwd, stdio: "inherit", windowsHide: true, windowsVerbatimArguments: batch });
   if (r.error) fail(argv[0] + ": " + r.error.message);
   if (r.status !== 0) process.exit(r.status || 1);
 }

@@ -182,6 +182,11 @@ func serverImage(m *member, pc *planCtx, pm pmTool, build protocol.Action, set p
 			if s.Cross {
 				s.Install = append(s.Install, crossArgs(m.manager, arch, libc)...)
 			}
+			words, err := spawnWords(s.Install)
+			if err != nil {
+				return nil, nil, err
+			}
+			s.Install = words
 		}
 		on := strings.ReplaceAll(platform, "/", "-")
 		text, err := json.Marshal(s)

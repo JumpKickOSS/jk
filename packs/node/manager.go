@@ -373,11 +373,28 @@ func (m Manager) execArgs(bin string, args []string) []string {
 	return append([]string{"run", bin}, args...)
 }
 
+// spawnWords is a manager's command as the scripts here that start one from Node take it
+// (bunInstallScript, image.js). Node starts no batch file (npm's bun.cmd, pnpm.cmd), so one is a single
+// word: the command interpreter's arguments, quoted by jkd's own rules for a batch file.
+func spawnWords(argv []string) ([]string, error) {
+	if !proc.IsBatch(argv[0]) {
+		return argv, nil
+	}
+	line, err := proc.BatchCommandLine("cmd.exe", argv[0], argv[1:])
+	if err != nil {
+		return nil, err
+	}
+	return []string{strings.TrimPrefix(line, `"cmd.exe" `)}, nil // Node writes the program's name itself
+}
+
 // bunInstallScript runs Bun's install and, when it succeeds, writes the install marker Bun does
-// not write itself: a fresh value each install, so another tree in its place is a miss.
+// not write itself: a fresh value each install, so another tree in its place is a miss. It takes
+// Bun's command as spawnWords gives it.
 const bunInstallScript = `const cp = require("child_process"), fs = require("fs");
 const [marker, bun, ...args] = process.argv.slice(1);
-const r = cp.spawnSync(bun, args, { stdio: "inherit" });
+if (!args.length && !process.env.SystemRoot) { console.error("SystemRoot is not set, so cmd.exe is not found to run Bun: " + bun); process.exit(1); }
+const r = args.length ? cp.spawnSync(bun, args, { stdio: "inherit" })
+  : cp.spawnSync(process.env.SystemRoot + "\\System32\\cmd.exe", [bun], { stdio: "inherit", windowsVerbatimArguments: true });
 if (r.error) { console.error(r.error.message); process.exit(1); }
 if (r.status === 0) { fs.mkdirSync(require("path").dirname(marker), { recursive: true }); fs.writeFileSync(marker, Date.now() + " " + process.pid + "\n"); }
 process.exit(r.status === null ? 1 : r.status);`

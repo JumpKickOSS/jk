@@ -56,6 +56,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ### Builds and cache
 
+- **Windows:** pnpm, Yarn and Bun are found from PowerShell and cmd, where the search path is called
+  `Path`, and they run as `npm install -g` leaves them there.
 - **pnpm, Yarn and Bun:** a changed setting of the manager's own, in the environment or in your settings
   file, installs again. The first build after the update installs once more.
 - **Go:** an edit to `go.work`, to the `go.mod` of a sibling or replaced module, to vendored packages,

@@ -412,7 +412,11 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 	argv := append(slices.Clone(pm.argv), args...)
 	marker := mgr.installMarker()
 	if mgr.Name == "bun" {
-		argv = append([]string{tool(plat, "node"), "-e", bunInstallScript, marker}, argv...)
+		words, err := spawnWords(argv)
+		if err != nil {
+			return protocol.Action{}, "", fmt.Errorf("%s: %w", m.label, err)
+		}
+		argv = append([]string{tool(plat, "node"), "-e", bunInstallScript, marker}, words...)
 	}
 	inputs := []protocol.Input{
 		{Role: "manifest", Path: "package.json"},
