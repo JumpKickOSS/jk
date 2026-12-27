@@ -52,6 +52,17 @@ class JdkRegistryTest {
         assertThat(registry.listHits()).extracting(JdkHit::version).containsExactlyInAnyOrder("25.0.4", "21.0.9");
     }
 
+    /** A JDK below jk's floor compiles no project; only a tool that runs on nothing newer asks for it. */
+    @Test
+    void a_jdk_below_the_floor_is_listed_for_a_tool_alone(@TempDir Path tempDir) throws IOException {
+        makeJdkInstall(tempDir.resolve("temurin-21"), "21.0.9");
+        makeJdkInstall(tempDir.resolve("temurin-8"), "1.8.0_492");
+        JdkRegistry registry = isolatedRegistry(tempDir);
+
+        assertThat(registry.listHits()).extracting(JdkRegistry::majorOf).containsExactly(21);
+        assertThat(registry.listEveryHit()).extracting(JdkRegistry::majorOf).containsExactlyInAnyOrder(21, 8);
+    }
+
     @Test
     void list_skips_directories_without_bin(@TempDir Path tempDir) throws IOException {
         Files.createDirectories(tempDir.resolve("not-a-jdk"));

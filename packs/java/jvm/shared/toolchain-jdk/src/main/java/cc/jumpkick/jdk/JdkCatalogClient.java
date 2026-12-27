@@ -107,8 +107,15 @@ public final class JdkCatalogClient {
      * majors, not just the recommended ones.
      */
     public JdkCatalog fetch(boolean noCache, boolean firstClassOnly) throws IOException, InterruptedException {
-        byte[] body = loadBody(noCache);
-        return parse(body, firstClassOnly);
+        return new JdkCatalog(filterSupported(parse(loadBody(noCache)), firstClassOnly));
+    }
+
+    /**
+     * Every JDK of the feed, those below {@link SupportedJdk#MIN_MAJOR} too: what a tool that runs on
+     * nothing newer is provisioned from ({@link JdkEnsure#installForTool}), never a project's JDK.
+     */
+    public JdkCatalog fetchEvery() throws IOException, InterruptedException {
+        return new JdkCatalog(parse(loadBody(false)));
     }
 
     private byte[] loadBody(boolean noCache) throws IOException, InterruptedException {
@@ -135,7 +142,7 @@ public final class JdkCatalogClient {
             if (status == 200) {
                 byte[] payload = response.body();
                 // A proxy's or a login page's 200 is no feed: it replaces no catalog that was one.
-                if (parse(payload, false).entries().isEmpty())
+                if (filterSupported(parse(payload), false).isEmpty())
                     throw new IOException("JDK feed " + feedUri + " answered with no JDK in it");
                 writeCache(payload);
                 return payload;
@@ -172,7 +179,7 @@ public final class JdkCatalogClient {
      * JSON library required. The feed is always pretty-printed with one key/value per line, so simple
      * line-by-line field extraction is reliable.
      */
-    private JdkCatalog parse(byte[] json, boolean firstClassOnly) throws IOException {
+    private List<JdkCatalog.Entry> parse(byte[] json) throws IOException {
         List<JdkCatalog.Entry> entries = new ArrayList<>(256);
         Scan scan = new Scan();
         int depth = 0;
@@ -210,7 +217,7 @@ public final class JdkCatalogClient {
                 scan.field(depth, key, val, isArray);
             }
         }
-        return new JdkCatalog(filterSupported(entries, firstClassOnly));
+        return entries;
     }
 
     /** The line scanner's state: the JDK entry (depth 2) and the package (depth 3) being read. */

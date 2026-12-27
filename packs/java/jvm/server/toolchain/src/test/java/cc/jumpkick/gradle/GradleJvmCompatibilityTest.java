@@ -66,9 +66,48 @@ class GradleJvmCompatibilityTest {
         assertThat(pick.javaHome()).isEqualTo(Path.of("/jdks/temurin-17"));
         assertThat(pick.major()).isEqualTo(17);
         assertThat(GradleJvmCompatibility.installMajor(8, 24)).isEqualTo(21);
-        assertThat(GradleJvmCompatibility.installMajor(8, 16))
+        assertThat(GradleJvmCompatibility.installMajor(12, 16))
                 .as("no LTS in range: the ceiling")
                 .isEqualTo(16);
+    }
+
+    /** java-jwt's wrapper (6.9.2) runs on none of the JDKs jk builds on: an older one, installed or fetched. */
+    @Test
+    void a_wrapper_before_jdk_17_runs_on_an_older_jdk() throws Exception {
+        List<JdkHit> none = List.of(hit("/jdks/25", "25.0.4.1"), hit("/jdks/17", "17.0.20.1"));
+        List<JdkHit> old = List.of(hit("/jdks/17", "17.0.20.1"), hit("/jdks/8", "1.8.0_492"));
+        List<Integer> asked = new ArrayList<>();
+        GradleJvmCompatibility.JdkInstall install = major -> {
+            asked.add(major);
+            return Path.of("/tools/jdks/" + major);
+        };
+        Path running = Path.of("/jdks/25");
+
+        assertThat(GradleJvmCompatibility.pick("6.9.2", running, 25, () -> none, install)
+                        .major())
+                .isEqualTo(11);
+        assertThat(GradleJvmCompatibility.pick("7.2", running, 25, () -> none, install)
+                        .major())
+                .isEqualTo(11);
+        assertThat(GradleJvmCompatibility.pick("4.0", running, 25, () -> none, install)
+                        .major())
+                .isEqualTo(8);
+        assertThat(asked).containsExactly(11, 11, 8);
+        assertThat(GradleJvmCompatibility.pick("6.9.2", running, 25, () -> old, NO_INSTALL))
+                .isEqualTo(new GradleJvmCompatibility.Pick(Path.of("/jdks/8"), 8));
+    }
+
+    /** {@code jk jdk install} refuses a JDK below jk's floor, so the refusal names what does work. */
+    @Test
+    void a_machine_with_no_old_jdk_to_fetch_is_told_of_java_home() {
+        GradleJvmCompatibility.JdkInstall install = major -> {
+            throw new IOException("the JetBrains JDK feed has no JDK 8 for WINDOWS/ARM64");
+        };
+
+        assertThatThrownBy(() -> GradleJvmCompatibility.pick("4.0", Path.of("/jdks/25"), 25, List::of, install))
+                .hasMessageContaining("has no JDK 8 for WINDOWS/ARM64")
+                .hasMessageContaining("set JAVA_HOME")
+                .hasMessageNotContaining("jk jdk install");
     }
 
     @Test

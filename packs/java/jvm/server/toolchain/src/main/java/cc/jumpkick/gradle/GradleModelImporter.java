@@ -20,6 +20,7 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
+import cc.jumpkick.mvn.BuildInfoPlugins;
 import cc.jumpkick.mvn.ModuleRows;
 import cc.jumpkick.mvn.PomDependencies;
 import cc.jumpkick.version.Versions;
@@ -256,6 +257,10 @@ final class GradleModelImporter {
         if (!skipped.isEmpty()) {
             report.warning(String.join(", ", skipped) + ": no JVM plugin, nothing declared; not imported as modules");
         }
+        for (GradleModel.IncludedBuild b : model.includedBuilds()) {
+            report.warning("includeBuild " + b.dir() + ": not imported; run jk import in it for the modules it holds."
+                    + " Plugins it gives this build have no jk form");
+        }
         for (GradleModel.Repository r : model.settingsRepositories()) repository(r);
         if (members.isEmpty()) {
             for (GradleModel.Repository r : root.repositories()) repository(r);
@@ -434,6 +439,8 @@ final class GradleModelImporter {
         if (applied.contains("war")) build = build.withWar(new BuildBlock.War(null, BuildBlock.War.DEFAULT_WEBAPP));
         if (p.bootBuildInfo() || applied.contains(GradleImporter.GIT_PROPERTIES_PLUGIN)) {
             build = build.withBuildInfo(BuildBlock.BuildInfo.DEFAULT);
+            if (p.bootBuildInfo()) BuildInfoPlugins.reportBoot(report);
+            else BuildInfoPlugins.reportGit(GradleImporter.GIT_PROPERTIES_PLUGIN, report);
         }
         String dokka = p.pluginVersions().get(GradleImporter.DOKKA_PLUGIN);
         if (applied.contains(GradleImporter.DOKKA_PLUGIN) && dokka != null) {
@@ -460,10 +467,10 @@ final class GradleModelImporter {
         for (PluginConfig config : plugins) builder.pluginConfig(config);
         JkBuild jkBuild = builder.build();
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
-        jkBuild = GradleModuleSettings.compilerArgs(p, jkBuild, local);
+        PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
+        jkBuild = GradleModuleSettings.compilerArgs(p, jkBuild, paths, local);
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
-        jkBuild = GradleModuleSettings.testJvm(
-                p, jkBuild, new PortablePaths(buildRoot.resolve(p.dir()), buildRoot), local);
+        jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, jkBuild, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
@@ -756,6 +763,22 @@ final class GradleModelImporter {
         }
     }
 
+    /**
+     * The version Gradle resolves {@code d} to when no BOM or constraint of the build gives it one,
+     * and a plugin does: the Kotlin plugin gives its own to every {@code org.jetbrains.kotlin}
+     * library declared without one. Null when a BOM may manage it.
+     */
+    private static @Nullable String versionOfNoBom(GradleModel.Project p, GradleModel.Dependency d) {
+        String resolved = p.resolved().get(d.module());
+        if (resolved == null || p.kotlinVersion() != null && d.group().equals("org.jetbrains.kotlin")) return resolved;
+        if (p.applies("org.springframework.boot")) return null;
+        for (GradleModel.Configuration c : p.configurations()) {
+            if (c.dependencies().stream().anyMatch(GradleModel.Dependency::isPlatform)) return null;
+            if (c.constraints().stream().anyMatch(k -> k.module().equals(d.module()))) return null;
+        }
+        return resolved;
+    }
+
     private void mapModule(
             GradleModel.Project p,
             Scope scope,
@@ -775,6 +798,12 @@ final class GradleModelImporter {
                         .anyMatch(e -> e.module().equals(module))) return;
         String shortName = shortNames.of(module).orElse(d.artifact());
         String version = d.effectiveVersion();
+        if (p.fromIncluded().contains(module)) {
+            local.warning(module + " is built by an included build, which is not imported; "
+                    + (version.isBlank()
+                            ? "written as managed: give it a version"
+                            : "written as the published " + version));
+        }
         Dependency dep;
         if (version.isBlank()) {
             // A BOM written as a platform row manages the version; without one, the version the
@@ -783,6 +812,9 @@ final class GradleModelImporter {
             if (managed != null && !managed.isBlank()) {
                 dep = Dependency.of(shortName, module, VersionSelector.parse(managed));
                 local.warning(module + " " + managed + " from dependencyManagement { }; pinned exactly");
+            } else if (!platformed && versionOfNoBom(p, d) != null) {
+                String resolved = Objects.requireNonNull(versionOfNoBom(p, d));
+                dep = Dependency.of(shortName, module, VersionSelector.parse(resolved));
             } else {
                 dep = Dependency.platformManaged(shortName, module);
             }

@@ -20,10 +20,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -59,11 +61,22 @@ final class GradleModuleSettings {
      * {@code compileJava}'s javac arguments as {@code [java.javac] args}, with a {@code [java.javac.test]}
      * table when {@code compileTestJava}'s differ; arguments jk sets itself are left out. An Error
      * Prone plugin argument brings the {@code errorprone} configuration onto the processor path, and
-     * NullAway run alone through it becomes {@code [java.nullness]}, as a POM's does.
+     * NullAway run alone through it becomes {@code [java.nullness]}, as a POM's does. An argument
+     * naming a path of this machine or of the checkout is a row: javac runs outside the module's
+     * directory, so no spelling of it holds elsewhere.
      */
-    static JkBuild compilerArgs(GradleModel.Project p, JkBuild build, ImportReport.Builder local) {
-        List<String> main = p.mainCompilerArgs() == null ? List.of() : ownedByJk(p.mainCompilerArgs());
-        List<String> test = p.testCompilerArgs() == null ? main : ownedByJk(p.testCompilerArgs());
+    static JkBuild compilerArgs(GradleModel.Project p, JkBuild build, PortablePaths paths, ImportReport.Builder local) {
+        Set<String> dropped = new LinkedHashSet<>();
+        List<String> main = p.mainCompilerArgs() == null
+                ? List.of()
+                : withoutPaths(ownedByJk(p.mainCompilerArgs()), paths, dropped);
+        List<String> test =
+                p.testCompilerArgs() == null ? main : withoutPaths(ownedByJk(p.testCompilerArgs()), paths, dropped);
+        if (!dropped.isEmpty()) {
+            local.warning(
+                    "javac arguments " + String.join(" ", dropped)
+                            + " name a path on this machine and are not imported; add what the build needs to [java.javac] args");
+        }
         if (main.isEmpty() && test.isEmpty()) return build;
         JavacConfig javac = main.equals(test)
                 ? new JavacConfig(Map.of(), main)
@@ -131,11 +144,45 @@ final class GradleModuleSettings {
         return out;
     }
 
+    /** {@code args} without those that name a path of this machine, which go to {@code dropped}. */
+    private static List<String> withoutPaths(List<String> args, PortablePaths paths, Set<String> dropped) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < args.size(); i++) {
+            String arg = args.get(i);
+            // An option and its value may be two arguments.
+            boolean pair = arg.equals("--patch-module") && i + 1 < args.size();
+            String said = pair ? arg + " " + args.get(++i) : arg;
+            if (!said.equals(paths.portable(said))) dropped.add(said);
+            else if (pair) out.addAll(List.of(arg, args.get(i)));
+            else out.add(arg);
+        }
+        return out;
+    }
+
+    /** JVM options whose value is files the JVM loads. */
+    private static final List<String> LOADS_FILES = List.of(
+            "-javaagent:",
+            "-agentpath:",
+            "-Xbootclasspath",
+            "--patch-module",
+            "--module-path",
+            "--upgrade-module-path",
+            "@");
+
+    /** Whether the JVM loads {@code arg}'s file from {@code buildDir}, where only Gradle's own build puts one. */
+    private static boolean loadsGradleOutput(String arg, String buildDir) {
+        return LOADS_FILES.stream().anyMatch(arg::startsWith)
+                && Pattern.compile("(?:^@?|[=:;])" + Pattern.quote(buildDir) + "(?:[/\\\\]|[=:;]|$)")
+                        .matcher(arg)
+                        .find();
+    }
+
     /**
      * The {@code test} task's JVM arguments, system properties and {@code forkEvery} as {@code
      * [java.test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
      * reuseForks = false} maps). Gradle has evaluated them, so a path in the checkout is absolute: it
-     * is written from the module's directory, and a value with any other path of this machine is a row.
+     * is written from the module's directory, and a value with any other path of this machine is a
+     * row, as is an option that loads what Gradle's build wrote. The JaCoCo agent is jk's own to add.
      */
     static JkBuild testJvm(GradleModel.Project p, JkBuild build, PortablePaths paths, ImportReport.Builder report) {
         GradleModel.TestTask test = p.test();
@@ -150,11 +197,14 @@ final class GradleModuleSettings {
         });
         List<String> args = new ArrayList<>();
         List<String> machine = new ArrayList<>();
+        List<String> output = new ArrayList<>();
         for (List<String> given : List.of(test.jvmArgs(), test.machineJvmArgs())) {
             for (String arg : given) {
+                if (arg.startsWith("-javaagent:") && arg.contains("jacoco")) continue;
                 String portable = paths.portable(arg);
                 // What an argument provider names outside the checkout is a file Gradle fetched or made.
                 if (portable == null || given == test.machineJvmArgs() && portable.equals(arg)) machine.add(arg);
+                else if (loadsGradleOutput(portable, p.buildDir())) output.add(portable);
                 else args.add(portable);
             }
         }
@@ -162,6 +212,11 @@ final class GradleModuleSettings {
             report.warning("the test task's JVM arguments " + String.join(" ", machine)
                     + " name a path on this machine and are not imported; add what the tests need to"
                     + " [java.test] jvm-args");
+        }
+        if (!output.isEmpty()) {
+            report.warning("the test task's JVM arguments " + String.join(" ", output)
+                    + " load what Gradle's build wrote and are not imported; jk puts the module's own classes on the"
+                    + " test JVM");
         }
         if (args.isEmpty() && properties.isEmpty() && test.forkEvery() == 0) return build;
         TestJvm jvm = new TestJvm(args, properties).withClassesPerJvm(test.forkEvery());
@@ -178,6 +233,10 @@ final class GradleModuleSettings {
      */
     static JkBuild testScan(GradleModel.Project p, JkBuild build, ImportReport.Builder report) {
         GradleModel.TestTask test = p.test();
+        if (test != null && !test.filters().isEmpty()) {
+            report.warning("test filter " + String.join(", ", test.filters())
+                    + ": not imported; select classes with [java.test] include-classes and exclude-classes");
+        }
         if (test == null || test.includes().isEmpty() && test.excludes().isEmpty() && !test.readsJar()) return build;
         List<String> include = new ArrayList<>();
         List<String> unmapped = new ArrayList<>();

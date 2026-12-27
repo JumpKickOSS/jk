@@ -144,7 +144,7 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     dist.version(),
                     runningHome,
                     Runtime.version().feature(),
-                    () -> JdkEnsure.sharedRegistry(null, null).listHits(),
+                    JdkEnsure::toolHits,
                     major -> installJdk(major, dist.version(), progress));
             List<String> command =
                     new ArrayList<>(List.of(result.tool().binary().toString()));
@@ -161,13 +161,13 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
     }
 
     /**
-     * Provision JDK {@code major} for Gradle {@code gradleVersion} into the managed JDK root, as a
-     * manifest's {@code jdk} pin is provisioned; the download and extract are progress lines.
+     * Provision JDK {@code major} for Gradle {@code gradleVersion} ({@link JdkEnsure#installForTool});
+     * the download and extract are progress lines.
      */
     private static Path installJdk(int major, String gradleVersion, Consumer<String> progress)
             throws IOException, InterruptedException {
         progress.accept("Gradle " + gradleVersion + " runs on no installed JDK · provisioning JDK " + major);
-        InstalledJdk installed = JdkEnsure.install(String.valueOf(major), progress, new JdkInstallListener() {
+        InstalledJdk installed = JdkEnsure.installForTool(major, progress, new JdkInstallListener() {
             @Override
             public void onDownloadStart(String label, long totalBytes) {
                 progress.accept("downloading " + label + (totalBytes > 0 ? " (" + (totalBytes >> 20) + " MiB)" : ""));

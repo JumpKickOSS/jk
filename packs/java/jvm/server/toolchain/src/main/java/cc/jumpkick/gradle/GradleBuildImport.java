@@ -16,11 +16,12 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A Gradle build → jk manifests. A build with a {@code settings.gradle(.kts)} is read through
+ * A Gradle build → jk manifests. A build with a {@code settings.gradle(.kts)} or a Gradle wrapper is read through
  * Gradle itself ({@link ModelSource}: the provisioned distribution evaluates the build in a fork
  * and writes its project model), so every project, configuration and registered task imports;
- * when Gradle cannot run, and for a lone build script, the {@link GradleImporter} scanner reads
- * the declarative idioms of the one file and the report says which path was taken.
+ * when Gradle cannot evaluate it nothing is imported. A lone build script, and one project of a
+ * larger build, is read by the {@link GradleImporter} scanner, which knows the declarative idioms
+ * of the one file.
  */
 public final class GradleBuildImport {
 
@@ -60,7 +61,7 @@ public final class GradleBuildImport {
         return new GradleBuildImport(null);
     }
 
-    /** Reads a build with a settings file through {@code model}, the rest through the scanner. */
+    /** Reads a build with a settings file or a wrapper through {@code model}, the rest through the scanner. */
     public static GradleBuildImport withModel(ModelSource model) {
         return new GradleBuildImport(Objects.requireNonNull(model, "model"));
     }
@@ -93,63 +94,58 @@ public final class GradleBuildImport {
 
     /**
      * Import the build {@code source} belongs to. {@code progress} hears the model read: a milestone
-     * per stage (provisioning, evaluating) and the projects Gradle has configured and described. A model read that exceeds the resolve
-     * budget fails the import, as a Maven import's POM reads do; any other reason Gradle could not
-     * evaluate the build falls back to the scanner with a row saying so. A build Gradle applies an
+     * per stage (provisioning, evaluating) and the projects Gradle has configured and described. A
+     * build Gradle cannot evaluate fails the import: its scripts alone do not say what it builds, and a
+     * manifest made from a guess builds green with half the project missing. A build Gradle applies an
      * Android plugin to, or one it cannot evaluate that declares the Android Gradle Plugin, is
      * refused ({@link GradleAndroid.Refused}): Android is not built by this release.
      */
     public Result importBuild(Path source, ImportProgress progress) throws IOException {
         Path dir = Objects.requireNonNull(source.toAbsolutePath().getParent(), "project dir");
-        boolean settingsSource = isSettingsFile(source.getFileName().toString());
         Path settings = settingsIn(dir);
-        String modelFailure = null;
-        if (settings != null && model != null) {
-            RefreshVersions refreshVersions = RefreshVersions.beside(dir);
-            try {
-                String json = model.read(dir, GradleModelImporter.probedPluginIds(dir), progress);
-                GradleModel parsed = GradleModel.parse(json);
-                // Android is not built by this release: the projects Gradle includes and applies it to.
-                List<String> android = GradleAndroid.inModel(parsed);
-                if (!android.isEmpty()) throw new GradleAndroid.Refused(GradleAndroid.modelRefusal(android));
-                return GradleModelImporter.importModel(parsed, dir, refreshVersions);
-            } catch (GradleAndroid.Refused e) {
-                throw e;
-            } catch (IOException e) {
-                String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                if (message.startsWith(PomImporter.BUDGET_EXCEEDED)) throw e;
-                modelFailure = message;
-            }
-        }
-        if (modelFailure != null) {
-            // Gradle could not say what it builds: a build declaring Android is refused, not half read.
-            List<String> android = GradleAndroid.mentioned(dir);
-            if (!android.isEmpty())
-                throw new GradleAndroid.Refused(GradleAndroid.unevaluatedRefusal(modelFailure, android));
-        }
-        Path script = settingsSource ? buildScriptIn(dir) : source;
+        Path parent = dir.getParent();
+        Path parentSettings = settings != null || parent == null ? null : settingsIn(parent);
+        boolean ownBuild = settings != null || (parentSettings == null && hasWrapper(dir));
+        if (ownBuild && model != null) return evaluated(model, dir, progress);
+        Path script = isSettingsFile(source.getFileName().toString()) ? buildScriptIn(dir) : source;
         progress.detail("scanning " + (script == null ? source.getFileName() : script.getFileName()));
-        if (script == null) {
-            throw new IOException(source.getFileName() + " has no build script beside it, so only Gradle can read it"
-                    + (modelFailure == null ? "" : ", and Gradle failed: " + modelFailure));
-        }
+        if (script == null)
+            throw new IOException(source.getFileName() + " has no build script beside it, so only Gradle can read it");
         GradleImporter.Result scanned = GradleImporter.importFrom(script);
         ImportReport.Builder report = ImportReport.builder();
-        if (modelFailure != null) {
-            report.error("Gradle failed (" + modelFailure + "); read " + script.getFileName()
-                    + " only, so computed subprojects, configurations and tasks are missing");
-        } else if (settings == null) {
-            Path parent = dir.getParent();
-            Path parentSettings = parent == null ? null : settingsIn(parent);
-            if (parentSettings != null) {
-                report.warning(script.getFileName() + " is one project of " + parent + "; import "
-                        + parentSettings.getFileName() + " there for every module");
-            }
+        if (parentSettings != null) {
+            report.warning(script.getFileName() + " is one project of " + parent + "; import "
+                    + parentSettings.getFileName() + " there for every module");
         }
         for (ImportReport.Issue issue : scanned.report().issues()) {
             if (issue.severity() == ImportReport.Severity.ERROR) report.error(issue.message());
             else report.warning(issue.message());
         }
         return new Result(scanned.jkBuild(), Map.of(), report.build(), List.of(), false);
+    }
+
+    /** The build in {@code dir} as Gradle evaluates it. */
+    private static Result evaluated(ModelSource model, Path dir, ImportProgress progress) throws IOException {
+        RefreshVersions refreshVersions = RefreshVersions.beside(dir);
+        GradleModel parsed;
+        try {
+            parsed = GradleModel.parse(model.read(dir, GradleModelImporter.probedPluginIds(dir), progress));
+        } catch (IOException e) {
+            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            if (why.startsWith(PomImporter.BUDGET_EXCEEDED)) throw e;
+            // Gradle could not say what it builds: a build declaring Android is refused as that.
+            List<String> android = GradleAndroid.mentioned(dir);
+            if (!android.isEmpty()) throw new GradleAndroid.Refused(GradleAndroid.unevaluatedRefusal(why, android));
+            throw new IOException("only Gradle can read this build, and it failed; nothing was imported: " + why, e);
+        }
+        // Android is not built by this release: the projects Gradle includes and applies it to.
+        List<String> android = GradleAndroid.inModel(parsed);
+        if (!android.isEmpty()) throw new GradleAndroid.Refused(GradleAndroid.modelRefusal(android));
+        return GradleModelImporter.importModel(parsed, dir, refreshVersions);
+    }
+
+    /** Whether the project brings its own Gradle: a build someone runs, not a script in a directory. */
+    private static boolean hasWrapper(Path dir) {
+        return Files.isRegularFile(dir.resolve("gradle/wrapper/gradle-wrapper.properties"));
     }
 }

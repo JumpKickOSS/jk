@@ -2,8 +2,8 @@
 package cc.jumpkick.gradle;
 
 import cc.jumpkick.jdk.JdkHit;
-import cc.jumpkick.jdk.JdkKeywords;
-import cc.jumpkick.jdk.JdkLts;
+import cc.jumpkick.jdk.JdkRegistry;
+import cc.jumpkick.jdk.SupportedJdk;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -14,8 +14,10 @@ import org.jspecify.annotations.Nullable;
  * Which JDK a Gradle distribution can run on. Each Gradle line supports running on JDKs up to a
  * ceiling ({@link #maxRunningJdk}); a wrapper pinned to 8.3 refuses JDK 21 with an unsupported
  * class-file error, so the model query runs on the engine's own JDK when the ceiling allows,
- * otherwise on the newest installed JDK under it, and when none is installed on the newest LTS the
- * distribution runs on, provisioned as the toolchain provisions a manifest's {@code jdk} pin.
+ * otherwise on the newest installed JDK under it, and when none is installed on the newest
+ * long-term release the distribution runs on, which jk fetches. A distribution before 7.3 runs on
+ * none of the JDKs jk builds on: that one is Gradle's alone ({@link
+ * cc.jumpkick.jdk.JdkEnsure#installForTool}).
  */
 final class GradleJvmCompatibility {
 
@@ -80,7 +82,7 @@ final class GradleJvmCompatibility {
     /**
      * The JDK to run Gradle {@code gradleVersion} on: the engine's own ({@code runningHome}, {@code
      * runningMajor}) when the distribution accepts it, else the newest of {@code installed} within
-     * the distribution's range, else the one {@code install} provisions — the newest LTS in the range
+     * the distribution's range, else the one {@code install} provisions — the newest long-term release in the range
      * ({@link #installMajor}); an {@link IOException} naming the range when that install fails.
      */
     static Pick pick(
@@ -95,7 +97,7 @@ final class GradleJvmCompatibility {
         if (runningMajor >= min && runningMajor <= max) return new Pick(runningHome, runningMajor);
         Pick best = null;
         for (JdkHit hit : installed.get()) {
-            Integer major = JdkKeywords.leadingMajor(hit.version());
+            Integer major = JdkRegistry.majorOf(hit);
             if (major == null || major < min || major > max) continue;
             if (best == null || major > best.major()) best = new Pick(hit.home(), major);
         }
@@ -108,16 +110,22 @@ final class GradleJvmCompatibility {
                     "Gradle " + gradleVersion + " needs JDK " + min + " to " + max
                             + " and none is installed; installing JDK "
                             + major
-                            + " failed: " + e.getMessage() + "; run jk jdk install " + major
+                            + " failed: " + e.getMessage() + "; "
+                            + (SupportedJdk.isSupported(major)
+                                    ? "run jk jdk install " + major
+                                    : "set JAVA_HOME to a JDK of that range")
                             + " and import again, or upgrade the Gradle wrapper",
                     e);
         }
     }
 
-    /** The JDK to provision for a range no installed JDK falls in: the newest LTS in it, else its ceiling. */
+    /** The releases vendors still build, newest first: a feed has the ones between for some machines only. */
+    private static final int[] LONG_TERM = {25, 21, 17, 11, 8};
+
+    /** The JDK to provision for a range no installed JDK falls in: the newest long-term one in it, else its ceiling. */
     static int installMajor(int min, int max) {
-        for (int major = max; major >= min; major--) {
-            if (JdkLts.isLtsMajor(major)) return major;
+        for (int major : LONG_TERM) {
+            if (major >= min && major <= max) return major;
         }
         return max;
     }

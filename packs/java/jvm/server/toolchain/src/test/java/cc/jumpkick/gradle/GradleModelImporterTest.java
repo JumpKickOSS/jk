@@ -405,7 +405,7 @@ class GradleModelImporterTest {
                 "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
                 "\"test\":{\"systemProperties\":{},"
                         + "\"jvmArgs\":[\"--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED\"],"
-                        + "\"machineJvmArgs\":[\"-javaagent:/home/u/.gradle/caches/jacocoagent.jar\"]},"
+                        + "\"machineJvmArgs\":[\"-javaagent:/home/u/.gradle/caches/agent.jar\"]},"
                         + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
 
         GradleBuildImport.Result result =
@@ -416,7 +416,7 @@ class GradleModelImporterTest {
                 .containsExactly("--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED");
         assertThat(messages(result.report()))
                 .anySatisfy(m -> assertThat(m)
-                        .contains("-javaagent:/home/u/.gradle/caches/jacocoagent.jar")
+                        .contains("-javaagent:/home/u/.gradle/caches/agent.jar")
                         .contains("not imported"));
     }
 
@@ -449,6 +449,89 @@ class GradleModelImporterTest {
         assertThat(messages(result.report()))
                 .anyMatch(m -> m.contains("system property near names a path on this machine"))
                 .anyMatch(m -> m.contains("-Dother=/work/other/y") && m.contains("not imported"));
+    }
+
+    /**
+     * junit-pioneer: the JaCoCo plugin's agent and a --patch-module naming Gradle's classes are not
+     * written, nor a javac argument with this checkout's path; all but the agent are rows.
+     */
+    @Test
+    void arguments_that_load_what_gradle_built_are_reported_not_imported() {
+        String model = THREE_MODULES.replace(
+                "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
+                "\"buildDir\":\"build\",\"test\":{\"systemProperties\":{},"
+                        + "\"jvmArgs\":[\"--add-opens=java.base/java.util=m\",\"--patch-module=m=/work/shop/api/build/classes\"],"
+                        + "\"filters\":[\"*Tests\"],"
+                        + "\"machineJvmArgs\":[\"-javaagent:/work/shop/api/build/tmp/jacocoagent.jar=x\"]},"
+                        + "\"compilerArgs\":{\"compileJava\":[\"-Xlint:all\"],"
+                        + "\"compileTestJava\":[\"-Xlint:all\",\"--patch-module\",\"m=/work/shop/api/build/classes\"]},"
+                        + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
+
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel(model, Path.of("/work/shop"), RefreshVersions.NONE);
+        JkBuild api = module(result, "api");
+
+        assertThat(api.build().testJvm().jvmArgs()).containsExactly("--add-opens=java.base/java.util=m");
+        assertThat(JkBuildRenderer.render(api)).contains("-Xlint:all").doesNotContain("patch-module", "/work/");
+        assertThat(messages(result.report()))
+                .anyMatch(m -> m.contains("--patch-module=m=build/classes") && m.contains("not imported"))
+                .anyMatch(m -> m.contains("javac arguments --patch-module m=/work/shop/api/build/classes"))
+                .anyMatch(m -> m.contains("test filter *Tests: not imported"))
+                .noneMatch(m -> m.contains("jacocoagent"));
+    }
+
+    /** An included build's modules are not here: each is a row, and so is a library this build takes from one. */
+    @Test
+    void an_included_build_is_reported() {
+        String model = THREE_MODULES
+                .replace(
+                        "\"projects\":[\n",
+                        "\"includedBuilds\":[{\"name\":\"tools\",\"dir\":\"../tools\"}],\"projects\":[\n")
+                .replace(
+                        "\"repositories\":[{\"url\":\"https://repo.maven.apache.org",
+                        "\"fromIncluded\":[\"com.google.guava:guava\"],"
+                                + "\"repositories\":[{\"url\":\"https://repo.maven.apache.org");
+
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel(model, Path.of("/work/shop"), RefreshVersions.NONE);
+
+        assertThat(messages(result.report()))
+                .anyMatch(m -> m.contains("includeBuild ../tools: not imported"))
+                .anyMatch(m -> m.contains("com.google.guava:guava is built by an included build"));
+    }
+
+    /**
+     * mockito-kotlin: the Kotlin plugin gives a version-less kotlin-stdlib its own version, and a
+     * plugin may give any library one. Without a BOM to manage it, what Gradle resolved is written.
+     */
+    @Test
+    void a_versionless_library_no_bom_manages_takes_the_version_gradle_resolved() {
+        String model = """
+                {"gradle":"9.5.1","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["org.jetbrains.kotlin.jvm"],
+                   "pluginVersions":{"org.jetbrains.kotlin.jvm":"2.4.10"},"kotlinVersion":"2.4.10",
+                   "resolved":["org.jetbrains.kotlin:kotlin-stdlib@2.4.10","org.x:lib@3.1"],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"org.jetbrains.kotlin","artifact":"kotlin-stdlib","version":""},
+                     {"kind":"module","group":"org.x","artifact":"lib","version":""}PLATFORM],"constraints":[]}],
+                   "tasks":[]}]}
+                """;
+        String bom =
+                ",{\"kind\":\"module\",\"group\":\"org.x\",\"artifact\":\"bom\",\"version\":\"3\",\"category\":\"platform\"}";
+
+        JkBuild plain = GradleModelImporter.importModel(
+                        model.replace("PLATFORM", ""), Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+        JkBuild managed = GradleModelImporter.importModel(
+                        model.replace("PLATFORM", bom), Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+
+        assertThat(plain.dependencies().byScope().get(Scope.MAIN))
+                .extracting(d -> d.version().raw())
+                .containsExactly("2.4.10", "3.1");
+        assertThat(managed.dependencies().byScope().get(Scope.MAIN))
+                .extracting(Dependency::module, Dependency::isPlatformManaged)
+                .containsExactly(tuple("org.jetbrains.kotlin:kotlin-stdlib", false), tuple("org.x:lib", true));
     }
 
     /**
