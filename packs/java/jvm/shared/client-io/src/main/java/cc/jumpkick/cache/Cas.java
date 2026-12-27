@@ -4,6 +4,7 @@ package cc.jumpkick.cache;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
+import cc.jumpkick.lock.RepoStoreDirs;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -12,7 +13,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
@@ -64,24 +64,11 @@ public final class Cas {
     }
 
     /**
-     * Stable path for a hash. May or may not exist on disk. Only hex digits name a blob: anything
-     * else (a separator, a {@code ..}) would resolve outside the store, so it is refused. Either
-     * case names the same blob: the hash is lowercased, as blobs are stored.
+     * Stable path for a hash ({@link RepoStoreDirs#blob}). May or may not exist on disk; what is no
+     * hash is refused.
      */
     public Path pathFor(String sha256Hex) {
-        String hex = lowerHex(sha256Hex);
-        return root.resolve("sha256")
-                .resolve(hex.substring(0, 2))
-                .resolve(hex.substring(2, 4))
-                .resolve(hex.substring(4));
-    }
-
-    /** {@code sha256Hex} lowercased; refused unless it is at least 4 hex digits. */
-    private static String lowerHex(String sha256Hex) {
-        if (sha256Hex.length() < 4 || !Hashing.isHex(sha256Hex)) {
-            throw new IllegalArgumentException("sha256 hex must be at least 4 hex digits, got: " + sha256Hex);
-        }
-        return sha256Hex.toLowerCase(Locale.ROOT);
+        return RepoStoreDirs.blob(root, sha256Hex);
     }
 
     /**

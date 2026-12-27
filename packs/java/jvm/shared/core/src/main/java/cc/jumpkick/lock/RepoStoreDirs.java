@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.lock;
 
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;
@@ -9,9 +10,10 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Which directories under {@code <store>/repos/} are repository stores anyone may read. A store is
+ * Where a store keeps a blob ({@link #blob}), and which directories under {@code <store>/repos/} are repository stores anyone may read. A store is
  * keyed by the origin that fills it; the tree says so in {@link ManifestPaths#REPO_ORIGIN}. Three
  * public origins keep reserved directories that predate the marker, and the first-party shelf has no
  * origin at all. Every other unmarked directory was keyed by a project's <em>name</em> for a
@@ -46,6 +48,22 @@ public final class RepoStoreDirs {
         return RepositorySpec.JK_LOCAL.equals(name)
                 || isReservedName(name)
                 || Files.isRegularFile(dir.resolve(ManifestPaths.REPO_ORIGIN));
+    }
+
+    /**
+     * Where {@code store} keeps the blob {@code sha256Hex} names ({@code sha256/ab/cd/<rest>}), there or
+     * not. Only hex digits name a blob: anything else (a separator, a {@code ..}) would resolve outside
+     * the store, so it is refused. Either case names the same blob: they are stored in lower case.
+     */
+    public static Path blob(Path store, String sha256Hex) {
+        if (sha256Hex.length() < 4 || !Hashing.isHex(sha256Hex)) {
+            throw new IllegalArgumentException("sha256 hex must be at least 4 hex digits, got: " + sha256Hex);
+        }
+        String hex = sha256Hex.toLowerCase(Locale.ROOT);
+        return store.resolve("sha256")
+                .resolve(hex.substring(0, 2))
+                .resolve(hex.substring(2, 4))
+                .resolve(hex.substring(4));
     }
 
     /** Every readable store directory under {@code <storeRoot>/repos/}, sorted; empty for a cold store. */

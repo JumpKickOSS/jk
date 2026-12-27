@@ -8,6 +8,7 @@ import cc.jumpkick.guard.facts.FactsIndex;
 import cc.jumpkick.guard.facts.FieldFacts;
 import cc.jumpkick.guard.facts.MethodFacts;
 import cc.jumpkick.guard.rules.Rule;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.lock.HeldLock;
@@ -275,11 +276,10 @@ final class ApiEvaluator implements Evaluator {
             String checksum = a.checksum();
             if (checksum == null) return null;
             String hex = checksum.startsWith("sha256:") ? checksum.substring(7) : checksum;
-            Path cas = store.resolve("sha256")
-                    .resolve(hex.substring(0, 2))
-                    .resolve(hex.substring(2, 4))
-                    .resolve(hex.substring(4));
-            if (Files.isRegularFile(cas)) return cas;
+            if (Hashing.isHex(hex, 64)) {
+                Path cas = RepoStoreDirs.blob(store, hex);
+                if (Files.isRegularFile(cas)) return cas;
+            }
             String tail = parts[0].replace('.', '/') + "/" + parts[1] + "/" + parts[2] + "/" + parts[1] + "-" + parts[2]
                     + ".jar";
             Path[] found = new Path[1];

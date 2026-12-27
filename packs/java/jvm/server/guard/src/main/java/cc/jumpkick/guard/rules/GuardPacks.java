@@ -121,11 +121,8 @@ public final class GuardPacks {
      */
     public static @Nullable Path locateJar(Coordinate c, Lockfile.PluginEntry pin, Path store) throws IOException {
         String hex = pin.sha256Hex();
-        if (hex.length() > 4) {
-            Path cas = store.resolve("sha256")
-                    .resolve(hex.substring(0, 2))
-                    .resolve(hex.substring(2, 4))
-                    .resolve(hex.substring(4));
+        if (Hashing.isHex(hex, 64)) {
+            Path cas = RepoStoreDirs.blob(store, hex);
             if (Files.isRegularFile(cas)) return cas;
         }
         String tail = c.group().replace('.', '/') + "/" + c.artifact() + "/" + c.version() + "/" + c.artifact() + "-"
