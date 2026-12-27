@@ -268,6 +268,21 @@ describe('reading only what is new', () => {
     expect(historySince(state.runs)).toBe(200);
   });
 
+  it('asks again for a run whose end only its events said', () => {
+    const { state, merge, live } = held();
+    merge(record({ buildNumber: 1, finishedAt: 5000 }));
+    live((runs) => {
+      const run = job(runs, 9);
+      run.start({ buildNumber: 2 }, 1000);
+      run.finish('succeeded', 10, 1010);
+    });
+    merge(runningRecord({ buildNumber: 2, begunAt: 900 })); // written before its end was
+    expect(historySince(state.runs)).toBe(999);
+    merge(record({ buildNumber: 2, job: 9, finishedAt: 1010, tests: { total: 3, passed: 3 } }));
+    expect(state.runs.find((r) => r.buildNumber === 2)?.tests?.total).toBe(3);
+    expect(historySince(state.runs)).toBe(5000);
+  });
+
   it('asks again for a run it holds as going, however early that one finishes', () => {
     const { state, merge } = held();
     merge(record({ buildNumber: 2, finishedAt: 200 }), runningRecord({ buildNumber: 1, begunAt: 50 }));
