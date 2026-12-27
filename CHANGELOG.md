@@ -27,6 +27,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk publish` writes to `s3://` and `gs://` repositories.** A published version is never replaced, the
   POM goes last so that a publish cut short is not offered to a resolve, and a store without conditional
   writes is refused. S3 takes files up to 5 GiB.
+- **On a machine that offers the Java pack's worker one slot, a test run's output and diagnostics reach
+  its report again** when another step ran beside it.
 
 ## 0.75.0
 
