@@ -169,6 +169,8 @@ type Pipeline struct {
 	// net is the daemon's ledger of registry hosts: every workspace's fetch/get and package
 	// downloads share its cooldowns, slots and counts (netledger.go).
 	net *hostLedger
+	// undo is what manifests held before the edits whose lock job has not ended (undo.go).
+	undo undoLog
 }
 
 // wsEntry is one workspace root the daemon has seen: the parsed workspace (reloaded when its

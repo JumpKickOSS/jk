@@ -146,4 +146,19 @@ class DepsUpdateTest {
         assertThat(manifest("app")).contains("mine = \"org.demo:y:1.1\"").doesNotContain("[java.dependencies]");
         assertThat(J.strs(move("app", "maven:org.demo:y", "1.1"), "changed")).isEmpty();
     }
+
+    @Test
+    void adding_a_member_of_the_workspace_says_how_one_is_declared() throws Exception {
+        member("lib", "");
+        member("app", "");
+        for (String spelled : List.of("lib", "com.example:lib", "lib@1.0")) {
+            assertThatThrownBy(() -> new Deps(members, new Resolutions(members))
+                            .edit(J.obj("member", "app", "add", List.of(J.obj("package", spelled)))))
+                    .as(spelled)
+                    .isInstanceOf(Rpc.Failure.class)
+                    .hasMessageContaining("lib is a member of this workspace: write lib.workspace = true under"
+                            + " [java.dependencies]");
+        }
+        assertThat(manifest("app")).doesNotContain("lib");
+    }
 }

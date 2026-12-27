@@ -78,7 +78,7 @@ describe('a build record as a run', () => {
     });
     expect(run.members.map((m) => [m.member, m.state, m.activeAt])).toEqual([
       ['app', 'success', 400],
-      ['lib', 'unchanged', 0],
+      ['lib', 'cancelled', 0],
     ]);
     // The step that never started is not a row.
     expect(run.members[0]?.steps).toEqual([

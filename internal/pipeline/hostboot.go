@@ -81,23 +81,38 @@ const ToolchainDownloadKey = "toolchain-download"
 // the setting from a file: the file and line a refusal names, since the user set no variable.
 const ToolchainDownloadFrom = "JK_TOOLCHAIN_DOWNLOAD_FROM"
 
+// askersConfig is the settings on ctx's behalf: the job's environment, else jkd's, over the home's
+// config.toml.
+func (p *Pipeline) askersConfig(ctx context.Context) (*workspace.Config, error) {
+	return workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(p.cfg.Home, "config.toml"), Env: p.jobLookup(ctx)})
+}
+
+// offline says whether nothing is to be fetched on ctx's behalf, and why: it was asked for without
+// the network, or the offline setting is on.
+func (p *Pipeline) offline(ctx context.Context) (bool, string) {
+	if pack.OfflineOf(ctx) {
+		return true, "the build is offline"
+	}
+	if cfg, err := p.askersConfig(ctx); err == nil && cfg.Bool("offline") {
+		s, _ := cfg.Lookup("offline")
+		return true, "offline is set (" + s.Source + ")"
+	}
+	return false, ""
+}
+
 // downloadsOff says whether a toolchain download on ctx's behalf is refused, and why: the job is
 // offline, or the user turned automatic downloads off (the job's environment, else jkd's, then
 // <home>/config.toml). An explicit install (withConsent) is never refused here; offline still is.
 func (p *Pipeline) downloadsOff(ctx context.Context) (bool, string) {
-	if pack.OfflineOf(ctx) {
-		return true, "the build is offline"
-	}
-	lookup := p.jobLookup(ctx)
-	cfg, err := workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(p.cfg.Home, "config.toml"), Env: lookup})
-	if err != nil {
-		return false, ""
-	}
-	if cfg.Bool("offline") {
-		s, _ := cfg.Lookup("offline")
-		return true, "offline is set (" + s.Source + ")"
+	if off, why := p.offline(ctx); off {
+		return true, why
 	}
 	if ctx.Value(consentKey{}) != nil {
+		return false, ""
+	}
+	lookup := p.jobLookup(ctx)
+	cfg, err := p.askersConfig(ctx)
+	if err != nil {
 		return false, ""
 	}
 	if s, ok := cfg.Lookup(ToolchainDownloadKey); ok && !cfg.Bool(ToolchainDownloadKey) {

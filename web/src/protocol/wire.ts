@@ -74,6 +74,7 @@ export interface BuildRequest {
   targetDir?: string;
   testOnly?: boolean;
   tests?: TestSelection;
+  undo?: string[];
   update?: string[];
   variants?: string[];
   verbose?: boolean;

@@ -202,13 +202,12 @@ export function stepState(status: string, durationMs: number | undefined): StepS
   }
 }
 
-/** A finished member's state: `skipped` on the wire is a member whose inputs had not changed. */
+/** A finished member's state: `skipped` on the wire is a member not built, since what it needs failed or was stopped. */
 export function memberState(status: string): MemberState {
   switch (status) {
     case 'succeeded':
       return 'success';
     case 'skipped':
-      return 'unchanged';
     case 'cancelled':
       return 'cancelled';
     default:

@@ -413,9 +413,10 @@ type FlakyQuery struct {
 }
 
 // FlakyTest is a test whose recent runs disagree with each other. Reruns counts runs where it
-// failed and then passed on a later attempt; Flips counts changes between passing and failing
-// across runs (skips ignored). A test is listed when it passed on a rerun at least once, or
-// flipped twice or more (pass, fail, pass): one flip is a break or a fix, not flakiness.
+// failed and then passed with nothing changed (on a later attempt, or in a later run of the same
+// inputs); a test is listed when one did. Flips counts changes between passing and failing across
+// runs (skips ignored), and lists nothing by itself: the runs between which a test only broke and
+// was fixed had different inputs.
 type FlakyTest struct {
 	Member    string          `json:"member"`
 	Test      protocol.TestID `json:"test"`
@@ -449,7 +450,7 @@ func (j *Journal) Flaky(workspace string, q FlakyQuery) ([]FlakyTest, error) {
 			marks = marks[len(marks)-q.Window:]
 		}
 		reruns, flips := flakiness(marks)
-		if reruns == 0 && flips < 2 {
+		if reruns == 0 {
 			return
 		}
 		out = append(out, FlakyTest{Member: h.Member, Test: h.Test, History: marks, Runs: len(marks), Reruns: reruns, Flips: flips, LastBuild: h.LastBuild})

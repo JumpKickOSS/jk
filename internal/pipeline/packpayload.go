@@ -31,9 +31,10 @@ func (p *Pipeline) packDir(ctx context.Context, d *pack.Descriptor, fetch bool) 
 	if !fetch {
 		return "", nil
 	}
+	offline, _ := p.offline(ctx)
 	rep := newFetchReport(ctx, d.Pack+"-"+pl.Version, d.Pack+" pack "+pl.Version)
 	dir, err := release.InstallPackPayload(ctx, release.PackFetch{
-		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: pack.JobEnvOf(ctx)[releasesURLEnv], Offline: pack.OfflineOf(ctx),
+		Home: p.cfg.Home, Stub: d.Dir, Payload: pl, Base: pack.JobEnvOf(ctx)[releasesURLEnv], Offline: offline,
 		Progress: func(st release.Step) {
 			switch {
 			case st.Phase == protocol.PhaseDownload && st.From != "":

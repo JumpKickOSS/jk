@@ -10,7 +10,10 @@ import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.repo.RepoGroup;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
@@ -102,5 +105,25 @@ class StableVersionsTest {
                   <versioning><versions>%s</versions></versioning>
                 </metadata>
                 """.formatted(artifact, listed));
+    }
+
+    /** A repository that asks for a login may hold the package: the refusal is what the reader is told. */
+    @Test
+    void a_repository_that_refuses_is_named_and_nothing_is_said_to_be_missing() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(401, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            RepoGroup repos = repos("http://127.0.0.1:" + server.getAddress().getPort() + "/maven/");
+            assertThatThrownBy(() -> StableVersions.newest(repos, GROUP, "lib"))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageStartingWith("no repository that answered has com.acme:lib; repository acme")
+                    .hasMessageContaining("401");
+        } finally {
+            server.stop(0);
+        }
     }
 }

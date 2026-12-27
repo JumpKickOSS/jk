@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static cc.jumpkick.compat.ExportTarget.MAVEN;
 
+import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -87,6 +88,7 @@ public final class PomExporter {
         appendDependencies(sb, p, jkBuild.dependencies(), siblings, locked, report);
         appendBuild(sb, jkBuild, layout, locked, report);
         MAVEN.warnDropped(jkBuild, report);
+        if (!jkBuild.applicationJvmArgs().isEmpty()) report.warning("[java.application] jvm-args dropped");
 
         sb.append("</project>\n");
         return new Result(sb.toString(), report.build());
@@ -198,6 +200,7 @@ public final class PomExporter {
     private static final String SHADE_PLUGIN = "3.6.2"; // org.apache.maven.plugins:maven-shade-plugin
     private static final String NATIVE_PLUGIN = "1.1.21"; // org.graalvm.buildtools:native-maven-plugin
     private static final String JAR_PLUGIN = "3.5.1"; // org.apache.maven.plugins:maven-jar-plugin
+    private static final String SUREFIRE_PLUGIN = "3.5.6"; // org.apache.maven.plugins:maven-surefire-plugin
     private static final String COMPILER_PLUGIN = "3.16.0"; // org.apache.maven.plugins:maven-compiler-plugin
 
     private static void appendBuild(
@@ -229,7 +232,7 @@ public final class PomExporter {
         }
         if (anyPlugin) {
             sb.append("    <plugins>\n");
-            if (kotlin) appendKotlinPlugin(sb, p, report);
+            if (kotlin && compiler) appendKotlinPlugin(sb, p, simple, report);
             if (compiler) {
                 appendCompilerPlugin(
                         sb,
@@ -237,8 +240,10 @@ public final class PomExporter {
                         testProcessors,
                         jkBuild.dependencies().testProcessorsInherit(),
                         p.javaRelease(),
+                        jkBuild.build().javac().args(),
                         locked,
                         report);
+                appendSurefirePlugin(sb, ExportTests.of(jkBuild, report));
             }
             if (toolchain) appendToolchainsPlugin(sb, p);
             if (jarManifest) appendJarPlugin(sb, jkBuild.mainClass(), jkBuild.manifest());
@@ -250,19 +255,85 @@ public final class PomExporter {
         sb.append("  </build>\n");
     }
 
-    private static void appendKotlinPlugin(StringBuilder sb, Project p, ImportReport.Builder report) {
+    /**
+     * The Kotlin compiler ahead of javac (its phases come before {@code compile} and {@code
+     * test-compile}), reading the Java sources beside its own, for the module's Java level.
+     */
+    private static void appendKotlinPlugin(StringBuilder sb, Project p, boolean simple, ImportReport.Builder report) {
         String ver = MAVEN.version(Objects.requireNonNull(p.kotlin()), "kotlin", report);
         sb.append("      <plugin>\n");
         sb.append("        <groupId>org.jetbrains.kotlin</groupId>\n");
         sb.append("        <artifactId>kotlin-maven-plugin</artifactId>\n");
         sb.append("        <version>").append(PomXml.escape(ver)).append("</version>\n");
         sb.append("        <executions>\n");
-        sb.append("          <execution><id>compile</id><phase>compile</phase>")
-                .append("<goals><goal>compile</goal></goals></execution>\n");
-        sb.append("          <execution><id>test-compile</id><phase>test-compile</phase>")
-                .append("<goals><goal>test-compile</goal></goals></execution>\n");
+        appendKotlinExecution(sb, "compile", "process-sources", simple ? List.of("src") : dirs("main"));
+        appendKotlinExecution(sb, "test-compile", "process-test-sources", simple ? List.of("test/src") : dirs("test"));
         sb.append("        </executions>\n");
+        sb.append("        <configuration><jvmTarget>")
+                .append(p.javaRelease())
+                .append("</jvmTarget></configuration>\n");
         sb.append("      </plugin>\n");
+    }
+
+    private static List<String> dirs(String set) {
+        return List.of("src/" + set + "/kotlin", "src/" + set + "/java");
+    }
+
+    private static void appendKotlinExecution(StringBuilder sb, String goal, String phase, List<String> dirs) {
+        sb.append("          <execution>\n            <id>").append(goal).append("</id>\n");
+        sb.append("            <phase>").append(phase).append("</phase>\n");
+        sb.append("            <goals><goal>").append(goal).append("</goal></goals>\n");
+        sb.append("            <configuration>\n              <sourceDirs>\n");
+        for (String dir : dirs) {
+            sb.append("                <sourceDir>").append(dir).append("</sourceDir>\n");
+        }
+        sb.append("              </sourceDirs>\n            </configuration>\n");
+        sb.append("          </execution>\n");
+    }
+
+    /**
+     * Surefire at a version that runs the JUnit Platform, over every class of the test sources (its
+     * own default reads four name patterns, where jk asks the engines), less what jk's default
+     * suite leaves out.
+     */
+    private static void appendSurefirePlugin(StringBuilder sb, ExportTests tests) {
+        sb.append("      <plugin>\n");
+        sb.append("        <groupId>org.apache.maven.plugins</groupId>\n");
+        sb.append("        <artifactId>maven-surefire-plugin</artifactId>\n");
+        sb.append("        <version>").append(SUREFIRE_PLUGIN).append("</version>\n");
+        sb.append("        <configuration>\n");
+        List<String> includes = tests.includes().isEmpty() ? List.of("**/*") : tests.includes();
+        sb.append("          <includes>\n");
+        for (String glob : includes) element(sb, "            ", "include", glob + ".class");
+        sb.append("          </includes>\n");
+        if (!tests.excludes().isEmpty()) {
+            sb.append("          <excludes>\n");
+            element(sb, "            ", "exclude", "**/*$*"); // Surefire's own default, which this list replaces
+            for (String glob : tests.excludes()) element(sb, "            ", "exclude", glob + ".class");
+            sb.append("          </excludes>\n");
+        }
+        element(sb, "          ", "excludedGroups", String.join(",", tests.excludedTags()));
+        if (!tests.jvmArgs().isEmpty()) {
+            List<String> args = new ArrayList<>();
+            for (String arg : tests.jvmArgs()) args.add(arg.contains(" ") ? "\"" + arg + "\"" : arg);
+            element(sb, "          ", "argLine", String.join(" ", args));
+        }
+        appendMap(sb, "systemPropertyVariables", tests.systemProperties());
+        appendMap(sb, "environmentVariables", tests.env());
+        sb.append("        </configuration>\n");
+        sb.append("      </plugin>\n");
+    }
+
+    private static void appendMap(StringBuilder sb, String name, Map<String, String> values) {
+        if (values.isEmpty()) return;
+        sb.append("          <").append(name).append(">\n");
+        values.forEach((key, value) -> element(sb, "            ", key, value));
+        sb.append("          </").append(name).append(">\n");
+    }
+
+    private static void element(StringBuilder sb, String indent, String name, String text) {
+        sb.append(indent).append('<').append(name).append('>').append(PomXml.escape(text));
+        sb.append("</").append(name).append(">\n");
     }
 
     /**
@@ -280,6 +351,7 @@ public final class PomExporter {
             List<Dependency> testProcessors,
             boolean inherit,
             int release,
+            List<String> args,
             Map<String, String> locked,
             ImportReport.Builder report) {
         sb.append("      <plugin>\n");
@@ -288,6 +360,11 @@ public final class PomExporter {
         sb.append("        <version>").append(COMPILER_PLUGIN).append("</version>\n");
         sb.append("        <configuration>\n");
         sb.append("          <release>").append(release).append("</release>\n");
+        if (!args.isEmpty()) {
+            sb.append("          <compilerArgs>\n");
+            for (String arg : args) element(sb, "            ", "arg", arg);
+            sb.append("          </compilerArgs>\n");
+        }
         if (!processors.isEmpty()) appendProcessorPaths(sb, processors, "          ", false, locked, report);
         sb.append("        </configuration>\n");
         if (!testProcessors.isEmpty() || (!inherit && !processors.isEmpty())) {

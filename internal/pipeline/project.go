@@ -79,7 +79,7 @@ func (p *Pipeline) packsServing(method string) []protocol.Descriptor {
 
 // callPack calls method of packName's host.
 //
-// The asker's environment is carried on ctx (pack.WithJobEnv) by each project/* method, as a job's:
+// The asker's environment is carried on ctx (asked) by each project/* method, as a job's:
 // the pack host is started on a toolchain its homes name (toolchain.Hints) and fetched from the
 // release site it names (packDir), whichever step starts it first. The pack is not sent it.
 func (p *Pipeline) callPack(ctx context.Context, mgr *pack.Manager, packName, method string, params, result any) error {
@@ -90,10 +90,20 @@ func (p *Pipeline) callPack(ctx context.Context, mgr *pack.Manager, packName, me
 	return h.Call(ctx, method, params, result)
 }
 
+// asked is ctx of a question or an edit asked with env, by one that wants no network when offline:
+// what starts a pack's host reads both (packDir, bootHost).
+func asked(ctx context.Context, env map[string]string, offline bool) context.Context {
+	ctx = pack.WithJobEnv(ctx, env)
+	if offline {
+		ctx = pack.WithOffline(ctx)
+	}
+	return ctx
+}
+
 // ProjectTemplates answers project/templates: every serving pack's templates, each tagged with
 // its pack.
 func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesParams) (protocol.TemplatesResult, error) {
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	out := protocol.TemplatesResult{Templates: []protocol.TemplateInfo{}}
 	packs := p.packsServing("project/templates")
 	if len(packs) == 0 {
@@ -125,7 +135,7 @@ func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesPa
 // project it joins as a member, unless NoMember. The pack renders the template into the target;
 // jkd then lists the member in the root's [workspace] members.
 func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams) (protocol.NewProjectResult, error) {
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.NewProjectResult
 	if in.Target == "" || !filepath.IsAbs(in.Target) {
 		return out, fmt.Errorf("project/new: target must be an absolute directory, got %q", in.Target)
@@ -204,7 +214,7 @@ func (p *Pipeline) templatePack(ctx context.Context, dir string, in protocol.New
 	case 1:
 		return packs[0].Pack, nil
 	}
-	ts, err := p.ProjectTemplates(ctx, protocol.TemplatesParams{Dir: dir, Lang: in.Lang})
+	ts, err := p.ProjectTemplates(ctx, protocol.TemplatesParams{Dir: dir, Lang: in.Lang, Offline: in.Offline})
 	if err != nil {
 		return "", err
 	}
@@ -278,7 +288,7 @@ func joinedRoot(target string, getenv func(string) string) string {
 
 // ProjectLint answers project/lint: every serving pack's lint over the paths, joined.
 func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintParams) (protocol.TemplateLintResult, error) {
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.TemplateLintResult
 	packs := p.packsServing("project/lint")
 	if len(packs) == 0 {
@@ -305,7 +315,7 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 // it.
 func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
 	var out protocol.ImportResult
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	packName, source, err := p.importer(in)
 	if err != nil {
 		return out, err

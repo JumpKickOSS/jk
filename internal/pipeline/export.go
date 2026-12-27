@@ -22,7 +22,7 @@ import (
 // the whole export before anything is written (protocol.ExportExistsCode); a dry run writes nothing.
 func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) (protocol.ExportResult, error) {
 	env := in.Env
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	out := protocol.ExportResult{Format: strings.TrimSpace(in.Format)}
 	if out.Format == "" {
 		return out, errors.New("project/export: name a format")

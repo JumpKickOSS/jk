@@ -61,6 +61,12 @@ every suite: the import adds a Failsafe suite's patterns to it. What the jar lea
 (`[java.jar] exclude`, globs over entry paths, Gradle's `jar { exclude(...) }`) is out of the tests'
 view only with `on-jar`.
 
+## Flaky tests
+
+`jk flaky` lists the tests that failed and then passed with nothing changed: on the rerun in the same
+step, or in a later run of the same inputs. A test that a change broke and another fixed is not
+flaky.
+
 ## Fixtures
 
 `src/fixtures/java` and `src/fixtures/resources` hold what a member's tests share with other

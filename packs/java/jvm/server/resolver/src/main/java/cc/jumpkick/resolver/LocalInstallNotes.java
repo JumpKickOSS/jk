@@ -34,7 +34,9 @@ final class LocalInstallNotes {
         List<MavenRepo> installs = asked.stream().filter(group::isLocalInstall).toList();
         String version = wanted.version();
         if (!Versions.isSnapshot(version)) {
-            return !installs.isEmpty() && listsNothing(group, wanted) ? release(version, display, installs) : null;
+            return !installs.isEmpty() && listsNothing(group, wanted)
+                    ? release(version, display, installs, installed(installs, wanted))
+                    : null;
         }
         List<String> serving = new ArrayList<>();
         List<String> refusing = new ArrayList<>();
@@ -75,9 +77,33 @@ final class LocalInstallNotes {
         return wanted + " is a snapshot, " + notInstalled(installs) + ", and " + remotes + "; " + wayOut();
     }
 
-    /** A release no repository lists any version of, and no install here holds. */
-    static String release(String wanted, String display, List<MavenRepo> installs) {
-        return wanted + " is in no repository for " + display + ", and " + notInstalled(installs) + "; " + wayOut();
+    /**
+     * A release no repository lists any version of, and no install here holds; {@code held} are the
+     * versions of it the installs do hold, which are what to ask for: installing again gives the
+     * same ones.
+     */
+    static String release(String wanted, String display, List<MavenRepo> installs, List<String> held) {
+        String said = wanted + " is in no repository for " + display + ", and " + notInstalled(installs);
+        if (held.isEmpty()) return said + "; " + wayOut();
+        return said + "; installed there: " + String.join(", ", held)
+                + ". Ask for one of those, or add a repository that serves " + wanted + " to [java.repositories]; "
+                + SEE;
+    }
+
+    /** Every version of {@code wanted} the installs hold; one that cannot be read holds none. */
+    static List<String> installed(List<MavenRepo> installs, Coordinate wanted) {
+        List<String> held = new ArrayList<>();
+        for (MavenRepo install : installs) {
+            try {
+                for (String v : install.availableVersions(wanted)) if (!held.contains(v)) held.add(v);
+            } catch (IOException unreadable) {
+                // this line is advice on another error: it goes without this install
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return held;
     }
 
     private static String notInstalled(List<MavenRepo> installs) {

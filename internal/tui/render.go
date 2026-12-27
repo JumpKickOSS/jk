@@ -229,7 +229,7 @@ func (r *Run) settleOutcome(t Theme, verb string, byUser bool) settlement {
 		}
 		return settlement{OKWedge(r.Title, r.successTail(t, verb)), ExitOK}
 	}
-	failed := r.failedMembers()
+	failed := r.membersWith("failed")
 	if len(failed) == 0 && o.Error != nil {
 		return settlement{FailedTo(t, r.Title, o.Error.Message), codeExit(rpc.Code(o.Error.Code))}
 	}
@@ -242,8 +242,11 @@ func (r *Run) settleOutcome(t Theme, verb string, byUser bool) settlement {
 	case len(failed) > 1:
 		subject = plural(len(failed), "member")
 	}
-	if n := len(r.stoppedMembers()); n > 0 {
+	if n := len(r.membersWith("cancelled")); n > 0 {
 		subject += "; " + fmt.Sprint(n) + " stopped"
+	}
+	if n := len(r.membersWith("skipped")); n > 0 {
+		subject += "; " + fmt.Sprint(n) + " not built"
 	}
 	tail := subject + " " + r.took(t)
 	if verb == "test" {
@@ -256,20 +259,11 @@ func (r *Run) settleOutcome(t Theme, verb string, byUser bool) settlement {
 	return settlement{FailedTo(t, r.Title, tail), code}
 }
 
-func (r *Run) failedMembers() []string {
+// membersWith is the finished members of that status.
+func (r *Run) membersWith(status string) []string {
 	var out []string
 	for _, id := range r.finishOrder() {
-		if r.members[id].status == "failed" {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-func (r *Run) stoppedMembers() []string {
-	var out []string
-	for _, id := range r.finishOrder() {
-		if r.members[id].status == "cancelled" {
+		if r.members[id].status == status {
 			out = append(out, id)
 		}
 	}
@@ -302,6 +296,10 @@ func (r *Run) successTail(t Theme, verb string) string {
 	switch verb {
 	case "test":
 		return r.fitTail(t, r.testTail)
+	case "lock":
+		return t.Paint("Dependencies locked", t.success()) + " " + r.took(t)
+	case "publish":
+		return t.Paint("Publish finished", t.success()) + " " + r.took(t)
 	case "selftest":
 		return t.Paint("Selftest passed", t.success()) + " " + r.took(t)
 	}
@@ -336,7 +334,7 @@ func (r *Run) buildTail(t Theme, _ int) string {
 	built, checked := 0, 0
 	for _, id := range r.finishOrder() {
 		m := r.members[id]
-		if m.status != "succeeded" && m.status != "skipped" {
+		if m.status != "succeeded" {
 			continue
 		}
 		if m.didWork {
@@ -457,13 +455,14 @@ func countBracket(t Theme, n, total int) string {
 }
 
 // completionLine is a finished member's line: "✓ [01 of 16] name took 16ms", "✘ … — failed",
-// "⊛ … — stopped".
+// "⊛ … — stopped", "⊛ … — not built" (what it needs failed or was stopped first; "— not
+// finished" when some of its steps ended well).
 func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 	total := max(r.planned, index)
 	name := r.memberName(m.member)
 	var b strings.Builder
 	switch m.status {
-	case "succeeded", "skipped":
+	case "succeeded":
 		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
 		if m.hasTests && m.testsServed() && !m.didWork {
@@ -481,6 +480,13 @@ func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 	case "cancelled":
 		b.WriteString(t.Paint(GlyphCancelled, t.midGray()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.coordName()) + " " + t.Paint("— stopped", t.midGray()))
+	case "skipped":
+		b.WriteString(t.Paint(GlyphCancelled, t.midGray()) + " " + countBracket(t, index, total) + " ")
+		left := "— not built"
+		if m.began {
+			left = "— not finished"
+		}
+		b.WriteString(t.Paint(name, t.coordName()) + " " + t.Paint(left, t.midGray()))
 	default:
 		b.WriteString(t.Paint(GlyphCross, t.errorStyle()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.coordName()) + " " + t.Paint("— failed", t.errorStyle()))

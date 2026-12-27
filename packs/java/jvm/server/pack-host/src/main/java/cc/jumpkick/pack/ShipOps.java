@@ -64,6 +64,9 @@ final class ShipOps {
      */
     static final String SPEC_PORTAL = "portal";
 
+    /** The code of the line saying what a publish sent, or would send. */
+    static final String PUBLISHED = "java:publish";
+
     static final List<String> OPS = List.of(
             "write",
             "sources",
@@ -387,12 +390,13 @@ final class ShipOps {
             Files.createDirectories(bundle.getParent());
             if (gpg == null) return failed(x, "Maven Central needs every file signed: set [publish] key-file");
             CentralBundle.Bundle b = CentralBundle.build(project, artifacts, gpg, null, bundle);
-            x.event(
-                    "label",
-                    J.obj(
-                            "text",
-                            "bundled " + bundle.getFileName() + ": "
-                                    + CentralBudget.summary(b.entries().size(), b.size())));
+            String bundled = "bundled " + bundle.getFileName() + ": "
+                    + CentralBudget.summary(b.entries().size(), b.size());
+            if (dryRun) {
+                QualityOps.summary(x, PUBLISHED, "would publish " + coord.toGav() + " to Maven Central; " + bundled);
+            } else {
+                x.event("label", J.obj("text", bundled));
+            }
             for (String w : CentralBudget.warnings(b.entries().size(), b.size())) {
                 x.event(
                         "diagnostic",
@@ -404,7 +408,9 @@ final class ShipOps {
         }
         String url = J.str(spec, "url");
         if (dryRun) {
+            List<String> names = new ArrayList<>();
             for (MavenPublisher.Artifact a : artifacts) {
+                names.add(coord.artifact() + "-" + coord.version() + a.filenameSuffix());
                 x.event(
                         "output",
                         J.obj(
@@ -415,6 +421,12 @@ final class ShipOps {
                                         + coord.version() + a.filenameSuffix() + (gpg == null ? "" : " (+ .asc)")
                                         + (url == null ? "" : " to " + SafeUri.forMessage(URI.create(url)))));
             }
+            QualityOps.summary(
+                    x,
+                    PUBLISHED,
+                    "would publish " + coord.toGav()
+                            + (url == null ? "" : " to " + SafeUri.forMessage(URI.create(url))) + ": "
+                            + String.join(", ", names) + (gpg == null ? "" : ", each with its .asc"));
             return ok();
         }
         if (url == null) return failed(x, "no repository to publish to");
@@ -433,15 +445,14 @@ final class ShipOps {
             r = MavenPublisher.over(to, RepoCredential.ANONYMOUS, new JkdTransport(x.rpc, realm))
                     .publish(project, artifacts, gpg == null ? SigningOptions.none() : SigningOptions.of(gpg));
         }
-        x.event(
-                "label",
-                J.obj(
-                        "text",
-                        "published " + coord.toGav() + " to " + SafeUri.forMessage(to) + ": "
-                                + r.statusByPath().size() + " files, " + r.bytes() + " bytes"
-                                + (r.alreadyThere().isEmpty()
-                                        ? ""
-                                        : ", " + r.alreadyThere().size() + " already there")));
+        QualityOps.summary(
+                x,
+                PUBLISHED,
+                "published " + coord.toGav() + " to " + SafeUri.forMessage(to) + ": "
+                        + r.statusByPath().size() + " files, " + r.bytes() + " bytes"
+                        + (r.alreadyThere().isEmpty()
+                                ? ""
+                                : ", " + r.alreadyThere().size() + " already there"));
         return ok();
     }
 

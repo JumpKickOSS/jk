@@ -56,14 +56,11 @@ final class CentralUpload {
             for (String e : status.errors()) sb.append("\n  - ").append(e);
             return failed(x, sb.toString());
         }
-        x.event(
-                "label",
-                J.obj(
-                        "text",
-                        "deployment " + id + " " + status.state()
-                                + (hold && "VALIDATED".equals(status.state())
-                                        ? " (held: release it on the Portal)"
-                                        : "")));
+        QualityOps.summary(
+                x,
+                ShipOps.PUBLISHED,
+                coord.toGav() + " on Maven Central: deployment " + id + " " + status.state()
+                        + (hold && "VALIDATED".equals(status.state()) ? " (held: release it on the Portal)" : ""));
         return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
     }
 

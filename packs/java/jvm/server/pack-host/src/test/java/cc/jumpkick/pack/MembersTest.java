@@ -679,4 +679,19 @@ class MembersTest {
         return d.module() + ":" + v + (d.optional() ? " optional" : "")
                 + (d.exclusions().isEmpty() ? "" : " exclude " + d.exclusions());
     }
+
+    /** The member an earlier manifest described is gone with it: its errors are no answer to this one's. */
+    @Test
+    void aManifestThatCannotBeReadLeavesNoEarlierMember(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = 25\n");
+        AtomicReference<String> stamp = new AtomicReference<>("a");
+        Members members = new Members(stamp::get);
+        Map<String, Object> p = J.obj("member", ".", "dir", dir.toString());
+        members.read(p);
+        assertThat(members.get(".")).isNotNull();
+        Files.writeString(dir.resolve("jk.toml"), "name = \"app\"\n[java]\nversion = \"x\"\n");
+        stamp.set("b");
+        assertThat(J.maps(members.read(p), "diagnostics")).hasSize(1);
+        assertThat(members.get(".")).isNull();
+    }
 }

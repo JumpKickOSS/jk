@@ -19,6 +19,10 @@
           "type": "string",
           "description": "Only this language's templates (the pack's word)."
         },
+        "offline": {
+          "type": "boolean",
+          "description": "Nothing is fetched to answer, the pack itself included."
+        },
         "env": {
           "type": "object",
           "additionalProperties": {
@@ -195,6 +199,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "offline": {
+          "type": "boolean",
+          "description": "Nothing is fetched to answer, the pack itself included."
         },
         "env": {
           "type": "object",

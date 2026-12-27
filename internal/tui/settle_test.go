@@ -72,6 +72,8 @@ func TestSettleLineFitsPlainColumns(t *testing.T) {
 	}{
 		{"one project built", run("Build", 1, 1, false, built, built), "build", "Built project"},
 		{"one project kept", run("Build", 1, 1, true, kept, kept), "build", "Built before, same inputs"},
+		{"a lock built nothing", run("Lock", 1, 1, false, kept, kept), "lock", "Dependencies locked"},
+		{"a publish", run("Publish", 1, 1, true, kept, kept), "publish", "Publish finished"},
 		{"members kept", run("Build", 999, 999, true, kept, kept), "build", "Built before, same inputs"},
 		{"members built and kept", run("Build", 999, 500, false, built, kept), "build", "Built 500 members, 499 unchanged"},
 		{"tests ran", run("Test", 999, 999, false, ranTests, ranTests), "test", "Tests passed for 999 members; 8991 tests skipped"},

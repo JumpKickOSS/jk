@@ -395,7 +395,7 @@ class GradleExporterTest {
         assertThat(kts).contains("    implementation(\"com.google.guava:guava:33.5.0-jre\")\n");
         assertThat(kts).contains("    testImplementation(project(\":libs:core\"))\n");
         assertThat(kts).doesNotContain("workspace:");
-        assertThat(r.report().issues()).anyMatch(i -> i.message().startsWith("com.example:core: tests of"));
+        assertThat(r.report().issues()).anyMatch(i -> i.message().startsWith("app: com.example:core: tests of"));
     }
 
     @Test
@@ -436,5 +436,68 @@ class GradleExporterTest {
 
         assertThat(r.buildFiles().get("")).contains("    java\n    war\n");
         assertThat(r.report().issues()).anyMatch(i -> i.message().startsWith("[java.war] name and webapp dropped"));
+    }
+
+    @Test
+    void the_test_task_runs_the_junit_platform_over_jks_default_suite() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+                jdk = { version = "25" }
+                kotlin = "2.5.0"
+
+                [java.test]
+                exclude-classes = ["*PerfTest"]
+                jvm-args = ["-Xmx256m"]
+                """);
+
+        String kts = GradleExporter.export(b, Map.of()).buildFiles().get("");
+
+        assertThat(kts)
+                .contains("tasks.test {\n    useJUnitPlatform {\n        excludeTags(\"integration\")\n    }\n")
+                .contains("    exclude(\"**/*PerfTest.class\", \"**/*PerfTest\\$*.class\")\n")
+                .contains("    jvmArgs(\"-Xmx256m\")\n")
+                .contains("options.release = 21")
+                .contains("JvmTarget.fromTarget(\"21\")");
+    }
+
+    /** A member another compiles against hands its main dependencies on, as jk compiles it. */
+    @Test
+    void a_member_others_use_writes_its_main_dependencies_as_api() {
+        JkBuild root = parse("""
+                name  = "root"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [workspace]
+                members = ["core", "app"]
+                """);
+        String member = """
+                name  = "%s"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
+                %s
+                """;
+        Map<String, JkBuild> modules = new LinkedHashMap<>();
+        modules.put("core", parse(member.formatted("core", "commons-io = \"commons-io:commons-io:2.16.1\"")));
+        modules.put("app", parse(member.formatted("app", "core.workspace = true")));
+
+        Map<String, String> files =
+                GradleExporter.export(root, modules, Map.of()).buildFiles();
+
+        assertThat(files.get("core")).contains("`java-library`").contains("api(\"commons-io:commons-io:2.16.1\")");
+        assertThat(files.get("app")).contains("implementation(project(\":core\"))");
     }
 }

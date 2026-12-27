@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -34,7 +33,7 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 
 func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
 	env := in.Env
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.DepsResult
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
@@ -146,7 +145,7 @@ func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsPara
 // member's own manifest or the workspace's may be written.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
 	env := in.Env
-	ctx, in.Env = pack.WithJobEnv(ctx, in.Env), nil
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.DepsEditResult
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
@@ -259,15 +258,19 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 			}
 		}
 	}
+	var wrote []undoFile
 	for _, ed := range out.Edits {
-		mode := os.FileMode(0o644)
-		if fi, err := os.Stat(ed.File); err == nil {
-			mode = fi.Mode().Perm()
+		was, err := os.ReadFile(ed.File)
+		if err == nil {
+			err = writeKeepingMode(ed.File, []byte(ed.Text))
 		}
-		if err := cas.WriteFileAtomic(ed.File, []byte(ed.Text), mode); err != nil {
+		if err != nil {
+			_, _ = putBack(wrote) // an edit is made whole or not at all
 			return out, err
 		}
+		wrote = append(wrote, undoFile{path: ed.File, before: was, after: []byte(ed.Text)})
 	}
+	out.Undo = p.undo.keep(wrote)
 	return out, nil
 }
 

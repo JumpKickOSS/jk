@@ -83,6 +83,9 @@ type Descriptor struct {
 	// ("-SNAPSHOT"; protocol.BuildRequest.Release), where it does not end so already: jkd says
 	// the version a run was of with it.
 	SnapshotSuffix string `json:"snapshotSuffix,omitempty"`
+	// NoProgram is what `jk run` says where the pack planned no program to run: what makes one, in
+	// the pack's words (the manifest key, the file it looks for).
+	NoProgram string `json:"noProgram,omitempty"`
 	// Dir is the pack's install directory, ${pack}. Set by ReadDescriptor; not in the file.
 	Dir string `json:"-"`
 	// Static is the describe file's descriptor (nil without one). Set by ReadDescriptor.

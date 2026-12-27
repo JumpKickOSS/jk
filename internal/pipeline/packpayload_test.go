@@ -84,6 +84,8 @@ func TestPackPayloadSite(t *testing.T) {
 // A request that is no job (project/*, deps/*, ide/model) and starts a pack's host first fetches the
 // pack, from the release site its environment names (jk new, or jk sync in a fresh checkout, is most
 // people's first use of a pack), as a job does.
+// Offline, by the request's own word or the asker's JK_OFFLINE, none of them asks a site: each says
+// how to bring the pack here.
 func TestRequestsFetchFromTheAskersSite(t *testing.T) {
 	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,52 +111,53 @@ func TestRequestsFetchFromTheAskersSite(t *testing.T) {
 	}
 	defer p.Close(context.Background())
 	env := map[string]string{"JK_RELEASES_URL": srv.URL}
+	offline := false
 	for _, c := range []struct {
 		method string
 		call   func(context.Context) error
 	}{
 		{"project/new", func(ctx context.Context) error {
-			_, err := p.ProjectNew(ctx, protocol.NewProjectParams{Target: filepath.Join(dir, "svc"), Env: env})
+			_, err := p.ProjectNew(ctx, protocol.NewProjectParams{Target: filepath.Join(dir, "svc"), Env: env, Offline: offline})
 			return err
 		}},
 		{"project/templates", func(ctx context.Context) error {
-			_, err := p.ProjectTemplates(ctx, protocol.TemplatesParams{Dir: dir, Env: env})
+			_, err := p.ProjectTemplates(ctx, protocol.TemplatesParams{Dir: dir, Env: env, Offline: offline})
 			return err
 		}},
 		{"project/lint", func(ctx context.Context) error {
-			_, err := p.ProjectLint(ctx, protocol.TemplateLintParams{Dir: dir, Env: env})
+			_, err := p.ProjectLint(ctx, protocol.TemplateLintParams{Dir: dir, Env: env, Offline: offline})
 			return err
 		}},
 		{"project/import", func(ctx context.Context) error {
-			_, err := p.ProjectImport(ctx, protocol.ImportParams{Dir: dir, Env: env})
+			_, err := p.ProjectImport(ctx, protocol.ImportParams{Dir: dir, Env: env, Offline: offline})
 			return err
 		}},
 		{"project/export", func(ctx context.Context) error {
-			_, err := p.ProjectExport(ctx, protocol.ExportParams{Dir: ws, Format: "x", Env: env})
+			_, err := p.ProjectExport(ctx, protocol.ExportParams{Dir: ws, Format: "x", Env: env, Offline: offline})
 			return err
 		}},
 		{"deps/tree", func(ctx context.Context) error {
-			_, err := p.Deps(ctx, "deps/tree", protocol.DepsParams{Dir: ws, Env: env})
+			_, err := p.Deps(ctx, "deps/tree", protocol.DepsParams{Dir: ws, Env: env, Offline: offline})
 			return err
 		}},
 		{"deps/outdated", func(ctx context.Context) error {
-			_, err := p.Deps(ctx, "deps/outdated", protocol.DepsParams{Dir: ws, Env: env})
+			_, err := p.Deps(ctx, "deps/outdated", protocol.DepsParams{Dir: ws, Env: env, Offline: offline})
 			return err
 		}},
 		{"deps/edit", func(ctx context.Context) error {
-			_, err := p.DepsEdit(ctx, protocol.DepsEditParams{Dir: ws, Remove: []string{"x"}, Env: env})
+			_, err := p.DepsEdit(ctx, protocol.DepsEditParams{Dir: ws, Remove: []string{"x"}, Env: env, Offline: offline})
 			return err
 		}},
 		{"deps/sync", func(ctx context.Context) error {
-			_, err := p.Sync(ctx, protocol.SyncParams{Dir: ws, Env: env})
+			_, err := p.Sync(ctx, protocol.SyncParams{Dir: ws, Env: env, Offline: offline})
 			return err
 		}},
 		{"deps/sync with sources", func(ctx context.Context) error {
-			_, err := p.Sync(ctx, protocol.SyncParams{Dir: ws, Sources: true, Env: env})
+			_, err := p.Sync(ctx, protocol.SyncParams{Dir: ws, Sources: true, Env: env, Offline: offline})
 			return err
 		}},
 		{"ide/model", func(ctx context.Context) error {
-			_, err := p.IdeModel(ctx, protocol.IdeModelParams{Dir: ws, Env: env})
+			_, err := p.IdeModel(ctx, protocol.IdeModelParams{Dir: ws, Env: env, Offline: offline})
 			return err
 		}},
 	} {
@@ -162,6 +165,18 @@ func TestRequestsFetchFromTheAskersSite(t *testing.T) {
 			asked.Store(0)
 			if err := c.call(context.Background()); err == nil || !strings.Contains(err.Error(), srv.URL+"/1.2.3/") || asked.Load() == 0 {
 				t.Errorf("%v (the asker's site asked %d times), want it to name %s", err, asked.Load(), srv.URL)
+			}
+			for _, by := range []string{"the request", "JK_OFFLINE"} {
+				asked.Store(0)
+				if offline = by == "the request"; !offline {
+					env["JK_OFFLINE"] = "1"
+				}
+				err := c.call(context.Background())
+				offline = false
+				delete(env, "JK_OFFLINE")
+				if err == nil || !strings.Contains(err.Error(), "jk pack install demo") || asked.Load() != 0 {
+					t.Errorf("offline by %s: %v (the site asked %d times), want how to fetch the pack", by, err, asked.Load())
+				}
 			}
 		})
 	}

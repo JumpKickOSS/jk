@@ -8,6 +8,7 @@ import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.gradle.GradleExporter;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.layout.SourceLayout;
+import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.lock.BomExporter;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ManifestPaths;
@@ -61,23 +62,26 @@ public final class GenerateOps {
         List<String> contents = new ArrayList<>();
         List<String> notes = new ArrayList<>();
 
-        PomExporter.Result rootResult =
-                PomExporter.export(loaded.root(), resolveLayout(dir, loaded.root()), loaded.locked());
+        Layout rootLayout = resolveLayout(dir, loaded.root());
+        PomExporter.Result rootResult = PomExporter.export(loaded.root(), rootLayout, Map.of());
         paths.add(dir.resolve("pom.xml").toString());
         contents.add(rootResult.xml());
-        addNotes(notes, rootResult.report());
+        addNotes(notes, "", rootResult.report());
+        addUnbuilt(notes, "", dir, rootLayout);
+        if (loaded.root().isWorkspaceRoot() && Files.isDirectory(dir.resolve("src"))) {
+            notes.add("warning|src: Maven compiles nothing in a pom that lists modules; move the root's own sources"
+                    + " to a member");
+        }
 
         for (Map.Entry<Path, JkBuild> e : loaded.modules().entrySet()) {
-            Map<String, String> moduleLocked = lockedVersions(e.getKey(), locks);
+            Layout layout = resolveLayout(e.getKey(), e.getValue());
+            String member = relative(dir, e.getKey()) + ": ";
             PomExporter.Result r = PomExporter.export(
-                    loaded.root(),
-                    e.getValue(),
-                    loaded.modules().values(),
-                    resolveLayout(e.getKey(), e.getValue()),
-                    moduleLocked.isEmpty() ? loaded.locked() : moduleLocked);
+                    loaded.root(), e.getValue(), loaded.modules().values(), layout, Map.of());
             paths.add(e.getKey().resolve("pom.xml").toString());
             contents.add(r.xml());
-            addNotes(notes, r.report());
+            addNotes(notes, member, r.report());
+            addUnbuilt(notes, member, e.getKey(), layout);
         }
         return new GeneratedFiles(null, paths, contents, notes);
     }
@@ -119,12 +123,11 @@ public final class GenerateOps {
         Map<String, Layout> layoutByRel = new LinkedHashMap<>();
         layoutByRel.put("", resolveLayout(dir, loaded.root()));
         for (Map.Entry<Path, JkBuild> e : loaded.modules().entrySet()) {
-            String rel = dir.relativize(e.getKey()).toString().replace('\\', '/');
-            if (rel.isBlank()) continue;
+            String rel = relative(dir, e.getKey());
             byRel.put(rel, e.getValue());
             layoutByRel.put(rel, resolveLayout(e.getKey(), e.getValue()));
         }
-        GradleExporter.Result result = GradleExporter.export(loaded.root(), byRel, layoutByRel, loaded.locked());
+        GradleExporter.Result result = GradleExporter.export(loaded.root(), byRel, layoutByRel, Map.of());
 
         List<String> paths = new ArrayList<>();
         List<String> contents = new ArrayList<>();
@@ -135,13 +138,19 @@ public final class GenerateOps {
             paths.add(dir.resolve(e.getKey()).resolve("build.gradle.kts").toString());
             contents.add(e.getValue());
         }
-        addNotes(notes, result.report());
+        addNotes(notes, "", result.report());
+        layoutByRel.forEach(
+                (rel, layout) -> addUnbuilt(notes, rel.isEmpty() ? "" : rel + ": ", dir.resolve(rel), layout));
         return new GeneratedFiles(null, paths, contents, notes);
     }
 
-    private record Loaded(JkBuild root, Map<Path, JkBuild> modules, Map<String, String> locked) {}
+    private static String relative(Path root, Path dir) {
+        return root.relativize(dir).toString().replace('\\', '/');
+    }
 
-    /** The export view: parsed root (+ workspace modules) and merged locked versions. */
+    private record Loaded(JkBuild root, Map<Path, JkBuild> modules) {}
+
+    /** The root and its members, each as {@link ExportView} writes it out. */
     private static Loaded load(Path dir, Locks locks) throws IOException {
         Path toml = ManifestPaths.manifestIn(dir);
         if (!Files.exists(toml)) {
@@ -155,11 +164,17 @@ public final class GenerateOps {
             root = root.withWorkspace(
                     new Workspace(WorkspaceModules.expand(dir, workspace.modules()), workspace.dependencies()));
         }
-        Map<String, String> locked = new LinkedHashMap<>(lockedVersions(dir, locks));
-        for (Path moduleDir : modules.keySet()) {
-            lockedVersions(moduleDir, locks).forEach(locked::putIfAbsent);
+        // A member the caller holds no lock for reads what the others pinned.
+        Map<String, String> all = new LinkedHashMap<>(lockedVersions(dir, locks));
+        for (Path moduleDir : modules.keySet()) lockedVersions(moduleDir, locks).forEach(all::putIfAbsent);
+        Map<Path, JkBuild> views = new LinkedHashMap<>();
+        for (Map.Entry<Path, JkBuild> e : modules.entrySet()) {
+            Map<String, String> own = lockedVersions(e.getKey(), locks);
+            views.put(
+                    e.getKey(),
+                    ExportView.of(e.getKey(), root, e.getValue(), modules.values(), own.isEmpty() ? all : own));
         }
-        return new Loaded(root, modules, locked);
+        return new Loaded(ExportView.of(dir, root, root, modules.values(), all), views);
     }
 
     private static Map<String, String> lockedVersions(Path dir, Locks locks) {
@@ -173,9 +188,22 @@ public final class GenerateOps {
         return SourceLayout.isSimpleLayout(build.project(), dir) ? Layout.SIMPLE : Layout.TRADITIONAL;
     }
 
-    private static void addNotes(List<String> notes, ImportReport report) {
+    /** Warns about the source sets of {@code dir} neither tool is told of: fixtures and other suites. */
+    private static void addUnbuilt(List<String> notes, String member, Path dir, Layout layout) {
+        boolean simple = layout == Layout.SIMPLE;
+        List<String> sets = new ArrayList<>(TestSuites.discover(dir, simple));
+        sets.remove(TestSuites.DEFAULT);
+        if (Files.isDirectory(dir.resolve("src/fixtures"))) sets.add("fixtures");
+        for (String set : sets) {
+            notes.add("warning|" + member + (simple && !set.equals("fixtures") ? set : "src/" + set)
+                    + ": its sources dropped");
+        }
+    }
+
+    private static void addNotes(List<String> notes, String member, ImportReport report) {
         for (ImportReport.Issue issue : report.issues()) {
-            notes.add((issue.severity() == ImportReport.Severity.ERROR ? "error" : "warning") + "|" + issue.message());
+            notes.add((issue.severity() == ImportReport.Severity.ERROR ? "error" : "warning") + "|" + member
+                    + issue.message());
         }
     }
 }

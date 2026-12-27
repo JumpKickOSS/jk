@@ -181,6 +181,8 @@ var records = map[string]record{
 		Build      int64 `json:"build"`
 		Compared   int   `json:"compared"`
 		Mismatches int   `json:"mismatches"`
+		// NotCompared are the package steps only one of the two runs had.
+		NotCompared []string `json:"notCompared"`
 	}{}},
 	// The project.
 	"new": {doc: "jk new: what it wrote, and the agents it wired.", v: struct {

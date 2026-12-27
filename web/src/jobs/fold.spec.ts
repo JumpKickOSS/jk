@@ -146,14 +146,14 @@ describe('members and steps', () => {
     expect(run.members).toMatchObject([{ member: '.', state: 'running', steps: [{ step: 'compile', stage: '' }] }]);
   });
 
-  it('takes a member with nothing to do for unchanged, and one that another failure stopped for cancelled', () => {
+  it('never takes a member that was not built, for what it needs failed, for done', () => {
     const runs: Run[] = [];
     const j = job(runs);
     const run = j.start();
     j.send({ type: 'member-finished', member: 'a', status: 'skipped', durationMs: 3 });
     j.send({ type: 'member-finished', member: 'b', status: 'failed', durationMs: 3 });
     j.send({ type: 'member-finished', member: 'c', status: 'cancelled', durationMs: 3 });
-    expect(run.members.map((m) => m.state)).toEqual(['unchanged', 'failed', 'cancelled']);
+    expect(run.members.map((m) => m.state)).toEqual(['cancelled', 'failed', 'cancelled']);
     j.finish('failed');
     expect(outcomeOf(run)).toBe('failed');
   });
@@ -342,7 +342,7 @@ describe('a stream that was lost', () => {
       ['running', 0],
     ]);
     again.send({ type: 'member-finished', member: 'b', status: 'skipped', durationMs: 5 });
-    expect(run.members[1]?.state).toBe('unchanged');
+    expect(run.members[1]?.state).toBe('cancelled');
     expect(runs).toHaveLength(1);
   });
 

@@ -17,6 +17,8 @@ type TemplatesParams struct {
 	Dir string `json:"dir,omitempty"`
 	// Lang narrows the list to one language (the pack's word: java, kotlin, go).
 	Lang string `json:"lang,omitempty"`
+	// Offline: nothing is fetched to answer, the pack itself included.
+	Offline bool `json:"offline,omitempty"`
 	// Env is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
 	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
@@ -95,6 +97,8 @@ type TemplateLintParams struct {
 	Dir string `json:"dir,omitempty"`
 	// Paths are templates or trees of them (default: Dir).
 	Paths []string `json:"paths,omitempty"`
+	// Offline is TemplatesParams.Offline.
+	Offline bool `json:"offline,omitempty"`
 	// Env is the asker's environment, as ImportParams.Env.
 	Env map[string]string `json:"env,omitempty"`
 	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.

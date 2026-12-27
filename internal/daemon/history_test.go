@@ -19,8 +19,8 @@ import (
 )
 
 // recordRun writes one settled run into the journal through a Recorder, as the daemon would: a
-// compile step and a test step with one case, then job-finished.
-func recordRun(t *testing.T, j *journal.Journal, ws, dir string, job int64, status protocol.JobStatus, outcome protocol.TestOutcome, caseMs int64) int64 {
+// compile step and a test step with one case (an outcome for each attempt), then job-finished.
+func recordRun(t *testing.T, j *journal.Journal, ws, dir string, job int64, status protocol.JobStatus, caseMs int64, outcomes ...protocol.TestOutcome) int64 {
 	t.Helper()
 	rec, err := j.Begin(journal.Meta{Workspace: ws, Dir: dir, Verb: "test", Trigger: "cli", Origin: "c1"})
 	if err != nil {
@@ -34,11 +34,14 @@ func recordRun(t *testing.T, j *journal.Journal, ws, dir string, job int64, stat
 		&protocol.StepStarted{StepRef: app("compile"), Kind: "test:compile"},
 		&protocol.StepFinished{StepRef: app("compile"), Status: "succeeded", DurationMs: 2000},
 		&protocol.StepStarted{StepRef: app("test"), Kind: "test:run"},
-		&protocol.TestCase{StepRef: app("test"), Result: protocol.TestResult{
-			Test: protocol.TestID{Container: []string{"app.MainTest"}, Case: "adds()"}, Outcome: outcome, DurationMs: caseMs}},
-		&protocol.StepFinished{StepRef: app("test"), Status: "succeeded", DurationMs: 3000},
-		&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: job, Status: status, ExitCode: protocol.ExitFor(status), DurationMs: 5000}},
 	}
+	for i, o := range outcomes {
+		evs = append(evs, &protocol.TestCase{StepRef: app("test"), Result: protocol.TestResult{
+			Test: protocol.TestID{Container: []string{"app.MainTest"}, Case: "adds()"}, Outcome: o, DurationMs: caseMs, Attempt: i + 1}})
+	}
+	evs = append(evs,
+		&protocol.StepFinished{StepRef: app("test"), Status: "succeeded", DurationMs: 3000},
+		&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: job, Status: status, ExitCode: protocol.ExitFor(status), DurationMs: 5000}})
 	for i, e := range evs {
 		protocol.Stamp(e, job, int64(i+1))
 		e.Header().T = int64(i * 100)
@@ -56,7 +59,7 @@ type historyEnv struct {
 }
 
 // newHistoryEnv serves a daemon over a journal holding, in workspace ws, runs 1..4 (the test case
-// passes, fails, passes, fails: flaky), and in another workspace one run.
+// passes, fails, fails and passes when run again, fails: flaky), and in another workspace one run.
 func newHistoryEnv(t *testing.T) historyEnv {
 	t.Helper()
 	root := t.TempDir()
@@ -66,15 +69,16 @@ func newHistoryEnv(t *testing.T) historyEnv {
 	}
 	ws := filepath.Join(root, "ws") // as the journal names a workspace: in the host's separators
 	other := filepath.Join(root, "other")
-	for i, o := range []protocol.TestOutcome{protocol.TestPassed, protocol.TestFailed, protocol.TestPassed, protocol.TestFailed} {
+	pass, fail := protocol.TestPassed, protocol.TestFailed
+	for i, o := range [][]protocol.TestOutcome{{pass}, {fail}, {fail, pass}, {fail}} {
 		status := protocol.JobSucceeded
-		if o == protocol.TestFailed {
+		if o[len(o)-1] == fail {
 			status = protocol.JobFailed
 		}
-		recordRun(t, j, ws, filepath.Join(ws, "app"), int64(10+i), status, o, 1500)
+		recordRun(t, j, ws, filepath.Join(ws, "app"), int64(10+i), status, 1500, o...)
 		time.Sleep(2 * time.Millisecond) // distinct begun instants
 	}
-	recordRun(t, j, other, other, 20, protocol.JobSucceeded, protocol.TestPassed, 1500)
+	recordRun(t, j, other, other, 20, protocol.JobSucceeded, 1500, protocol.TestPassed)
 	hist := JournalHistory{J: j, Root: func(dir string) (string, error) {
 		dir = filepath.Clean(dir)
 		for _, r := range []string{ws, other} {
@@ -259,7 +263,7 @@ func TestHistoryTestAndStepRankings(t *testing.T) {
 	c := e.h.dial()
 
 	flaky := call[protocol.TestsFlakyResult](t, c, "tests/flaky", protocol.TestsFlakyParams{Dir: e.ws + "/app"})
-	if len(flaky.Tests) != 1 || flaky.Tests[0].History != "PFPF" || flaky.Tests[0].Flips != 3 || flaky.Tests[0].Test.Case != "adds()" || flaky.Tests[0].Member != "app" {
+	if len(flaky.Tests) != 1 || flaky.Tests[0].History != "PFRF" || flaky.Tests[0].Flips != 3 || flaky.Tests[0].Test.Case != "adds()" || flaky.Tests[0].Member != "app" {
 		t.Errorf("flaky: %+v", flaky.Tests)
 	}
 	if got := call[protocol.TestsFlakyResult](t, c, "tests/flaky", protocol.TestsFlakyParams{Dir: e.ws, Member: "lib"}); len(got.Tests) != 0 {
@@ -373,7 +377,7 @@ func TestHistoryUnderALink(t *testing.T) {
 	if err := os.Symlink(ws, link); err != nil {
 		t.Skip(err)
 	}
-	recordRun(t, j, ws, ws, 1, protocol.JobSucceeded, protocol.TestPassed, 1500)
+	recordRun(t, j, ws, ws, 1, protocol.JobSucceeded, 1500, protocol.TestPassed)
 	for _, under := range []string{ws, link} {
 		page, err := JournalHistory{J: j}.HistoryList(t.Context(), protocol.HistoryListParams{Under: under})
 		if err != nil || len(page.Runs) != 1 {

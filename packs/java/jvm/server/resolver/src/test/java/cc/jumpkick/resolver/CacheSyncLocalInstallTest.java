@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.M2Dirs;
 import cc.jumpkick.repo.MavenRepo;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,5 +50,28 @@ class CacheSyncLocalInstallTest {
                 .as("a group a repository claims never reached the installs, and the note says nothing of them")
                 .isEqualTo("0.1.0-SNAPSHOT is a snapshot and no repository for zz.local:liba serves snapshots:"
                         + " corp (releases only); add one to [java.repositories]");
+    }
+
+    @Test
+    void a_release_whose_snapshot_is_installed_names_the_snapshot(@TempDir Path dir) throws Exception {
+        Path module = dir.resolve("m2/zz/local/liba");
+        Path version = Files.createDirectories(module.resolve("0.3.0-SNAPSHOT"));
+        Files.writeString(version.resolve("liba-0.3.0-SNAPSHOT.pom"), "<project/>");
+        Files.writeString(module.resolve("maven-metadata-local.xml"), """
+                <metadata><groupId>zz.local</groupId><artifactId>liba</artifactId>
+                <versioning><versions><version>0.3.0-SNAPSHOT</version></versions></versioning></metadata>
+                """);
+        MavenRepo install = new MavenRepo(
+                RepositorySpec.LOCAL_INSTALL, dir.resolve("m2").toUri(), new Http(), new Cas(dir.resolve("store")));
+
+        String note = LocalInstallNotes.release(
+                "0.3.0",
+                "zz.local:liba",
+                List.of(install),
+                LocalInstallNotes.installed(List.of(install), Coordinate.of("zz.local", "liba", "0.3.0")));
+
+        assertThat(note)
+                .contains("installed there: 0.3.0-SNAPSHOT. Ask for one of those")
+                .doesNotContain("run jk install");
     }
 }

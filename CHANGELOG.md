@@ -39,6 +39,14 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.
+- **`jk export maven` and `jk export gradle` write builds that work.** The JUnit and the Kotlin runtime
+  that jk adds are in them, Kotlin sources compile, and the tests are the ones `jk test` runs. What an
+  export leaves out is a warning that names it.
+- **A failed `jk add`, `jk remove` or `jk update` leaves `jk.toml` as it was.**
+- **A member that was not built no longer has a green tick,** and `jk flaky` lists only tests that passed
+  and failed with nothing changed.
+- **`jk new` with `-o` or `JK_OFFLINE=1` downloads nothing,** and says what it would need.
+- **`jk publish` says what it sent,** and `jk publish -U` what it would send.
 
 ## 0.75.0
 

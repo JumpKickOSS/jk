@@ -69,7 +69,15 @@ func (m mcpDeps) Edit(ctx context.Context, e tools.DepsEdit) (tools.DepsResult, 
 	if failed {
 		return tools.DepsResult{Error: strings.Join(lines, "\n")}, nil
 	}
-	return tools.DepsResult{Notes: append(r.Declared, lines...), Changed: len(r.Edits) > 0, Relock: r.Relock}, nil
+	return tools.DepsResult{Notes: append(r.Declared, lines...), Changed: len(r.Edits) > 0, Relock: r.Relock, Undo: undoOf(r)}, nil
+}
+
+// undoOf names an edit for the lock job after it, which takes it back when it fails.
+func undoOf(r protocol.DepsEditResult) []string {
+	if r.Undo == "" {
+		return nil
+	}
+	return []string{r.Undo}
 }
 
 func (m mcpDeps) Why(ctx context.Context, dir, pkg string) (string, error) {
@@ -176,6 +184,7 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 				plan.Relock = append(plan.Relock, id)
 			}
 		}
+		plan.Undo = append(plan.Undo, undoOf(er)...)
 		for _, d := range er.Declared {
 			plan.Notes = append(plan.Notes, mem.Member+": "+d)
 		}
