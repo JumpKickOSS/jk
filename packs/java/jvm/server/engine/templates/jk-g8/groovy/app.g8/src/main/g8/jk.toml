@@ -14,13 +14,13 @@ assembly = true
 $else$
 
 $endif$
-# `jk image`: the default base, a JRE of this project's `java`, and a JEP 514 AOT cache trained
-# with the image's own JVM.
+# `jk image`: the default base, a JRE of this project's `java`.
 [image]
 name = "$name$"
 
 [java.image]
-aot-cache = true
+# true: a faster start, from a cache trained with the image's JVM; off Linux that needs a container engine.
+aot-cache = false
 
 [java.dependencies]
 $if(deps_guava.truthy)$

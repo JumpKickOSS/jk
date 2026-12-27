@@ -67,6 +67,7 @@ class ProgramRefusalTest {
                 "toolchain:jdk:x",
                 jdk,
                 jdk,
+                jdk,
                 Planner.Want.of("run", Map.of()),
                 null);
         List<Object> out = new ArrayList<>();

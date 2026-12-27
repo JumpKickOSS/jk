@@ -8,7 +8,7 @@ to do.
 jk test          # unit tier
 jk run           # Hello from $name$
 jk build         # the jar under target/
-jk image         # a container image with a JRE and an AOT cache
+jk image         # a container image with a JRE
 ```
 
 `jk test` is the fast tier; `jk test -s integration` (or `network`, `slow`, `bench`) runs the

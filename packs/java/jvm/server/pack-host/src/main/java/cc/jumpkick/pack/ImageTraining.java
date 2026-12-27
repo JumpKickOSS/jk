@@ -104,7 +104,8 @@ final class ImageTraining {
         if (engine == null) {
             throw new IOException("[java.image] aot-cache: the JVM of " + base.image() + " (" + base.platform()
                     + ") does not run on this host, and no container engine (docker, podman, nerdctl) is on PATH to"
-                    + " train the cache in");
+                    + " train the cache in: install one, or set aot-cache = false"
+                    + " (the image is the same, its start slower)");
         }
         Containers containers = new Containers(engine, ChildEnv.copyOf(p.own()));
         List<String> noCode = containers.probe(base);

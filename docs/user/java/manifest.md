@@ -60,7 +60,8 @@ table, the JVM's half goes in `[java.test]`, `[java.publish]`, `[java.format]`, 
 an error that names where it goes. Examples: `[test] suites`, `env`, `quarantine` are core;
 `[java.test] jvm-args` is Java's. `[publish] sign`, `key-file`, `sbom`, `provenance` are core;
 `[java.publish] repository`, `licenses`, `scm` are Java's. `[image] base`, `registry`, `platforms` are
-core; `[java.image] main`, `aot-cache` are Java's.
+core; `[java.image] main`, `aot-cache` (a startup cache in the image; off Linux it needs a container
+engine) are Java's.
 
 ## The lock
 

@@ -46,7 +46,7 @@ Go or Java behind either kind of front end works the same way: put both in one w
 | a static front end (Vite, Angular, a static Next.js or SvelteKit) | nginx, user 101, port 8080; an unknown path answers `index.html` |
 | Next.js with `output: "standalone"`, Nuxt, SvelteKit with adapter-node | Node of the project's major version, user 65532, port 3000 |
 | a Go program | the program alone, user 65532; built without cgo |
-| a Java program | a JRE of the project's Java level and `java -jar` in `/app`, user 65532; `[java.image] aot-cache = true` trains a startup cache with that JRE ([java/packaging.md](java/packaging.md)) |
+| a Java program | a JRE of the project's Java level and `java -jar` in `/app`, user 65532; `[java.image] aot-cache = true` trains a startup cache with that JRE, for a faster start; off Linux that needs a container engine ([java/packaging.md](java/packaging.md)) |
 
 A program that writes files needs a volume or `/tmp`: its own directory belongs to root.
 

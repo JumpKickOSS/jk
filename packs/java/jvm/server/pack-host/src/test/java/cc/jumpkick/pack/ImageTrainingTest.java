@@ -53,7 +53,8 @@ class ImageTrainingTest {
                         ELSEWHERE, program(Map.of(), Map.of("PATH", dir.toString()), null), dir, l -> {}))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("the JVM of r.example/jre@sha256:0 (linux/amd64) does not run on this host")
-                .hasMessageContaining("no container engine (docker, podman, nerdctl) is on PATH");
+                .hasMessageContaining("no container engine (docker, podman, nerdctl) is on PATH")
+                .hasMessageContaining("install one, or set aot-cache = false");
     }
 
     /** The first engine on the job's own PATH, not the daemon's. */

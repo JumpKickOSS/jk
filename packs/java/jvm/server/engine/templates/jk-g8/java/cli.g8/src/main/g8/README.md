@@ -8,7 +8,7 @@ failure's `Instead:` line says what to do.
 jk test          # unit tier
 jk run -- Ada    # Hello, Ada!
 jk build         # the jar under target/
-jk image         # a container image with a JRE and an AOT cache
+jk image         # a container image with a JRE
 ```
 
 Every package is `@NullMarked` and `[java.nullness]` checks it with NullAway at compile time: a type is
