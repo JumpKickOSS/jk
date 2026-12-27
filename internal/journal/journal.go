@@ -757,6 +757,7 @@ func (j *Journal) pruneWorkspace(ws *wsState) (int, error) {
 			victims[n] = true
 		}
 	}
+	cas.SweepStagedIn(j.wsDir(ws.key), time.UnixMilli(now))
 	var firstErr error
 	removed := 0
 	for n := range victims {

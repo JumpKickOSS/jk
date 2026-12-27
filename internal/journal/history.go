@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -234,123 +235,111 @@ func (j *Journal) appendTestHistory(ws *wsState, rec *Record, tr *TestReport) er
 	}
 
 	path := filepath.Join(j.wsDir(ws.key), testHistoryFile)
-	tmp := path + ".tmp"
-	f, err := osfile.Create(tmp)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriterSize(f, 256<<10)
-	cutoff := j.nowMs() - j.opts.MaxAge.Milliseconds()
-	var werr error
-	put := func(h *TestHistory) {
-		if werr != nil || h.LastAt < cutoff {
-			return // tests not seen within the retention age are gone from the code, or from the runs kept
-		}
-		b, err := json.Marshal(h)
-		if err != nil {
-			werr = err
-			return
-		}
-		w.Write(b)
-		werr = w.WriteByte('\n')
-	}
-	if old, err := osfile.Open(path); err == nil {
-		_ = eachLine(old, 4<<20, func(line []byte) {
-			var h TestHistory
-			if json.Unmarshal(line, &h) != nil {
+	return cas.WriteFileFunc(path, 0o600, func(f *os.File) error {
+		w := bufio.NewWriterSize(f, 256<<10)
+		cutoff := j.nowMs() - j.opts.MaxAge.Milliseconds()
+		var werr error
+		put := func(h *TestHistory) {
+			if werr != nil || h.LastAt < cutoff {
+				return // tests not seen within the retention age are gone from the code, or from the runs kept
+			}
+			b, err := json.Marshal(h)
+			if err != nil {
+				werr = err
 				return
 			}
-			k := historyKey(h.Member, h.Test)
-			if m, ok := held[k]; ok {
-				if m.seen {
+			w.Write(b)
+			werr = w.WriteByte('\n')
+		}
+		if old, err := osfile.Open(path); err == nil {
+			_ = eachLine(old, 4<<20, func(line []byte) {
+				var h TestHistory
+				if json.Unmarshal(line, &h) != nil {
 					return
 				}
-				m.seen = true
-				apply(&h, m.mark, m.ms, m.timed)
-			} else {
-				fromSpill(&h, k)
-			}
-			put(&h)
-		})
-		old.Close()
-	}
-	// The tests the history did not hold: spilled ones, read back from the spill, then those held.
-	if sp != nil {
-		for _, file := range []struct {
-			name string
-			idx  *index
-			ents *entries
-		}{{casesSpillFile, sp.caseIdx, &sp.caseEntries}, {containersSpillFile, sp.contIdx, &sp.contEntries}} {
-			err := eachSpillLine(filepath.Join(sp.dir, file.name), file.idx, func(pos int, line []byte) error {
-				if pos >= file.ents.n || bit(file.idx.seen, pos) {
-					return nil
-				}
-				e := file.ents.at(pos)
-				mark, timed, ok := historyMark(e)
-				if !ok {
-					return nil
-				}
-				if member, test, ok := spillIdentity(line); ok {
-					// The line as TestHistory writes it, without decoding the case.
-					if !(at < cutoff) {
-						ms := ""
-						if timed {
-							ms = `,"durations":[` + strconv.FormatUint(uint64(e.ms), 10) + `]`
-						}
-						w.WriteString(`{"member":`)
-						w.Write(member)
-						w.WriteString(`,"test":`)
-						w.Write(test)
-						w.WriteString(`,"history":"` + string(mark) + `"` + ms + `,"lastBuild":` + strconv.FormatInt(rec.BuildNumber, 10) + `,"lastAt":` + strconv.FormatInt(at, 10) + "}\n")
+				k := historyKey(h.Member, h.Test)
+				if m, ok := held[k]; ok {
+					if m.seen {
+						return
 					}
-					return werr
+					m.seen = true
+					apply(&h, m.mark, m.ms, m.timed)
+				} else {
+					fromSpill(&h, k)
 				}
-				var l struct {
-					Member string `json:"member"`
-					Result struct {
-						Test      protocol.TestID `json:"test"`
-						Container []string        `json:"container"`
-					} `json:"result"`
-				}
-				if json.Unmarshal(line, &l) != nil {
-					return nil
-				}
-				id := l.Result.Test
-				if file.name == containersSpillFile {
-					id = protocol.TestID{Container: l.Result.Container}
-				}
-				h := TestHistory{Member: l.Member, Test: id}
-				apply(&h, mark, int64(e.ms), timed)
 				put(&h)
-				return werr
 			})
-			if err != nil && werr == nil {
-				werr = err
+			old.Close()
+		}
+		// The tests the history did not hold: spilled ones, read back from the spill, then those held.
+		if sp != nil {
+			for _, file := range []struct {
+				name string
+				idx  *index
+				ents *entries
+			}{{casesSpillFile, sp.caseIdx, &sp.caseEntries}, {containersSpillFile, sp.contIdx, &sp.contEntries}} {
+				err := eachSpillLine(filepath.Join(sp.dir, file.name), file.idx, func(pos int, line []byte) error {
+					if pos >= file.ents.n || bit(file.idx.seen, pos) {
+						return nil
+					}
+					e := file.ents.at(pos)
+					mark, timed, ok := historyMark(e)
+					if !ok {
+						return nil
+					}
+					if member, test, ok := spillIdentity(line); ok {
+						// The line as TestHistory writes it, without decoding the case.
+						if !(at < cutoff) {
+							ms := ""
+							if timed {
+								ms = `,"durations":[` + strconv.FormatUint(uint64(e.ms), 10) + `]`
+							}
+							w.WriteString(`{"member":`)
+							w.Write(member)
+							w.WriteString(`,"test":`)
+							w.Write(test)
+							w.WriteString(`,"history":"` + string(mark) + `"` + ms + `,"lastBuild":` + strconv.FormatInt(rec.BuildNumber, 10) + `,"lastAt":` + strconv.FormatInt(at, 10) + "}\n")
+						}
+						return werr
+					}
+					var l struct {
+						Member string `json:"member"`
+						Result struct {
+							Test      protocol.TestID `json:"test"`
+							Container []string        `json:"container"`
+						} `json:"result"`
+					}
+					if json.Unmarshal(line, &l) != nil {
+						return nil
+					}
+					id := l.Result.Test
+					if file.name == containersSpillFile {
+						id = protocol.TestID{Container: l.Result.Container}
+					}
+					h := TestHistory{Member: l.Member, Test: id}
+					apply(&h, mark, int64(e.ms), timed)
+					put(&h)
+					return werr
+				})
+				if err != nil && werr == nil {
+					werr = err
+				}
 			}
 		}
-	}
-	for _, k := range heldOrder {
-		m := held[k]
-		if m.seen {
-			continue
+		for _, k := range heldOrder {
+			m := held[k]
+			if m.seen {
+				continue
+			}
+			h := TestHistory{Member: m.member, Test: m.id}
+			apply(&h, m.mark, m.ms, m.timed)
+			put(&h)
 		}
-		h := TestHistory{Member: m.member, Test: m.id}
-		apply(&h, m.mark, m.ms, m.timed)
-		put(&h)
-	}
-	if werr == nil {
-		werr = w.Flush()
-	}
-	if err := f.Close(); werr == nil {
-		werr = err
-	}
-	if werr == nil {
-		werr = osfile.Rename(tmp, path)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-	}
-	return werr
+		if werr == nil {
+			werr = w.Flush()
+		}
+		return werr
+	})
 }
 
 // eachTestHistory calls fn with every test of the workspace's history, in its order (a key the
@@ -859,44 +848,39 @@ func (j *Journal) ReleaseTests(workspace, member, container string) error {
 		return err
 	}
 	defer j.lock(ws)()
-	path := filepath.Join(j.wsDir(ws.key), testHistoryFile)
-	tmp := path + ".tmp"
-	f, err := osfile.Create(tmp)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriterSize(f, 256<<10)
-	changed := false
-	var werr error
-	j.eachTestHistory(ws, func(h *TestHistory) {
-		if len(h.Test.Container) > 0 && h.Test.Container[0] == container && (member == "" || h.Member == member) &&
-			!strings.HasSuffix(h.History, string(rune(MarkReleased))) {
-			h.History += string(rune(MarkReleased))
-			changed = true
+	unchanged := errors.New("no history to mark")
+	err = cas.WriteFileFunc(filepath.Join(j.wsDir(ws.key), testHistoryFile), 0o600, func(f *os.File) error {
+		w := bufio.NewWriterSize(f, 256<<10)
+		changed := false
+		var werr error
+		j.eachTestHistory(ws, func(h *TestHistory) {
+			if len(h.Test.Container) > 0 && h.Test.Container[0] == container && (member == "" || h.Member == member) &&
+				!strings.HasSuffix(h.History, string(rune(MarkReleased))) {
+				h.History += string(rune(MarkReleased))
+				changed = true
+			}
+			b, err := json.Marshal(h)
+			if err != nil {
+				werr = err
+				return
+			}
+			w.Write(b)
+			if err := w.WriteByte('\n'); err != nil && werr == nil {
+				werr = err
+			}
+		})
+		if werr == nil && !changed {
+			return unchanged
 		}
-		b, err := json.Marshal(h)
-		if err != nil {
-			werr = err
-			return
+		if werr == nil {
+			werr = w.Flush()
 		}
-		w.Write(b)
-		if err := w.WriteByte('\n'); err != nil && werr == nil {
-			werr = err
-		}
+		return werr
 	})
-	if werr == nil {
-		werr = w.Flush()
+	if errors.Is(err, unchanged) {
+		return nil
 	}
-	if err := f.Close(); werr == nil {
-		werr = err
-	}
-	if werr == nil && changed {
-		werr = osfile.Rename(tmp, path)
-	}
-	if werr != nil || !changed {
-		_ = os.Remove(tmp)
-	}
-	return werr
+	return err
 }
 
 // RerunPasses counts the re-run passes in the last runs marks of a history, since its last

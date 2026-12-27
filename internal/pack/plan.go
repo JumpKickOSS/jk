@@ -352,7 +352,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		plan.Members[mem.ID] = PlannedMember{Member: mem}
 		byPack[mem.Pack] = append(byPack[mem.Pack], mem.ID)
 	}
-	packs := sortedKeys(byPack)
+	packs := slices.Sorted(maps.Keys(byPack))
 	var problems []string
 	diag := func(pack, phase string, ds []protocol.Diagnostic) {
 		for _, d := range ds {
@@ -415,7 +415,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		return plan, nil
 	}
 	var missing []string
-	for _, id := range sortedKeys(plan.Members) {
+	for _, id := range slices.Sorted(maps.Keys(plan.Members)) {
 		for _, d := range plan.Members[id].Read.DependsOn {
 			if _, ok := plan.Members[d]; !ok {
 				problems = append(problems, fmt.Sprintf("member %s depends on %s, which is not in the plan", id, d))
@@ -680,7 +680,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	if len(req.Want) > 0 {
 		keepConsumed(plan.Actions, req.Want)
 	}
-	ids := sortedKeys(plan.Actions)
+	ids := slices.Sorted(maps.Keys(plan.Actions))
 	nodes := make([]*sched.Node, 0, len(ids))
 	for _, id := range ids {
 		pa := plan.Actions[id]
@@ -708,7 +708,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 func treeInputs(actions map[string]*PlannedAction) {
 	type tree struct{ action, output, path string }
 	var trees []tree
-	for _, id := range sortedKeys(actions) {
+	for _, id := range slices.Sorted(maps.Keys(actions)) {
 		pa := actions[id]
 		for _, o := range pa.Outputs {
 			if o.Base == protocol.BaseMember || o.Base == protocol.BaseWorkspace {
@@ -853,7 +853,7 @@ func planRounds(packs []string, byPack map[string][]string, deps map[string][]st
 				continue
 			}
 			progress = true
-			c := planCall{pack: p, members: sortedKeys(cand)}
+			c := planCall{pack: p, members: slices.Sorted(maps.Keys(cand))}
 			for _, id := range byPack[p] {
 				if !planned[id] && !cand[id] {
 					c.later = append(c.later, id)
@@ -994,7 +994,7 @@ func includedCycle(members []Member, read map[string]PlannedMember) []string {
 		state[id] = done
 		return false
 	}
-	for _, id := range sortedKeys(read) {
+	for _, id := range slices.Sorted(maps.Keys(read)) {
 		if state[id] == unseen && visit(id) {
 			return found
 		}
@@ -1123,7 +1123,7 @@ func (p *Plan) TracePackages() {
 		return
 	}
 	now := time.Now()
-	for _, id := range sortedKeys(p.Actions) {
+	for _, id := range slices.Sorted(maps.Keys(p.Actions)) {
 		pa := p.Actions[id]
 		var files []string
 		deps := slices.Clone(pa.Deps)

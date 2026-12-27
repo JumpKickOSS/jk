@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"math"
 	"net/url"
 	"os"
@@ -167,7 +168,7 @@ func TestPlanCacheInvalidation(t *testing.T) {
 			change: func(_ *testing.T, e *env) { e.w.write("lib", "src/c.txt", "pub fn c\n") },
 			want: func(t *testing.T, p *Plan) {
 				if _, ok := p.Actions["lib:toy:file:c.txt"]; !ok {
-					t.Fatalf("the new file is not planned: %v", sortedKeys(p.Actions))
+					t.Fatalf("the new file is not planned: %v", slices.Sorted(maps.Keys(p.Actions)))
 				}
 			}},
 		{name: "a source edit in a declared tree", decl: `{"trees":[{"path":"src"}]}`,
@@ -235,8 +236,8 @@ func TestPlanCacheInvalidation(t *testing.T) {
 				t.Fatalf("first plan asked the host %d times, want 2", first.Asked)
 			}
 			again := w.planReq(e.req)
-			if again.Asked != 0 || !reflect.DeepEqual(sortedKeys(again.Actions), sortedKeys(first.Actions)) {
-				t.Fatalf("an unchanged plan: asked %d, actions %v", again.Asked, sortedKeys(again.Actions))
+			if again.Asked != 0 || !reflect.DeepEqual(slices.Sorted(maps.Keys(again.Actions)), slices.Sorted(maps.Keys(first.Actions))) {
+				t.Fatalf("an unchanged plan: asked %d, actions %v", again.Asked, slices.Sorted(maps.Keys(again.Actions)))
 			}
 			hostCalls(t, calls)
 			e.req.Members = []Member{lib}

@@ -32,7 +32,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -105,7 +104,7 @@ func New(cfg Config) (*Backend, error) {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !loopback(u.Hostname()) {
+		if !webreq.Loopback(u.Hostname()) {
 			return nil, fmt.Errorf("remote cache: %s is plain http to a host that is not this machine; use https", u)
 		}
 	default:
@@ -127,14 +126,6 @@ func New(cfg Config) (*Backend, error) {
 		cfg.Log = func(string) {}
 	}
 	return &Backend{cfg: cfg, base: u}, nil
-}
-
-func loopback(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // Name is the service's host.
@@ -543,7 +534,7 @@ func batches(rs []hashRef, caps *capabilities) [][]hashRef {
 // a login, so it is used over https alone (http to this machine), and its query is in no message.
 func (b *Backend) direct(ctx context.Context, method string, s signed, body io.ReadSeeker, size int64, read func(io.Reader) error) error {
 	u, err := url.Parse(s.URL)
-	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || !loopback(u.Hostname()))) || u.Host == "" {
+	if err != nil || (u.Scheme != "https" && (u.Scheme != "http" || !webreq.Loopback(u.Hostname()))) || u.Host == "" {
 		return fmt.Errorf("remote cache: the service handed out an address jk does not use (https only): %s", webreq.Redact(s.URL))
 	}
 	w := b.watched(ctx)

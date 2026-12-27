@@ -1,7 +1,9 @@
 package pack
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,7 +108,7 @@ func TestPrune(t *testing.T) {
 		p.Actions[pa.ID] = pa
 	}
 	p.Prune([]string{"libs", "jar", "trained", "bill", "classes", "gone"}, []*PlannedAction{reads("push", "bill")})
-	if got := strings.Join(sortedKeys(p.Actions), " "); got != "bill classes test" {
+	if got := strings.Join(slices.Sorted(maps.Keys(p.Actions)), " "); got != "bill classes test" {
 		t.Errorf("left %s", got)
 	}
 }

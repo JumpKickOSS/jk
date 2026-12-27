@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -415,7 +417,7 @@ func (m *Manager) add(h *Host) error {
 func (m *Manager) Packs() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return sortedKeys(m.hosts)
+	return slices.Sorted(maps.Keys(m.hosts))
 }
 
 // Host returns a pack's host handle. Nothing starts until it is called.

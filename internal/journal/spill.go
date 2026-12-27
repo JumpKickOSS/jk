@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
@@ -396,44 +397,34 @@ func (s *spill) writeTests(path string, kept []CaseRecord, containers []Containe
 	if s.err != nil {
 		return s.err
 	}
-	tmp := path + ".tmp"
-	f, err := osfile.Create(tmp)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriterSize(f, 256<<10)
-	err = eachSpillLine(filepath.Join(s.dir, casesSpillFile), s.caseIdx, func(_ int, line []byte) error {
-		_, err := w.Write(line)
-		return err
-	})
-	out := &spillWriter{w: w}
-	for i := range kept {
-		if err == nil {
-			err = out.line("case", kept[i])
-		}
-	}
-	if err == nil {
-		err = eachSpillLine(filepath.Join(s.dir, containersSpillFile), nil, func(_ int, line []byte) error {
+	if err := cas.WriteFileFunc(path, 0o600, func(f *os.File) error {
+		w := bufio.NewWriterSize(f, 256<<10)
+		err := eachSpillLine(filepath.Join(s.dir, casesSpillFile), s.caseIdx, func(_ int, line []byte) error {
 			_, err := w.Write(line)
 			return err
 		})
-	}
-	for i := range containers {
-		if err == nil {
-			err = out.line("container", containers[i])
+		out := &spillWriter{w: w}
+		for i := range kept {
+			if err == nil {
+				err = out.line("case", kept[i])
+			}
 		}
-	}
-	if err == nil {
-		err = w.Flush()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = osfile.Rename(tmp, path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
+		if err == nil {
+			err = eachSpillLine(filepath.Join(s.dir, containersSpillFile), nil, func(_ int, line []byte) error {
+				_, err := w.Write(line)
+				return err
+			})
+		}
+		for i := range containers {
+			if err == nil {
+				err = out.line("container", containers[i])
+			}
+		}
+		if err == nil {
+			err = w.Flush()
+		}
+		return err
+	}); err != nil {
 		return err
 	}
 	s.remove()

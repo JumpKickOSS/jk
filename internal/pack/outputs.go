@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -129,7 +130,7 @@ func (m *Manager) JudgePath(what, p string, self bool) error {
 func JudgeOutputPath(what, p string, self bool, allow []string, roots ...string) error {
 	anchor := ""
 	for _, a := range roots {
-		if rel, err := filepath.Rel(a, p); a != "" && err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if a != "" && osfile.Holds(a, p) {
 			anchor = a
 			break
 		}
@@ -519,7 +520,7 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 		return err
 	}
 	blobs := map[string]cas.Digest{}
-	for _, name := range sortedKeys(st.packed) {
+	for _, name := range slices.Sorted(maps.Keys(st.packed)) {
 		root := st.packed[name]
 		pr, pw := io.Pipe()
 		keep := false
@@ -538,14 +539,14 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 		}
 		blobs[recPacked+name] = d
 	}
-	for _, name := range sortedKeys(st.links) {
+	for _, name := range slices.Sorted(maps.Keys(st.links)) {
 		d, _, err := c.PutBlob(strings.NewReader(strings.Join(st.links[name], "\n") + "\n"))
 		if err != nil {
 			return fmt.Errorf("output %s: links: %w", name, err)
 		}
 		blobs[recLinks+name] = d
 	}
-	for _, name := range sortedKeys(st.trees) {
+	for _, name := range slices.Sorted(maps.Keys(st.trees)) {
 		tree := st.trees[name]
 		d, err := c.PutBytes(tree.Index)
 		if err != nil {

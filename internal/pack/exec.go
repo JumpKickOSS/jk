@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +24,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
@@ -938,7 +940,7 @@ func (pa *PlannedAction) treeDigest(root string) (string, error) {
 // digest moved, or a glob that matches other files, is named (an edit made while the action
 // waited or ran). "" when nothing moved. Each check is a stat while the digest memo holds.
 func (p *prepared) inputsMoved(pa *PlannedAction) string {
-	for _, abs := range sortedKeys(p.checks) {
+	for _, abs := range slices.Sorted(maps.Keys(p.checks)) {
 		c := p.checks[abs]
 		var d string
 		var err error
@@ -948,9 +950,9 @@ func (p *prepared) inputsMoved(pa *PlannedAction) string {
 			d, _, err = digestPath(abs)
 		}
 		if err != nil || d != c.token {
-			rel, rerr := filepath.Rel(pa.Dir, abs)
-			if rerr != nil || strings.HasPrefix(rel, "..") {
-				if rel, rerr = filepath.Rel(pa.Root, abs); rerr != nil {
+			rel, ok := osfile.Below(pa.Dir, abs)
+			if !ok {
+				if rel, err = filepath.Rel(pa.Root, abs); err != nil {
 					rel = abs
 				}
 			}

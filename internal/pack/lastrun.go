@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
@@ -135,8 +137,8 @@ func relPath(base, abs string) string {
 	if base == "" {
 		return abs
 	}
-	r, err := filepath.Rel(base, filepath.Clean(abs))
-	if err != nil || !filepath.IsLocal(r) && r != "." {
+	r, ok := osfile.Below(base, abs)
+	if !ok {
 		return abs
 	}
 	return filepath.ToSlash(r)
@@ -195,7 +197,7 @@ func readValues(stable, spec action.Spec) map[string]string {
 // movedReads says which of a kept run's reads moved: the first few, by name.
 func movedReads(was, now map[string]string) string {
 	var moved []string
-	for _, k := range sortedKeys(was) {
+	for _, k := range slices.Sorted(maps.Keys(was)) {
 		if now[k] != was[k] {
 			moved = append(moved, readName(k))
 		}
@@ -421,11 +423,7 @@ func (x *Executor) outBefore(pa *PlannedAction, lr action.LastRun) map[string]st
 // underOutputs reports whether abs is under the output root.
 func (x *Executor) underOutputs(abs string) bool {
 	root := x.m.cfg.OutputRoot
-	if root == "" {
-		return false
-	}
-	rel, err := filepath.Rel(root, abs)
-	return err == nil && filepath.IsLocal(rel)
+	return root != "" && osfile.Holds(root, abs)
 }
 
 // settleOutReads sorts what a test run read under the output root, by what the files held before

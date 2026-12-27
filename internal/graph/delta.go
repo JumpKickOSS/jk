@@ -46,33 +46,23 @@ func WriteDeltaFile(path string, g *Graph) error {
 	if g.ov == nil || !g.ov.base.hasSum {
 		return ErrNoBase
 	}
-	tmp, err := os.CreateTemp(dirOf(path), ".delta-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	bw := bufio.NewWriterSize(tmp, 1<<16)
-	var hdr [deltaHeader]byte
-	copy(hdr[:], deltaMagic)
-	b := g.ov.base
-	binary.LittleEndian.PutUint32(hdr[4:], b.sum)
-	binary.LittleEndian.PutUint32(hdr[8:], uint32(len(b.nodes)))
-	binary.LittleEndian.PutUint32(hdr[12:], uint32(len(b.edges)))
-	bw.Write(hdr[:])
-	err = WriteSnapshot(bw, g.ov.seg)
-	if err == nil {
-		err = bw.Flush()
-	}
-	if err == nil {
-		err = syncFile(tmp)
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return replaceFile(path, func(f *os.File) error {
+		bw := bufio.NewWriterSize(f, 1<<16)
+		var hdr [deltaHeader]byte
+		copy(hdr[:], deltaMagic)
+		b := g.ov.base
+		binary.LittleEndian.PutUint32(hdr[4:], b.sum)
+		binary.LittleEndian.PutUint32(hdr[8:], uint32(len(b.nodes)))
+		binary.LittleEndian.PutUint32(hdr[12:], uint32(len(b.edges)))
+		bw.Write(hdr[:])
+		if err := WriteSnapshot(bw, g.ov.seg); err != nil {
+			return err
+		}
+		if err := bw.Flush(); err != nil {
+			return err
+		}
+		return syncFile(f)
+	})
 }
 
 // MapDeltaFile reads the delta at path, mapped where [MapSnapshotFile] maps, and lays it over

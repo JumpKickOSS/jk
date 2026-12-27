@@ -1320,8 +1320,8 @@ func (st *wsState) spill(l *graph.Linker) {
 
 // removeTorn removes the files a crashed process left in the state directory (where an open
 // file cannot be unnamed; one a live linker holds cannot be): the linker's spill and segments,
-// and the temporary files of the snapshot, delta and search writes. Each of those is written
-// under st.pmu (write, writeSearch) or while st.merging (mergeOne), so with st.pmu held and no
+// and the staged files of the writes here (cas.IsStagingName). Each of those is written under st.mu
+// (a linker's), under st.pmu (write, writeSearch) or while st.merging (mergeOne), so with st.pmu held and no
 // merge running none is a live writer's. Caller holds st.mu.
 func (st *wsState) removeTorn() {
 	removeAll := func(pats ...string) {
@@ -1332,11 +1332,16 @@ func (st *wsState) removeTorn() {
 			}
 		}
 	}
-	removeAll("spill-*.facts", "base-*.bin", ".segment-*.bin", ".base-*.tmp")
+	removeAll("spill-*.facts", "base-*.bin", ".segment-*.bin")
 	st.pmu.Lock()
 	defer st.pmu.Unlock()
 	if !st.merging {
-		removeAll(".graph-*.tmp", ".delta-*.tmp", ".search-*.tmp")
+		ents, _ := os.ReadDir(st.dir)
+		for _, e := range ents {
+			if cas.IsStagingName(e.Name()) {
+				os.Remove(filepath.Join(st.dir, e.Name()))
+			}
+		}
 	}
 }
 

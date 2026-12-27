@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -110,32 +111,13 @@ func writeTSHost(cacheDir string) (string, error) {
 	return filepath.Join(dir, files[0][0]), nil
 }
 
-// writeIfChanged writes body to dir/name unless it holds body already, through a file renamed
-// into place.
+// writeIfChanged writes body to dir/name unless it holds body already.
 func writeIfChanged(dir, name string, body []byte) error {
 	path := filepath.Join(dir, name)
 	if b, err := os.ReadFile(path); err == nil && string(b) == string(body) {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, name+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(body)
-	cerr := tmp.Close()
-	if werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(tmp.Name(), path)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return werr
+	return cas.WriteFileAtomic(path, body, 0o600)
 }
 
 // tsHostLaunch is the pool's launch: the member's bound Node running the host's program at path,

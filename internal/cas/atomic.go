@@ -11,28 +11,36 @@ import (
 // not, which a caller must recover from by recomputing (a torn record reads as a miss). A file
 // that is believed once it exists is written with WriteFileDurable.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, false, true, nil)
+	return replaceWith(path, perm, false, true, nil, bytesOf(data))
 }
 
 // WriteFileAtomicIf is WriteFileAtomic that asks ok right before the rename, once the new bytes are
 // staged: an error from it leaves path as it was and is returned. For a write that must not land
 // over what another process wrote meanwhile (ok reads the file again).
 func WriteFileAtomicIf(path string, data []byte, perm os.FileMode, ok func() error) error {
-	return writeFileAtomic(path, data, perm, false, true, ok)
+	return replaceWith(path, perm, false, true, ok, bytesOf(data))
 }
 
 // WriteFileAtomicExisting is WriteFileAtomic into a directory that must still exist: a missing
 // one is not made again (the error is fs.ErrNotExist). For a file written after the fact into a
 // directory someone may delete meanwhile (a build's output tree, which jk clean removes).
 func WriteFileAtomicExisting(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, false, false, nil)
+	return replaceWith(path, perm, false, false, nil, bytesOf(data))
+}
+
+// WriteFileFunc is WriteFileAtomicExisting of what write writes to f, the staged file: for one too
+// large to hold whole, or that is restricted before its first byte. f is 0600 until write
+// returns. An error from write leaves path as it was and is returned. A write that syncs f has the
+// bytes durable before the rename; the rename itself is not.
+func WriteFileFunc(path string, perm os.FileMode, write func(f *os.File) error) error {
+	return replaceWith(path, perm, false, false, nil, write)
 }
 
 // WriteFileDurable is WriteFileAtomic for a commit point: the data is synced before the rename
 // and the directory after it, so after a power loss path holds either the old bytes or the new.
 // About 2 ms a call; not for files written by the thousand.
 func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
-	return writeFileAtomic(path, data, perm, true, true, nil)
+	return replaceWith(path, perm, true, true, nil, bytesOf(data))
 }
 
 // SyncWritten makes a file WriteFileAtomic wrote durable after the fact: its data, then its
@@ -78,13 +86,22 @@ func CommitStaged(tmp, path string) error { return replaceFile(tmp, path) }
 // read never blocks the next replace.
 func ReadFile(path string) ([]byte, error) { return readFile(path) }
 
-func writeFileAtomic(path string, data []byte, perm os.FileMode, durable, mkdir bool, ok func() error) error {
+func bytesOf(data []byte) func(*os.File) error {
+	return func(f *os.File) error {
+		_, err := f.Write(data)
+		return err
+	}
+}
+
+// replaceWith is every atomic write: what write writes, staged beside path under a name of its own
+// and renamed over it (replaceFile: Windows refuses that for a moment while a reader has path open).
+func replaceWith(path string, perm os.FileMode, durable, mkdir bool, ok func() error, write func(*os.File) error) error {
 	dir := filepath.Dir(path)
 	f, tmp, err := createStagingIn(dir, "w", mkdir)
 	if err != nil {
 		return err
 	}
-	_, werr := f.Write(data)
+	werr := write(f)
 	if durable && werr == nil {
 		werr = f.Sync()
 	}

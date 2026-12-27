@@ -2,6 +2,7 @@
 package cc.jumpkick.lock;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.testing.Symlinks;
 import java.nio.file.Files;
@@ -28,5 +29,15 @@ class RepoStoreDirsTest {
         Path linked = Symlinks.create(repos.resolve("jumpkick"), pool);
 
         assertThat(RepoStoreDirs.known(store)).containsExactly(central, marked, linked);
+    }
+
+    /** The layout, written out: jkd's store and the Java side's are one. What is no digest names no file. */
+    @Test
+    void a_blob_lies_under_its_digests_first_two_bytes(@TempDir Path store) {
+        assertThat(RepoStoreDirs.blob(store, "ABcd" + "01".repeat(30)))
+                .isEqualTo(store.resolve("sha256/ab/cd/" + "01".repeat(30)));
+        for (String none : new String[] {"", "abc", "../../../../etc", "ab/cd/ef"}) {
+            assertThatThrownBy(() -> RepoStoreDirs.blob(store, none)).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

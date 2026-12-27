@@ -1,7 +1,9 @@
 package pack
 
 import (
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -57,7 +59,7 @@ func TestPlanRounds(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			calls, left := planRounds(sortedKeys(c.byPack), c.byPack, c.deps)
+			calls, left := planRounds(slices.Sorted(maps.Keys(c.byPack)), c.byPack, c.deps)
 			if !reflect.DeepEqual(calls, c.want) || !reflect.DeepEqual(left, c.left) {
 				t.Fatalf("calls %+v left %v, want %+v left %v", calls, left, c.want, c.left)
 			}

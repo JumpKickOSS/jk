@@ -10,6 +10,7 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.RepoStoreDirs;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoGroup;
@@ -175,11 +176,7 @@ final class GuardPins {
 
     static void stage(Path store, Collection<Shipped> packs) throws IOException {
         for (Shipped s : packs) {
-            String hex = s.sha256();
-            Path cas = store.resolve("sha256")
-                    .resolve(hex.substring(0, 2))
-                    .resolve(hex.substring(2, 4))
-                    .resolve(hex.substring(4));
+            Path cas = RepoStoreDirs.blob(store, s.sha256());
             if (Files.isRegularFile(cas)) continue;
             Files.createDirectories(cas.getParent());
             AtomicWrites.replace(cas, s.jar());

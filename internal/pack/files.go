@@ -29,7 +29,7 @@ func pdigest(h string) string { return "sha256:" + h }
 
 // treeDigest hashes the files (relative paths and digests) of a tree.
 func treeDigest(files map[string]string) string {
-	rels := sortedKeys(files)
+	rels := slices.Sorted(maps.Keys(files))
 	h := sha256.New()
 	for _, r := range rels {
 		fmt.Fprintf(h, "%s\x00%s\n", r, files[r])

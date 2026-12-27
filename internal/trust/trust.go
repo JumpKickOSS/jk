@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -33,53 +32,20 @@ import (
 const FileName = "trusted-sources.toml"
 
 // Sources is a loaded allowlist.
-type Sources struct {
-	file     string
-	prefixes []string
-}
+type Sources struct{ list }
 
 var quoted = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`) })
 
-// Load reads the allowlist in stateDir (empty when there is none): the quoted strings of the
-// `sources = [` array, one or more per line, # comments.
+// Load reads the allowlist in stateDir (empty when there is none).
 func Load(stateDir string) (*Sources, error) {
-	s := &Sources{file: filepath.Join(stateDir, FileName)}
-	b, err := readPrivate(s.file)
-	if err != nil {
+	s := &Sources{list{file: filepath.Join(stateDir, FileName), key: "sources",
+		head: "# URL prefixes allowed to supply runnable code for `jk tool run|install`.\n" +
+			"# Managed by `jk trust add|remove`; hand edits are fine.\n"}}
+	if err := s.load(); err != nil {
 		return nil, err
-	}
-	in := false
-	for _, raw := range strings.Split(string(b), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if !in {
-			if !strings.HasPrefix(line, "sources") {
-				continue
-			}
-			_, rest, ok := strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-			line = strings.TrimPrefix(strings.TrimSpace(rest), "[")
-			in = true
-		}
-		// The array closes at a ] outside quotes (an IPv6 prefix carries one inside).
-		last := strings.LastIndexByte(line, '"')
-		closes := strings.IndexByte(line[last+1:], ']') >= 0
-		for _, m := range quoted().FindAllStringSubmatch(line, -1) {
-			s.prefixes = append(s.prefixes, strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(m[1]))
-		}
-		if closes {
-			break
-		}
 	}
 	return s, nil
 }
-
-// List is the prefixes as stored.
-func (s *Sources) List() []string { return slices.Clone(s.prefixes) }
 
 // Trusted reports whether rawURL falls under a trusted prefix.
 func (s *Sources) Trusted(rawURL string) bool {
@@ -87,7 +53,7 @@ func (s *Sources) Trusted(rawURL string) bool {
 	if err != nil {
 		return false
 	}
-	for _, p := range s.prefixes {
+	for _, p := range s.entries {
 		if cp, err := Canonical(p); err == nil && covers(cp, c) {
 			return true
 		}
@@ -101,50 +67,31 @@ func (s *Sources) Add(prefix string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, e := range s.prefixes {
-		if c, err := Canonical(e); err == nil && c == p {
-			return false, nil
+	return s.edit(func(entries []string) ([]string, bool) {
+		for _, e := range entries {
+			if c, err := Canonical(e); err == nil && c == p {
+				return entries, false
+			}
 		}
-	}
-	s.prefixes = append(s.prefixes, p)
-	return true, s.save()
+		return append(entries, p), true
+	})
 }
 
 // Remove drops prefix (as written, or any entry of the same canonical form); false when absent.
 func (s *Sources) Remove(prefix string) (bool, error) {
 	raw := strings.TrimSpace(prefix)
 	p, perr := Canonical(prefix)
-	n := len(s.prefixes)
-	s.prefixes = slices.DeleteFunc(s.prefixes, func(e string) bool {
-		if strings.TrimSpace(e) == raw {
-			return true
-		}
-		c, err := Canonical(e)
-		return perr == nil && err == nil && c == p
+	return s.edit(func(entries []string) ([]string, bool) {
+		n := len(entries)
+		entries = slices.DeleteFunc(entries, func(e string) bool {
+			if strings.TrimSpace(e) == raw {
+				return true
+			}
+			c, err := Canonical(e)
+			return perr == nil && err == nil && c == p
+		})
+		return entries, len(entries) < n
 	})
-	if len(s.prefixes) == n {
-		return false, nil
-	}
-	return true, s.save()
-}
-
-func (s *Sources) save() error {
-	var b strings.Builder
-	b.WriteString("# URL prefixes allowed to supply runnable code for `jk tool run|install`.\n")
-	b.WriteString("# Managed by `jk trust add|remove`; hand edits are fine.\n")
-	b.WriteString("sources = [\n")
-	for _, p := range s.prefixes {
-		b.WriteString("  " + strconv.Quote(p) + ",\n")
-	}
-	b.WriteString("]\n")
-	if err := osfile.MkdirPrivate(filepath.Dir(s.file)); err != nil {
-		return err
-	}
-	tmp := s.file + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.file)
 }
 
 var encodedSlashOrDot = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`%2[EeFf]`) })
@@ -275,7 +222,7 @@ func readPrivate(file string) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file; jk trusts nothing from it", file)
 	}
-	f, err := os.Open(file)
+	f, err := osfile.Open(file) // shares delete: a reader never blocks an edit
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

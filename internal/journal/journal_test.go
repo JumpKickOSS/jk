@@ -407,10 +407,21 @@ func TestRetentionKeepsTheNewestAndDropsNoopsFirst(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(j.wsDir(WorkspaceKey(meta.Workspace)), runsDir, "2")); !os.IsNotExist(err) {
 		t.Errorf("run 2 still on disk: %v", err)
 	}
+	// What a jkd killed mid-write staged goes too, an hour later.
+	staged := filepath.Join(j.wsDir(WorkspaceKey(meta.Workspace)), ".put-w-1-x-1.tmp")
+	if err := os.WriteFile(staged, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(staged, time.UnixMilli(base), time.UnixMilli(base)); err != nil {
+		t.Fatal(err)
+	}
 	// Past the age, everything settled goes; numbers keep rising.
 	clk.Set(base + 72*int64(time.Hour/time.Millisecond))
 	if n, err := j.Prune(); err != nil || n != 3 {
 		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Errorf("a dead writer's staged file is still there: %v", err)
 	}
 	if r := runJob(t, j, nil, meta, simple(6, protocol.JobSucceeded)); r.BuildNumber() != 6 {
 		t.Errorf("number after pruning: %d", r.BuildNumber())

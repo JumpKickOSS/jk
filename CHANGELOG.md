@@ -157,6 +157,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   daemon's token.
 - **Each container that shares your home gets a daemon of its own.** Leave `http-port` unset there.
 - A `jk.toml` that belongs to another user, above your project, is ignored with a warning.
+- Two `jk trust` commands at once no longer undo each other.
 - `jk env` hides a secret by its name, wherever it is set. `--export` writes PowerShell on Windows,
   and `-s` names another shell.
 - `jk new` no longer takes a `templates/` folder above the project: name its path, or set

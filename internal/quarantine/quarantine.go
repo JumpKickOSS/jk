@@ -11,6 +11,7 @@
 package quarantine
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,8 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // File is the quarantine's path under the workspace root, as messages name it.
@@ -59,10 +62,7 @@ func Path(root string) string { return filepath.Join(root, ".jk", "test", "quara
 // Read reads root's quarantine; an empty one when there is no file. A malformed file is an error
 // naming File.
 func Read(root string) (Quarantine, error) {
-	b, err := os.ReadFile(Path(root))
-	if errors.Is(err, os.ErrNotExist) {
-		return Quarantine{}, nil
-	}
+	b, err := readFile(root)
 	if err != nil {
 		return Quarantine{}, err
 	}
@@ -159,10 +159,28 @@ func quote(s string) string {
 	return b.String()
 }
 
-// Write replaces root's quarantine file with q; no entries deletes it.
-func (q Quarantine) Write(root string) error {
+// errMoved is write's answer when the file is not the one the edit read.
+var errMoved = errors.New(File + " changed while jk edited it")
+
+// write replaces root's quarantine file with q while it still holds was (nil for no file), else
+// errMoved; no entries deletes it. It is staged under a name nobody can have guessed: a checkout may
+// hold a link at any other, and a write would follow it.
+func (q Quarantine) write(root string, was []byte) error {
 	p := Path(root)
+	same := func() error {
+		now, err := readFile(root)
+		if err != nil {
+			return err
+		}
+		if (now == nil) != (was == nil) || !bytes.Equal(now, was) {
+			return errMoved
+		}
+		return nil
+	}
 	if len(q.Entries) == 0 {
+		if err := same(); err != nil {
+			return err
+		}
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -171,11 +189,19 @@ func (q Quarantine) Write(root string) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, []byte(q.Render()), 0o644); err != nil {
-		return err
+	return cas.WriteFileAtomicIf(p, []byte(q.Render()), 0o644, same)
+}
+
+// readFile is the bytes of root's quarantine file, nil when there is none.
+func readFile(root string) ([]byte, error) {
+	b, err := cas.ReadFile(Path(root))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return os.Rename(tmp, p)
+	if err == nil && b == nil {
+		b = []byte{}
+	}
+	return b, err
 }
 
 // Holds reports whether any entry holds container of member.
@@ -267,24 +293,34 @@ func IssueOf(given []string) (id, url string, err error) {
 // edits serialises this process's read-modify-write of quarantine files.
 var edits sync.Mutex
 
-// Edit reads root's quarantine, applies edit and writes the result when it changed.
+// Edit reads root's quarantine, applies edit and writes the result when it changed. A file another
+// process wrote meanwhile (a jkd of another home, a person's editor) is read and edited again, so
+// edit may run more than once.
 func Edit(root string, edit func(Quarantine) (Quarantine, error)) (Quarantine, error) {
 	edits.Lock()
 	defer edits.Unlock()
-	before, err := Read(root)
-	if err != nil {
-		return Quarantine{}, err
-	}
-	after, err := edit(before)
-	if err != nil {
-		return before, err
-	}
-	if after.Render() != before.Render() {
-		if err := after.Write(root); err != nil {
+	for tries := 0; ; tries++ {
+		was, err := readFile(root)
+		if err != nil {
+			return Quarantine{}, err
+		}
+		before, err := Parse(was)
+		if err != nil {
+			return Quarantine{}, err
+		}
+		after, err := edit(before)
+		if err != nil {
+			return before, err
+		}
+		if after.Render() == before.Render() {
+			return after, nil
+		}
+		if err := after.write(root, was); err == nil {
+			return after, nil
+		} else if !errors.Is(err, errMoved) || tries == 9 {
 			return before, err
 		}
 	}
-	return after, nil
 }
 
 // Track puts the container name names under issue (id, url: one may be empty) in every member's
@@ -292,6 +328,7 @@ func Edit(root string, edit func(Quarantine) (Quarantine, error)) (Quarantine, e
 func Track(root, name, id, url string) ([]Entry, error) {
 	var changed []Entry
 	_, err := Edit(root, func(q Quarantine) (Quarantine, error) {
+		changed = nil
 		named, err := q.named(name)
 		if err != nil {
 			return q, err
@@ -327,10 +364,9 @@ func Release(root, name string) ([]Entry, error) {
 func Add(root, member, container, reason string, today time.Time) (bool, error) {
 	added := false
 	_, err := Edit(root, func(q Quarantine) (Quarantine, error) {
-		if q.Holds(member, container) {
+		if added = !q.Holds(member, container); !added {
 			return q, nil
 		}
-		added = true
 		return q.With(Entry{Container: container, Member: member, Reason: reason, Since: today.Format(time.DateOnly)}), nil
 	})
 	return added, err

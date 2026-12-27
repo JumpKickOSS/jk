@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -421,16 +422,16 @@ func (r *Record) MarshalText() ([]byte, error) {
 	if !r.ReadsOf.IsZero() {
 		line("READS", r.ReadsOf.String())
 	}
-	for _, k := range sortedKeys(r.Derived) {
+	for _, k := range slices.Sorted(maps.Keys(r.Derived)) {
 		line("DERIVED", k, r.Derived[k])
 	}
-	for _, k := range sortedKeys(r.Inputs) {
+	for _, k := range slices.Sorted(maps.Keys(r.Inputs)) {
 		line("INPUT", encodeValue(r.Inputs[k]), k)
 	}
-	for _, k := range sortedKeys(r.Env) {
+	for _, k := range slices.Sorted(maps.Keys(r.Env)) {
 		line("ENV", r.Env[k], k)
 	}
-	for _, k := range sortedKeys(r.Outputs) {
+	for _, k := range slices.Sorted(maps.Keys(r.Outputs)) {
 		o := r.Outputs[k]
 		v := encodeValue(o.Marker)
 		if o.IsBlob() {

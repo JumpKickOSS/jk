@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -40,7 +41,7 @@ func TestPlanExecuteAndCache(t *testing.T) {
 	lib, app := libApp(w, "toy")
 	p := w.plan(lib, app)
 
-	if got := sortedKeys(p.Actions); !reflect.DeepEqual(got, []string{"app:toy:compile", "app:toy:package", "lib:toy:compile"}) {
+	if got := slices.Sorted(maps.Keys(p.Actions)); !reflect.DeepEqual(got, []string{"app:toy:compile", "app:toy:package", "lib:toy:compile"}) {
 		t.Fatalf("actions = %v", got)
 	}
 	if deps := p.Graph.Node("app:toy:compile").Deps; !reflect.DeepEqual(deps, []string{"lib:toy:compile"}) {

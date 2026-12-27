@@ -567,7 +567,7 @@ func TestMergeBesideAnUnload(t *testing.T) {
 func TestSpillRemovesTornWrites(t *testing.T) {
 	r := newMergeRig(t)
 	dir := r.s.stateDirOf(r.root)
-	torn := []string{".graph-1.tmp", ".delta-1.tmp", ".search-1.tmp"}
+	torn := []string{".put-w-1-x-1.tmp", ".put-w-1-x-2.tmp", ".put-w-1-x-3.tmp"} // cas.IsStagingName
 	put := func() {
 		for _, n := range torn {
 			if err := os.WriteFile(filepath.Join(dir, n), []byte("torn"), 0o600); err != nil {

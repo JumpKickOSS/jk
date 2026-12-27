@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/transport"
@@ -215,10 +216,7 @@ func (c *client) cmdToolInstall(ctx context.Context, inv *args.Invocation) int {
 	if err := transport.WriteOwnerOnly(record, append(b, '\n')); err != nil {
 		return c.fail(con, "Tool", err.Error())
 	}
-	if err := os.WriteFile(launcher+".tmp", []byte(body), 0o755); err != nil {
-		return c.fail(con, "Tool", err.Error())
-	}
-	if err := os.Rename(launcher+".tmp", launcher); err != nil {
+	if err := cas.WriteFileAtomic(launcher, []byte(body), 0o755); err != nil {
 		return c.fail(con, "Tool", err.Error())
 	}
 	if d.Machine {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 )
@@ -83,19 +84,7 @@ func (st *wsState) writeSearch(base *graph.Graph, sum uint32) {
 	if st.snapshot == "" || st.baseSum != sum {
 		return
 	}
-	tmp, err := os.CreateTemp(st.dir, ".search-*.tmp")
-	if err != nil {
-		st.svc.log.Warn("graph: search index", "err", err)
-		return
-	}
-	defer os.Remove(tmp.Name())
-	err = query.WriteSearch(tmp, base)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(st.dir, searchName(sum)))
-	}
+	err := cas.WriteFileFunc(filepath.Join(st.dir, searchName(sum)), 0o600, func(f *os.File) error { return query.WriteSearch(f, base) })
 	if err != nil {
 		st.svc.log.Warn("graph: search index", "err", err)
 	}

@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -98,7 +99,7 @@ func TestMovingMembers(t *testing.T) {
 	} {
 		moves := movingMembers(c.named, read)
 		var got []string
-		for _, id := range sortedKeys(read) {
+		for _, id := range slices.Sorted(maps.Keys(read)) {
 			if moves(id) {
 				got = append(got, id)
 			}

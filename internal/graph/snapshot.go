@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"unsafe"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // fileSync, when set, replaces (*os.File).Sync for every file the package makes durable before
@@ -112,51 +114,37 @@ func WriteSnapshotFile(path string, g *Graph) error { return writeSnapshotFile(p
 // writeSnapshotFile is WriteSnapshotFile; durable false skips the sync, for a scratch file no
 // crash leaves behind for anyone to read (a disk build's segment, removed once merged).
 func writeSnapshotFile(path string, g *Graph, durable bool) error {
-	tmp, err := os.CreateTemp(dirOf(path), ".graph-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	// Writing a mapped graph reads all of it: its pages leave the resident set as it goes.
-	w := &dropEvery{w: tmp, drop: g.DropResident}
-	err = errMerge
-	if g.ov != nil {
-		// A base with changed files over it: merged as written, never materialised.
-		err = writeMerged(w, g)
-		if errors.Is(err, errMerge) {
-			if err = tmp.Truncate(0); err == nil {
-				_, err = tmp.Seek(0, io.SeekStart)
-			}
-			if err == nil {
-				err = errMerge
+	return replaceFile(path, func(tmp *os.File) error {
+		// Writing a mapped graph reads all of it: its pages leave the resident set as it goes.
+		w := &dropEvery{w: tmp, drop: g.DropResident}
+		err := errMerge
+		if g.ov != nil {
+			// A base with changed files over it: merged as written, never materialised.
+			err = writeMerged(w, g)
+			if errors.Is(err, errMerge) {
+				if err = tmp.Truncate(0); err == nil {
+					_, err = tmp.Seek(0, io.SeekStart)
+				}
+				if err == nil {
+					err = errMerge
+				}
 			}
 		}
-	}
-	if errors.Is(err, errMerge) {
-		w.n = 0
-		err = WriteSnapshot(w, g)
-	}
-	g.DropResident()
-	if err == nil && durable {
-		err = syncFile(tmp) // renamed only once on disk: a crash leaves the old file or this whole one
-	}
-	if err != nil {
-		tmp.Close()
+		if errors.Is(err, errMerge) {
+			w.n = 0
+			err = WriteSnapshot(w, g)
+		}
+		g.DropResident()
+		if err == nil && durable {
+			err = syncFile(tmp) // renamed only once on disk: a crash leaves the old file or this whole one
+		}
 		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	})
 }
 
-func dirOf(p string) string {
-	for i := len(p) - 1; i >= 0; i-- {
-		if os.IsPathSeparator(p[i]) {
-			return p[:i+1]
-		}
-	}
-	return "."
+// replaceFile is cas.WriteFileFunc of a file in the graph's state directory.
+func replaceFile(path string, write func(*os.File) error) error {
+	return cas.WriteFileFunc(path, 0o600, write)
 }
 
 // ReadSnapshotFile reads the snapshot at path.

@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
-	"io/fs"
-	"os"
+	"maps"
 	"path/filepath"
 	"slices"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // An action whose run reads what its key does not hold (a test suite looking up a variable of the
@@ -44,12 +44,12 @@ func (s Spec) WithReads(inputs, env map[string]string) Spec {
 		out.Env[k] = v
 	}
 	lines := slices.Clone(s.Material)
-	for _, k := range sortedKeys(inputs) {
+	for _, k := range slices.Sorted(maps.Keys(inputs)) {
 		role, name, _ := cutPair(k)
 		lines = append(lines, "read="+escape(role)+":"+escape(name)+"="+escape(inputs[k]))
 		out.Inputs[k] = inputs[k]
 	}
-	for _, k := range sortedKeys(env) {
+	for _, k := range slices.Sorted(maps.Keys(env)) {
 		if _, keyed := s.Env[k]; keyed {
 			continue
 		}
@@ -86,7 +86,7 @@ func (l *LocalBackend) readSetsPath(k Key) string {
 
 // ReadSets are the read sets kept under stable key k, newest first: each as its writer encoded it.
 func (c *Cache) ReadSets(k Key) []json.RawMessage {
-	b, err := os.ReadFile(c.local.readSetsPath(k))
+	b, err := cas.ReadFile(c.local.readSetsPath(k))
 	if err != nil {
 		return nil
 	}
@@ -115,29 +115,5 @@ func (c *Cache) AddReadSet(k Key, set []byte) error {
 	if err != nil {
 		return err
 	}
-	p := c.local.readSetsPath(k)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, werr := f.Write(b)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-		return werr
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	return nil
+	return replaceFile(c.local.readSetsPath(k), b, false)
 }
