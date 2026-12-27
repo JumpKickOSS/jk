@@ -787,4 +787,33 @@ class RepoGroupBuilderTest {
                         + ") at https://artifactory.acme.test/maven-virtual/; the lock records `central` at "
                         + "https://repo.maven.apache.org/maven2/");
     }
+
+    /** A bucket no project repository names is written with the user's own settings for it, and no other bucket is. */
+    @Test
+    void a_publish_to_a_bucket_signs_with_the_users_settings_for_it(@TempDir Path tmp) throws Exception {
+        Files.writeString(tmp.resolve("config.toml"), """
+                [repositories.corp]
+                url = "https://repo.corp.example/maven/"
+                publish-url = "gs://corp-releases/maven"
+                access-key = "${CORP_KEY}"
+                secret-key = "${CORP_SECRET}"
+                """);
+        Map<String, String> shell = Map.of("CORP_KEY", "AK", "CORP_SECRET", "SK");
+        System.setProperty("jk.env.JK_HOME", tmp.toString());
+        try {
+            var keys = new ObjectStoreConfig(null, null, "AK", "SK", null);
+            URI to = URI.create("gs://corp-releases/maven");
+            assertThat(RepoGroupBuilder.publishSettings(to, null, shell::get)).isEqualTo(keys);
+            // The project's repository of that name in that bucket is signed with the user's too.
+            assertThat(RepoGroupBuilder.publishSettings(to, new RepositorySpec("corp", to), shell::get))
+                    .isEqualTo(keys);
+            URI another = URI.create("gs://another/maven");
+            assertThat(RepoGroupBuilder.publishSettings(another, null, shell::get))
+                    .isEqualTo(ObjectStoreConfig.EMPTY);
+            assertThat(RepoGroupBuilder.publishSettings(another, new RepositorySpec("corp", another), shell::get))
+                    .isEqualTo(ObjectStoreConfig.EMPTY);
+        } finally {
+            System.clearProperty("jk.env.JK_HOME");
+        }
+    }
 }

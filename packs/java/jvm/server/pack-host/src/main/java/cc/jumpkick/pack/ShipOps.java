@@ -7,6 +7,7 @@ import cc.jumpkick.compile.DistArchive;
 import cc.jumpkick.compile.JavadocTool;
 import cc.jumpkick.compile.JlinkImage;
 import cc.jumpkick.compile.LibDirLayout;
+import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.HostTemp;
@@ -21,8 +22,10 @@ import cc.jumpkick.plugin.publish.CentralBundle;
 import cc.jumpkick.plugin.publish.CentralDeployment;
 import cc.jumpkick.plugin.publish.GpgSigner;
 import cc.jumpkick.plugin.publish.MavenPublisher;
+import cc.jumpkick.plugin.publish.ObjectStorePublisher;
 import cc.jumpkick.plugin.publish.SigningOptions;
 import cc.jumpkick.repo.RepoTransport;
+import cc.jumpkick.repo.transport.RepoTransports;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.tool.NativeImageDriver;
 import cc.jumpkick.wire.runtime.CentralBudget;
@@ -32,6 +35,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -342,8 +346,7 @@ final class ShipOps {
      * bundle with its size against the Portal's limits, uploaded through jkd ({@link CentralUpload}).
      * A dry run says what would go and sends nothing.
      */
-    private static PackWorkerMain.Outcome publish(PackWorkerMain.Exec x, Map<String, Object> spec)
-            throws IOException, InterruptedException {
+    private static PackWorkerMain.Outcome publish(PackWorkerMain.Exec x, Map<String, Object> spec) throws Exception {
         Coordinate coord = coordinate(spec);
         Project project = new Project(coord.group(), coord.artifact(), coord.version(), 0);
         List<MavenPublisher.Artifact> artifacts = new ArrayList<>();
@@ -415,14 +418,26 @@ final class ShipOps {
             return ok();
         }
         if (url == null) return failed(x, "no repository to publish to");
-        MavenPublisher.Result r = MavenPublisher.over(
-                        URI.create(url), RepoCredential.ANONYMOUS, new JkdTransport(x.rpc, J.str(spec, "realm")))
-                .publish(project, artifacts, gpg == null ? SigningOptions.none() : SigningOptions.of(gpg));
+        URI to = URI.create(url);
+        String realm = J.str(spec, "realm");
+        MavenPublisher.Result r;
+        if (RepoTransports.objectStore(to)) {
+            try {
+                r = new ObjectStorePublisher(
+                                to, ObjectStoreShip.open(x, to, realm, J.str(spec, "member", ".")), Clock.systemUTC())
+                        .publish(project, artifacts, gpg);
+            } catch (IOException | JkBuildParseException e) {
+                return failed(x, coord.toGav() + ": " + e.getMessage());
+            }
+        } else {
+            r = MavenPublisher.over(to, RepoCredential.ANONYMOUS, new JkdTransport(x.rpc, realm))
+                    .publish(project, artifacts, gpg == null ? SigningOptions.none() : SigningOptions.of(gpg));
+        }
         x.event(
                 "label",
                 J.obj(
                         "text",
-                        "published " + coord.toGav() + " to " + SafeUri.forMessage(URI.create(url)) + ": "
+                        "published " + coord.toGav() + " to " + SafeUri.forMessage(to) + ": "
                                 + r.statusByPath().size() + " files, " + r.bytes() + " bytes"
                                 + (r.alreadyThere().isEmpty()
                                         ? ""

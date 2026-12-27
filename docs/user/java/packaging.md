@@ -124,7 +124,21 @@ reference is written as the catalog's coordinate or the sibling's, at the siblin
 edge onto a member `[publish] skip = true` keeps back is left out; a main, export or runtime edge
 onto one refuses `jk install` and `jk publish` for the member that has it (`MembersTest`,
 `ShippingTest`, `TestJavaCentralPortalWorkspacePom`). Logins come from `jk repo
-login` ([dependencies.md](dependencies.md)); the worker never sees them.
+login` ([dependencies.md](dependencies.md)); the worker never sees them, but it
+reads a bucket's keys, since it signs with them.
+
+A repository may be a bucket: `s3://<bucket>/<path>` (S3, or a store that speaks it, by `endpoint`) or
+`gs://<bucket>/<path>`. The request is signed with `access-key`, `secret-key` and, on S3,
+`session-token` and `region`, from `[repositories.<name>]` of `~/.jk/config.toml` or the project's
+`[java.repositories.<name>]` as `${JK_REPO_<NAME>_…}` references; for `s3` without an `endpoint` also
+from the shell's `AWS_*` or `~/.aws`. For `gs` they are an HMAC key. The keys need to read, write and
+list there.
+
+- No file of a published version is ever replaced: the store itself refuses the write. The same bytes
+  again are already there; other bytes end the publish. A store that ignores such conditions is
+  refused before anything is published to it.
+- The POM goes last, so a publish that was cut short is no version yet. Run it again to finish it.
+- S3 takes at most 5 GiB in a file: a larger one is refused before anything is sent.
 
 `jk verify` rebuilds a scratch copy with every action redone and compares the packaged outputs by
 digest (`TestJavaVerify`).
