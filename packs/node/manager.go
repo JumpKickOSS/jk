@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
@@ -192,11 +193,47 @@ type toolError struct{ msg string }
 
 func (e *toolError) Error() string { return e.msg }
 
+// corepackShims are the commands a script finds a corepack-run manager under, by file name: the
+// manager's own name, handed to the bound Node's corepack (JK_COREPACK, and on Windows the Node
+// that runs it), as a shell where the manager is installed has it. A script calls its manager by name.
+func corepackShims(name string) map[string]string {
+	return map[string]string{
+		name:          "#!/bin/sh\nexec \"$JK_COREPACK\" " + name + " \"$@\"\n",
+		name + ".cmd": "@\"%JK_COREPACK_NODE%\" \"%JK_COREPACK%\" " + name + " %*\r\n",
+	}
+}
+
+// corepackEnv is the environment of a manager started through corepack: its shims, written below
+// cacheDir, stand first on PATH ("" for no cache directory: none), then the bound Node.
+func corepackEnv(name, cacheDir string, env map[string]string, plat protocol.Platform) (map[string]string, error) {
+	out := map[string]string{"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_STRICT": "0"}
+	if cacheDir == "" {
+		return out, nil
+	}
+	dir := filepath.Join(cacheDir, "corepack", name)
+	for f, body := range corepackShims(name) {
+		if b, err := os.ReadFile(filepath.Join(dir, f)); err == nil && string(b) == body {
+			continue
+		}
+		if err := cas.WriteFileAtomic(filepath.Join(dir, f), []byte(body), 0o755); err != nil {
+			return nil, err
+		}
+	}
+	bin, sep := "${toolchain}/bin", ":"
+	out["JK_COREPACK"] = "${toolchain}/bin/corepack"
+	if plat.OS == "windows" {
+		bin, sep = "${toolchain}", ";"
+		out["JK_COREPACK_NODE"], out["JK_COREPACK"] = tool(plat, "node"), corepackJS
+	}
+	out["PATH"] = strings.Join([]string{dir, bin, env["PATH"]}, sep)
+	return out, nil
+}
+
 // findTool is how the install root's manager is started: npm from the bound Node; Yarn from the
 // project's yarnPath release; else the manager the person's shell runs (PATH, then the
 // managers' own install directories); else, when packageManager pins it and the bound Node has
-// corepack, through corepack. nodeHome is the bound Node's home.
-func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome string, versions *versionCache) (pmTool, error) {
+// corepack, through corepack. nodeHome is the bound Node's home, cacheDir where the pack may write.
+func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome, cacheDir string, versions *versionCache) (pmTool, error) {
 	if m.Name == "npm" {
 		if plat.OS == "windows" {
 			return pmTool{argv: []string{tool(plat, "node"), npmCLI}, identity: "npm", viaNode: true}, nil
@@ -218,8 +255,11 @@ func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome
 		return pmTool{argv: []string{exe}, identity: m.Name + " " + v}, nil
 	}
 	if m.Pin != "" && m.Name != "bun" && corepack(nodeHome, plat) {
-		t := pmTool{argv: []string{"${toolchain}/bin/corepack", m.Name}, identity: m.Name + " " + m.Pin,
-			env: map[string]string{"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_STRICT": "0"}}
+		cenv, err := corepackEnv(m.Name, cacheDir, env, plat)
+		if err != nil {
+			return pmTool{}, fmt.Errorf("%s's command for its scripts could not be written: %w", m.Name, err)
+		}
+		t := pmTool{argv: []string{"${toolchain}/bin/corepack", m.Name}, identity: m.Name + " " + m.Pin, env: cenv}
 		if plat.OS == "windows" {
 			t.argv, t.viaNode = []string{tool(plat, "node"), corepackJS, m.Name}, true
 		}

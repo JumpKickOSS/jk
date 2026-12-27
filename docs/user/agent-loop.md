@@ -6,13 +6,14 @@ scrape nothing else.
 | | Shell | MCP |
 |---|---|---|
 | test (the default suite) | `jk test` | `build()` |
-| build only | `jk build` | `build(kind=build)` |
+| build and package, tests included | `jk build` | `build(kind=build)` |
+| the same without the tests | `jk build -S` | `build(kind=build, skip_tests=true)` |
 | some tests / one suite | `jk test -S T` / `-s s` | `build(tests=["T"])` / `build(suites=["s"])` |
 | format, or check it | `jk format` / `--check` | `build(kind=format)` / `check=true` |
 | every problem, with lines | `jk results -A` | `diagnostics()` |
 | an agent's terse report | `jk test -a` | (always) |
 
-This table is the skill's own (`internal/mcp/tools/skill/SKILL.md`, printed by `jk skill`).
+This table follows the skill's own (`internal/mcp/tools/skill/SKILL.md`, printed by `jk skill`).
 
 ## The verdict
 

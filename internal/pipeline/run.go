@@ -628,7 +628,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
-	if msg := unmatchedSelection(asked, plan.UnmatchedTests); msg != "" {
+	if msg := unmatchedSelection(asked, plan.UnmatchedTests, form); msg != "" {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil

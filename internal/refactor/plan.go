@@ -109,6 +109,9 @@ type Plan struct {
 	prose, strs         bool
 	unread              []string
 	moreProse, moreStrs bool
+	// alike are the declarations of the old names on types whose values may be passed as a renamed
+	// member's (query.Alike), which the rename leaves and no check judges.
+	alike map[string]bool
 	// form is the channel's call form, for the calls the answer names.
 	form callform.Form
 }
@@ -561,7 +564,23 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				return err
 			}
 		}
-		for _, e := range g.Occurrences(rn.Old) {
+		// A literal's member no type names may be one all the same: matched by name, as a use is.
+		uses := g.Occurrences(rn.Old)
+		for _, a := range query.Alike(g, n) {
+			if !query.IsLiteralMember(a) {
+				if p.alike == nil {
+					p.alike = map[string]bool{}
+				}
+				p.alike[a.ID] = true
+				continue
+			}
+			s := a.Span
+			if text, ok := fs.text(a.File, s); ok && len(text) == len(oldText)+2 && strings.ContainsRune("'\"`", rune(text[0])) {
+				s.Start.Col, s.End.Col = s.Start.Col+1, s.End.Col-1
+			}
+			uses = append(uses, graph.Edge{To: rn.Old, Rel: graph.RelWrite, File: a.File, Span: s, Grade: graph.Inferred})
+		}
+		for _, e := range uses {
 			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {
 				continue
 			}
@@ -634,13 +653,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				if m.Kind == graph.KindConstructor {
 					continue
 				}
-				c := 0
-				for _, e := range g.Occurrences(m.ID) {
-					if e.Grade == graph.Bound {
-						c++
-					}
-				}
-				p.count[m.ID] = c
+				p.count[m.ID] = len(exactSites(g, m.ID)) // as prove counts them
 				walk(m.ID)
 			}
 		}

@@ -29,6 +29,7 @@ import (
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
@@ -1284,7 +1285,8 @@ type stepEvents struct {
 	// against problemDir.
 	problems   []problemMatcher
 	problemDir string
-	seen       map[string]bool // problems already made: a tool that repeats one in its summary makes one
+	chatter    []*regexp.Regexp // protocol.Exec.Chatter's
+	seen       map[string]bool  // problems already made: a tool that repeats one in its summary makes one
 	// kept are the run's kept report outputs, which a line may say the tool found current.
 	kept *keptReports
 }
@@ -1412,13 +1414,19 @@ func (s *stepEvents) output(stream, line string) {
 	}
 }
 
-// remember keeps line among the last five the action wrote, for why. A line captured to a report
+// tailKept is how many of an action's last lines are kept, for why to find the reason in: a test
+// runner's failure is as long as its stack. whyLines is how many of them why gives.
+const (
+	tailKept = 200
+	whyLines = 5
+)
+
+// remember keeps line among the last the action wrote, for why. A line captured to a report
 // is kept too (it is not sent as output): when the command fails before writing anything its
 // reports parse, such as a tool that does not start, what it said is the only reason there is.
 func (s *stepEvents) remember(line string) {
 	s.mu.Lock()
-	s.tail = append(s.tail, line)
-	if len(s.tail) > 5 {
+	if s.tail = append(s.tail, line); len(s.tail) > tailKept {
 		s.tail = s.tail[1:]
 	}
 	s.mu.Unlock()
@@ -1428,7 +1436,7 @@ func (s *stepEvents) remember(line string) {
 func (s *stepEvents) lines() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.tail)
+	return slices.Clone(s.tail[max(0, len(s.tail)-whyLines):])
 }
 
 // forget drops what a run that is run again wrote, so the next run's failure is its own.
@@ -1446,9 +1454,40 @@ func (s *stepEvents) why() string {
 		return s.errors[0]
 	}
 	if len(s.tail) > 0 {
-		return "last output: " + strings.Join(s.tail, " | ")
+		return "last output: " + strings.Join(s.reason(), " | ")
 	}
 	return ""
+}
+
+// namesError is a line that says what went wrong as most tools do: "error TS2322: …",
+// "AssertionError [ERR_ASSERTION]: …", "error: …".
+var namesError = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?:\b(?i:error)|[a-z]Error)\b[^:]{0,40}:\s*\S`)
+})
+
+// reason is the lines of the tail that say why the action failed: those from the last that names an
+// error, else the last ones; of what the command itself wrote (protocol.Exec.Chatter), unless that
+// is nothing.
+func (s *stepEvents) reason() []string {
+	all := make([]string, len(s.tail))
+	for i, l := range s.tail {
+		all[i] = strings.TrimRight(term.StripANSI(l), " \t\r")
+	}
+	own := slices.DeleteFunc(slices.Clone(all), func(l string) bool {
+		l = strings.TrimSpace(l)
+		return l == "" || slices.ContainsFunc(s.chatter, func(re *regexp.Regexp) bool { return re.MatchString(l) })
+	})
+	if len(own) == 0 {
+		own = all
+	}
+	from := max(0, len(own)-whyLines)
+	for i := len(own) - 1; i >= 0; i-- {
+		if namesError().MatchString(own[i]) {
+			from = i
+			break
+		}
+	}
+	return own[from:min(len(own), from+whyLines)]
 }
 
 func holdFor(step *sched.Step) func(proc.Wait) {
@@ -2092,6 +2131,11 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	}
 	defer g.Release()
 	ev.problems, ev.problemDir = compileProblems(e.Problems), dir
+	for _, c := range e.Chatter {
+		if re, err := regexp.Compile(c); err == nil { // validation refused a bad one already
+			ev.chatter = append(ev.chatter, re)
+		}
+	}
 	stdout := func(l string) { ev.output("stdout", l) }
 	stderr := func(l string) { ev.output("stderr", l) }
 	captures := map[string]*capture{}

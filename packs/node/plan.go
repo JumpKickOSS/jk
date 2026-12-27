@@ -204,6 +204,14 @@ func scriptEnv(t pmTool) map[string]string {
 // tsc prints them without a terminal) into located diagnostics of the build and type-check.
 var tscProblems = []protocol.ProblemPattern{{Regexp: `^(?P<file>[^\s(][^(]*)\((?P<line>\d+),(?P<col>\d+)\): error (?:TS\d+): (?P<message>.*)$`, Code: "tsc"}}
 
+// scriptChatter are the lines a package manager writes around a script: what it starts, and that the
+// script failed, in words that say nothing of why. A manager's own failure (no such script) is all
+// it wrote, and is then given.
+var scriptChatter = []string{
+	`^> `, `^\$ `, `^npm (error|ERR!)`, `^(\[?ELIFECYCLE\]?|\[?ERR_PNPM_\w+\]?) `,
+	`^error Command failed with exit code \d+\.$`, `^info Visit https://yarnpkg\.com/`, `^error: script "[^"]*" exited with code \d+$`,
+}
+
 // typeCheckScripts are the script names a type-check goes by, in the order looked for.
 var typeCheckScripts = []string{"typecheck", "type-check", "check-types", "tsc"}
 
@@ -221,7 +229,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	if m.installer != m.id && pc.failed[m.installer] {
 		return fail("%s: not built: its packages are installed by member %s, which could not be planned (its error says why)", m.label, m.installer)
 	}
-	pm, err := findTool(m.manager, pc.env, plat, pc.homes[m.id], &p.versions)
+	pm, err := findTool(m.manager, pc.env, plat, pc.homes[m.id], p.ownDir(), &p.versions)
 	if err != nil {
 		return fail("%s: %v", m.label, err)
 	}
@@ -270,7 +278,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember, Optional: o.Framework == "plain" && m.cfg.Out == "", Scratch: o.scratch()}},
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 				packsdk.Value("script", script), packsdk.Value("command", m.pj.Scripts[script]), packsdk.Value("out", o.Dir), packsdk.Value("manager", pm.identity)}},
-			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems}},
+			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems, Chatter: scriptChatter}},
 			Cost: dirLock(m),
 		}
 		if set := pc.images[m.id]; set != nil {
@@ -322,7 +330,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			Toolchain: tok, Inputs: inputs,
 			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 				packsdk.Value("script", tc), packsdk.Value("command", m.pj.Scripts[tc]), packsdk.Value("manager", pm.identity)}},
-			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(tc, nil)...), Env: env, Problems: tscProblems}},
+			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(tc, nil)...), Env: env, Problems: tscProblems, Chatter: scriptChatter}},
 			Cost: dirLock(m),
 		}
 		if spec, ok := hostCheck(m.pj.Scripts[tc]); ok {
@@ -411,7 +419,11 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 	mgr := m.manager
 	if mgr.Lock == "" {
 		lock := map[string]string{"npm": "package-lock.json", "pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock", "bun": "bun.lock"}[mgr.Name]
-		return protocol.Action{}, "", fmt.Errorf("%s: no %s: run %s install once and commit the lock, so jk installs exactly what it names", m.label, lock, mgr.Name)
+		install := mgr.Name + " install"
+		if mgr.Name == "npm" {
+			install += " --package-lock" // a project's .npmrc may turn the lock off (package-lock=false)
+		}
+		return protocol.Action{}, "", fmt.Errorf("%s: no %s: run %s once and commit the lock, so jk installs exactly what it names", m.label, lock, install)
 	}
 	args := mgr.installArgs()
 	argv := append(slices.Clone(pm.argv), args...)

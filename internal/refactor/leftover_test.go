@@ -71,7 +71,7 @@ func TestRenameLeftovers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, root := build(t, tc.extra)
-			got := leftoverLine("Account.owner", leftovers(g, root, []string{"owner"}, renamed, tc.skip))
+			got := leftoverLine("Account.owner", leftovers(g, root, []string{"owner"}, renamed, nil, tc.skip))
 			if !strings.Contains(got, tc.want) {
 				t.Errorf("got  %s\nwant %s", got, tc.want)
 			}

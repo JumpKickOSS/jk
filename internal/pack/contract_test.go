@@ -185,6 +185,7 @@ func TestValidateDepthAndBases(t *testing.T) {
 			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/.package-lock.json"},
 				{Name: "nm2", Path: "packages/a/node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked, Marker: "node_modules/.package-lock.json"}}
 		}), ""},
+		{"chatter that is no pattern", protocol.DepthDelegate, act(func(a *protocol.Action) { a.Run.Exec.Chatter = []string{"("} }), "chatter pattern"},
 		{"marked without a marker", protocol.DepthDelegate, act(func(a *protocol.Action) {
 			a.Outputs = []protocol.OutputDecl{{Name: "nm", Path: "node_modules", Kind: "dir", Base: protocol.BaseMember, Store: protocol.StoreMarked}}
 		}), "store marked needs a marker"},

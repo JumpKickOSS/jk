@@ -171,7 +171,7 @@ func (p *Plan) leftoverLine(g *graph.Graph, root string, left []Candidate) strin
 	for _, c := range left {
 		skip[pathLine{c.Path, c.Span.Start.Line}] = true
 	}
-	return leftoverLine(p.Address, leftovers(g, root, names, ids, skip))
+	return leftoverLine(p.Address, leftovers(g, root, names, ids, p.alike, skip))
 }
 
 // unsearched is what a symbol's rename did not read, after its closing line: what no rename reads,

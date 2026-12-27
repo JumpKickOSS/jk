@@ -2,7 +2,7 @@ import { flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import type { JobEvent } from '../protocol/wire';
 import { FakeDaemon } from '../testing/daemon';
-import { record } from '../testing/runs';
+import { record, runningRecord } from '../testing/runs';
 import { createDashboard, type Dashboard } from './dashboard';
 import { takeToken } from './token';
 
@@ -91,6 +91,24 @@ describe('a run on the stream', () => {
     });
     expect(page.state.runs).toHaveLength(2);
     expect(daemon.requests('/api/history').map((a) => a.path)).toEqual(['/api/history', '/api/history?since=200']);
+  });
+
+  it('reads its record again when the daemon had not yet written its end', async () => {
+    await open();
+    event(9, { type: 'job-started', verb: 'build', dir: '/w', buildNumber: 2 });
+    daemon.history = [runningRecord({ buildNumber: 2 })];
+    await see(() => {
+      expect(page.state.runs[0]).toMatchObject({ job: 9, state: 'running', record: '2@/w' });
+    });
+    finish(9); // its record is read before it is settled: one that goes on, with no tests
+    await see(() => {
+      expect(daemon.requests('/api/history').length).toBeGreaterThan(2);
+    });
+    const tests = { total: 3, passed: 3, failed: 0 };
+    daemon.history = [record({ buildNumber: 2, job: 9, tests })];
+    await see(() => {
+      expect(page.state.runs[0]).toMatchObject({ state: 'finished', tests });
+    });
   });
 
   it('touches its own row alone', async () => {

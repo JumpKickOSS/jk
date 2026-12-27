@@ -1,0 +1,49 @@
+package refactor
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"jumpkick.build/jk/internal/callform"
+	"jumpkick.build/jk/internal/graph"
+)
+
+// A member of a value that may be passed as the renamed member's type: a literal's no type names is
+// a candidate by name, which the build and the tests decide; another declared type's is left, and
+// the answer does not say it is no use.
+func TestRenameMemberAlikeByShape(t *testing.T) {
+	const (
+		opts, optsStrict = "lang . . . o/Options#", "lang . . . o/Options#strict."
+		other, otherS    = "lang . . . o/Other#", "lang . . . o/Other#strict."
+	)
+	const lib = "type Options { strict? }\ntype Other { strict }\n"
+	const use = "o = { 'strict': 1 }\nf(o)\n"
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("o/lib.x", lib, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: opts, Kind: graph.KindType, Name: "Options", Span: span(lib, 1, "Options", 0)},
+		{Symbol: optsStrict, Kind: graph.KindProperty, Subkind: "optional-property", Name: "strict", Parent: opts, Span: span(lib, 1, "strict", 0)},
+		{Symbol: other, Kind: graph.KindType, Name: "Other", Span: span(lib, 2, "Other", 0)},
+		{Symbol: otherS, Kind: graph.KindProperty, Name: "strict", Parent: other, Span: span(lib, 2, "strict", 0)},
+	}
+	f = tr.file("o/use.x", use, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: "local 1", Kind: graph.KindProperty, Subkind: "literal-property", Name: "strict", Signature: "{ strict }", Span: span(use, 1, "'strict'", 0)},
+	}
+	f.Refs = []graph.Ref{{To: opts, Rel: graph.RelTypeRef, Span: span(use, 2, "o", 0)}}
+	g := tr.graph()
+	p, err := planRename(g, tr.root, langRules, "Options.strict", "exact", noneBuilt, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := editLines(p), []string{"o/lib.x:1:16-22 strict>exact"}; !slices.Equal(got, want) {
+		t.Errorf("edits %q, want %q", got, want)
+	}
+	if len(p.Candidates) != 1 || p.Candidates[0].Path != "o/use.x" || p.Candidates[0].Span != graph.SpanOn(1, 8, 14) || p.Candidates[0].Grade != graph.Inferred {
+		t.Errorf("candidates %+v", p.Candidates)
+	}
+	if line := p.leftoverLine(g, tr.root, p.Candidates); !strings.Contains(line, "none proven a use of") || !strings.Contains(line, "o/lib.x:2 (another declaration, Other.strict"+unjudged) {
+		t.Errorf("left: %s", line)
+	}
+}

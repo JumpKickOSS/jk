@@ -404,7 +404,7 @@ func planSvelte(t *testing.T, dir, home, version, base, platform string) *protoc
 	m.pj, m.manager = pj, detectManager(dir, pj, Config{})
 	plat := hostPlatform()
 	pc := &planCtx{root: dir, plat: plat, tokens: map[string]string{"web": "toolchain:node:" + version}, homes: map[string]string{"web": home}}
-	pm, err := findTool(m.manager, nil, plat, home, &versionCache{})
+	pm, err := findTool(m.manager, nil, plat, home, "", &versionCache{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestImageInstallsWithABatchFile(t *testing.T) {
 			}
 			m := &member{id: "web", dir: dir, label: "web", installer: "web", out: Output{Dir: "build", Entry: "build/index.js", Framework: "sveltekit"}, pj: pj, manager: detectManager(dir, pj, Config{})}
 			home, _ := nodeHome(t)
-			pm, err := findTool(m.manager, map[string]string{"PATH": bin}, win, home, &versionCache{run: func(string, map[string]string) string { return "1.0.0" }})
+			pm, err := findTool(m.manager, map[string]string{"PATH": bin}, win, home, "", &versionCache{run: func(string, map[string]string) string { return "1.0.0" }})
 			if err != nil {
 				t.Fatal(err)
 			}

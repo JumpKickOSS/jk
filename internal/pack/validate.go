@@ -335,6 +335,11 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 				v.bad(a.ID, "problem pattern %q: %v", pp.Regexp, err)
 			}
 		}
+		for _, c := range a.Run.Exec.Chatter {
+			if _, err := regexp.Compile(c); err != nil || c == "" {
+				v.bad(a.ID, "chatter pattern %q: %v", c, err)
+			}
+		}
 		if a.Run.Exec.Cwd != "" && !action.IsSafeRelative(a.Run.Exec.Cwd) {
 			v.bad(a.ID, "exec cwd %q must be relative to the member", a.Run.Exec.Cwd)
 		}

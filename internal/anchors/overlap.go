@@ -21,12 +21,13 @@ import (
 // What a session edited: the files the graph saw change since the last claim, claimed by the
 // session whose passing build comes next (jkd keeps no per-session diff of the tree; an edit
 // another session's build saw first is that session's). A session stops counting as editing
-// after Active without a passing build.
+// after Active without a passing build, and once it ended (SetOpen).
 type Overlaps struct {
 	// Active is how long after its last passing build a session still counts as editing.
 	Active time.Duration
 
 	mu       sync.Mutex
+	open     func(session string) bool     // nil: every session is
 	pending  map[string]map[string]bool    // by root: files changed, not yet claimed
 	sessions map[string]map[string]*editor // by root, by session
 	told     map[string]map[string]bool    // by session: "<other>\t<file>" and "<other>\t\t<anchor>"
@@ -47,6 +48,15 @@ const (
 	// DefaultActive is Overlaps.Active's default.
 	DefaultActive = 30 * time.Minute
 )
+
+// SetOpen gives what tells whether a session is still open. One that ended edits nothing more: what it
+// changed is the tree every session works on (each `jk code rename` of a shell is a session, over with
+// its answer).
+func (o *Overlaps) SetOpen(open func(session string) bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.open = open
+}
 
 // Changed notes files of root a graph refresh saw change (the graph service's refresh hook).
 func (o *Overlaps) Changed(root string, files []string) {
@@ -138,6 +148,10 @@ func (o *Overlaps) Line(root, session, who string, now time.Time, anchorsOf func
 	for _, id := range others {
 		other := ss[id]
 		if id == session || now.Sub(other.lastAt) > active {
+			continue
+		}
+		if o.open != nil && !o.open(id) {
+			delete(ss, id)
 			continue
 		}
 		var shared, mine, theirs []string

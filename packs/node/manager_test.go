@@ -243,7 +243,7 @@ func TestFindToolWindows(t *testing.T) {
 		{"a corepack launcher without its script", Manager{Name: "pnpm", Pin: "12.31.0"}, win, launcherOnly, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			tl, err := findTool(c.m, map[string]string{"PATH": t.TempDir()}, c.plat, c.home, &versionCache{})
+			tl, err := findTool(c.m, map[string]string{"PATH": t.TempDir()}, c.plat, c.home, "", &versionCache{})
 			got := strings.Join(tl.argv, " ")
 			if c.want == "" {
 				if err == nil {
@@ -311,5 +311,63 @@ func TestBunBatchFile(t *testing.T) {
 		if marked := osfile.IsFile(filepath.Join(dir, "node_modules", ".jk-bun-install")); marked != (code == "0") {
 			t.Errorf("exit %s: marker written %v", code, marked)
 		}
+	}
+}
+
+// TestCorepackManagerForScripts: a manager jk starts through the bound Node's corepack is on the PATH
+// of its scripts under its own name (a script that calls "pnpm type-check"), before the person's own
+// PATH, and hands its arguments to that corepack; on Windows as a .cmd that starts it with the Node.
+func TestCorepackManagerForScripts(t *testing.T) {
+	m := Manager{Name: "pnpm", Pin: "12.31.0"}
+	cache, person := t.TempDir(), t.TempDir()
+	home := t.TempDir()
+	write(t, home, map[string]string{"node_modules/corepack/dist/corepack.js": ""})
+	fakeExe(t, home, "corepack")
+	for _, c := range []struct {
+		os, sep string
+		path    string // after the shims' directory
+		env     map[string]string
+	}{
+		{"linux", ":", "${toolchain}/bin:" + person, map[string]string{"JK_COREPACK": "${toolchain}/bin/corepack"}},
+		{"windows", ";", "${toolchain};" + person, map[string]string{"JK_COREPACK": corepackJS, "JK_COREPACK_NODE": "${toolchain}/node.exe"}},
+	} {
+		tl, err := findTool(m, map[string]string{"PATH": person}, protocol.Platform{OS: c.os, Arch: "amd64"}, home, cache, &versionCache{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := filepath.Join(cache, "corepack", "pnpm") + c.sep + c.path; tl.env["PATH"] != want {
+			t.Errorf("%s: PATH %q, want %q", c.os, tl.env["PATH"], want)
+		}
+		for k, v := range c.env {
+			if tl.env[k] != v {
+				t.Errorf("%s: %s %q, want %q", c.os, k, tl.env[k], v)
+			}
+		}
+	}
+	cmd, err := os.ReadFile(filepath.Join(cache, "corepack", "pnpm", "pnpm.cmd"))
+	if err != nil || string(cmd) != "@\"%JK_COREPACK_NODE%\" \"%JK_COREPACK%\" pnpm %*\r\n" {
+		t.Errorf("the Windows command %q %v", cmd, err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	said := filepath.Join(t.TempDir(), "corepack")
+	if err := os.WriteFile(said, []byte("#!/bin/sh\nfor a; do echo \"<$a>\"; done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := exec.Command("/bin/sh", "-c", `pnpm type-check "a b"`)
+	run.Env = []string{"JK_COREPACK=" + said, "PATH=" + filepath.Join(cache, "corepack", "pnpm") + ":/usr/bin:/bin"}
+	if out, err := run.CombinedOutput(); err != nil || string(out) != "<pnpm>\n<type-check>\n<a b>\n" {
+		t.Errorf("the script's pnpm: %q %v", out, err)
+	}
+}
+
+// TestNoLockRemedy: the command named makes the lock even where the project's .npmrc turns it off.
+func TestNoLockRemedy(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"scripts":{"build":"b"}}`, ".npmrc": "package-lock=false\n"})
+	res := readAndPlan(t, dir, "", "build", nil, nil)
+	if want := "no package-lock.json: run npm install --package-lock once and commit the lock"; len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].Message, want) {
+		t.Errorf("%+v, want %q", res.Diagnostics, want)
 	}
 }

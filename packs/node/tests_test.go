@@ -18,24 +18,56 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-func TestDetectRunner(t *testing.T) {
-	cases := map[string]string{
-		"vitest run":                    runnerVitest,
-		"vitest":                        runnerVitest,
-		"tsc && vitest run --coverage":  runnerVitest,
-		"jest --ci":                     runnerJest,
-		"cross-env NODE_ENV=test jest":  runnerJest,
-		"node_modules/.bin/jest":        runnerJest,
-		"jest-puppeteer-setup && karma": "",
-		"node --test":                   runnerNode,
-		"mocha test/**/*.js":            runnerMocha,
-		"ava":                           "",
-	}
-	for text, want := range cases {
-		if got := detectRunner(&member{dir: t.TempDir()}, text); got != want {
+func TestDetectRunners(t *testing.T) {
+	for text, want := range map[string][]string{
+		"vitest run":                      {runnerVitest},
+		"vitest":                          {runnerVitest},
+		"tsc && vitest run --coverage":    {runnerVitest},
+		"vitest --run && pnpm type-check": {runnerVitest},
+		"jest --ci":                       {runnerJest},
+		"cross-env NODE_ENV=test jest":    {runnerJest},
+		"node_modules/.bin/jest":          {runnerJest},
+		"jest-puppeteer-setup && karma":   nil,
+		"node --test":                     {runnerNode},
+		"node --import=tsx --test a.ts":   {runnerNode},
+		"node build.js --test":            nil,
+		"mocha test/**/*.js":              {runnerMocha},
+		"node --test && vitest run":       {runnerVitest, runnerNode},
+		"ava":                             nil,
+	} {
+		if got := detectRunners(&member{dir: t.TempDir()}, text); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
+}
+
+// cached is a pack with a cache directory of its own, as jkd starts one.
+func cached(t *testing.T) *Pack {
+	p := New(Options{})
+	p.cacheDir = t.TempDir()
+	return p
+}
+
+// given are the arguments the script's runner is given inside it, joined.
+func given(t *testing.T, ta *protocol.Action) string {
+	t.Helper()
+	var by map[string][]string
+	if err := json.Unmarshal([]byte(ta.Run.Exec.Env["JK_NODE_RUNNERS"]), &by); err != nil {
+		t.Fatalf("%v: %q", err, ta.Run.Exec.Env)
+	}
+	var out []string
+	for _, args := range by {
+		out = append(out, args...)
+	}
+	return strings.Join(out, " ")
+}
+
+// reported is a run's report directory holding one report of that body.
+func reported(t *testing.T, name, body string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, map[string]string{name: body})
+	return []string{dir}
 }
 
 // planTests reads and plans the member at dir for verb test under req, through p.
@@ -62,30 +94,35 @@ func TestTestSelection(t *testing.T) {
 	cases := []struct {
 		name, script string
 		sel          protocol.TestSelection
-		extra        string // what follows the script's name in the test's argv; "-" for no test action
+		extra        string // what the runner is given; "-" for no test action
 		applied      []string
 		diag         string
 		unmatched    []string // PlanResult.UnmatchedTests
 		unknown      []string // PlanResult.UnknownSuites
 	}{
 		{"vitest files and names", "vitest run", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"adds (1+2)"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} test/a.test.ts -t adds \\(1\\+2\\)", []string{"containers", "cases"}, "", nil, nil},
+			"test/a.test.ts -t adds \\(1\\+2\\)", []string{"containers", "cases"}, "", nil, nil},
 		{"jest paths are patterns", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}},
-			`-- --json --outputFile=${output:report} test/a\.test\.ts`, []string{"containers"}, "", nil, nil},
+			`test/a\.test\.ts`, []string{"containers"}, "", nil, nil},
 		{"node --test names and files", "node --test", protocol.TestSelection{Containers: []string{"test"}, Cases: []string{"greets"}},
-			"-- --test-name-pattern=greets test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers", "cases"}, "", nil, nil},
+			"--test-name-pattern=greets test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers", "cases"}, "", nil, nil},
 		{"node --test, a file and a directory of no test file", "node --test", protocol.TestSelection{Containers: []string{"test/a.test.ts", "src"}},
-			"-- test/a.test.ts src/**/*.test.{cjs,mjs,js,cts,mts,ts} src/**/*-test.{cjs,mjs,js,cts,mts,ts} src/**/*_test.{cjs,mjs,js,cts,mts,ts} " +
+			"test/a.test.ts src/**/*.test.{cjs,mjs,js,cts,mts,ts} src/**/*-test.{cjs,mjs,js,cts,mts,ts} src/**/*_test.{cjs,mjs,js,cts,mts,ts} " +
 				"src/**/test-*.{cjs,mjs,js,cts,mts,ts} src/**/test.{cjs,mjs,js,cts,mts,ts} src/**/test/**/*.{cjs,mjs,js,cts,mts,ts}", []string{"containers"}, "", nil, nil},
 		{"one file of two the member has", "node --test", protocol.TestSelection{Containers: []string{"test/a.test.ts", "test/nope.test.ts"}},
-			"-- test/a.test.ts", []string{"containers"}, "", []string{"test/nope.test.ts"}, nil},
+			"test/a.test.ts", []string{"containers"}, "", []string{"test/nope.test.ts"}, nil},
 		// Jest matches a case's blocks and title joined with spaces; the pack names them with " > ".
 		{"jest nested names", "jest", protocol.TestSelection{Containers: []string{"test/a.test.ts"}, Cases: []string{"retry > doubles (x2)"}},
-			`-- --json --outputFile=${output:report} test/a\.test\.ts -t retry doubles \(x2\)`, []string{"containers", "cases"}, "", nil, nil},
+			`test/a\.test\.ts -t retry(?: > | )doubles \(x2\)`, []string{"containers", "cases"}, "", nil, nil},
 		{"vitest nested names as collected", "vitest run", protocol.TestSelection{Cases: []string{"retry > doubles"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t retry > doubles", []string{"cases"}, "", nil, nil},
+			"-t retry(?: > | )doubles", []string{"cases"}, "", nil, nil},
+		// A script of several commands is asked within itself; it may start its runner more than once.
+		{"a compound script", "tsc && vitest run && pnpm lint", protocol.TestSelection{Cases: []string{"a"}}, "-t a --passWithNoTests", []string{"cases"}, "", nil, nil},
+		{"a compound node --test", "npm run lint && node --test && tsc", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "test/a.test.ts", []string{"containers"}, "", nil, nil},
+		{"two runners", "node --test && vitest run", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script", nil, nil},
+		{"a script that sets the runner's options", "NODE_OPTIONS=--no-warnings vitest run && tsc", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script", nil, nil},
 		{"names alone", "vitest run", protocol.TestSelection{Cases: []string{"a", "b"}},
-			"-- --reporter=default --reporter=junit --outputFile.junit=${output:report} -t a|b", []string{"cases"}, "", nil, nil},
+			"-t a|b", []string{"cases"}, "", nil, nil},
 		{"no file of the member", "vitest run", protocol.TestSelection{Containers: []string{"com.example.FooTest"}}, "-", nil, "", []string{"com.example.FooTest"}, nil},
 		{"mocha cannot be asked", "mocha", protocol.TestSelection{Containers: []string{"test/a.test.ts"}}, "-", nil, "cannot select within its test script (mocha)", nil, nil},
 		// A named suite is not the Node tests': unknown here, so jkd refuses the job (no test run, green).
@@ -96,7 +133,7 @@ func TestTestSelection(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"` + c.script + `"}}`, "package-lock.json": "{}", "test/a.test.ts": "", "src/a.ts": ""})
 			sel := c.sel
-			res := planTests(t, New(Options{}), dir, &protocol.BuildRequest{Tests: &sel})
+			res := planTests(t, cached(t), dir, &protocol.BuildRequest{Tests: &sel})
 			ta := testOf(res)
 			if c.extra == "-" {
 				if ta != nil {
@@ -106,9 +143,11 @@ func TestTestSelection(t *testing.T) {
 				if ta == nil {
 					t.Fatalf("no test action (diags %+v)", res.Diagnostics)
 				}
-				got := strings.Join(ta.Run.Exec.Argv[3:], " ")
-				if got != c.extra {
-					t.Fatalf("argv after the script %q, want %q", got, c.extra)
+				if after := ta.Run.Exec.Argv[3:]; len(after) > 0 {
+					t.Fatalf("the script is not run as it is written: %q after it", after)
+				}
+				if got := given(t, ta); got != c.extra {
+					t.Fatalf("the runner is given %q, want %q", got, c.extra)
 				}
 				if !slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "selection" }) {
 					t.Fatalf("the selection is not keyed: %+v", ta.Key.Material)
@@ -167,6 +206,10 @@ func TestRelatedTests(t *testing.T) {
 			{pass: true},
 			{edit: map[string]string{"src/math.ts": "2"}, related: "src/math.ts", pass: true},
 		}},
+		{"jest within a script of several commands", "tsc && jest", []step{
+			{pass: true},
+			{edit: map[string]string{"src/math.ts": "2"}, related: "src/math.ts", pass: true},
+		}},
 		{"a compound vitest script is not run in its stead", "tsc && vitest run", []step{
 			{pass: true},
 			{edit: map[string]string{"src/math.ts": "2"}, pass: true},
@@ -177,9 +220,7 @@ func TestRelatedTests(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"` + c.script + `"}}`, "package-lock.json": "{}",
 				"src/math.ts": "export const add = 1", "test/math.test.ts": "", "node_modules/x/index.js": "", "dist/out.js": ""})
-			p := New(Options{})
-			p.cacheDir = t.TempDir()
-			report := filepath.Join(t.TempDir(), "r.xml")
+			p := cached(t)
 			for i, s := range c.steps {
 				write(t, dir, s.edit)
 				if s.remove != "" {
@@ -191,7 +232,7 @@ func TestRelatedTests(t *testing.T) {
 				related := ""
 				if _, after, ok := strings.Cut(argv, "vitest related "); ok {
 					related, _, _ = strings.Cut(after, " --run")
-				} else if _, after, ok := strings.Cut(argv, "--findRelatedTests "); ok {
+				} else if _, after, ok := strings.Cut(given(t, ta), "--findRelatedTests "); ok {
 					related = after
 				}
 				// A related run is keyed as the whole suite: its pass stands for the suite.
@@ -204,13 +245,13 @@ func TestRelatedTests(t *testing.T) {
 				if s.related != "" {
 					switch c.name {
 					case "vitest":
-						want := "${toolchain}/bin/npm exec --no -- vitest related " + s.related + " --run --pool=forks --reporter=default --reporter=junit --outputFile.junit=${output:report}"
+						want := "${toolchain}/bin/npm exec --no -- vitest related " + s.related + " --run --pool=forks"
 						if argv != want {
 							t.Fatalf("step %d: argv %s, want %s", i, argv, want)
 						}
-					case "jest":
-						if !strings.HasSuffix(argv, "run test -- --json --outputFile=${output:report} --passWithNoTests --findRelatedTests "+s.related) {
-							t.Fatalf("step %d: argv %s", i, argv)
+					default:
+						if got := given(t, ta); !strings.HasSuffix(argv, "run test") || got != "--passWithNoTests --findRelatedTests "+s.related {
+							t.Fatalf("step %d: argv %s, jest given %s", i, argv, got)
 						}
 					}
 					if !slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool {
@@ -228,15 +269,13 @@ func TestRelatedTests(t *testing.T) {
 				if !s.pass {
 					outcome = `<testcase name="adds"><failure message="no"/></testcase>`
 				}
-				if c.name == "jest" {
-					outcome = `{"testResults":[{"name":"` + filepath.ToSlash(filepath.Join(dir, "test/math.test.ts")) + `","status":"passed","assertionResults":[{"title":"adds","status":"passed"}]}]}`
+				name := "r.xml"
+				if strings.Contains(c.script, "jest") {
+					name, outcome = "r.json", `{"testResults":[{"name":"`+filepath.ToSlash(filepath.Join(dir, "test/math.test.ts"))+`","status":"passed","assertionResults":[{"title":"adds","status":"passed"}]}]}`
 				} else {
 					outcome = `<testsuite name="test/math.test.ts">` + outcome + `</testsuite>`
 				}
-				if err := os.WriteFile(report, []byte(outcome), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}}); err != nil {
+				if _, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: reported(t, name, outcome)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -531,9 +570,7 @@ func TestRelatedRunCarriesTheOtherTests(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"vitest run"}}`, "package-lock.json": "{}",
 		"src/a.ts": "1", "src/b.ts": "1", "test/a.test.ts": "", "test/b.test.ts": ""})
-	p := New(Options{})
-	p.cacheDir = t.TempDir()
-	report := filepath.Join(t.TempDir(), "r.xml")
+	p := cached(t)
 	for i, s := range steps {
 		write(t, dir, s.edit)
 		ta := testOf(planTests(t, p, dir, nil))
@@ -553,10 +590,7 @@ func TestRelatedRunCarriesTheOtherTests(t *testing.T) {
 			}
 			xml += `<testsuite name="` + f + `">` + c + `</testsuite>`
 		}
-		if err := os.WriteFile(report, []byte("<testsuites>"+xml+"</testsuites>"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}})
+		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: reported(t, "r.xml", "<testsuites>"+xml+"</testsuites>")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -594,8 +628,9 @@ func settle(t *testing.T, p *Pack, dir string, req *protocol.BuildRequest, ran .
 
 func collectRan(t *testing.T, p *Pack, dir string, ta *protocol.Action, ran ...string) protocol.CollectResult {
 	t.Helper()
-	var body string
-	if strings.HasPrefix(ta.Reports[0].Format, ReportJest) {
+	body, name := "", "r.xml"
+	if slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "command" && *k.Value == "jest" }) {
+		name = "r.json"
 		var files []string
 		for _, f := range ran {
 			files = append(files, `{"name":"`+f+`","status":"passed","assertionResults":[{"title":"t","status":"passed"}]}`)
@@ -607,11 +642,7 @@ func collectRan(t *testing.T, p *Pack, dir string, ta *protocol.Action, ran ...s
 		}
 		body = "<testsuites>" + body + "</testsuites>"
 	}
-	report := filepath.Join(t.TempDir(), "r")
-	if err := os.WriteFile(report, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}})
+	res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: reported(t, name, body)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,9 +666,7 @@ func relatedMember(t *testing.T, script string) (string, *Pack) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"` + script + `"}}`, "package-lock.json": "{}",
 		"src/a.ts": "1", "src/c.ts": "1", "test/a.test.ts": "", "test/b.test.ts": ""})
-	p := New(Options{})
-	p.cacheDir = t.TempDir()
-	return dir, p
+	return dir, cached(t)
 }
 
 // A passing selection is no pass of the suite: what was edited before it is still related after
@@ -673,11 +702,8 @@ func TestARedRunOfPassingCasesIsNoPass(t *testing.T) {
 		}
 		write(t, dir, map[string]string{"src/a.ts": "2"})
 		ta := testOf(planTests(t, p, dir, nil))
-		report := filepath.Join(t.TempDir(), "r")
-		if err := os.WriteFile(report, []byte(`<testsuites><testsuite name="test/a.test.ts"><testcase name="t"/></testsuite></testsuites>`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{report}, Failed: true})
+		report := reported(t, "r.xml", `<testsuites><testsuite name="test/a.test.ts"><testcase name="t"/></testsuite></testsuites>`)
+		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: report, Failed: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -716,15 +742,21 @@ func TestNoRelatedTestCarriesTheLastPass(t *testing.T) {
 			dir, p := relatedMember(t, script)
 			settle(t, p, dir, nil, "test/a.test.ts", "test/b.test.ts")
 			write(t, dir, map[string]string{"src/c.ts": "2"})
-			argv, res := settle(t, p, dir, nil)
+			ask := func() string {
+				ta := testOf(planTests(t, p, dir, nil))
+				return strings.Join(ta.Run.Exec.Argv, " ") + " " + given(t, ta)
+			}
+			argv := ask()
 			if !strings.Contains(argv, "src/c.ts") || (script == "jest" && !strings.Contains(argv, "--passWithNoTests")) {
 				t.Fatalf("argv %s", argv)
 			}
+			_, res := settle(t, p, dir, nil)
 			for i := range 2 {
 				if got := caseFiles(res); got != "~test/a.test.ts ~test/b.test.ts" {
 					t.Fatalf("run %d: cases %q, want the last pass's", i, got)
 				}
-				argv, res = settle(t, p, dir, nil) // nothing changed: the replay of that run
+				argv = ask()
+				_, res = settle(t, p, dir, nil) // nothing changed: the replay of that run
 				if strings.Contains(argv, "src/c.ts") {
 					t.Fatalf("the edit is not settled: %s", argv)
 				}
@@ -748,8 +780,7 @@ func TestRelatedTestsNotForAChangeOfWhatTheyRunOn(t *testing.T) {
 		"app/package.json": `{"name":"app","scripts":{"test":"vitest run"}}`, "app/src/a.ts": "0", "app/test/a.test.ts": "",
 	})
 	app := filepath.Join(root, "app")
-	p := New(Options{})
-	p.cacheDir = t.TempDir()
+	p := cached(t)
 	readWorkspace(t, p, root, []protocol.WorkspaceMember{{Member: ".", Dir: root}, {Member: "app", Dir: app}})
 	node, env := "toolchain:node:24.21.0", map[string]string{}
 	for i, c := range []struct {
@@ -783,32 +814,9 @@ func TestRelatedTestsNotForAChangeOfWhatTheyRunOn(t *testing.T) {
 		if c.why != "" && !slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool { return strings.Contains(d.Message, c.why) }) {
 			t.Errorf("%s: the reason is not said: %+v", c.name, res.Diagnostics)
 		}
-		report := filepath.Join(t.TempDir(), "r.xml")
-		if err := os.WriteFile(report, []byte(`<testsuites><testsuite name="test/a.test.ts"><testcase name="t"/></testsuite></testsuites>`), 0o644); err != nil {
+		report := reported(t, "r.xml", `<testsuites><testsuite name="test/a.test.ts"><testcase name="t"/></testsuite></testsuites>`)
+		if _, err := p.collect(context.Background(), protocol.CollectParams{Root: root, Action: ta.ID, Member: "app", Format: ta.Reports[0].Format, Reports: report}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.collect(context.Background(), protocol.CollectParams{Root: root, Action: ta.ID, Member: "app", Format: ta.Reports[0].Format, Reports: []string{report}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// node --test's reporters go after the job's own NODE_OPTIONS, which key the run.
-func TestNodeTestKeepsTheJobsNodeOptions(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, map[string]string{"package.json": `{"scripts":{"test":"node --test"}}`, "package-lock.json": "{}"})
-	const ours = "--test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}"
-	for own, want := range map[string]string{"": ours, "--max-old-space-size=512": "--max-old-space-size=512 " + ours} {
-		ta := action(readAndPlan(t, dir, "", "test", nil, map[string]string{"NODE_OPTIONS": own}), "web:node:test")
-		if got := ta.Run.Exec.Env["NODE_OPTIONS"]; got != want {
-			t.Errorf("NODE_OPTIONS %q, want %q", got, want)
-		}
-		keyed := slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "node-options" && *k.Value == own })
-		if keyed != (own != "") {
-			t.Errorf("own options %q keyed: %v", own, keyed)
-		}
-	}
-	if !slices.Contains(PlanEnv, "NODE_OPTIONS") {
-		t.Error("the plan does not receive NODE_OPTIONS")
 	}
 }

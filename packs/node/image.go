@@ -147,7 +147,7 @@ func serverImage(m *member, pc *planCtx, pm pmTool, build protocol.Action, set p
 	spec := imageSpec{Framework: o.Framework, Built: o.Dir, Rel: rel, Libc: libc}
 	entry := map[string]string{"next": "server.js", "nuxt": "server/index.mjs", "sveltekit": path.Join(rel, "build/index.js")}[o.Framework]
 	img.Entrypoint = []string{node, "/app/" + entry}
-	npm, err := findTool(Manager{Name: "npm"}, pc.env, pc.plat, pc.homes[m.id], nil)
+	npm, err := findTool(Manager{Name: "npm"}, pc.env, pc.plat, pc.homes[m.id], "", nil)
 	if err != nil {
 		return nil, nil, err
 	}

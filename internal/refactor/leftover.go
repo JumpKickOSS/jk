@@ -27,6 +27,9 @@ type leftover struct {
 	why  string
 }
 
+// unjudged ends why a declaration was left whose type's values may be passed as the renamed one's.
+const unjudged = "; a value of its type may be passed as this one, which no check judges"
+
 // pathLine is a line of a file.
 type pathLine struct {
 	path string
@@ -39,10 +42,10 @@ const leftoverShown = 8
 // leftovers is every place a file the graph g reads (code, a template, a document, a data file)
 // still writes one of names as a word, its first letter in either case, but on the lines of skip
 // (the places the answer lists apart: the candidates left), each with why the rename left it
-// (leftoverWhy); renamed are the renamed declarations' old and new ids, never another's. The
+// (leftoverWhy); alike are Plan.alike's, and renamed the renamed declarations' old and new ids, never another's. The
 // files are read as they are now, after the rename's edits. Only a file that may hold the name is
 // read whole: one at most textuse.MaxFile bytes, not binary (textuse.Read).
-func leftovers(g *graph.Graph, root string, names []string, renamed map[string]bool, skip map[pathLine]bool) []leftover {
+func leftovers(g *graph.Graph, root string, names []string, renamed, alike map[string]bool, skip map[pathLine]bool) []leftover {
 	var words []string
 	nameOf := map[string]string{}
 	for _, n := range names {
@@ -91,7 +94,7 @@ func leftovers(g *graph.Graph, root string, names []string, renamed map[string]b
 					if !read {
 						edges, read = g.FileEdges(f), true
 					}
-					out = append(out, leftover{path: f, line: i + 1, name: nameOf[w], why: leftoverWhy(g, edges, graph.Pos{Line: i + 1, Col: s + 1}, w, renamed)})
+					out = append(out, leftover{path: f, line: i + 1, name: nameOf[w], why: leftoverWhy(g, edges, graph.Pos{Line: i + 1, Col: s + 1}, w, renamed, alike)})
 				}
 			}
 		}
@@ -102,7 +105,7 @@ func leftovers(g *graph.Graph, root string, names []string, renamed map[string]b
 // leftoverWhy is why the word w at pos was left, by the graph's edges found in its file: another
 // declaration or a use of one ("another declaration, Statement.line's local owner"), an anchor
 // ("anchor column:accounts.owner"), else text no reader binds to the renamed declaration.
-func leftoverWhy(g *graph.Graph, edges []graph.Edge, pos graph.Pos, w string, renamed map[string]bool) string {
+func leftoverWhy(g *graph.Graph, edges []graph.Edge, pos graph.Pos, w string, renamed, alike map[string]bool) string {
 	var at *graph.Edge
 	for i, e := range edges {
 		if !e.Span.Contains(pos) || renamed[e.To] {
@@ -124,6 +127,9 @@ func leftoverWhy(g *graph.Graph, edges []graph.Edge, pos graph.Pos, w string, re
 					return "another declaration, a " + localWord(n.Kind) + " of " + in.Label()
 				}
 				return "another declaration, a " + localWord(n.Kind)
+			}
+			if alike[at.To] {
+				return "another declaration, " + label(at.To) + unjudged
 			}
 			return "another declaration, " + label(at.To)
 		}
@@ -197,6 +203,10 @@ func leftoverLine(address string, ls []leftover) string {
 	if more > 0 {
 		tail = fmt.Sprintf("; and %d more in %d file%s", more, len(files), plural(len(files)))
 	}
-	return fmt.Sprintf("Still spelled %s (%d place%s, first letter in either case), none a use of %s: %s%s.",
-		strings.Join(names, ", "), len(ls), plural(len(ls)), address, strings.Join(parts, "; "), tail)
+	none := "none a use"
+	if slices.ContainsFunc(ls, func(l leftover) bool { return strings.HasSuffix(l.why, unjudged) }) {
+		none = "none proven a use"
+	}
+	return fmt.Sprintf("Still spelled %s (%d place%s, first letter in either case), %s of %s: %s%s.",
+		strings.Join(names, ", "), len(ls), plural(len(ls)), none, address, strings.Join(parts, "; "), tail)
 }

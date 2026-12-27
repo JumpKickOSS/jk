@@ -407,6 +407,53 @@ export async function run(): Promise<void> {
 	})
 }
 
+// Which members a value may lack, and which of a literal no type names, with the properties beside
+// each: what tells the graph that a literal kept first, then passed, may hold a type's member
+// (internal/graph/query, Alike).
+func TestTSHostFactsMembersNoTypeNames(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, version string) {
+		write(t, dir, map[string]string{"src/o.ts": `export interface Options { strict?: boolean; onEnd?(): void; level: number }
+export declare function take(o: Options): void;
+export function run(rest: object): void {
+  const kept = { strict: true, level: 1 };
+  take(kept);
+  const open = { strict: true, ...rest };
+  void open;
+  const typed: Options = { strict: true, level: 1 };
+  take(typed);
+  take({ strict: false, level: 2 });
+}
+`})
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		h := startTSHost(t, 512)
+		res, err := h.extract(ctx, dir, "src/o.ts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, d := range decodeFacts(t, res)["src/o.ts"].Decls {
+			if d.Name == "strict" || d.Name == "onEnd" || d.Name == "level" {
+				sig := ""
+				if strings.HasPrefix(d.Symbol, "local ") {
+					sig = " " + d.Signature
+				}
+				got[fmt.Sprintf("%d:%s", d.Span.Start.Line, d.Name)] = strings.TrimSpace(d.Subkind + sig)
+			}
+		}
+		for at, want := range map[string]string{
+			"1:strict": "optional-property", "1:onEnd": "optional-method", "1:level": "",
+			"4:strict": "literal-property { strict, level }", "4:level": "literal-property { strict, level }",
+			"6:strict": "open-literal-property { strict, ... }", "8:strict": "", "10:strict": "",
+		} {
+			if got[at] != want {
+				t.Errorf("%s: %q, want %q", at, got[at], want)
+			}
+		}
+	})
+}
+
 // A change of shape after a cold check is checked as far as it reaches: the edited file and the
 // file importing it, whose own declaration signature did not change, not every file importing
 // them at any depth, whose signature the cold check never computed. TypeScript 6: the native check is

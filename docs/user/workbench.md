@@ -201,8 +201,8 @@ journal. `jk clean`, `cache`, `storage`, `jobs`, `cancel`, `selective`, `tasks`,
 
 A few facts their short notes leave out:
 
-- A verb runs the steps of its stages: `jk build` compile through package, `jk test` adds the
-  tests. `jk tasks` lists a run's steps; `jk tasks inspect <step>` says why one ran.
+- A verb runs the steps of its stages: `jk build` compile through package, its tests too (`jk build -S` skips
+  them), `jk test` the tests and what they need. `jk tasks` lists a run's steps; `jk tasks inspect <step>` says why one ran.
 - `jk clean` removes the outputs and keeps the caches, so the next build restores what is still
   current. Everything in the home jk can rebuild or download again (the store, action records,
   packages, git sources, graphs, toolchains) is held under one limit: 2% of the disk holding the home, within

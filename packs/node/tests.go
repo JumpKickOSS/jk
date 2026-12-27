@@ -33,23 +33,38 @@ const (
 	runnerAngular = "ng test" // Angular's Vitest builder (@angular/build:unit-test)
 )
 
-// ReportJest is the report format of a Jest run: its --json results file.
-const ReportJest = "jest-json"
+// nodeTests finds Node's own runner in a script: node, its options, --test among them.
+var nodeTests = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(^|[\s;&|(/])node(\.exe)?(\s+-\S+)*\s+--test(\s|$|[;&|)])`)
+})
 
-// detectRunner is the test runner the script runs, or "" for one the pack does not know (whose
+// detectRunners are the test runners the script runs, none for one the pack does not know (whose
 // exit status alone decides).
-func detectRunner(m *member, text string) string {
-	switch {
-	case scriptRuns(text, "vitest"):
-		return runnerVitest
-	case scriptRuns(text, "jest"):
-		return runnerJest
-	case strings.Contains(text, "ng test") && angularUnitTest(m.dir):
-		return runnerAngular
-	case strings.Contains(text, "node --test"):
-		return runnerNode
-	case scriptRuns(text, "mocha"):
-		return runnerMocha
+func detectRunners(m *member, text string) []string {
+	var out []string
+	for _, r := range []struct {
+		name string
+		runs bool
+	}{
+		{runnerVitest, scriptRuns(text, "vitest")},
+		{runnerJest, scriptRuns(text, "jest")},
+		{runnerAngular, strings.Contains(text, "ng test") && angularUnitTest(m.dir)},
+		{runnerNode, nodeTests().MatchString(text)},
+		{runnerMocha, scriptRuns(text, "mocha")},
+	} {
+		if r.runs {
+			out = append(out, r.name)
+		}
+	}
+	return out
+}
+
+// selectingRunner is the runner jk test -S asks within the script: the only one it runs, "" for a
+// runner that takes no selection from the pack and for a script of several, one of which would
+// take another's test files for its own.
+func selectingRunner(runners []string) string {
+	if len(runners) == 1 && slices.Contains([]string{runnerVitest, runnerJest, runnerNode}, runners[0]) {
+		return runners[0]
 	}
 	return ""
 }
@@ -80,11 +95,12 @@ func singleCommand(text string) []string {
 // whole suite runs.
 const relatedMax = 64
 
-// testAction runs the test script, when the package has one that is not npm's placeholder. A
-// Vitest, Jest or node --test run writes a report the pack collects; any other runner's exit
-// status alone decides. jk test -S selects test files and names where the runner takes them;
-// otherwise, after a passing run, an edit runs only the tests the runner's own related mode
-// finds for the files changed since (Vitest's related, Jest's --findRelatedTests).
+// testAction runs the test script as it is written, when the package has one that is not npm's
+// placeholder. The runners in it, wherever they stand (in a script it runs, too), write reports the pack
+// collects (testrun.go); a runner the pack does not know leaves the exit status alone to decide. jk test -S selects test
+// files and names where the runner takes them; otherwise, after a passing run, an edit runs only
+// the tests the runner's own related mode finds for the files changed since (Vitest's related,
+// Jest's --findRelatedTests).
 func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inputs []protocol.Input, env map[string]string) (*protocol.Action, []protocol.Diagnostic, []string) {
 	a, diags, applied, pend := p.testRun(m, pc, pm, prefix, inputs, env)
 	p.setPending(pc.root, m.id+":node:test", pend)
@@ -110,7 +126,8 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 			pc.matched[c] = true
 		}
 	}
-	runner := detectRunner(m, text)
+	runners := detectRunners(m, text)
+	runner := selectingRunner(runners)
 	env = cloneEnv(env)
 	var diags []protocol.Diagnostic
 	applied := slices.Clone(w.applied)
@@ -121,7 +138,11 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 			packsdk.Value("script", script), packsdk.Value("command", text), packsdk.Value("manager", pm.identity)}},
 	}
-	var extra []string    // after the script, as the manager passes them on
+	place, why := p.placement(text, runners)
+	if why != "" {
+		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: codeNoReport, Message: m.label + ": " + why})
+	}
+	var extra []string    // what the runner is given beside its reporter
 	var exec []string     // the runner run directly in the script's stead (related mode)
 	var selected []string // test files or names, keyed
 	if len(w.containers) > 0 || len(w.cases) > 0 {
@@ -129,9 +150,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		if len(w.containers) > 0 && len(files) == 0 {
 			return nil, nil, nil, nil // the selection names none of this member's tests
 		}
-		switch runner {
-		case runnerVitest, runnerJest, runnerNode:
-		default:
+		if runner == "" || place == placeNone {
 			diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:select",
 				Message: fmt.Sprintf("%s: jk test cannot select within its test script (%s), so its tests are not run; run jk test without -S to run them all", m.label, text)})
 			return nil, diags, nil, nil
@@ -156,6 +175,11 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 			}
 			extra = append(extra, nodeTestFiles(m.dir, files)...)
 		}
+		if runner != runnerNode && len(shellWords(text)) == 0 {
+			// Of a script that starts its runner more than once, each run takes the selection, and one
+			// that holds none of it has nothing to fail.
+			extra = append(extra, "--passWithNoTests")
+		}
 		selected = append(append(selected, files...), w.cases...)
 		if len(w.containers) > 0 {
 			applied = append(applied, protocol.TestSelectionContainers)
@@ -163,7 +187,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		if len(w.cases) > 0 {
 			applied = append(applied, protocol.TestSelectionCases)
 		}
-	} else if changed, why := p.relatedFiles(m, pc, pm, runner, text, inputs, &pend); len(changed) > 0 {
+	} else if changed, why := p.relatedFiles(m, pc, pm, runner, place, text, inputs, &pend); len(changed) > 0 {
 		switch runner {
 		case runnerVitest:
 			// vitest related <files> --run, then the script's own flags; "--" before the files
@@ -191,43 +215,31 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	if len(selected) > 0 {
 		a.Key.Material = append(a.Key.Material, packsdk.Value("selection", strings.Join(selected, "\n")))
 	}
-	report := ""
-	switch runner {
-	case runnerVitest:
-		report = ReportJUnit
-		r := []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=${output:report}"}
-		if exec != nil {
-			exec = append(exec, r...)
-		} else {
-			extra = append(r, extra...)
-		}
-	case runnerAngular:
-		report = ReportJUnit
-		extra = append([]string{"--reporters=default", "--reporters=junit", "--output-file=${output:report}"}, extra...)
-	case runnerJest:
-		report = ReportJest
-		extra = append([]string{"--json", "--outputFile=${output:report}"}, extra...)
-	case runnerNode:
-		report = ReportJUnit
-		// Node splits its options at spaces, but not in quotes.
-		own := pc.env[nodeOptions]
-		env[nodeOptions] = strings.TrimSpace(own + " --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=${quotedOutput:report}")
-		if own != "" {
-			a.Key.Material = append(a.Key.Material, packsdk.Value("node-options", own))
-		}
-	}
-	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, extra)...)
+	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, place.args(runner, extra))...)
 	if exec != nil {
 		bin := singleCommand(text)[0]
-		argv = append(slices.Clone(pm.argv), m.manager.execArgs(bin, exec)...)
+		argv = append(slices.Clone(pm.argv), m.manager.execArgs(bin, append(exec, place.args(runner, nil)...))...)
 	}
-	a.Run = protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}}
-	if report == "" {
+	a.Run = protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env, Chatter: scriptChatter}}
+	if place == placeNone {
 		// No report: the exit status alone decides, and a pass is kept like any action's.
 		return a, diags, nil, nil
 	}
-	a.Outputs = []protocol.OutputDecl{{Name: "report", Path: "node-test-report." + map[string]string{ReportJUnit: "xml", ReportJest: "json"}[report], Kind: "file", Optional: true}}
-	a.Reports = []protocol.Report{{Output: "report", Format: report + pend.mark()}}
+	own := pc.env[nodeOptions]
+	if own != "" {
+		a.Key.Material = append(a.Key.Material, packsdk.Value("node-options", own))
+	}
+	if place == placeInside {
+		dir, digest := p.testRunFiles()
+		maps.Copy(env, placeEnv(dir, own, runners, extra, m.reportsNodeTests()))
+		a.Key.Material = append(a.Key.Material, packsdk.Value("placed", digest))
+	}
+	format := ReportTests + pend.mark()
+	if len(selected) > 0 {
+		format += "+" + markSelection
+	}
+	a.Outputs = []protocol.OutputDecl{{Name: "report", Path: "node-test-reports", Kind: "dir", Optional: true}}
+	a.Reports = []protocol.Report{{Output: "report", Format: format}}
 	a.Tests = &protocol.TestReporting{Results: "native"}
 	if len(selected) > 0 {
 		// The whole suite under the same request: what a red selection holds red.
@@ -240,9 +252,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 
 func cloneEnv(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 
@@ -309,15 +319,16 @@ func (m *member) inNested(abs string) bool {
 
 // caseNames is the pattern the runner takes for jk test -S's cases ("" for none): any of them,
 // each matched as written. A case is named as the pack collects it: Vitest's and Jest's joined
-// with " > " from their describe blocks, node --test's by its own name. Vitest matches that
-// full name; Jest matches its blocks and title joined with spaces; node --test matches a test's
+// with " > " from their describe blocks, node --test's by its own name. Vitest and Jest match a
+// case's blocks and title joined with spaces, so each " > " stands for one, or for itself in a
+// title that holds it; node --test matches a test's
 // own name (and, from Node 22, its blocks' and its own joined with spaces).
 func caseNames(runner string, cases []string) string {
 	var qs []string
 	for _, c := range cases {
 		q := regexp.QuoteMeta(c)
-		if runner == runnerJest {
-			q = strings.ReplaceAll(q, " > ", " ")
+		if runner == runnerJest || runner == runnerVitest {
+			q = strings.ReplaceAll(q, " > ", "(?: > | )")
 		}
 		qs = append(qs, q)
 	}
@@ -328,7 +339,7 @@ func caseNames(runner string, cases []string) string {
 // or relative to the member's directory) and its case name ("" for the file whole).
 type selectFunc func(file, cs string) *protocol.TestSelector
 
-// testRunner is the runner the member's test script runs ("" for one the pack does not know).
+// testRunner is the runner jk test -S asks within the member's test script (selectingRunner).
 func (m *member) testRunner() string {
 	script := m.cfg.Test
 	if script == "" {
@@ -338,7 +349,11 @@ func (m *member) testRunner() string {
 	if !ok {
 		return ""
 	}
-	return detectRunner(m, text)
+	runner := selectingRunner(detectRunners(m, text))
+	if runner != "" && placeable(text, runner) == placeNone {
+		return ""
+	}
+	return runner
 }
 
 // selector is how jk test -S (and the build tool's tests) runs a failed case of the member again:
@@ -395,6 +410,8 @@ type pendingPass struct {
 const (
 	markSuite   = "+suite-"
 	markRelated = "+related-"
+	// markSelection ends the format of a jk test -S run, whose pass is not recorded.
+	markSelection = "selection"
 )
 
 // mark follows the report format of the run pp is recorded for, "" for none: it says whether the
@@ -446,11 +463,9 @@ var relatedCode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompi
 // relatedFiles are the files changed since the member's last passing run, when its runner has a
 // related mode jk may ask (and why not, when it may but the whole suite runs). pend is what the
 // run's pass records, nothing for a runner with no such mode: no later run would read it.
-func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner, text string, inputs []protocol.Input, pend **pendingPass) ([]string, string) {
-	p.mu.Lock()
-	dir := p.cacheDir
-	p.mu.Unlock()
-	if dir == "" {
+func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner string, place placement, text string, inputs []protocol.Input, pend **pendingPass) ([]string, string) {
+	dir := p.ownDir()
+	if dir == "" || place == placeNone {
 		return nil, ""
 	}
 	switch runner {
@@ -695,21 +710,27 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	}
 	p.mu.Unlock()
 	related := strings.HasPrefix("+"+mark, markRelated)
+	if format != ReportTests {
+		return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
+	}
+	reports, err := reportFiles(in.Reports)
 	var res protocol.CollectResult
-	var err error
-	switch format {
-	case ReportJUnit:
-		res, err = collectJUnit(label, in.Root, dir, in.Reports, sel)
-	case ReportJest:
-		res, err = collectJest(label, in.Root, dir, in.Reports, sel)
-	default:
-		return res, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
+	if err == nil {
+		res, err = collectReports(label, in.Root, dir, reports, sel)
 	}
 	if err != nil {
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
-	written := slices.ContainsFunc(in.Reports, osfile.IsFile)
+	written := len(reports) > 0
 	switch {
+	case mark == markSelection && !written && !in.Failed:
+		// Nothing says the runner was given the selection: every test may have run, or none.
+		res.Uncacheable = "the selected tests' run wrote no report"
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNoReport,
+			Message: label + ": the test script passed, but its runner wrote no report, so nothing says the selected tests ran: run jk test without -S"})
+	case !written && !in.Failed && !related:
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: codeNoReport,
+			Message: label + ": the test script passed, but its runner wrote no report, so its cases are unknown"})
 	case related && !written:
 		res.Uncacheable = "the run of the related tests wrote no report"
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:related",
@@ -717,10 +738,10 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	case related && !pending:
 		res.Uncacheable = "its tests were planned again while the related ones ran"
 	}
-	if pending && written && !in.Failed && (passed(res) || p.ranNone(res, in.Reports, pp)) {
+	if pending && written && !in.Failed && (passed(res) || p.ranNone(res, reports, pp)) {
 		// A related run carries the last pass's other files over; so does its replay from jk's
 		// cache (the same reports), which the next build with nothing changed answers with.
-		report := reportDigest(in.Reports)
+		report := reportDigest(reports)
 		lp := readLastPass(pp.file)
 		at := time.Now().UnixMilli()
 		if lp != nil && (pp.related || lp.Report == report) {
@@ -732,7 +753,22 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		// A lost record costs a whole suite next time.
 		_ = writeLastPass(pp.file, &lastPass{Snap: pp.snap, At: at, Report: report, Cases: kept(res.Cases), Containers: res.Containers})
 	}
+	res.Containers = append(res.Containers, outermost(label, res.Containers)...)
 	return res, nil
+}
+
+// outermost is the member's own container, the sum of its files' (none for no file): what a run's
+// tests are counted by where its cases are not sent one by one (a replay to a client that shows only
+// failures). It says no time of its own: the files, the ones to speed up, say theirs.
+func outermost(label string, files []protocol.TestContainerResult) []protocol.TestContainerResult {
+	if len(files) == 0 {
+		return nil
+	}
+	c := protocol.TestContainerResult{Container: []string{label}}
+	for _, f := range files {
+		c.Tests, c.Failed, c.Skipped = c.Tests+f.Tests, c.Failed+f.Failed, c.Skipped+f.Skipped
+	}
+	return []protocol.TestContainerResult{c}
 }
 
 // ranNone reports whether a run of the related tests (or its replay) had none to run: no test

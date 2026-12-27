@@ -1,7 +1,7 @@
 import { reconcile, snapshot } from 'solid-js';
 import type { MemberRecord, RunRecord, TestResult } from '../protocol/wire';
 import { isBuild, startEarlier, trim } from './fold';
-import { ROOT, addDiagnostic, addTestResult, memberState, stepState, type MemberRun, type MemberState, type Run } from './run';
+import { ROOT, addDiagnostic, addTestResult, awaitsRecord, memberState, stepState, type MemberRun, type MemberState, type Run } from './run';
 
 /** One row of `GET /api/history`: a build record with the id its own route takes. */
 export interface HistoryRow extends RunRecord {
@@ -176,7 +176,8 @@ const when = (run: Run): number => run.finishedAt ?? run.startedAt ?? Infinity;
 
 /**
  * The `?since=` that brings the runs up to date: the newest finish, lowered to before the start of
- * any run still held as going, whose finish can be the older one when its record was written late.
+ * any run still held as going, or whose end only its events said: the finish its record will have can
+ * be the older one.
  * 0, the whole list, when no record has finished.
  */
 export function historySince(runs: readonly Run[]): number {
@@ -184,7 +185,7 @@ export function historySince(runs: readonly Run[]): number {
   let open = Infinity;
   for (const run of runs) {
     if (run.record === undefined) continue;
-    if (run.state !== 'finished') open = Math.min(open, run.startedAt ? run.startedAt - 1 : 0);
+    if (run.state !== 'finished' || awaitsRecord(run)) open = Math.min(open, run.startedAt ? run.startedAt - 1 : 0);
     else since = Math.max(since, run.finishedAt ?? 0);
   }
   return Math.max(0, Math.min(since, open));

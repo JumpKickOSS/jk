@@ -99,6 +99,18 @@ func TestOverlaps(t *testing.T) {
 			t.Errorf("%q", got)
 		}
 	})
+	t.Run("a session that ended edits nothing more", func(t *testing.T) {
+		o := &Overlaps{}
+		o.SetOpen(func(s string) bool { return s != "shell" })
+		edit(o, "src/Pricing.java")
+		line(o, "shell", "jk 0d70", 0)
+		edit(o, "src/Pricing.java")
+		line(o, "a", "codex 91be", time.Second)
+		edit(o, "src/Pricing.java")
+		if got := line(o, "b", "b", time.Minute); got != "W codex 91be is also editing Pricing" {
+			t.Errorf("%q", got)
+		}
+	})
 	t.Run("a long list is cut to one line", func(t *testing.T) {
 		o := &Overlaps{}
 		var fs []string

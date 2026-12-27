@@ -40,8 +40,15 @@ func TestHTTPSessionLifecycle(t *testing.T) {
 	if status, _, _ := h.Do(http.MethodGet, map[string]string{"Accept": "text/event-stream", mcp.SessionHeader: "feedface"}); status != 404 {
 		t.Errorf("GET stream on unknown session: %d", status)
 	}
+	label := "curl " + id[:4]
+	if !s.Open(label) || s.Open("curl") {
+		t.Errorf("the session %q is not told open from one that is not", label)
+	}
 	if status, _, _ := h.Do(http.MethodDelete, map[string]string{mcp.SessionHeader: id}); status != 204 {
 		t.Errorf("DELETE: %d", status)
+	}
+	if s.Open(label) {
+		t.Error("an ended session is open")
 	}
 	if status, _, _ := h.Do(http.MethodDelete, map[string]string{mcp.SessionHeader: id}); status != 404 {
 		t.Errorf("second DELETE: %d", status)

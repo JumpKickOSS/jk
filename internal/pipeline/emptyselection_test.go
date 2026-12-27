@@ -46,6 +46,7 @@ func TestAskedNames(t *testing.T) {
 // it, even beside containers that match; one a pack might hold (not listed) never does; the
 // containers a -m directory or the quarantine adds are not the caller's.
 func TestUnmatchedSelection(t *testing.T) {
+	const named = "A case is named after its container and a #, or after the # alone: build(kind=test, tests="
 	for _, c := range []struct {
 		name      string
 		sel       *protocol.TestSelection
@@ -55,13 +56,15 @@ func TestUnmatchedSelection(t *testing.T) {
 		{"no selection", nil, []string{"x"}, ""},
 		{"every container matched", &protocol.TestSelection{Containers: []string{"a", "b"}}, nil, ""},
 		{"one of two matched nothing", &protocol.TestSelection{Containers: []string{"a", "nope"}}, []string{"nope"},
-			"no test matches nope of the test selection; nothing was run"},
+			"no test matches nope of the test selection; nothing was run. " + named + `["#nope"])`},
+		{"a path is no case", &protocol.TestSelection{Containers: []string{"./nope", "x.y"}}, []string{"./nope", "x.y"},
+			"no test matches ./nope, x.y of the test selection; nothing was run"},
 		{"both", &protocol.TestSelection{Containers: []string{"x", "y"}, Cases: []string{"T"}}, []string{"x", "y"},
 			"no test matches x, y of the test selection; nothing was run"},
 		{"a container the caller did not name", &protocol.TestSelection{Containers: []string{"a"}}, []string{"./internal/cas"}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := unmatchedSelection(askedOf(c.sel), c.unmatched); got != c.want {
+			if got := unmatchedSelection(askedOf(c.sel), c.unmatched, callform.MCP); got != c.want {
 				t.Errorf("got %q, want %q", got, c.want)
 			}
 		})

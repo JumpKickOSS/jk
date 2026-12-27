@@ -77,8 +77,10 @@ func runsTests(verb string, req *protocol.BuildRequest) bool {
 }
 
 // unmatchedSelection is why the job must not run ("" when it may): the caller's containers that
-// every pack said name none of its tests (unmatched: pack.Plan.UnmatchedTests).
-func unmatchedSelection(a *askedTests, unmatched []string) string {
+// every pack said name none of its tests (unmatched: pack.Plan.UnmatchedTests). One
+// named without a case, by a word that is no path, may be a case itself: the call that runs it is said,
+// as form writes it.
+func unmatchedSelection(a *askedTests, unmatched []string, form callform.Form) string {
 	if a == nil {
 		return ""
 	}
@@ -91,7 +93,19 @@ func unmatchedSelection(a *askedTests, unmatched []string) string {
 	if len(none) == 0 {
 		return ""
 	}
-	return "no test matches " + strings.Join(none, ", ") + " of the test selection; nothing was run"
+	msg := "no test matches " + strings.Join(none, ", ") + " of the test selection; nothing was run"
+	var cases []string
+	if len(a.cases) == 0 {
+		for _, c := range none {
+			if !strings.ContainsAny(c, `./\:$`) {
+				cases = append(cases, "#"+c)
+			}
+		}
+	}
+	if len(cases) > 0 {
+		msg += ". A case is named after its container and a #, or after the # alone: " + form.Tests(cases, callform.Suites{})
+	}
+	return msg
 }
 
 // maxSuitesSaid is how many of the suites that exist a refusal names.

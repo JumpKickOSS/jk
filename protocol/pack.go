@@ -1783,6 +1783,10 @@ type Exec struct {
 	// locates them (a compiler's "file:[line,col] message"): the first pattern a line matches
 	// makes one. The line is still output.
 	Problems []ProblemPattern `json:"problems,omitempty"`
+	// Chatter are regular expressions (RE2) of the lines the tool that starts the real command (a
+	// script runner) writes about it: its header, and that the command failed. They are output like
+	// any other, but no reason the action failed while the command said something itself.
+	Chatter []string `json:"chatter,omitempty"`
 }
 
 // ProblemPattern is a regular expression (RE2) over one output line, whose named groups make a

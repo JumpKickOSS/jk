@@ -70,6 +70,9 @@ type gaps struct {
 	// unlisted are the uses by a name of the answer's on values whose type is not known, which
 	// too many declarations share to list, or whose name only run time knows ([graph.Graph.Unlisted]).
 	unlisted []graph.Edge
+	// alike are the declarations a value of the answer's type may be written with, unseen by the
+	// checker ([Alike]).
+	alike []graph.Node
 	// unfollowed are the files with parts their extractor read but could not follow
 	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
 	// and every file of their series (the migrations that build a schema).
@@ -143,7 +146,9 @@ func (gp *gaps) unlistedLines() []string {
 }
 
 // doubted reports whether uses may be missing whatever the edges and files say.
-func (gp *gaps) doubted() bool { return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 }
+func (gp *gaps) doubted() bool {
+	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0
+}
 
 // fileGaps are one file's gaps.
 type fileGaps struct {
@@ -789,6 +794,17 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 			strings.Join(gp.hidden[:min(n, sample)], ", ")))
 	}
 	why = append(why, gp.unlistedLines()...)
+	if n := len(gp.alike); n > 0 {
+		var at []string
+		for _, a := range gp.alike[:min(n, sample)] {
+			at = append(at, location(a))
+		}
+		if n > sample {
+			at = append(at, "…")
+		}
+		why = append(why, fmt.Sprintf("%s of the same name on %s that may be passed as its type, which no check binds to it: %s",
+			count(n, "member"), map[bool]string{true: "a value", false: "values"}[n == 1], strings.Join(at, ", ")))
+	}
 	if c.Unread > 0 {
 		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
 		if len(gp.unread) > 0 {
@@ -1306,6 +1322,11 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 	// Anchors are matched by literal names: no answer about one is complete.
 	r.gaps.hide(r.Targets)
 	r.gaps.noteUnlisted(g, slices.Concat(r.Targets, r.Through), r.Sites)
+	for _, t := range r.Targets {
+		r.gaps.alike = append(r.gaps.alike, slices.DeleteFunc(Alike(g, t), func(n graph.Node) bool {
+			return isTarget[n.ID] || slices.ContainsFunc(r.gaps.alike, func(o graph.Node) bool { return o.ID == n.ID })
+		})...)
+	}
 	r.Complete = len(r.Targets) > 0 && !r.gaps.doubted() && r.Tally.CompleteOver(r.Coverage)
 	return r
 }

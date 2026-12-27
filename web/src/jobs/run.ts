@@ -178,6 +178,12 @@ export function addTestResult(member: MemberRun, step: string, result: TestResul
   });
 }
 
+/**
+ * Whether a run finished by its events alone: its record, which counts its tests, is yet to be read. One
+ * read just before the daemon wrote its end still says that it goes on.
+ */
+export const awaitsRecord = (run: Run): boolean => run.state === 'finished' && run.job !== undefined && run.seq > 0;
+
 /** Whether the page has yet to read which tests of a finished run failed. */
 export const wantsTests = (run: Run): boolean =>
   run.state === 'finished' && run.record !== undefined && !run.testsRead && (run.tests?.failed ?? 0) + (run.tests?.aborted ?? 0) > 0;

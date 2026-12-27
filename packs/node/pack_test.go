@@ -238,6 +238,7 @@ func TestCollectJUnit(t *testing.T) {
 func readAndPlan(t *testing.T, dir string, tables string, verb string, req *protocol.BuildRequest, env map[string]string) protocol.PlanResult {
 	t.Helper()
 	p := New(Options{Index: StaticIndex{}})
+	p.cacheDir = t.TempDir()
 	in := protocol.MemberReadParams{Member: "web", Dir: dir, Name: "web"}
 	if tables != "" {
 		in.Tables = json.RawMessage(tables)
@@ -389,7 +390,7 @@ func TestPlanActionShapes(t *testing.T) {
 		"package-lock.json": "{}", "angular.json": `{"projects":{"a":{"architect":{"build":{"options":{}}}}}}`,
 		"inner/jk.toml": "",
 	})
-	p := New(Options{})
+	p := cached(t)
 	if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Member: "web", Dir: dir, Name: "web",
 		Workspace: []protocol.WorkspaceMember{{Member: "web", Dir: dir}, {Member: "web/inner", Dir: filepath.Join(dir, "inner")}}}); err != nil {
 		t.Fatal(err)
@@ -427,7 +428,7 @@ func TestPlanActionShapes(t *testing.T) {
 	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Action == install.ID }) {
 		t.Errorf("build does not take the install: %+v", build.Inputs)
 	}
-	if !strings.HasPrefix(test.Reports[0].Format, ReportJUnit) || !strings.Contains(test.Run.Exec.Env["NODE_OPTIONS"], "--test-reporter=junit") {
+	if !strings.HasPrefix(test.Reports[0].Format, ReportTests) || !strings.Contains(test.Run.Exec.Env["NODE_OPTIONS"], "reporter.mjs") {
 		t.Errorf("node --test report: %+v %v", test.Reports, test.Run.Exec.Env)
 	}
 }
@@ -546,12 +547,12 @@ func TestAngularVitestReports(t *testing.T) {
 		"angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:unit-test"}}}}}`})
 	res := readAndPlan(t, dir, "", "test", nil, nil)
 	test := res.Actions[len(res.Actions)-1]
-	if len(test.Reports) != 1 || !slices.Contains(test.Run.Exec.Argv, "--output-file=${output:report}") {
+	if len(test.Reports) != 1 || test.Run.Exec.Env["JK_NODE_RUNNERS"] != `{"ng":[]}` {
 		t.Fatalf("ng test with the Vitest builder writes no JUnit report: %+v %v", test.Reports, test.Run.Exec.Argv)
 	}
 	write(t, dir, map[string]string{"angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:karma"}}}}}`})
 	res = readAndPlan(t, dir, "", "test", nil, nil)
-	if test := res.Actions[len(res.Actions)-1]; len(test.Reports) != 0 {
+	if test := res.Actions[len(res.Actions)-1]; test.Run.Exec.Env["JK_NODE_RUNNERS"] != "{}" {
 		t.Fatalf("Karma's builder is given Vitest's reporter: %v", test.Run.Exec.Argv)
 	}
 }

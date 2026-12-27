@@ -1096,6 +1096,14 @@
             "$ref": "#/$defs/ProblemPattern"
           },
           "description": "Turn lines of the process's output into located diagnostics: the first pattern a line matches makes one; the line is still output."
+        },
+        "chatter": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Regular expressions (RE2) of the lines the tool that starts the real command writes about it (its header, that the command failed): output, but no reason the action failed while the command said something itself."
         }
       },
       "required": [

@@ -1,7 +1,7 @@
 import { createContext, createSignal, createStore, reconcile, type Accessor, type Store } from 'solid-js';
 import { foldEvents } from '../jobs/fold';
 import { addTests, forgetJobs, historySince, mergeRecords, type TestEvent } from '../jobs/history';
-import { isJobEvent, type Run } from '../jobs/run';
+import { awaitsRecord, isJobEvent, type Run } from '../jobs/run';
 import type { JobEvent, StatusResult } from '../protocol/wire';
 import { ApiError, createApi, type Api } from './api';
 import { createClock, type Clock } from './clock';
@@ -200,7 +200,7 @@ export function createDashboard(token: string, options: DashboardOptions = {}): 
     clearTimeout(recordTimer);
     recordTimer = setTimeout(() => {
       void readRecords().then(() => {
-        const missing = state.runs.some((r) => r.job !== undefined && r.record === undefined && r.state === 'finished');
+        const missing = state.runs.some(awaitsRecord);
         if (missing && tries > 1) readRecordsSoon(tries - 1);
       });
     }, RECORD_DELAY_MS);
