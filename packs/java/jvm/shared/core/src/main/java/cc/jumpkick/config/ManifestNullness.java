@@ -37,10 +37,10 @@ public final class ManifestNullness {
     public static final String JSPECIFY = "org.jspecify:jspecify:1.0.1";
 
     /** The javac plugin NullAway runs inside, on the processor path. */
-    public static final String ERROR_PRONE = "com.google.errorprone:error_prone_core:2.51.0";
+    public static final String ERROR_PRONE = "com.google.errorprone:error_prone_core:2.54.0";
 
     /** The checker itself, on the processor path. */
-    public static final String NULLAWAY = "com.uber.nullaway:nullaway:0.14.3";
+    public static final String NULLAWAY = "com.uber.nullaway:nullaway:0.14.4";
 
     /** {@code [java.nullness]} as written; empty when the table is absent. */
     static Optional<NullnessConfig> parse(TomlTable java) {

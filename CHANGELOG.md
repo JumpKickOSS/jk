@@ -15,6 +15,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   piped stdout.** The lines about a download they had to make were in it; they go to stderr.
 - **After an update from 0.74, run `jk format` once** in a Java project that checks its format: 0.75.0's
   formatter lays out some lines, a `switch` in an assignment among them, another way.
+- **`[java.nullness]` brings Error Prone 2.54.0 and NullAway 0.14.4**, which may find null errors the
+  earlier ones missed. Run `jk lock` in a project with the table. Error Prone now reads its severity flags
+  in the order they are written: put `-XepDisableAllChecks` before the checks you turn on.
+- **A library that names a type no jar on the classpath has no longer turns incremental compiling off.**
+  The IntelliJ platform's test framework is one: a module that uses it compiles only what changed.
 
 ## 0.75.0
 
