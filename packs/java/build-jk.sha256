@@ -2,13 +2,13 @@
 # published at https://jumpkick.build/releases/<version>/SHA256SUMS. The version is the one its
 # file names carry. These digests are what a download is checked against; nothing the site says at
 # build time is believed. packs/java/move-pin.sh <version> writes this file.
-7da3d4ae2461a8b4558c2387a6091c9bfc4eef06891bb6afa569ddc6e0d37348  install.ps1
-141dcc28ea0264fb26e375987351e05a2792b4fdf9aee6b084bd3fdfaf8067fa  install.sh
-8b0355a5c93b1f1c58e86e25df0ce07d78424c44d6130a0f78f499445e5c2c7e  jk-0.74.3-darwin-amd64.tar.gz
-e9d27faf3e0c27b6fca8c3a14f235bd6531f07c2d497d94cb1171348e07bd5f3  jk-0.74.3-darwin-arm64.tar.gz
-01467d990cc1252159e2bfccda8b4f2e6177a01e19d66777cabd04ba1ae094be  jk-0.74.3-linux-amd64.tar.gz
-c343d9220337272d16fb97482d6e251fed5d71d1975266b282a25a4e9bc24295  jk-0.74.3-linux-arm64.tar.gz
-d578c6b3300ab06d85a507ceb2c4d4607e0f728e4613932f64b292afc1d44578  jk-0.74.3-windows-amd64.zip
-95e32d0ef5025c22688281fb2e4f8d91acea886e07223e0735664ff74ee0cf8f  jk-0.74.3-windows-arm64.zip
-226010d6b7a77153ce861ebe2a3de7036a1dcd5cfdf443392884fb8113de68e3  jk-pack-java-0.74.3.tar.gz
-70bf37c601a39223f4283e19352e7d4a425ca7fb90e1158b35e5c1234cd4060a  jk-repo-0.74.3.sha256
+b6c8f0576ebb4876227517a8d796755e4e039731bf201de01c5364a9f53d891c  install.ps1
+8d3d2bf7629c913e7cff4ab8a74764f269cba195a9ea1c4334f356306beb8578  install.sh
+8972475d3b2bb0756c2eb21947c6c33db0ab42ed01d099fb2d8cb70e3cf0b679  jk-0.75.0-darwin-amd64.tar.gz
+f563c7d22c76f4f6174dca95ba15ec54b989a648cb6cef5efaf56e78d1d7726a  jk-0.75.0-darwin-arm64.tar.gz
+00856ef0106668ece7dd1bd6f0976729303eabc0d9a0fa94e74288c89090104b  jk-0.75.0-linux-amd64.tar.gz
+eab988b7cced62a1970416f9cf8d73b5b27d292048e8afca88304f3fc5101948  jk-0.75.0-linux-arm64.tar.gz
+e6f9e2c89c6bfe46c9e0795ac0ad9dac9daeb064f768cdd39bbcf14db9a82bc9  jk-0.75.0-windows-amd64.zip
+15d2e4a01b8d66dd807333dc906db80ccfc29d0127e5c989847a72c3ef061870  jk-0.75.0-windows-arm64.zip
+6f859509b0b1bfea99c7d9c530d5aaa0060d48c3dcf0f89fc7448253fdfd2874  jk-pack-java-0.75.0.tar.gz
+75e4e5d89f4425aaa21cef6e5e23e15a60091189dd0367a286ebc7fdd072c460  jk-repo-0.75.0.sha256
