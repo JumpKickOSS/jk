@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.io.TempDirDeletionStrategy;
 
 /**
  * A library whose signatures name types no jar on the classpath has (the IntelliJ platform's test
@@ -23,7 +24,9 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ZincJavaCompilerMissingTypeTest {
 
-    @TempDir
+    // The compiler keeps its file manager, and with it the library's jar, open for the next compile:
+    // Windows refuses to delete the jar while it does.
+    @TempDir(deletionStrategy = TempDirDeletionStrategy.IgnoreFailures.class)
     Path dir;
 
     private Path lib;
