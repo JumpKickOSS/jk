@@ -504,3 +504,49 @@ func writeTemp(t *testing.T, text string) string {
 	}
 	return p
 }
+
+// On Windows a manager npm installed is a batch file: the image's script starts it through the command
+// interpreter (spawnWords), as an install does.
+func TestImageInstallsWithABatchFile(t *testing.T) {
+	win := protocol.Platform{OS: "windows", Arch: "amd64"}
+	for name, lock := range map[string]string{"pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock", "bun": "bun.lock"} {
+		t.Run(name, func(t *testing.T) {
+			dir, bin := t.TempDir(), filepath.Join(t.TempDir(), "a b & c")
+			write(t, dir, map[string]string{lock: "", "build/index.js": "", "package.json": `{"name":"web","scripts":{"build":"x"},"dependencies":{"plain":"1.0.0"}}`})
+			write(t, bin, map[string]string{name + ".cmd": "@if not %~1==install exit /b 3\r\n@mkdir node_modules\\plain\r\n@echo {}>node_modules\\plain\\package.json\r\n"})
+			pj, err := readPackageJSON(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := &member{id: "web", dir: dir, label: "web", installer: "web", out: Output{Dir: "build", Entry: "build/index.js", Framework: "sveltekit"}, pj: pj, manager: detectManager(dir, pj, Config{})}
+			home := t.TempDir()
+			if runtime.GOOS == "windows" {
+				home, _ = nodeHome(t)
+			}
+			pm, err := findTool(m.manager, map[string]string{"PATH": bin}, win, home, &versionCache{run: func(string, map[string]string) string { return "1.0.0" }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pc := &planCtx{root: dir, plat: win, tokens: map[string]string{"web": "toolchain:node:24.21.0"}, homes: map[string]string{"web": home}}
+			acts, _, err := imageOf(m, pc, pm, protocol.Action{ID: "web:node:build"}, protocol.ImageSettings{Platforms: []string{"linux/amd64"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			argv := acts[0].Run.Exec.Argv
+			if slices.Contains(argv, "install") {
+				t.Errorf("Node is to start the batch file itself: %q", argv[len(argv)-3:])
+			}
+			if last := argv[len(argv)-1]; !strings.HasPrefix(last, `/d /e:on /v:off /s /c ""`+filepath.Join(bin, name+".cmd")+`" install `) {
+				t.Errorf("its line: %q", last)
+			}
+			if runtime.GOOS != "windows" {
+				return
+			}
+			out, log, err := layOut(t, os.Environ(), home, dir, &acts[0], filepath.Join(dir, "build"))
+			if err != nil {
+				t.Fatalf("%v\n%s", err, log)
+			}
+			isThere(t, out, map[string]bool{"deps/node_modules/plain": true, "app/build/index.js": true})
+		})
+	}
+}
