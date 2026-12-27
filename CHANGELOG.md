@@ -5,6 +5,13 @@ release build refuses a version with no section here (`scripts/release/build.sh`
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
 
+## Unreleased
+
+- **Windows: the installer works in the PowerShell that Windows comes with.** Typed into a Windows
+  PowerShell 5.1 window, `irm https://jumpkick.build/install.ps1 | iex` stopped with "no build for":
+  another copy of the .NET type it asked for the processor answered nothing. PowerShell 7 was not
+  affected, nor `jk self update`.
+
 ## 0.75.0
 
 **After installing**, in this order:

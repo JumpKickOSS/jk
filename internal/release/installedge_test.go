@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -53,6 +54,25 @@ func powershell(t *testing.T, heads []string, body string, args ...string) {
 	if !ran {
 		t.Skip("no PowerShell that starts")
 	}
+}
+
+// The processor is found in each PowerShell, and in a Windows PowerShell 5.1 that has loaded
+// PSReadLine as its window does: a script on its input makes it (none given by -Command or -File
+// does). There the type's bare name is PSReadLine's copy, and 0.75.0's installer found no build.
+func TestInstallPs1FindsTheProcessor(t *testing.T) {
+	want := map[string]string{"amd64": "^(X64|AMD64)$", "arm64": "^ARM64$"}[runtime.GOARCH]
+	check := "$cpu = Get-HostCpu\nif ($cpu -notmatch '" + want + "') { throw \"processor: [$cpu]\" }\n"
+	if runtime.GOOS == "windows" {
+		cmd := exec.Command("powershell", "-NoProfile", "-Command", "-")
+		cmd.Stdin = strings.NewReader(scriptFunc(t, filepath.Join("..", "..", "install.ps1"), "function Get-HostCpu(") + "\n\n" +
+			"$cpu = Get-HostCpu\n\"cpu=[$cpu] window=$([bool](Get-Module PSReadLine))\"\n")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !regexp.MustCompile(`cpu=\[(X64|AMD64|Arm64)\] window=`).Match(out) {
+			t.Errorf("a Windows PowerShell window: %v\n%s", err, out)
+		}
+		t.Logf("%s", out)
+	}
+	powershell(t, []string{"Get-HostCpu"}, check)
 }
 
 // A version that cannot be moved into place leaves the one that was there (JK-6NE7X C17); one that

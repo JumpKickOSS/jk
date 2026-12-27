@@ -84,6 +84,17 @@ function Move-IntoPlace($part, $dest, $aside) {
     }
 }
 
+# The machine's processor. The type is asked of .NET's own assembly: by its name alone a Windows
+# PowerShell 5.1 window finds PSReadLine's copy, which has no OSArchitecture and answers nothing.
+# A .NET without the type (before 4.7.1) leaves what Windows says of the process.
+function Get-HostCpu() {
+    $type = [object].Assembly.GetType('System.Runtime.InteropServices.RuntimeInformation')
+    $cpu = if ($type) { [string]$type.GetProperty('OSArchitecture').GetValue($null, $null) }
+    if (-not $cpu) { $cpu = $env:PROCESSOR_ARCHITEW6432 }
+    if (-not $cpu) { $cpu = $env:PROCESSOR_ARCHITECTURE }
+    $cpu
+}
+
 function Install-Jk {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is many times slower with the bar
@@ -97,7 +108,7 @@ function Install-Jk {
     $keys = @(("$($env:JK_RELEASE_KEYS),$BuiltinKeys" -split '[,\s]+') | Where-Object { $_ })
     if ($keys.Count -eq 0) { throw 'jk install: no release key is trusted: set JK_RELEASE_KEYS' }
     $hostOs = if ($onWindows) { 'windows' } elseif ($IsMacOS) { 'darwin' } else { 'linux' }
-    $cpu = try { [string][Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { $env:PROCESSOR_ARCHITECTURE }
+    $cpu = Get-HostCpu
     $hostArch = switch -regex ($cpu) { '^(X64|AMD64)$' { 'amd64' } '^(Arm64|ARM64)$' { 'arm64' } default { '' } }
     if ($env:JK_INSTALL_PLATFORM) {
         $os, $arch = $env:JK_INSTALL_PLATFORM -split '/', 2
