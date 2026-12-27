@@ -401,8 +401,13 @@ func TestLostStoresAreParsedAgain(t *testing.T) {
 			}
 			if pass == readHere {
 				waitWritten(t, s, root)
-				if !sameContents(settledGraph(t, copyState(t, state), src, root), want) {
-					t.Fatal("the table the exact pass wrote reloads other than a fresh index")
+				next := New(Config{StateDir: copyState(t, state)}, src)
+				defer next.Close()
+				if v, err := next.Settled(t.Context(), root); err != nil || !sameContents(v.Graph, want) {
+					t.Fatalf("the table the exact pass wrote reloads other than a fresh index (%v)", err)
+				}
+				if st := mustStatus(t, next, root); st.Extracted != 0 {
+					t.Errorf("the next process parsed %d fragments the table should name", st.Extracted)
 				}
 			} else if _, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json")); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("a table was written over lost blobs: %v", err)
