@@ -521,6 +521,17 @@ class PomTestPluginImportTest {
         assertThat(TestPlugins.classPattern("**/Test?.java")).isNull();
     }
 
+    /** A path jk's own grammar would anchor or widen is a regex over the binary name. */
+    @Test
+    void a_surefire_pattern_with_directories_keeps_what_it_selects() {
+        assertThat(TestPlugins.classPattern("**/perf/SlowTest.java")).isEqualTo("regex:(.*[.])?perf[.]SlowTest");
+        assertThat(TestPlugins.classPattern("**/perf/**")).isEqualTo("regex:(.*[.])?perf[.].*");
+        assertThat(TestPlugins.classPattern("org/acme/*IT.java")).isEqualTo("regex:org[.]acme[.][^.]*IT");
+        assertThat(TestPlugins.classPattern("org/acme/FooIT.java")).isEqualTo("org.acme.FooIT");
+        assertThat(TestPlugins.classPattern("org/acme/")).isEqualTo("org.acme.*");
+        assertThat(TestPlugins.classPattern("**/*")).isEqualTo("*");
+    }
+
     @Test
     void surefire_excludes_and_compiler_test_excludes_leave_classes_and_sources_out(@TempDir Path tempDir)
             throws Exception {

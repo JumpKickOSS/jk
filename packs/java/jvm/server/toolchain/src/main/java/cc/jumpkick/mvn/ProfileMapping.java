@@ -339,7 +339,7 @@ final class ProfileMapping {
         }
         plugins.remove("maven-compiler-plugin");
         if (plugins.isEmpty()) return false;
-        row(profile, "plugins " + String.join(", ", plugins) + ": port by hand (docs/user/migration.md)");
+        row(profile, "plugins " + String.join(", ", plugins) + ": port by hand");
         return true;
     }
 

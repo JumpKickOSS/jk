@@ -40,7 +40,7 @@ class OpenApiPresetPlanTest {
                                 "spec", "api/openapi.yaml",
                                 "generator", "spring",
                                 "package", "com.acme.api",
-                                "options", Map.of("useTags", "false"))),
+                                "options", Map.of("openApiNullable", "true"))),
                 PROJECT);
 
         assertThat(entry.name()).isEqualTo("openapi");
@@ -68,7 +68,7 @@ class OpenApiPresetPlanTest {
                         "com.acme.api",
                         "--additional-properties",
                         "interfaceOnly=true,useSpringBoot3=true,useJakartaEe=true,documentationProvider=none,"
-                                + "annotationLibrary=none,openApiNullable=false,useTags=false");
+                                + "annotationLibrary=none,openApiNullable=true");
     }
 
     /** apollo-portal's layout: api at {@code <root>.api}, models at {@code <root>.model}, invoker at {@code <root>.invoker}. */

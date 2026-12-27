@@ -747,7 +747,7 @@ class PomLintImportTest {
         assertThat(result.jkBuild().pluginConfig("lint")).isEmpty();
     }
 
-    /** The migration plugins are rows pointing at the tool recipe in docs/user/database.md. */
+    /** The migration plugins are rows pointing at jk tool install. */
     @Test
     void the_migration_plugins_are_rows_naming_the_tool_recipe(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = TestImporters.importXml(tempDir, """
@@ -787,13 +787,12 @@ class PomLintImportTest {
         assertThat(rows)
                 .anySatisfy(m -> assertThat(m)
                         .startsWith("flyway-maven-plugin: not imported")
-                        .contains("Flyway CLI")
-                        .contains("docs/user/database.md"));
+                        .contains("Flyway CLI"));
         assertThat(rows)
                 .anySatisfy(m -> assertThat(m)
                         .startsWith("liquibase-maven-plugin: not imported")
-                        .contains("Liquibase CLI")
-                        .contains("docs/user/database.md"));
+                        .contains("Liquibase CLI"));
+        assertThat(rows).noneMatch(m -> m.contains("docs/user/"));
         assertThat(rows).noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
     }
 

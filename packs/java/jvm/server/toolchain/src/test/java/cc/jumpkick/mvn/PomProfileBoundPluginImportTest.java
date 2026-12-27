@@ -188,8 +188,7 @@ class PomProfileBoundPluginImportTest {
         assertThat(TestImporters.messages(result))
                 .anyMatch(
                         m -> m.startsWith("maven-shade-plugin is configured only in inactive profile dist; no fat jar"))
-                .anyMatch(m ->
-                        m.equals("profile dist: plugins maven-shade-plugin: port by hand (docs/user/migration.md)"));
+                .anyMatch(m -> m.equals("profile dist: plugins maven-shade-plugin: port by hand"));
     }
 
     @Test

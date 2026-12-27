@@ -107,17 +107,42 @@ final class SourceTreePlugins {
     private static final Set<String> DOC_GOALS =
             Set.of("jar", "javadoc", "aggregate", "aggregate-jar", "javadoc-no-fork", "aggregate-no-fork");
 
+    /** Those of them that bind themselves to {@code package} when their execution names no phase. */
+    private static final Set<String> PACKAGED_DOC_GOALS = Set.of("jar", "aggregate-jar");
+
+    /** The phases of {@code mvn package}: what a {@code jk build} answers to. */
+    private static final Set<String> PACKAGE_PHASES = Set.of(
+            "validate",
+            "initialize",
+            "generate-sources",
+            "process-sources",
+            "generate-resources",
+            "process-resources",
+            "compile",
+            "process-classes",
+            "generate-test-sources",
+            "process-test-sources",
+            "generate-test-resources",
+            "process-test-resources",
+            "test-compile",
+            "process-test-classes",
+            "test",
+            "prepare-package",
+            "package");
+
     /**
      * Whether {@code mvn package} documents this module: an execution of the plugin, outside any
-     * profile, binds a goal that writes docs. A plugin that is only configured (for {@code mvn
-     * javadoc:javadoc} or a release profile) documents on demand, which is jk's default: {@code jk
-     * publish} and {@code jk javadoc} write the jar and {@code jk build} does not.
+     * profile, binds a goal that writes docs to one of its phases. A plugin that is only configured
+     * (for {@code mvn javadoc:javadoc} or a release profile), or bound to a later phase ({@code
+     * deploy}), documents on demand, which is jk's default: {@code jk publish} and {@code jk
+     * javadoc} write the jar and {@code jk build} does not.
      */
     private static boolean documentsEveryBuild(Plugin javadoc) {
         for (PluginExecution execution : javadoc.getExecutions()) {
-            for (String goal : execution.getGoals()) {
-                if (DOC_GOALS.contains(goal)) return true;
-            }
+            String phase = PluginFacts.usable(execution.getPhase());
+            if (phase != null && !PACKAGE_PHASES.contains(phase)) continue;
+            Set<String> goals = phase == null ? PACKAGED_DOC_GOALS : DOC_GOALS;
+            if (execution.getGoals().stream().anyMatch(goals::contains)) return true;
         }
         return false;
     }
@@ -298,8 +323,7 @@ final class SourceTreePlugins {
     }
 
     /**
-     * Every declared plugin the import has no mapping for and no other mapping consumed; the
-     * migration page says where each lands.
+     * Every declared plugin the import has no mapping for and no other mapping consumed.
      */
     private static void reportUnmappedPlugins(
             EffectiveModel em,

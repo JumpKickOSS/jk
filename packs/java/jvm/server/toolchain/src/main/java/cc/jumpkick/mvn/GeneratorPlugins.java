@@ -196,8 +196,7 @@ final class GeneratorPlugins {
     /** The GraphQL code generators: a row each naming where the step lands. */
     private static void reportGraphQl(Model model, ImportReport.Builder report) {
         if (PluginFacts.plugin(model, DGS_CODEGEN).isPresent()) {
-            report.warning(DGS_CODEGEN + ": not imported; write a [java.generate.<name>] entry"
-                    + " (docs/user/generate.md, GraphQL)");
+            report.warning(DGS_CODEGEN + ": not imported; write a [java.generate.<name>] entry");
         }
         if (PluginFacts.plugin(model, GRAPHQL_JAVA_CODEGEN).isPresent()) {
             report.warning(GRAPHQL_JAVA_CODEGEN + ": not imported; no CLI to run, keep it under jk mvn");
@@ -269,8 +268,8 @@ final class GeneratorPlugins {
         reportUncovered(configs, report);
         if ("spring".equals(generator)) {
             report.warning(
-                    "[java.openapi] spring generator: JumpKick's defaults drop springdoc, swagger and JsonNullable;"
-                            + " set them in options if needed");
+                    "[java.openapi] spring generator: JumpKick's defaults write interfaces only, without springdoc, swagger"
+                            + " and JsonNullable; set them in options if needed");
         }
         return new PluginConfig("openapi", values);
     }

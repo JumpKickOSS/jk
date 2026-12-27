@@ -19,6 +19,8 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Where the compiler, toolchain and source-tree plugins land: annotation processor paths in
@@ -49,7 +51,7 @@ class PomPluginImportTest {
         assertThat(build.project().jdk()).isNull();
         assertThat(versions(build.dependencies().of(Scope.PROVIDED)))
                 .containsExactly("org.projectlombok:lombok=1.18.42");
-        assertThat(messages(result)).noneMatch(m -> m.contains("docs/user/migration.md"));
+        assertThat(messages(result)).noneMatch(m -> m.contains("docs/user/"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
@@ -116,7 +118,7 @@ class PomPluginImportTest {
                 .anyMatch(m -> m.startsWith("build-helper-maven-plugin goal reserve-network-port not imported"));
         assertThat(messages)
                 .as("resources, build-helper, jar, source and javadoc each have their own landing place")
-                .noneMatch(m -> m.contains("docs/user/migration.md"));
+                .noneMatch(m -> m.contains("docs/user/"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
@@ -176,6 +178,42 @@ class PomPluginImportTest {
         assertThat(result.jkBuild().project().javadocMode()).isEqualTo(JavadocMode.PUBLISH);
         assertThat(JkBuildRenderer.render(result.jkBuild())).doesNotContain("javadoc");
         assertThat(messages(result)).noneMatch(m -> m.contains("javadoc"));
+    }
+
+    /**
+     * {@code mvn package} documents nothing when the goal waits for a later phase (jgrapht's {@code
+     * deploy}), or when a goal without a phase of its own is given none.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "package, jar, LENIENT",
+        "prepare-package, javadoc, LENIENT",
+        "'', jar, LENIENT",
+        "'', javadoc, PUBLISH",
+        "verify, jar, PUBLISH",
+        "install, jar, PUBLISH",
+        "deploy, jar, PUBLISH",
+        "none, jar, PUBLISH",
+        "site, aggregate, PUBLISH",
+    })
+    void a_javadoc_goal_documents_every_build_only_up_to_package(
+            String phase, String goal, JavadocMode mode, @TempDir Path tempDir) throws Exception {
+        PomImporter.Result result =
+                importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>lib</artifactId>
+                  <version>1.0.0</version>
+                  <build><plugins><plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>3.12.0</version>
+                    <executions><execution>%s<goals><goal>%s</goal></goals></execution></executions>
+                  </plugin></plugins></build>
+                </project>
+                """.formatted(phase.isEmpty() ? "" : "<phase>" + phase + "</phase>", goal));
+        assertThat(result.jkBuild().project().javadocMode()).isEqualTo(mode);
     }
 
     /** {@code <doclint>none</doclint>} is the plugin turning doclint off: the lenient default, not strict. */
