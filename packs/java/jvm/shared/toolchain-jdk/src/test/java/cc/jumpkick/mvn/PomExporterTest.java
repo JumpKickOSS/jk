@@ -272,7 +272,7 @@ class PomExporterTest {
         String xml = PomExporter.export(b).xml();
 
         assertThat(xml)
-                .contains("<phase>compile</phase>", "<goals><goal>compile</goal></goals>")
+                .contains("<phase>process-sources</phase>", "<goals><goal>compile</goal></goals>")
                 .contains("<goals><goal>toolchain</goal></goals>")
                 .contains("<phase>package</phase>", "<goals><goal>shade</goal></goals>")
                 .doesNotContain("<step>", "<pipelines>", "<pipeline>");
@@ -605,5 +605,73 @@ class PomExporterTest {
 
         assertThat(r.xml()).contains("<packaging>war</packaging>").doesNotContain("devtools");
         assertThat(r.report().issues()).anyMatch(i -> i.message().equals("[java.test-dev-dependencies] dropped"));
+    }
+
+    /** Kotlin first, over both languages' sources, at the module's level; the tests jk runs, by Surefire. */
+    @Test
+    void kotlin_reads_its_sources_and_surefire_runs_what_jk_test_runs() throws Exception {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+                kotlin = "2.5.0"
+
+                [java.javac]
+                args = ["-parameters"]
+
+                [java.test]
+                exclude-classes = ["*PerfTest", "com.example.slow.*"]
+                jvm-args = ["-Xmx256m"]
+                system-properties = { mode = "test" }
+
+                [test]
+                env = [{ TZ = "UTC" }]
+                """);
+
+        String xml = PomExporter.export(b).xml();
+
+        assertThat(xml)
+                .contains(
+                        "<sourceDir>src/main/kotlin</sourceDir>\n                <sourceDir>src/main/java</sourceDir>")
+                .contains("<sourceDir>src/test/kotlin</sourceDir>")
+                .contains("<phase>process-sources</phase>")
+                .contains("<jvmTarget>21</jvmTarget>")
+                .contains("<arg>-parameters</arg>")
+                .contains("<include>**/*.class</include>")
+                .contains("<exclude>**/*$*</exclude>")
+                .contains("<exclude>**/*PerfTest.class</exclude>")
+                .contains("<exclude>com/example/slow/**/*.class</exclude>")
+                .contains("<excludedGroups>integration</excludedGroups>")
+                .contains("<argLine>-Xmx256m</argLine>")
+                .contains("<mode>test</mode>")
+                .contains("<TZ>UTC</TZ>");
+    }
+
+    @Test
+    void what_maven_is_not_told_is_a_warning_naming_it() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.nullness]
+
+                [java.build]
+                extra-src = ["gen"]
+
+                [image]
+                registry = "r.example"
+                """);
+
+        assertThat(PomExporter.export(b).report().issues())
+                .extracting(i -> i.message())
+                .contains(
+                        "[java.nullness]: its checks are dropped", "[java.build] extra-src dropped", "[image] dropped");
     }
 }

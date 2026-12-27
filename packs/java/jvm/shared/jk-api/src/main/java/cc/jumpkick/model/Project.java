@@ -253,6 +253,29 @@ public record Project(
                 nodeSpec);
     }
 
+    /** Same project compiled with Kotlin {@code selector}; null for a project with no Kotlin. */
+    public Project withKotlin(@Nullable VersionSelector selector) {
+        if (Objects.equals(selector, kotlin)) return this;
+        return new Project(
+                group,
+                name,
+                version,
+                jdk,
+                java,
+                selector,
+                groovy,
+                scala,
+                sourcesMode,
+                javadocMode,
+                description,
+                m2integration,
+                installDestination,
+                layout,
+                workspaceInherits,
+                jdkSpec,
+                nodeSpec);
+    }
+
     /** Library project — bare-major {@code jdk} (0 → unset). */
     public Project(String group, String name, String version, int jdk) {
         this(

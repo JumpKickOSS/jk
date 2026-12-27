@@ -3,6 +3,7 @@ package cc.jumpkick.gradle;
 
 import static cc.jumpkick.compat.ExportTarget.GRADLE;
 
+import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -14,6 +15,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.WorkspaceMerge;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -80,22 +82,38 @@ public final class GradleExporter {
             Project p = e.getValue().project();
             projectPaths.put(p.group() + ":" + p.name(), ":" + e.getKey().replace('/', ':'));
         }
-        Exporting exporting = new Exporting(projectPaths, locked, report);
+        Set<String> used = new HashSet<>();
+        for (JkBuild m : modulesByRelPath.values()) {
+            member(root, m, modulesByRelPath)
+                    .dependencies()
+                    .byScope()
+                    .values()
+                    .forEach(deps -> deps.forEach(d -> used.add(d.module())));
+        }
+        Exporting exporting = new Exporting(projectPaths, used, locked, report);
         buildFiles.put("", renderBuild(member(root, root, modulesByRelPath), layoutOf(layoutByRelPath, ""), exporting));
         for (Map.Entry<String, JkBuild> e : modulesByRelPath.entrySet()) {
+            ImportReport.Builder own = ImportReport.builder();
             buildFiles.put(
                     e.getKey(),
                     renderBuild(
                             member(root, e.getValue(), modulesByRelPath),
                             layoutOf(layoutByRelPath, e.getKey()),
-                            exporting));
+                            new Exporting(projectPaths, used, locked, own)));
+            for (ImportReport.Issue i : own.build().issues()) report.warning(e.getKey() + ": " + i.message());
         }
         return new Result(settings, buildFiles, report.build());
     }
 
-    /** What every build file of one export reads: sibling {@code group:artifact} → Gradle project path, the lock, the report. */
+    /**
+     * What a build file reads: sibling {@code group:artifact} → Gradle project path, the {@code
+     * group:artifact}s some member depends on, the lock, the report.
+     */
     private record Exporting(
-            Map<String, String> projectPaths, Map<String, String> locked, ImportReport.Builder report) {}
+            Map<String, String> projectPaths,
+            Set<String> used,
+            Map<String, String> locked,
+            ImportReport.Builder report) {}
 
     /** {@code build} with its {@code workspace = true} edges naming the sibling's or the shared entry's coordinate. */
     private static JkBuild member(JkBuild root, JkBuild build, Map<String, JkBuild> modulesByRelPath) {
@@ -140,7 +158,9 @@ public final class GradleExporter {
         StringBuilder sb = new StringBuilder();
         sb.append("plugins {\n");
         // The api configuration exists only under java-library.
-        sb.append(jk.dependencies().of(Scope.EXPORT).isEmpty() ? "    java\n" : "    `java-library`\n");
+        boolean api =
+                handsOut(jk, exporting) || !jk.dependencies().of(Scope.EXPORT).isEmpty();
+        sb.append(api ? "    `java-library`\n" : "    java\n");
         if (kotlin) {
             sb.append("    kotlin(\"jvm\") version \"")
                     .append(kEsc(GRADLE.version(Objects.requireNonNull(kotlinVersion), "kotlin", report)))
@@ -165,11 +185,22 @@ public final class GradleExporter {
         appendRepositories(sb, jk.repositories());
         appendDependencies(sb, jk, exporting);
         appendToolchain(sb, p);
+        appendCompile(sb, p, kotlin, jk.build().javac().args());
         appendSourceSets(sb, layout, kotlin);
         if (app) {
             sb.append("\napplication {\n    mainClass = \"")
                     .append(kEsc(jk.mainClass()))
-                    .append("\"\n}\n");
+                    .append("\"\n");
+            if (!jk.applicationJvmArgs().isEmpty()) {
+                sb.append("    applicationDefaultJvmArgs = ")
+                        .append(listOf(jk.applicationJvmArgs()))
+                        .append('\n');
+            }
+            sb.append("}\n");
+        }
+        appendTest(sb, ExportTests.of(jk, report));
+        if (kotlin && !jk.dependencies().of(Scope.PROCESSOR).isEmpty()) {
+            report.warning("[java.processor-dependencies] run on the Java sources alone; Kotlin's need kapt or KSP");
         }
         appendManifest(sb, jk.manifest());
         GRADLE.warnDropped(jk, report);
@@ -193,7 +224,8 @@ public final class GradleExporter {
         record Pair(Scope scope, String config) {}
         Pair[] order = {
             new Pair(Scope.EXPORT, "api"),
-            new Pair(Scope.MAIN, "implementation"),
+            // jk, like Maven, compiles a member against what the members it names compile against.
+            new Pair(Scope.MAIN, handsOut(jk, exporting) ? "api" : "implementation"),
             new Pair(Scope.PROVIDED, "compileOnly"),
             new Pair(Scope.RUNTIME, "runtimeOnly"),
             new Pair(Scope.PROCESSOR, "annotationProcessor"),
@@ -296,6 +328,71 @@ public final class GradleExporter {
         sb.append("\njava {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(")
                 .append(major)
                 .append(")\n    }\n}\n");
+    }
+
+    /** Whether another member compiles against {@code jk}. */
+    private static boolean handsOut(JkBuild jk, Exporting exporting) {
+        return exporting
+                .used()
+                .contains(jk.project().group() + ":" + jk.project().name());
+    }
+
+    /** The Java level, when the toolchain is a newer JDK, and {@code [java.javac] args}. */
+    private static void appendCompile(StringBuilder sb, Project p, boolean kotlin, List<String> args) {
+        int level = p.javaRelease();
+        boolean older = level > 0 && p.jdkMajor() > level;
+        if (older || !args.isEmpty()) {
+            sb.append("\ntasks.withType<JavaCompile>().configureEach {\n");
+            if (older) sb.append("    options.release = ").append(level).append('\n');
+            if (!args.isEmpty())
+                sb.append("    options.compilerArgs.addAll(")
+                        .append(listOf(args))
+                        .append(")\n");
+            sb.append("}\n");
+        }
+        if (older && kotlin) {
+            sb.append("\nkotlin {\n    compilerOptions {\n        jvmTarget = "
+                            + "org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(\"")
+                    .append(level)
+                    .append("\")\n    }\n}\n");
+        }
+    }
+
+    /** The test task on the JUnit Platform, over the classes and tags of jk's default suite. */
+    private static void appendTest(StringBuilder sb, ExportTests tests) {
+        sb.append("\ntasks.test {\n    useJUnitPlatform {\n        excludeTags(")
+                .append(strings(tests.excludedTags()))
+                .append(")\n    }\n");
+        for (String glob : tests.includes()) {
+            sb.append("    include(\"").append(kEsc(glob + ".class")).append("\")\n");
+        }
+        for (String glob : tests.excludes()) {
+            sb.append("    exclude(")
+                    .append(strings(List.of(glob + ".class", glob + "$*.class")))
+                    .append(")\n");
+        }
+        if (!tests.jvmArgs().isEmpty()) {
+            sb.append("    jvmArgs(").append(strings(tests.jvmArgs())).append(")\n");
+        }
+        tests.systemProperties()
+                .forEach((k, v) -> sb.append("    systemProperty(")
+                        .append(strings(List.of(k, v)))
+                        .append(")\n"));
+        tests.env()
+                .forEach((k, v) -> sb.append("    environment(")
+                        .append(strings(List.of(k, v)))
+                        .append(")\n"));
+        sb.append("}\n");
+    }
+
+    private static String listOf(List<String> values) {
+        return "listOf(" + strings(values) + ")";
+    }
+
+    private static String strings(List<String> values) {
+        List<String> quoted = new ArrayList<>(values.size());
+        for (String v : values) quoted.add("\"" + kEsc(v) + "\"");
+        return String.join(", ", quoted);
     }
 
     private static void appendManifest(StringBuilder sb, Map<String, String> manifest) {

@@ -3,11 +3,20 @@ package cc.jumpkick.compat;
 
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.NullnessConfig;
+import cc.jumpkick.model.PluginDeclaration;
+import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.TestJvm;
+import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.VersionSelector;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
  * The build tool {@code jk export} writes for, and the rules both exports share: what a dependency
@@ -129,8 +138,8 @@ public enum ExportTarget {
     }
 
     /**
-     * Warn about the {@code jk.toml} concerns the tool has no place for: features, profiles, the
-     * dev-only dependency scopes, and a {@code [java.war]} name or webapp directory of its own.
+     * Warn about every {@code jk.toml} concern the exported build leaves out, by its table or key, so
+     * nobody takes a build that lacks it for the whole project.
      */
     public void warnDropped(JkBuild jk, ImportReport.Builder report) {
         if (!jk.features().isEmpty()) {
@@ -146,5 +155,56 @@ public enum ExportTarget {
         if (war != null && (war.name() != null || !BuildBlock.War.DEFAULT_WEBAPP.equals(war.webapp()))) {
             report.warning("[java.war] name and webapp dropped; the war plugin reads " + BuildBlock.War.DEFAULT_WEBAPP);
         }
+        for (String said : unwritten(jk)) report.warning(said + " dropped");
+    }
+
+    /** The tables and keys of {@code jk} neither export writes, each as {@code jk.toml} spells it. */
+    private static List<String> unwritten(JkBuild jk) {
+        BuildBlock b = jk.build();
+        BuildBlock none = BuildBlock.EMPTY;
+        List<String> out = new ArrayList<>();
+        BiConsumer<Boolean, String> when = (set, name) -> {
+            if (set) out.add(name);
+        };
+        Project p = jk.project();
+        when.accept(p.isGroovy(), "[java] groovy: the Groovy sources and their compiler");
+        when.accept(p.isScala(), "[java] scala: the Scala sources and their compiler");
+        for (String plugin : jk.javac().plugins().keySet()) {
+            boolean nullness = b.nullness() != null && plugin.equals(NullnessConfig.PLUGIN);
+            out.add((nullness ? "[java.nullness]" : "[java.javac.plugins." + plugin + "]") + ": its checks are");
+        }
+        when.accept(b.javac().test() != null, "[java.javac.test]");
+        when.accept(b.javac().sourceTarget(), "[java.javac] source-target");
+        when.accept(!b.kotlinPlugins().isEmpty(), "[[java.kotlin-plugins]]");
+        when.accept(!b.kspOptions().isEmpty() || b.kspVersion() != null, "[java.build] KSP settings");
+        when.accept(!b.extraSrc().isEmpty(), "[java.build] extra-src");
+        when.accept(!b.testExtraSrc().isEmpty(), "[java.test] extra-src");
+        when.accept(!b.testExcludeSrc().isEmpty(), "[java.test] exclude-src");
+        when.accept(!b.sourceGlobs().equals(none.sourceGlobs()), "include-src and exclude-src globs");
+        when.accept(!b.testExcludeDependencies().isEmpty(), "[java.test] exclude-dependencies");
+        when.accept(b.testScan().nestedClasses(), "[java.test] nested-classes");
+        when.accept(b.testScan().onJar(), "[java.test] on-jar");
+        when.accept(!b.testAssertions(), "[java.test] assertions = false");
+        when.accept(b.testJvm().classesPerJvm() > 0, "[java.test] classes-per-jvm");
+        when.accept(!b.testJvm().locale().equals(TestJvm.DEFAULT_LOCALE), "[test] locale");
+        when.accept(!b.testJvm().timezone().equals(TestJvm.DEFAULT_TIMEZONE), "[test] timezone");
+        when.accept(!b.testPluginJars().isEmpty(), "[java.test] plugin jars");
+        when.accept(b.buildInfo() != null, "[java.build-info]");
+        when.accept(!b.multiRelease().isEmpty(), "[java.multi-release]");
+        when.accept(b.node() != null, "[java.node]");
+        when.accept(!b.resources().equals(none.resources()), "[java.resources]");
+        when.accept(b.jlink() != null, "[java.jlink]");
+        when.accept(b.moduleServices(), "[java.build] module-services");
+        when.accept(!b.jarExclude().isEmpty(), "[java.jar] exclude");
+        when.accept(jk.nativeMode() == JkBuild.NativeMode.SUPPORTED, "[java.native]");
+        when.accept(jk.minified(), "[java.application] minified");
+        when.accept(jk.libDir() != null, "[java.application] lib-dir");
+        when.accept(!jk.relocate().isEmpty(), "[java.application] relocate");
+        when.accept(jk.publish() != null, "[publish]");
+        when.accept(!jk.image().equals(ImageTable.EMPTY), "[image]");
+        when.accept(!jk.variants().equals(Variants.EMPTY), "[java.variants]");
+        for (String id : jk.pluginConfigs().keySet()) out.add("[java." + id + "]: what the plugin does is");
+        for (PluginDeclaration d : jk.plugins()) out.add("[java.plugins] " + d.alias() + ": what the plugin does is");
+        return out;
     }
 }
