@@ -634,13 +634,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				if m.Kind == graph.KindConstructor {
 					continue
 				}
-				c := 0
-				for _, e := range g.Occurrences(m.ID) {
-					if e.Grade == graph.Bound {
-						c++
-					}
-				}
-				p.count[m.ID] = c
+				p.count[m.ID] = len(exactSites(g, m.ID)) // as prove counts them
 				walk(m.ID)
 			}
 		}
