@@ -23,4 +23,6 @@ environments:
     production:
         dataSource:
             dbCreate: update
-            url: jdbc:h2:./prodDb;LOCK_TIMEOUT=10000;DB_CLOSE_ON_EXIT=FALSE
+            # JDBC_URL names the database a deployment keeps. Without it the data is in memory: a
+            # container's own user may not write a file beside the application.
+            url: \${JDBC_URL:jdbc:h2:mem:prodDb;LOCK_TIMEOUT=10000;DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1}

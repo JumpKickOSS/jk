@@ -9,6 +9,8 @@ groovy = "5.1.4"
 
 [java.application]
 main = "$package$.Application"
+# `jk run` starts Grails in its development environment, on a database in memory.
+jvm-args = ["-Dgrails.env=development"]
 
 [java.grails]
 version = "8.1.1"

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cc.jumpkick.plugin.build.PackageIo;
 import cc.jumpkick.plugin.testing.FakeBuildIo;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.jar.Attributes;
@@ -39,6 +41,27 @@ class GrailsPluginTest {
             assertThat(jar.getEntry("BOOT-INF/lib/spring-boot-4.1.2.jar")).isNotNull();
         }
     }
+
+    /**
+     * The template's application starts wherever it is put: its image's user may write no file in the
+     * working directory, and {@code jk run} leaves no database in the project.
+     */
+    @Test
+    void the_templates_database_is_no_file_in_the_working_directory() throws IOException {
+        String at = "/templates/groovy/grails/hello.g8/src/main/g8/";
+        assertThat(resource(at + "grails-app/conf/application.yml"))
+                .contains("url: \\${JDBC_URL:jdbc:h2:mem:prodDb;")
+                .doesNotContain("jdbc:h2:.");
+        assertThat(resource(at + "jk.toml")).contains("jvm-args = [\"-Dgrails.env=development\"]");
+    }
+
+    private static String resource(String name) throws IOException {
+        try (InputStream in = GrailsPluginTest.class.getResourceAsStream(name)) {
+            assertThat(in).as(name).isNotNull();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
     /**
      * The shared engine fake, plus the three inputs a Grails jar needs: a compiled application
      * class, the Boot loader jar the engine fetches as a packager dependency, and a closure whose
