@@ -314,11 +314,12 @@ func layOut(t *testing.T, env []string, home, dir string, a *protocol.Action, bu
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "image")
 	var argv []string
+	places := strings.NewReplacer("${toolchain}", home, "${input:built}", built, "${output:image}", out)
 	for _, s := range a.Run.Exec.Argv {
-		argv = append(argv, filepath.FromSlash(strings.NewReplacer("${toolchain}", home, "${input:built}", built, "${output:image}", out).Replace(s)))
-		if strings.Contains(s, "\n") || strings.HasPrefix(s, "{") {
-			argv[len(argv)-1] = s
+		if at := places.Replace(s); at != s {
+			s = filepath.FromSlash(at)
 		}
+		argv = append(argv, s)
 	}
 	log, err := run(t, env, dir, argv...)
 	return out, log, err
