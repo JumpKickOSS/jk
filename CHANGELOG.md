@@ -11,6 +11,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   PowerShell 5.1 window, `irm https://jumpkick.build/install.ps1 | iex` stopped with "no build for":
   another copy of the .NET type it asked for the processor answered nothing. PowerShell 7 was not
   affected, nor `jk self update`.
+- **`jk toolchain ensure`, `jk toolchain home` and `jk ide --print-model` print their answer alone on a
+  piped stdout.** The lines about a download they had to make were in it; they go to stderr.
+- **After an update from 0.74, run `jk format` once** in a Java project that checks its format: 0.75.0's
+  formatter lays out some lines, a `switch` in an assignment among them, another way.
 
 ## 0.75.0
 
