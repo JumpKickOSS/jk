@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.ProcessEnv;
@@ -13,6 +14,7 @@ import cc.jumpkick.runtime.base.TestEnv;
 import cc.jumpkick.util.TestHomes;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -106,6 +108,21 @@ class CaseRunJvmTest {
         PackWorkerMain.Outcome o = run(mode, Map.of("classesPerJvm", 2));
         assertThat(o.status()).isEqualTo("failed");
         assertThat(said()).contains("test JVM 1, its classes run, " + why);
+    }
+
+    /** An argument java would read garbled is said by name, and no JVM is started on it. */
+    @Test
+    void a_suite_whose_arguments_java_cannot_read_is_refused() throws Exception {
+        String saved = System.getProperty("sun.jnu.encoding");
+        System.setProperty("sun.jnu.encoding", "Cp1252");
+        try {
+            assertThatThrownBy(() -> run("green", Map.of("jvmArgs", List.of("-Ddata=/\u65e5\u672c/x"))))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("/\u65e5\u672c/x: java cannot read it in the system encoding windows-1252");
+        } finally {
+            System.setProperty("sun.jnu.encoding", saved);
+        }
+        assertThat(starts("list")).isEmpty();
     }
 
     /** What the dead JVMs never handed out climbs with them: a green run ran every class. */

@@ -159,13 +159,17 @@ func networkNotes(ts []protocol.HostTraffic) []*protocol.Note {
 	return out
 }
 
-// lockNote says the lock was written, or (wrote false) that it was up to date. Under jk lock it is
-// the verb's answer (a result note, which a person's terminal shows); a lock another verb wrote on
+// lockNote says the lock was written, or (wrote false) that it was up to date, or that there is
+// none and nothing to write in one (exists false: the packs planned lock nothing in it). Under jk
+// lock it is the verb's answer (a result note, which a person's terminal shows); a lock another verb wrote on
 // its way is operational, for agents and -v.
-func lockNote(verb string, wrote bool) *protocol.Note {
+func lockNote(verb string, wrote, exists bool) *protocol.Note {
 	n := &protocol.Note{Text: workspace.LockName + " is up to date"}
-	if wrote {
+	switch {
+	case wrote:
 		n.Text = "wrote " + workspace.LockName
+	case !exists:
+		n.Text = "nothing for " + workspace.LockName + ": these members' own tools lock their packages"
 	}
 	if verb == "lock" {
 		n.Kind = protocol.NoteResult
@@ -442,7 +446,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// form jk does not read as it is has to be written anew for an upload that writes one.
 		move := !sealed && (!ls.ships || ls.stale)
 		return p.settleLock(ctx, w.Root, ls, plan, move, func(d protocol.Diagnostic) { r.diagnostic("", "", d) },
-			func() { emit(lockNote(verb, true)) })
+			func() { emit(lockNote(verb, true, true)) })
 	}
 	releases := v.Checkout != "" && effect != takesBack
 	var plan *pack.Plan
@@ -667,7 +671,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		// jk lock: the members resolved and the lock written, nothing built.
 		emit(&protocol.Phase{Phase: "plan", Status: "finished", Label: fmt.Sprintf("resolved %d members in %d ms", len(plan.Members), since(planStart))})
 		if !wroteLock {
-			emit(lockNote(verb, false))
+			emit(lockNote(verb, false, ls.exists))
 		}
 		return protocol.JobOutcome{Status: protocol.JobSucceeded}, nil
 	}

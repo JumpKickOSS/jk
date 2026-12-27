@@ -113,12 +113,7 @@ public final class GuardRules {
         for (String declared : GuardPacks.declared(text)) {
             GuardPacks.Coordinate c = GuardPacks.Coordinate.parse(declared);
             if (c == null) {
-                problems.add(new LoadError(
-                        Severity.ERROR,
-                        file,
-                        extendsLine,
-                        null,
-                        "[guards] extends: `" + declared + "` is not group:artifact:version; pin a pack exactly"));
+                problems.add(new LoadError(Severity.ERROR, file, extendsLine, null, GuardPacks.malformed(declared)));
                 continue;
             }
             Path fragment = GuardPacks.fragment(GuardPacks.unpackedDir(root, c));

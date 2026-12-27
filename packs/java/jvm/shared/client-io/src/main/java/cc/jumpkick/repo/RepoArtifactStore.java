@@ -246,17 +246,6 @@ public final class RepoArtifactStore {
         }
     }
 
-    /**
-     * The stores every first-party lookup probes, in order: the {@code jk-local} shelf a checkout
-     * installs onto, the official repository at its configured URL, then Maven Central.
-     */
-    public static List<RepoArtifactStore> firstParty(Path cacheRoot) {
-        return List.of(
-                forStoreId(cacheRoot, RepoArtifactResolver.JK_LOCAL),
-                forRepository(cacheRoot, RepositorySpec.JUMPKICK_NAME, RepositorySpec.officialUrl()),
-                forRepository(cacheRoot, RepositorySpec.CENTRAL, RepositorySpec.MAVEN_CENTRAL.url()));
-    }
-
     /** True when {@code origin} is a {@code file:} URI at the Maven local repository. */
     private static boolean isM2View(URI origin) {
         if (!"file".equalsIgnoreCase(origin.getScheme()) || origin.getPath() == null) return false;

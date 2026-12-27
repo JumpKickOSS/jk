@@ -263,6 +263,7 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		defer c.phases.enter(w.pool)()
 	}
 	var r protocol.ExecuteResult
+	var answered *rpc.Error
 	err := w.ep.conn.Call(ctx, "worker/execute", p, &r)
 	switch {
 	case err == nil:
@@ -274,10 +275,19 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		return r, ctx.Err()
 	case errors.Is(err, rpc.ErrClosed):
 		return r, w.diedError(p.Action)
+	case errors.As(err, &answered) && answered.Code == rpc.CodeRequestFailed:
+		return r, &executionError{answered}
 	default:
 		return r, fmt.Errorf("%s: worker/execute: %w", w.label, err)
 	}
 }
+
+// executionError is a worker's own word on why an execution failed (a file it could not write), as a
+// person reads it: without the wire's code or the worker's name around it.
+type executionError struct{ answered *rpc.Error }
+
+func (e *executionError) Error() string { return e.answered.Message }
+func (e *executionError) Unwrap() error { return e.answered }
 
 // diedError is the error of a call for action that found w's process gone: how it ended, and
 // whether it died of its memory ceiling, of a limit apart from it or at its cgroup cap, by how its

@@ -73,19 +73,18 @@ class JavadocToolTest {
     }
 
     @Test
-    void argfile_quotes_every_argument_and_joins_the_classpath() {
+    void arguments_join_the_classpath() {
         Path out = ShortTempDirs.path().resolve("out");
         Path source = ShortTempDirs.path().resolve("ws/lib/src/A.java");
         Path depWithSpace = ShortTempDirs.path().resolve("ws/dep a.jar");
         Path classes = ShortTempDirs.path().resolve("ws/classes");
 
-        List<String> lines = JavadocTool.argfileLines(
+        List<String> lines = JavadocTool.arguments(
                 out, List.of(source), List.of(depWithSpace, classes), List.of("-quiet", "-Xdoclint:none"));
 
-        assertThat(lines).startsWith("-d", quoted(out), "\"-quiet\"", "\"-Xdoclint:none\"", "-classpath");
-        assertThat(lines.get(5)).startsWith("\"" + escaped(depWithSpace)).endsWith(escaped(classes) + "\"");
-        assertThat(lines).endsWith(quoted(source));
-        assertThat(lines).allSatisfy(l -> assertThat(l).doesNotContain("\n"));
+        assertThat(lines).startsWith("-d", out.toString(), "-quiet", "-Xdoclint:none", "-classpath");
+        assertThat(lines.get(5)).startsWith(depWithSpace.toString()).endsWith(classes.toString());
+        assertThat(lines).endsWith(source.toString());
     }
 
     @Test
@@ -95,19 +94,10 @@ class JavadocToolTest {
         Path plain = ShortTempDirs.path().resolve("ws/lib/src/a/A.java");
         Path dep = ShortTempDirs.path().resolve("ws/dep/classes");
 
-        List<String> modular = JavadocTool.argfileLines(out, List.of(descriptor, plain), List.of(dep), List.of());
-        List<String> unnamed = JavadocTool.argfileLines(out, List.of(plain), List.of(dep), List.of());
+        List<String> modular = JavadocTool.arguments(out, List.of(descriptor, plain), List.of(dep), List.of());
+        List<String> unnamed = JavadocTool.arguments(out, List.of(plain), List.of(dep), List.of());
 
-        assertThat(modular).containsSubsequence("-classpath", quoted(dep), "--module-path", quoted(dep));
+        assertThat(modular).containsSubsequence("-classpath", dep.toString(), "--module-path", dep.toString());
         assertThat(unnamed).doesNotContain("--module-path");
-    }
-
-    /** The argfile syntax read back: the value quoted, with a Windows path's backslashes doubled. */
-    private static String quoted(Path path) {
-        return "\"" + escaped(path) + "\"";
-    }
-
-    private static String escaped(Path path) {
-        return path.toString().replace("\\", "\\\\");
     }
 }

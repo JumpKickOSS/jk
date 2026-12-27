@@ -1,6 +1,6 @@
 # cc.jumpkick.guards:helidon — the Helidon 27 starter pack. Extend it from the root jk-guards.toml:
 #   [guards]
-#   extends = ["cc.jumpkick.guards:helidon:<jk version>"]
+#   extends = ["cc.jumpkick.guards:helidon"]
 
 [guards.helidon-no-microprofile]
 kind       = "forbid"

@@ -7,10 +7,12 @@ import cc.jumpkick.jsonl.MiniJson;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -54,6 +56,30 @@ class RpcCancelTest {
                 .contains("\"method\":\"$/cancel\"")
                 .contains("\"id\":1")
                 .doesNotContain("\"result\"");
+    }
+
+    /** A file that could not be written is answered in its own words; a defect names its type and the call. */
+    @Test
+    void aFailedFileIsAnsweredInItsOwnWords() throws Exception {
+        assertThat(answerTo(new FileSystemException("C:\\w\\app.jar", null, "in use by another process")))
+                .contains("\"message\":\"C:\\\\w\\\\app.jar: in use by another process\"");
+        assertThat(answerTo(new IllegalStateException("no spec")))
+                .contains("\"message\":\"worker/execute: java.lang.IllegalStateException: no spec\"");
+    }
+
+    private static String answerTo(Exception failure) throws Exception {
+        ByteArrayOutputStream wire = new ByteArrayOutputStream();
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        send(request, J.obj("jsonrpc", "2.0", "id", 1, "method", "worker/execute", "params", Map.of()));
+        Rpc rpc = new Rpc(
+                new ByteArrayInputStream(request.toByteArray()),
+                wire,
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        rpc.on("worker/execute", (p, c) -> {
+            throw failure;
+        });
+        rpc.serve();
+        return wire.toString(StandardCharsets.UTF_8);
     }
 
     /**
@@ -117,7 +143,7 @@ class RpcCancelTest {
         }
     }
 
-    private static void send(PipedOutputStream peer, Map<String, Object> message) throws IOException {
+    private static void send(OutputStream peer, Map<String, Object> message) throws IOException {
         peer.write((MiniJson.write(message) + "\n").getBytes(StandardCharsets.UTF_8));
         peer.flush();
     }

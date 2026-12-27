@@ -183,18 +183,18 @@ func noFormatFirstOffline(t *testing.T, dir string) {
 }
 
 // starterPackGuard runs jk guard in a project made from a template that extends the library
-// starter pack: the pin is in jkd's lock and the pack's rules run; an edit to `extends` moves the
-// pin on the next run; a version nobody serves is refused by name.
+// starter pack: the running jk's pack's rules run, and neither the rules file nor the lock names a
+// version, so another release guards the project as it is; an edit to `extends` holds on the next
+// run; a starter pack named with a version is refused by name.
 func starterPackGuard(t *testing.T, e *env, dir string) {
 	t.Helper()
 	rulesFile := filepath.Join(dir, "jk-guards.toml")
 	rules := read(t, rulesFile)
-	m := regexp.MustCompile(`"cc\.jumpkick\.guards:library:([^"]+)"`).FindStringSubmatch(rules)
-	if m == nil {
-		t.Fatalf("the template's jk-guards.toml extends no library starter pack:\n%s", rules)
+	const library = `"cc.jumpkick.guards:library"`
+	if !strings.Contains(rules, library) {
+		t.Fatalf("the template's jk-guards.toml does not extend %s:\n%s", library, rules)
 	}
-	version := m[1]
-	// jk guard explain must unpack the pinned starter pack on a fresh project before jk guard has run.
+	// jk guard explain must unpack the starter pack on a fresh project before jk guard has run.
 	if r := e.jk(dir, "-O", "jsonl", "guard", "explain"); r.code != 0 || !strings.Contains(r.stdout, "5 rules") {
 		t.Fatalf("jk guard explain before jk guard (the library pack's 5 rules): %s", r)
 	}
@@ -202,32 +202,23 @@ func starterPackGuard(t *testing.T, e *env, dir string) {
 	if r.code != 0 || !strings.Contains(r.stdout, "5 rules over 1 member, clean") {
 		t.Fatalf("jk guard in the new project (the library pack's 5 rules): %s", r)
 	}
-	lock := read(t, filepath.Join(dir, "jk-lock.toml"))
-	for _, want := range []string{"[[pack.java.guards]]", `pack = "cc.jumpkick.guards:library"`, `source = "pack:java"`, `version = "` + version + `"`} {
-		if !strings.Contains(lock, want) {
-			t.Errorf("jk-lock.toml has no %s:\n%s", want, lock)
-		}
+	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); strings.Contains(lock, "guards") {
+		t.Errorf("jk-lock.toml has a row for a starter pack, which another release of jk could not honour:\n%s", lock)
 	}
-	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:", "cc.jumpkick.guards:monorepo:", 1))
+	write(t, rulesFile, strings.Replace(rules, library, `"cc.jumpkick.guards:monorepo"`, 1))
 	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code != 0 || !strings.Contains(r.stdout, "4 rules over 1 member, clean") {
 		t.Errorf("jk guard after extends moved to the monorepo pack (its 4 rules): %s", r)
 	}
-	if lock := read(t, filepath.Join(dir, "jk-lock.toml")); !strings.Contains(lock, `pack = "cc.jumpkick.guards:monorepo"`) || strings.Contains(lock, `pack = "cc.jumpkick.guards:library"`) {
-		t.Errorf("jk-lock.toml does not pin the monorepo pack alone:\n%s", lock)
-	}
-	// A starter pack pinned at another version than this jk's is refused, naming the pin that takes
-	// this jk's: the starter packs ship inside the pack at its version alone.
-	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "cc.jumpkick.guards:library:0.0.1", 1))
-	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code == 0 || !strings.Contains(r.stdout, "cc.jumpkick.guards:library:0.0.1") ||
-		!strings.Contains(r.stdout, "pin cc.jumpkick.guards:library:"+version+" in [guards] extends, then run `jk lock`") {
-		t.Errorf("jk guard with a starter pack at another version: want the refusal naming the pin to write: %s", r)
+	write(t, rulesFile, strings.Replace(rules, library, `"cc.jumpkick.guards:library:0.0.1"`, 1))
+	if r := e.jk(dir, "-O", "jsonl", "guard"); r.code == 0 || !strings.Contains(r.stdout, "takes no version: write `cc.jumpkick.guards:library`") {
+		t.Errorf("jk guard with a starter pack named with a version: want the refusal saying what to write: %s", r)
 	}
 	write(t, rulesFile, rules)
 	// A pin jk-lock.toml holds whose jar nothing serves any more (gone from its repository): jk lock keeps the row and fails naming the pack, never drops it,
 	// which would leave jk guard saying "run jk lock" for ever (JK-NRF9X).
 	lockFile := filepath.Join(dir, "jk-lock.toml")
 	lockBefore := read(t, lockFile)
-	write(t, rulesFile, strings.Replace(rules, "cc.jumpkick.guards:library:"+version, "com.acme.gone:rules:1.0.0", 1))
+	write(t, rulesFile, strings.Replace(rules, library, `"com.acme.gone:rules:1.0.0"`, 1))
 	pinned := lockBefore + "\n[[pack.java.guards]]\npack = \"com.acme.gone:rules\"\nroot = \".\"\nsha256 = \"" +
 		strings.Repeat("ab", 32) + "\"\nsource = \"acme+https://repo.acme.invalid/\"\nversion = \"1.0.0\"\n"
 	write(t, lockFile, pinned)

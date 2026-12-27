@@ -6,6 +6,7 @@ import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.engine.plugin.WorkerCommands;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
@@ -26,7 +27,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.Writer;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -261,8 +261,9 @@ final class CaseRun {
                 quiet);
         int exit;
         if (!split) {
-            Path argfile = argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
-            exit = runOne(argfile, childEnv, javaHome, null);
+            List<String> command = command(
+                    javaHome, scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), tags);
+            exit = runOne(command, childEnv, javaHome, null);
         } else {
             exit = apart.run(TestJvms.order(apart.split(queue), walls), jvms, again);
         }
@@ -370,11 +371,12 @@ final class CaseRun {
     }
 
     /**
-     * The argfile of test JVM {@code worker} (0 for a suite in one JVM): heap, temp root, jk's
-     * launcher's sandbox flags, the environment's home, the recording's flags, the worker jars, the
+     * The command of test JVM {@code worker} (0 for a suite in one JVM), its arguments in a file:
+     * heap, temp root, jk's launcher's sandbox flags, the environment's home, the recording's flags, the worker jars, the
      * suite's JVM arguments and jk's trailing ones, the classpath, the runner and its arguments.
      */
-    private Path argfile(
+    private List<String> command(
+            Path javaHome,
             Path scratch,
             int worker,
             Set<String> cp,
@@ -383,56 +385,61 @@ final class CaseRun {
             List<String> runnerArgs,
             List<String> tags)
             throws IOException {
+        // Named before the flags and paths under it, any of which java would garble.
+        String unreadable = JavaArgs.unreadable(x.cwd().toString());
+        if (unreadable != null) throw new IOException(unreadable);
         Path argfile = scratch.resolve(worker == 0 ? "java.args" : "java-" + worker + ".args");
         Map<String, Object> env = J.map(spec, "env");
-        try (Writer w = Files.newBufferedWriter(argfile, StandardCharsets.UTF_8)) {
-            long heap = heapOverride > 0 ? heapOverride : J.num(spec, "heapBytes", 0);
-            // A heap the pack planned starts small and grows to its -Xmx as the suite needs, as
-            // jk's engine starts a test JVM: the ceiling costs nothing resident until it is used.
-            if (heap > 0) {
-                for (String flag : TestJvms.heapFlags(heap)) w.write(flag + "\n");
-                for (String flag : TestJvms.footprintFlags(J.strs(spec, "jvmArgs"))) w.write(flag + "\n");
-            }
-            // A heap the pack planned (not the suite's own) climbs when a JVM runs out of it: the
-            // JVM marks its own exhaustion (HotSpot's OnOutOfMemoryError, never a test's own
-            // OutOfMemoryError), in a directory per test JVM.
-            if (heap > 0 && worker >= 0) {
-                Path marks = Files.createDirectories(marks(scratch, worker));
-                String flag = SuiteHeapRun.onOutOfMemory(marks, Os.isWindows());
-                if (flag != null) w.write(quote(flag) + "\n");
-            }
-            w.write(quote("-Djava.io.tmpdir=" + tmpDir) + "\n");
-            w.write(quote("-Djqwik.database=" + jqwikDatabase(tmpDir)) + "\n");
-            // What jk's launcher gives a sandboxed suite: native access, JUnit's
-            // extension autodetection, the short @TempDir factory where the suite has it, the
-            // shared test caches and the host's store.
-            Map<String, String> extras = new LinkedHashMap<>();
-            env.forEach((k, v) -> extras.put(k, String.valueOf(v)));
-            extras.put("TMPDIR", tmpDir.toString());
-            List<Path> cpPaths = new ArrayList<>();
-            for (String e : cp) cpPaths.add(Path.of(e));
-            for (String e : runnerPath) cpPaths.add(Path.of(e));
-            for (String flag : SandboxJvmFlags.forClasspath(extras, cpPaths)) {
-                w.write(quote(flag) + "\n");
-            }
-            w.write(quote("-Duser.dir=" + x.cwd().normalize()) + "\n");
-            for (String flag : UserHome.flags(childEnv)) w.write(quote(flag) + "\n");
-            for (String flag : readFlags) w.write(quote(flag) + "\n");
-            for (String a : StepJvmArgs.after(spec, x, cp, tmpDir)) w.write(quote(a) + "\n");
-            // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
-            // every JVM that runs tests, never the discovery one, as jk's launcher has them.
-            if (worker >= 0) for (String a : Coverage.jvmFlags(spec)) w.write(quote(a) + "\n");
-            List<String> trailing = J.strs(spec, "trailingJvmArgs");
-            if (trailing.isEmpty()) trailing = List.of("-Djk.plugin.class=" + TestRunner.class.getName());
-            for (String a : trailing) w.write(quote(a) + "\n");
-            w.write(quote("-D" + TestBoot.PATH + "=" + String.join(Classpaths.SEPARATOR, runnerPath)) + "\n");
-            w.write(quote("-D" + TestBoot.MAIN + "=" + PluginMain.class.getName()) + "\n");
-            for (String a : TestModules.launchArgs(new ArrayList<>(cp))) w.write(quote(a) + "\n");
-            w.write(TestBoot.class.getName() + "\n");
-            for (String a : runnerArgs) w.write(quote(a) + "\n");
-            for (String a : tags) w.write(quote(a) + "\n");
+        List<String> args = new ArrayList<>();
+        long heap = heapOverride > 0 ? heapOverride : J.num(spec, "heapBytes", 0);
+        // A heap the pack planned starts small and grows to its -Xmx as the suite needs, as
+        // jk's engine starts a test JVM: the ceiling costs nothing resident until it is used.
+        if (heap > 0) {
+            args.addAll(TestJvms.heapFlags(heap));
+            args.addAll(TestJvms.footprintFlags(J.strs(spec, "jvmArgs")));
         }
-        return argfile;
+        // A heap the pack planned (not the suite's own) climbs when a JVM runs out of it: the
+        // JVM marks its own exhaustion (HotSpot's OnOutOfMemoryError, never a test's own
+        // OutOfMemoryError), in a directory per test JVM.
+        if (heap > 0 && worker >= 0) {
+            Path marks = Files.createDirectories(marks(scratch, worker));
+            String flag = SuiteHeapRun.onOutOfMemory(marks, Os.isWindows());
+            if (flag != null) args.add(flag);
+        }
+        args.add("-Djava.io.tmpdir=" + tmpDir);
+        args.add("-Djqwik.database=" + jqwikDatabase(tmpDir));
+        // What jk's launcher gives a sandboxed suite: native access, JUnit's
+        // extension autodetection, the short @TempDir factory where the suite has it, the
+        // shared test caches and the host's store.
+        Map<String, String> extras = new LinkedHashMap<>();
+        env.forEach((k, v) -> extras.put(k, String.valueOf(v)));
+        extras.put("TMPDIR", tmpDir.toString());
+        List<Path> cpPaths = new ArrayList<>();
+        for (String e : cp) cpPaths.add(Path.of(e));
+        for (String e : runnerPath) cpPaths.add(Path.of(e));
+        for (String flag : SandboxJvmFlags.forClasspath(extras, cpPaths)) {
+            args.add(flag);
+        }
+        args.add("-Duser.dir=" + x.cwd().normalize());
+        args.addAll(UserHome.flags(childEnv));
+        args.addAll(readFlags);
+        args.addAll(StepJvmArgs.after(spec, x, cp, tmpDir));
+        // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
+        // every JVM that runs tests, never the discovery one, as jk's launcher has them.
+        if (worker >= 0) args.addAll(Coverage.jvmFlags(spec));
+        List<String> trailing = J.strs(spec, "trailingJvmArgs");
+        if (trailing.isEmpty()) trailing = List.of("-Djk.plugin.class=" + TestRunner.class.getName());
+        args.addAll(trailing);
+        args.add("-D" + TestBoot.PATH + "=" + String.join(Classpaths.SEPARATOR, runnerPath));
+        args.add("-D" + TestBoot.MAIN + "=" + PluginMain.class.getName());
+        args.addAll(TestModules.launchArgs(new ArrayList<>(cp)));
+        args.add(TestBoot.class.getName());
+        args.addAll(runnerArgs);
+        args.addAll(tags);
+        String java = JdkFingerprint.java(javaHome).toString();
+        List<String> command = new ArrayList<>(List.of(java));
+        command.addAll(JavaArgs.write(argfile, java, args));
+        return command;
     }
 
     /**
@@ -448,9 +455,15 @@ final class CaseRun {
             Path javaHome,
             List<String> tags)
             throws IOException, InterruptedException {
-        Path argfile =
-                argfile(scratch, -1, cp, tmpRoot, List.of(), List.of("--list-only", "--scan-classpath=" + scan), tags);
-        ProcessBuilder pb = new ProcessBuilder(JdkFingerprint.java(javaHome).toString(), "@" + argfile)
+        ProcessBuilder pb = new ProcessBuilder(command(
+                        javaHome,
+                        scratch,
+                        -1,
+                        cp,
+                        tmpRoot,
+                        List.of(),
+                        List.of("--list-only", "--scan-classpath=" + scan),
+                        tags))
                 .directory(x.cwd().toFile());
         ChildEnv.replace(pb, env);
         TestWatch watch = new TestWatch(TestWatch.listingMs(J.num(spec, "idleTimeoutMs", 0)), bootMs);
@@ -463,11 +476,10 @@ final class CaseRun {
     /** How long a test JVM has to start its first test; a test's own is short. */
     long bootMs = TestWatch.BOOT_MS;
 
-    /** One test JVM from {@code argfile}, its output translated; its exit status. */
-    private int runOne(Path argfile, Map<String, String> env, Path javaHome, @Nullable Pull pull)
+    /** One test JVM from {@code command}, its output translated; its exit status. */
+    private int runOne(List<String> command, Map<String, String> env, Path javaHome, @Nullable Pull pull)
             throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(JdkFingerprint.java(javaHome).toString(), "@" + argfile)
-                .directory(x.cwd().toFile());
+        ProcessBuilder pb = new ProcessBuilder(command).directory(x.cwd().toFile());
         ChildEnv.replace(pb, env);
         if (pull != null) pull.commands.attach(pb);
         TestWatch watch = new TestWatch(TestWatch.budgetMs(J.num(spec, "idleTimeoutMs", 0), pull != null), bootMs);
@@ -688,9 +700,9 @@ final class CaseRun {
             if (!split) {
                 // Only what the JVM that ran out did not finish green runs again.
                 List<String> rest = kept.isEmpty() ? tags : RunnerArgs.withoutClasses(tags, new ArrayList<>(kept));
-                Path argfile =
-                        argfile(scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), rest);
-                exit = runOne(argfile, env, javaHome, null);
+                List<String> command = command(
+                        javaHome, scratch, 0, cp, tmpRoot, reads.flags(), List.of("--scan-classpath=" + scan), rest);
+                exit = runOne(command, env, javaHome, null);
             } else {
                 SuiteHeapRun.forget(marks(scratch, 1));
                 exit = runSplit(again, 1, 1, cp, env, tmpRoot, scratch, scan, javaHome, reads, tags);
@@ -739,7 +751,8 @@ final class CaseRun {
         for (int i = first; i < first + jvms; i++) {
             int id = i;
             Path tmpDir = Files.createDirectories(tmpRoot.resolve("w" + i));
-            Path argfile = argfile(
+            List<String> command = command(
+                    javaHome,
                     scratch,
                     i,
                     cp,
@@ -760,7 +773,7 @@ final class CaseRun {
                     pull = new Pull(id, queue, WorkerCommands.open(), perJvm);
                     int e;
                     try {
-                        e = runOne(argfile, workerEnv, javaHome, pull);
+                        e = runOne(command, workerEnv, javaHome, pull);
                     } catch (IOException ex) {
                         e = -1;
                         synchronized (errors) {
@@ -1160,10 +1173,5 @@ final class CaseRun {
         } catch (URISyntaxException | NullPointerException e) {
             throw new IllegalStateException("cannot locate the jar of " + c.getName(), e);
         }
-    }
-
-    /** An argfile token: quoted, with backslashes and quotes escaped. */
-    private static String quote(String s) {
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 }

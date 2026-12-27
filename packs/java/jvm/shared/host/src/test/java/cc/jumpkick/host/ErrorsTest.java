@@ -4,6 +4,7 @@ package cc.jumpkick.host;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.NoSuchFileException;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,8 @@ class ErrorsTest {
     void a_file_system_exception_names_its_type_beside_the_path() {
         assertThat(Errors.text(new NoSuchFileException("/cache/compile-main@abc/provenance.tsv")))
                 .isEqualTo("NoSuchFileException: /cache/compile-main@abc/provenance.tsv");
+        assertThat(Errors.text(new FileSystemException("a.jar", null, "it is in use by another process")))
+                .isEqualTo("a.jar: it is in use by another process");
         assertThat(Errors.text(new IOException("disk full"))).isEqualTo("disk full");
     }
 

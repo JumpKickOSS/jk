@@ -291,7 +291,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			case o.Entry != "":
 				rel := strings.TrimPrefix(o.Entry, o.Dir+"/")
 				build.Program = &protocol.Program{Name: ".", Output: o.Name(), Argv: []string{tool(plat, "node"), "${output:" + o.Name() + "}/" + rel}}
-			default:
+			case m.pj.Scripts["start"] == "":
 				diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:run",
 					Message: fmt.Sprintf("%s builds static files (%s, %s): there is no server to start; a JVM member that depends on it serves them", m.label, o.Dir, o.Framework)})
 			}
@@ -310,6 +310,11 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		}
 		diags = append(diags, protocol.Diagnostic{Severity: sev, Code: "node:build",
 			Message: fmt.Sprintf("%s: package.json has no %q script: nothing is built", m.label, script)})
+	}
+	if pc.verb == "run" && w.build && m.pj.Scripts["start"] != "" &&
+		!slices.ContainsFunc(acts, func(a protocol.Action) bool { return a.Program != nil }) {
+		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:run",
+			Message: fmt.Sprintf("%s: package.json's \"start\" script is not run: %s; run `%s`", m.label, unsupportedKeys["start"], pmLabel(m.manager, "start"))})
 	}
 	if tc := m.typeCheckScript(); tc != "" && w.build && !m.root {
 		check := protocol.Action{

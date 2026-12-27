@@ -39,6 +39,7 @@ type peerSpec struct {
 // same from here on.
 type endpoint struct {
 	label string
+	argv  []string
 	conn  *rpc.Conn
 	pid   int
 	p     *proc.Process
@@ -50,6 +51,7 @@ type endpoint struct {
 	exit   *proc.Exit
 	kill   proc.MemoryKill
 	tail   []string
+	spoke  bool // it wrote a protocol line: it had started
 	closed bool // we closed it on purpose
 }
 
@@ -66,7 +68,7 @@ func (e *endpoint) addLine(line string) {
 
 // startEndpoint starts spec and serves handler on its connection.
 func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)) (*endpoint, error) {
-	e := &endpoint{label: spec.label, done: make(chan struct{})}
+	e := &endpoint{label: spec.label, argv: spec.argv, done: make(chan struct{})}
 	opts := rpc.Options{Handler: handler, OnProtocolError: func(line []byte, err error) {
 		logf("%s: not a protocol line (%v): %.200s", spec.label, err, line)
 	}}
@@ -109,7 +111,11 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 			if spec.tap != nil {
 				spec.tap(spec.label, false, []byte(line))
 			}
-			if !strings.HasPrefix(line, "{") {
+			if strings.HasPrefix(line, "{") {
+				e.mu.Lock()
+				e.spoke = true
+				e.mu.Unlock()
+			} else {
 				// Not a protocol line: what the runtime itself wrote to stdout, which may be how it
 				// says it died of memory, kept with its stderr's last lines.
 				e.addLine(truncateLine(line))
@@ -247,7 +253,8 @@ func (e *endpoint) shutdown(method string, grace time.Duration) {
 }
 
 // gone describes how the peer ended, waiting briefly for the exit to be known, with the last
-// lines it wrote outside the protocol.
+// lines it wrote outside the protocol. One that never started for a path its system's encoding
+// cannot spell (jk's home under a folder named with other letters) says that and the way out.
 func (e *endpoint) gone() string {
 	select {
 	case <-e.done:
@@ -263,6 +270,11 @@ func (e *endpoint) gone() string {
 			n = 5
 		}
 		s += "; last lines: " + strings.Join(e.tail[len(e.tail)-n:], " | ")
+	}
+	if e.p != nil && !e.spoke {
+		if a := proc.UnreadableArg(e.argv); a != "" {
+			s += fmt.Sprintf(" (it cannot read %s, which has letters this system's encoding lacks: set JK_HOME to a folder without them)", a)
+		}
 	}
 	return s
 }

@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.GitConfigFiles;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
@@ -346,7 +347,9 @@ final class Rpc {
                 writeError(call.id, CANCELLED, "cancelled", null);
             } else {
                 t.printStackTrace(log);
-                writeError(call.id, REQUEST_FAILED, name + ": " + t, null);
+                // A file that could not be read or written says so itself; anything else is a defect,
+                // which its type and the call name.
+                writeError(call.id, REQUEST_FAILED, t instanceof IOException ? Errors.text(t) : name + ": " + t, null);
             }
         } finally {
             if (silent != null) {

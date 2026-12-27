@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** A formatted file is written whole and only over the bytes it was formatted from. */
 class CodeFormatterCommitTest {
@@ -77,6 +79,30 @@ class CodeFormatterCommitTest {
                         .status())
                 .isEqualTo("changed");
         assertThat(Files.readString(file)).contains("// caf\u00e9 \ud83d\ude00\n", "    List<String> xs;");
+    }
+
+    /** A git that checks out CRLF gives every file that ending: it is the file's own, and no finding. */
+    @ParameterizedTest
+    @EnumSource(CodeFormatter.Kind.class)
+    void a_file_keeps_its_own_line_ending(CodeFormatter.Kind kind, @TempDir Path dir) throws Exception {
+        Path clean = Files.writeString(dir.resolve("clean"), "class C {\r\n  // x\r\n}\r\n");
+        assertThat(formatted(kind, clean).status()).isEqualTo("clean");
+    }
+
+    @Test
+    void a_rewritten_file_keeps_its_line_ending_and_a_mixed_one_gets_the_commoner(@TempDir Path dir) throws Exception {
+        for (String[] c : new String[][] {
+            {"class C {\r\n    java.util.List<String> xs;\r\n}\r\n", "\r\n"},
+            {"class C {\r\n    int a;\n    int b;\r\n}\r\n", "\r\n"},
+            {"class C {\r\n    int a;\r\n    int b;\n}\n", "\n"},
+        }) {
+            Path file = Files.writeString(dir.resolve("C.java"), c[0]);
+            CodeFormatter.FileResult r = CodeFormatter.commit(formatted(CodeFormatter.Kind.JAVA, file), null);
+
+            assertThat(r.status()).isEqualTo("changed");
+            String written = Files.readString(file);
+            assertThat(written.replace(c[1], "")).doesNotContain("\n", "\r");
+        }
     }
 
     @Test

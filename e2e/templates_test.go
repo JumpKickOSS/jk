@@ -285,8 +285,8 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 		}
 		rules, _ := os.ReadFile(filepath.Join(dir, "jk-guards.toml"))
 		lock, _ := os.ReadFile(filepath.Join(dir, "jk-lock.toml"))
-		if strings.Contains(string(rules), "cc.jumpkick.guards:") && !strings.Contains(string(lock), "[[pack.java.guards]]") {
-			row("guard passed, but jk-lock.toml pins no guard pack ([[pack.java.guards]])")
+		if strings.Contains(string(rules), "cc.jumpkick.guards:") && strings.Contains(string(lock), "[[pack.java.guards]]") {
+			row("jk-lock.toml pins a starter guard pack ([[pack.java.guards]]), which no other release of jk could honour")
 			continue
 		}
 		if dirty := gitDirty(dir); dirty != "" {
