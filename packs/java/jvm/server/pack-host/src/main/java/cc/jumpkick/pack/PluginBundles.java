@@ -4,7 +4,6 @@ package cc.jumpkick.pack;
 import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.OutputDirs;
-import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.manifest.PluginModule;
@@ -21,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.tomlj.Toml;
 
 /**
@@ -139,15 +139,21 @@ public final class PluginBundles {
         return classes;
     }
 
-    /** The file name of the jar the build made of member {@code i}: its name and version. */
+    /**
+     * The file name of the jar the build made of member {@code i}: its name and the tree's version, a
+     * snapshot's or a release's. One an earlier version left beside it is not taken.
+     */
     private String built(int i) throws IOException {
-        String prefix = names.get(i) + "-";
-        return PathUtil.childFiles(target(i)).stream()
-                .map(f -> f.getFileName().toString())
-                .filter(f -> f.startsWith(prefix) && f.endsWith(".jar"))
-                .filter(f -> !f.endsWith("-sources.jar") && !f.endsWith("-javadoc.jar"))
-                .findFirst()
-                .orElseThrow(() -> new IOException(target(i) + " has no built jar; build the member first"));
+        String version = Toml.parse(root.resolve(ManifestNames.MANIFEST)).getString("version");
+        String name = names.get(i) + "-" + version;
+        List<String> made = Stream.of(name + "-SNAPSHOT.jar", name + ".jar")
+                .filter(f -> Files.isRegularFile(target(i).resolve(f)))
+                .toList();
+        if (made.isEmpty()) {
+            throw new IOException(target(i) + " has no built jar of " + version + "; build the member first");
+        }
+        if (made.size() > 1) throw new IOException(target(i) + " has both " + made + "; delete the one not to ship");
+        return made.getFirst();
     }
 
     /** The {@code index|name|scope} rows of member {@code i}, split. */

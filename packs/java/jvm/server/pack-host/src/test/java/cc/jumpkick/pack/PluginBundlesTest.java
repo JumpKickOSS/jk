@@ -39,6 +39,7 @@ class PluginBundlesTest {
         file("target/plugins/top/classes/" + SERVICE, "top.Top\n");
         file("target/plugins/top/jk-top-1.0.jar", "the thin jar");
         file("target/plugins/top/jk-top-1.0-sources.jar", "sources");
+        file("jk.toml", "name = \"tree\"\nversion = \"1.0\"\n");
         String at = tmp.toString();
         return new PluginBundles(Map.of(
                 "wsRoot", at,
@@ -71,6 +72,25 @@ class PluginBundlesTest {
             assertThat(jar.getManifest().getMainAttributes().getValue("Main-Class"))
                     .isEqualTo("cc.jumpkick.plugin.process.PluginMain");
         }
+    }
+
+    @Test
+    void the_jar_is_the_one_of_the_trees_version() throws IOException {
+        PluginBundles bundles = tree();
+        file("target/plugins/top/jk-top-0.9-SNAPSHOT.jar", "an earlier version's");
+        file("target/plugins/top/jk-top-1.0.1.jar", "another version's");
+
+        Path dir = bundles.lay(tmp.resolve("out"), "plugins/top");
+        assertThat(dir.resolve("jk-top-1.0.jar")).exists();
+        assertThat(dir.resolve("jk-top-0.9-SNAPSHOT.jar")).doesNotExist();
+
+        file("target/plugins/top/jk-top-1.0-SNAPSHOT.jar", "a snapshot beside the release");
+        assertThatThrownBy(() -> bundles.lay(tmp.resolve("out"), "plugins/top")).hasMessageContaining("has both");
+
+        Files.delete(tmp.resolve("target/plugins/top/jk-top-1.0-SNAPSHOT.jar"));
+        Files.delete(tmp.resolve("target/plugins/top/jk-top-1.0.jar"));
+        assertThatThrownBy(() -> bundles.lay(tmp.resolve("out"), "plugins/top"))
+                .hasMessageContaining("no built jar of 1.0");
     }
 
     @Test
