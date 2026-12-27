@@ -142,6 +142,13 @@
           },
           "description": "Members a lock job resolves beside the selected ones, by id (the ones an edit reaches): they keep the versions the lock holds where those still fit, also where freshenLock or update moves the selected ones."
         },
+        "undo": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The edits a lock job follows (deps/edit's undo): unless it succeeds, each file one wrote and nothing has changed since holds again what it held before."
+        },
         "relock": {
           "type": "boolean",
           "description": "The lock job is jk lock itself, not the relock after an edit or a release: with no members it resolves the whole workspace, and it alone writes over a lock that cannot be used."

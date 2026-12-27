@@ -251,6 +251,7 @@ func (c *client) edit(ctx context.Context, inv *args.Invocation, title string, p
 		return tui.ExitOK
 	}
 	req := c.buildRequest(inv)
+	req.Undo = undoOf(r)
 	req.Members, req.LockMembers = nil, r.Relock // of the directory, and what the edit reaches
 	return c.runJobAt(ctx, inv, "lock", "Lock", "", req)
 }
@@ -299,7 +300,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitFailure
 	}
 	con.Close()
-	var moved, relock, said []string
+	var moved, relock, said, undo []string
 	for _, m := range r.Members {
 		p := protocol.DepsEditParams{Update: true, Member: m.Member, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
 		for _, u := range m.Updates {
@@ -324,6 +325,7 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		said = union(said, er.Declared)
 		moved = union(moved, er.Changed)
 		relock = union(relock, er.Relock)
+		undo = append(undo, undoOf(er)...)
 		failed := c.depsProblems(econ, inv, er.Diagnostics)
 		econ.Close()
 		if failed {
@@ -340,8 +342,16 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		c.lockUpdate = append(append(c.lockUpdate, named...), moved...)
 	}
 	req := c.buildRequest(inv)
-	req.LockMembers = relock
+	req.LockMembers, req.Undo = relock, undo
 	return c.runJobAt(ctx, inv, "lock", "Update", "", req)
+}
+
+// undoOf names an edit for the lock job after it, which takes it back when it fails.
+func undoOf(r protocol.DepsEditResult) []string {
+	if r.Undo == "" {
+		return nil
+	}
+	return []string{r.Undo}
 }
 
 // union is a and what of b it lacks, in order.

@@ -120,7 +120,6 @@ type fetchError struct {
 	status int
 	realm  string
 	sent   string // the scheme of the login sent, or ""
-	dir    string // the credential store, for the hint
 	// refused is why a login stored for the request was not used (its path and reason, never
 	// its content), so a 401 names the file to fix rather than saying there is none.
 	refused error
@@ -165,9 +164,19 @@ func (e *fetchError) LoginSaid() string {
 	case e.elsewhere != "":
 		return fmt.Sprintf("the login stored for %s is for %s and was not sent; if the repository moved, log in again", e.realm, e.elsewhere)
 	case e.realm != "":
-		return fmt.Sprintf("realm %s: no login in %s for it; write one there, see internal/creds", e.realm, e.dir)
+		return fmt.Sprintf("realm %s: %s", e.realm, noLogin(e.realm, e.url))
 	}
 	return ""
+}
+
+// noLogin says that jkd holds no login for realm, whose registry refused rawURL, and how to store
+// one for the URL's origin.
+func noLogin(realm, rawURL string) string {
+	origin := "<url>"
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		origin = u.Scheme + "://" + u.Host
+	}
+	return fmt.Sprintf("jk holds no login for it; store one with `jk repo login %s --url %s` (the token on stdin, or --username and the password)", realm, origin)
 }
 
 func (e *fetchError) Unwrap() error { return e.err }
@@ -250,7 +259,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 	if !signed {
 		cred, ok, cerr = f.logins.find(ctx, p.Realm, p.URL)
 	}
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr, signed: signed}
+	fe := &fetchError{url: p.URL, realm: p.Realm, refused: cerr, signed: signed}
 	if signed {
 		// The signature is the pack's: no login is missing or misplaced.
 	} else if ok {
@@ -539,7 +548,7 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 		return protocol.PutResult{Status: status, Code: code}, nil
 	}
 	cred, ok, cerr := f.logins.find(ctx, p.Realm, p.URL)
-	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
+	fe := &fetchError{url: p.URL, realm: p.Realm, refused: cerr}
 	if ok {
 		fe.sent = cred.Scheme()
 	} else {

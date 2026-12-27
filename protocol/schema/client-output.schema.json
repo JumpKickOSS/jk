@@ -881,6 +881,9 @@
         },
         "type": {
           "const": "deps-edit"
+        },
+        "undo": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/undo"
         }
       },
       "required": [
@@ -4351,6 +4354,19 @@
         "mismatches": {
           "type": "integer"
         },
+        "notCompared": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "schema": {
           "const": 1
         },
@@ -4368,7 +4384,8 @@
         "type",
         "build",
         "compared",
-        "mismatches"
+        "mismatches",
+        "notCompared"
       ],
       "type": "object"
     },

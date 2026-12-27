@@ -174,7 +174,10 @@ type DepsEditResult struct {
 	// Relock (jkd → client) is the members the lock job after the edit resolves beside those of its
 	// own scope (BuildRequest.lockMembers): the one edited, those that use it, and every member of
 	// its pack where the lock was whole.
-	Relock      []string     `json:"relock,omitempty"`
+	Relock []string `json:"relock,omitempty"`
+	// Undo (jkd → client) names what the edited files held: the lock job after the edit is given it
+	// (BuildRequest.undo) and puts them back unless it succeeds. Empty when nothing was written.
+	Undo        string       `json:"undo,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
 }
 

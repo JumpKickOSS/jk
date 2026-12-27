@@ -12,6 +12,7 @@
   ],
   "product": "JumpKick Java",
   "snapshotSuffix": "-SNAPSHOT",
+  "noProgram": "name the class to run in the member's jk.toml: [java.application] main = \"com.example.Main\"",
   "verbs": ["install", "publish", "native", "docs", "assemble", "image", "release", "add", "remove", "lock", "sync", "deps", "why", "outdated", "update", "audit", "deny", "export", "repo", "ide", "vscode", "bsp"],
   "planCache": {
     "files": [

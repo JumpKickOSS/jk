@@ -190,7 +190,7 @@ func (c *client) newProject(ctx context.Context, inv *args.Invocation, dirArg st
 	layout, _ := inv.Value("layout")
 	req := protocol.NewProjectParams{
 		Dir: cwd, Target: target, Name: name, Template: templateOf(inv), Lang: lang, Layout: layout,
-		Params: params, NoMember: inv.IsSet("no-member"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"),
+		Params: params, NoMember: inv.IsSet("no-member"), DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline"),
 		Env: envMap(c.environ()),
 	}
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})
@@ -354,7 +354,7 @@ func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int 
 	lang, _ := inv.Value("lang")
 	var r protocol.TemplatesResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Templates", "project/templates", func(dir string) any {
-		return protocol.TemplatesParams{Dir: dir, Lang: lang, Env: envMap(c.environ())}
+		return protocol.TemplatesParams{Dir: dir, Lang: lang, Offline: c.boolSetting(inv, "offline"), Env: envMap(c.environ())}
 	}, &r)
 	defer con.Close()
 	if !ok {
@@ -387,7 +387,7 @@ func (c *client) cmdTemplateList(ctx context.Context, inv *args.Invocation) int 
 func (c *client) cmdTemplateLint(ctx context.Context, inv *args.Invocation) int {
 	var r protocol.TemplateLintResult
 	d, con, code, ok := c.codeCall(ctx, inv, "Template", "project/lint", func(dir string) any {
-		return protocol.TemplateLintParams{Dir: dir, Paths: inv.Positionals(), Env: envMap(c.environ())}
+		return protocol.TemplateLintParams{Dir: dir, Paths: inv.Positionals(), Offline: c.boolSetting(inv, "offline"), Env: envMap(c.environ())}
 	}, &r)
 	defer con.Close()
 	if !ok {
@@ -450,7 +450,7 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 		}
 	}
 	req := protocol.ImportParams{Dir: cwd, Source: src, Out: abs(cwd, out), Report: abs(cwd, report), Profiles: profiles,
-		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: inv.IsSet("offline"), Env: envMap(c.environ())}
+		Overwrite: inv.IsSet("overwrite"), DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline"), Env: envMap(c.environ())}
 	// Running jk import is the consent; it says first what it consents to.
 	con.ErrHint(importNotice)
 	conn, _, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeConnect, Spawn: true})

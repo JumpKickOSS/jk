@@ -38,7 +38,7 @@ type synced struct {
 // resolution down under its own name, as a build would for its actions, and, with bind, binds
 // the members' toolchains. A plan error is diagnostics, not an error.
 func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, offline, bind bool) (*synced, error) {
-	ctx = pack.WithJobEnv(ctx, env)
+	ctx = asked(ctx, env, offline)
 	e, _, err := p.workspace(dir)
 	if err != nil {
 		return nil, err
@@ -304,7 +304,7 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 	if in.Dir == "" {
 		return out, errors.New("ide/model: no directory")
 	}
-	ctx = pack.WithJobEnv(ctx, in.Env)
+	ctx = asked(ctx, in.Env, in.Offline)
 	s, err := p.sync(ctx, in.Dir, in.Env, in.Offline, true)
 	if err != nil {
 		return out, err

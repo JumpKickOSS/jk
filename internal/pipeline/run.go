@@ -31,7 +31,7 @@ import (
 
 // Run implements daemon.JobRunner for the build-shaped verbs: load the workspace, select members,
 // plan through their packs, run the plan on the shared scheduler, and settle the outcome.
-func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.JobEvent)) (protocol.JobOutcome, error) {
+func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.JobEvent)) (out protocol.JobOutcome, err error) {
 	if job.Verb != protocol.VerbDev && !isPlannable(job.Verb) {
 		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(Verbs(), ", "))
 	}
@@ -56,6 +56,9 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	req := protocol.BuildRequest{}
 	if job.Request.Build != nil {
 		req = *job.Request.Build
+	}
+	if len(req.Undo) > 0 {
+		defer func() { p.settleEdits(job.Dir, req.Undo, err == nil && out.Status == protocol.JobSucceeded, emit) }()
 	}
 	if check, ok := p.formatsFirst(ctx, job, &req); ok {
 		// The guard lanes read the tree as the formatter leaves it: [format] enforce formats first
@@ -747,7 +750,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		cmd, err := program(plan, restrict, x.Outputs, func(token string) string {
 			h, _ := p.resolveToolchain(ctx, token)
 			return h
-		})
+		}, p.noProgram)
 		if err != nil {
 			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "core:run"})
 			return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors,

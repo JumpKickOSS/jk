@@ -417,7 +417,7 @@ func (f *packageFetcher) download(ctx context.Context, pkg protocol.ResolvedPack
 			case !ok && cerr != nil:
 				return cas.Digest{}, fmt.Errorf("%s: %w (the login stored for it was not used: %v)", pkg.Package, err, cerr)
 			case file.Realm != "" && !ok:
-				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: no login in %s for it; write one there, see internal/creds)", pkg.Package, err, file.Realm, f.logins.store.Dir)
+				return cas.Digest{}, fmt.Errorf("%s: %w (realm %s: %s)", pkg.Package, err, file.Realm, noLogin(file.Realm, file.URL))
 			case ok:
 				return cas.Digest{}, fmt.Errorf("%s: %w (sent the %s login jkd holds for it)", pkg.Package, err, cred.Scheme())
 			}

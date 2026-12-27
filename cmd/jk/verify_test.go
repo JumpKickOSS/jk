@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"jumpkick.build/jk/protocol"
@@ -32,6 +33,43 @@ func TestCompareOutputs(t *testing.T) {
 	rows = compareOutputs(packaged(run("j1", "s1")), packaged(extra))
 	if len(rows) != 3 || rows[2].Match || rows[2].Existing != "" {
 		t.Errorf("an output only the rebuild made: %+v", rows)
+	}
+}
+
+// The run before may be jk run's or some members': the steps both runs had are compared, the
+// others named; an output one of the two lost in a step both had is still a mismatch.
+func TestComparableSteps(t *testing.T) {
+	step := func(member, name, output string) protocol.ExplainedRun {
+		return protocol.ExplainedRun{Member: member, Step: name, Stage: "package", Status: "succeeded", Outputs: []protocol.StepOutput{{Name: output, Digest: "d"}}}
+	}
+	of := func(steps ...protocol.ExplainedRun) map[[3]string]string {
+		return packaged(protocol.ExplainResult{Steps: steps})
+	}
+	jar, launch, lib := step("app", "app:jar", "jar"), step("app", "app:launch", "program"), step("lib", "package", "jar")
+	for _, c := range []struct {
+		name    string
+		was, is map[[3]string]string
+		rows    int
+		differ  int
+		notBoth []string
+	}{
+		{"after a build", of(jar, lib), of(jar, lib), 2, 0, nil},
+		{"after jk run", of(jar, launch), of(jar), 1, 0, []string{"app:launch"}},
+		{"after a build of one member", of(jar), of(jar, lib), 1, 0, []string{"lib: package"}},
+		{"nothing in common", of(launch), of(jar), 0, 0, []string{"app:jar", "app:launch"}},
+		{"an output lost", of(jar, step("app", "app:jar", "sources")), of(jar), 2, 1, nil},
+	} {
+		was, is, left := comparable(c.was, c.is)
+		rows := compareOutputs(was, is)
+		differ := 0
+		for _, r := range rows {
+			if !r.Match {
+				differ++
+			}
+		}
+		if len(rows) != c.rows || differ != c.differ || !slices.Equal(left, c.notBoth) {
+			t.Errorf("%s: %d rows, %d differ, not compared %v; want %d, %d, %v", c.name, len(rows), differ, left, c.rows, c.differ, c.notBoth)
+		}
 	}
 }
 

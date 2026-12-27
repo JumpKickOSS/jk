@@ -152,7 +152,7 @@ func jobParams(spec tools.JobSpec) (protocol.SubmitParams, error) {
 		return protocol.SubmitParams{}, err
 	}
 	req := &protocol.BuildRequest{Members: spec.Members, SkipTests: spec.SkipTests, SkipKinds: spec.SkipKinds, MembersOnly: spec.MembersOnly, Check: spec.Check, Workers: spec.Workers,
-		Tests: testSelection(spec), FreshenLock: spec.Freshen || len(spec.Update) > 0, Update: spec.Update, Relock: spec.Relock, LockMembers: spec.LockMembers}
+		Tests: testSelection(spec), FreshenLock: spec.Freshen || len(spec.Update) > 0, Update: spec.Update, Relock: spec.Relock, LockMembers: spec.LockMembers, Undo: spec.Undo}
 	if spec.Publish != nil {
 		req.Publish = &protocol.PublishRequest{DryRun: !spec.Publish.Upload}
 	}

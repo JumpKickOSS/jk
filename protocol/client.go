@@ -376,6 +376,9 @@ type BuildRequest struct {
 	// id: the ones an edit reaches (DepsEditResult.Relock). They keep the versions the lock holds
 	// where those still fit, also where FreshenLock or Update moves the selected ones.
 	LockMembers []string `json:"lockMembers,omitempty"`
+	// Undo are the edits a lock job follows (DepsEditResult.Undo): unless it succeeds, each file one
+	// wrote and nothing has changed since holds again what it held before, byte for byte.
+	Undo []string `json:"undo,omitempty"`
 	// Relock is that the lock job is jk lock itself, asked for by a person or an agent, and not the
 	// relock after an edit or a release: with no Members it resolves every member of the workspace,
 	// wherever it runs, and it alone writes over a lock that cannot be used.

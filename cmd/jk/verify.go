@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,7 +23,9 @@ import (
 // run made, output by output and digest by digest, as the Java engine's VerifyBuildCommand did
 // with its jars: a reproducible build makes the same bytes again. The steps compared are the
 // ones whose kind its pack puts in the package stage; the outputs are the digests their action
-// records hold (build/explain with outputs). The scratch copy leaves version control and the
+// records hold (build/explain with outputs). That run may have been another verb's or of some
+// members (jk run packages less than a build and lays down what it starts): a step only one of the
+// two runs had is not compared, and is named. The scratch copy leaves version control and the
 // output trees behind and is removed afterwards.
 
 const verifyTitle = "Verify"
@@ -63,6 +66,40 @@ func packaged(r protocol.ExplainResult) map[[3]string]string {
 		}
 	}
 	return out
+}
+
+// comparable is the outputs of the steps both runs had, and the steps only one of them had.
+func comparable(existing, rebuilt map[[3]string]string) (a, b map[[3]string]string, left []string) {
+	steps := func(m map[[3]string]string) map[[2]string]bool {
+		out := map[[2]string]bool{}
+		for k := range m {
+			out[[2]string{k[0], k[1]}] = true
+		}
+		return out
+	}
+	was, is := steps(existing), steps(rebuilt)
+	both := func(m map[[3]string]string) map[[3]string]string {
+		out := map[[3]string]string{}
+		for k, v := range m {
+			if s := [2]string{k[0], k[1]}; was[s] && is[s] {
+				out[k] = v
+			} else if name := stepLabel(k[0], k[1]); !slices.Contains(left, name) {
+				left = append(left, name)
+			}
+		}
+		return out
+	}
+	a, b = both(existing), both(rebuilt)
+	slices.Sort(left)
+	return a, b, left
+}
+
+// stepLabel is a step's name with its member, unless the step's own name starts with it.
+func stepLabel(member, step string) string {
+	if member == "" || member == "." || strings.HasPrefix(step, member) {
+		return step
+	}
+	return member + ": " + step
 }
 
 func compareOutputs(existing, rebuilt map[[3]string]string) []verifyRow {
@@ -158,7 +195,13 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 	if err != nil {
 		return c.fail(con, verifyTitle, journalError("build/explain", err))
 	}
-	rows := compareOutputs(existing, packaged(after))
+	was, is, left := comparable(existing, packaged(after))
+	if len(was) == 0 {
+		con.Fail(verifyTitle,
+			fmt.Sprintf("run %d (%s) packaged nothing a build makes too; run `jk build` first", before.Build, before.Verb))
+		return exitNoInput
+	}
+	rows := compareOutputs(was, is)
 	bad := 0
 	for _, r := range rows {
 		if !r.Match {
@@ -170,20 +213,20 @@ func (c *client) cmdVerify(ctx context.Context, inv *args.Invocation) int {
 		for _, r := range rows {
 			_ = p.EmitObject("verify-output", r)
 		}
-		_ = p.Emit("verify", output.F("build", before.Build), output.F("compared", len(rows)), output.F("mismatches", bad))
+		_ = p.Emit("verify", output.F("build", before.Build), output.F("compared", len(rows)), output.F("mismatches", bad), output.F("notCompared", left))
 	} else {
 		t := con.OutTheme()
 		for _, r := range rows {
-			name := r.Step + " " + r.Output
-			if r.Member != "" && r.Member != "." && !strings.HasPrefix(r.Step, r.Member) {
-				name = r.Member + ": " + name
-			}
+			name := stepLabel(r.Member, r.Step) + " " + r.Output
 			if r.Match {
 				con.Out("ok        " + name + "  " + t.Dim(r.Existing))
 				continue
 			}
 			con.Out("MISMATCH  "+name, "  existing: "+orMissing(r.Existing), "  rebuilt : "+orMissing(r.Rebuilt))
 		}
+	}
+	if len(left) > 0 && !d.Machine {
+		con.Out(fmt.Sprintf("not compared (not in both run %d, jk %s, and the rebuild): %s", before.Build, before.Verb, strings.Join(left, ", ")))
 	}
 	if bad == 0 {
 		con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, verifyTitle, fmt.Sprintf("Reproducible: %d outputs of run %d made again byte for byte", len(rows), before.Build)))

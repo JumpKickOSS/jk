@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,8 +15,8 @@ import (
 // request selects. want are the directories `-m <dir>` named inside members ("./cmd/tool/..."
 // selectors); with none, a lone program, else the one named "." (the member's own main), else an
 // error naming the choices. outputs reads a finished action's outputs; home a toolchain token's
-// install directory.
-func program(plan *pack.Plan, want []string, outputs func(id string) map[string]pack.OutputInfo, home func(token string) string) (*protocol.RunCommand, error) {
+// install directory; hint what a pack says makes a program (pack.Descriptor.NoProgram).
+func program(plan *pack.Plan, want []string, outputs func(id string) map[string]pack.OutputInfo, home func(token string) string, hint func(pack string) string) (*protocol.RunCommand, error) {
 	var cands []*pack.PlannedAction
 	for _, pa := range plan.Actions {
 		if pa.Program != nil {
@@ -55,7 +56,13 @@ func program(plan *pack.Plan, want []string, outputs func(id string) map[string]
 		if len(names) > 0 {
 			return nil, fmt.Errorf("no program in %s", strings.Join(names, ", "))
 		}
-		return nil, fmt.Errorf("nothing to run: the %s pack planned no program for the selected members (jk run needs a pack that marks one; the Go pack does, for each main package)", strings.Join(ps, ", "))
+		msg := "nothing to run: the selected members build no program"
+		for _, p := range ps {
+			if h := hint(p); h != "" {
+				msg += "; " + h
+			}
+		}
+		return nil, errors.New(msg)
 	default:
 		for _, pa := range cands {
 			if pa.Program.Name == "." {
@@ -98,4 +105,14 @@ func program(plan *pack.Plan, want []string, outputs func(id string) map[string]
 		expanded[i] = a
 	}
 	return &protocol.RunCommand{Member: pick.Member, Program: pick.Program.Name, Argv: expanded}, nil
+}
+
+// noProgram is what pack says makes a program (pack.Descriptor.NoProgram), or "".
+func (p *Pipeline) noProgram(pack string) string {
+	for _, d := range p.disk {
+		if d.Pack == pack {
+			return d.NoProgram
+		}
+	}
+	return ""
 }

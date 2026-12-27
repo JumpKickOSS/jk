@@ -313,6 +313,10 @@
             "type": "string"
           }
         },
+        "undo": {
+          "type": "string",
+          "description": "Names what the edited files held, for the lock job after the edit (BuildRequest.undo), which puts them back unless it succeeds."
+        },
         "diagnostics": {
           "type": "array",
           "items": {
