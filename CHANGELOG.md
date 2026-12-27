@@ -5,14 +5,14 @@ release build refuses a version with no section here (`scripts/release/build.sh`
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
 
-## Unreleased
+## 0.75.0
 
 **After installing**, in this order:
 
 - **Start with a clean home:** `jk daemon stop`, delete `~/.jk`, then run the installer. Your settings,
   logins, trusted plugins and build history are in it: keep a copy of `~/.jk/config.toml`, then log in
   (`jk auth login`, `jk repo login`) and trust (`jk trust plugin <jar>`) again.
-- **In each project:** name this release in `[guards] extends` of `jk-guards.toml` if it extends a
+- **In each project:** name `0.75.0` in `[guards] extends` of `jk-guards.toml` if it extends a
   starter guard pack, run `jk lock`, and commit `jk-lock.toml`. Every test suite runs once more.
 - **In `jk.toml`:**
   - Move `base`, `name`, `registry`, `tag`, `user`, `ports`, `env`, `labels`, `platforms` and

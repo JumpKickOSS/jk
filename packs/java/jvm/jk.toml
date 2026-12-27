@@ -1,5 +1,5 @@
 name = "jk"
-version = "0.74.3"
+version = "0.75.0"
 description = "JumpKick: the workbench for coding agents and the people who direct them"
 
 [java]
