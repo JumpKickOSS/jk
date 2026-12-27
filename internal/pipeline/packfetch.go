@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -63,8 +64,10 @@ const (
 	// Silence is not asked again within the request, as in jk's Http: a second try would only
 	// wait as long. The failure names the URL, and the pack goes on to its next repository.
 	noAnswerWithin = time.Minute
-	// putWithin bounds a whole fetch/put (an upload, its answer included).
+	// putWithin bounds a whole fetch/put (an upload, its answer included), with a second more for
+	// each putPace bytes of the file.
 	putWithin = 5 * time.Minute
+	putPace   = 1 << 20
 )
 
 // newRegistryFetch answers fetch/get and fetch/put over store, accounting in net (a ledger of its
@@ -125,6 +128,7 @@ type fetchError struct {
 	elsewhere string
 	// signed: the pack signed the request itself, so there is no login to speak of.
 	signed bool
+	code   string    // the store's own word for refusing it
 	until  time.Time // a rate-limited host is not asked again before
 	err    error
 }
@@ -136,7 +140,7 @@ func (e *fetchError) Error() string {
 	case e.err != nil:
 		what = fmt.Sprintf("%s: %v", where, e.err)
 	default:
-		what = fmt.Sprintf("%s: HTTP %d", where, e.status)
+		what = strings.TrimSpace(fmt.Sprintf("%s: HTTP %d %s", where, e.status, e.code))
 	}
 	if !e.until.IsZero() {
 		what += fmt.Sprintf(" (the host is rate-limiting this machine; jkd asks it again after %s)", e.until.Format(time.TimeOnly))
@@ -170,6 +174,9 @@ func (e *fetchError) Unwrap() error { return e.err }
 
 // HTTPStatus is the registry's answer, 0 when it gave none.
 func (e *fetchError) HTTPStatus() int { return e.status }
+
+// StoreCode is what the store called its refusal of a signed request, or "".
+func (e *fetchError) StoreCode() string { return e.code }
 
 // login is the login jkd holds for a request to rawURL under realm, by the path a fetch takes
 // (the store, then the planning pack's creds/lookup): the one place jkd hands a login on, to a step
@@ -298,7 +305,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		var se *statusError
 		wait := f.wait(attempt)
 		if errors.As(err, &se) {
-			fe.status, fe.err = se.status, nil
+			fe.status, fe.code, fe.err = se.status, se.code, nil
 			if se.status == http.StatusTooManyRequests {
 				// A short pause asked for is waited out; otherwise the host cools down and this
 				// request fails now (the pack may ask another source, as jk's mirror failover).
@@ -318,7 +325,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 				}
 			}
 		} else {
-			fe.status, fe.err = 0, err
+			fe.status, fe.code, fe.err = 0, "", err
 		}
 		if ok && denied(fe.status) {
 			if fresh, renewed := f.logins.asker.again(ctx, p.Realm, p.URL, cred); renewed {
@@ -346,6 +353,7 @@ func denied(status int) bool {
 type statusError struct {
 	status     int
 	retryAfter time.Duration // a 429's Retry-After
+	code       string        // a store's own word for refusing a signed request
 }
 
 func (e *statusError) Error() string { return fmt.Sprintf("HTTP %d", e.status) }
@@ -395,10 +403,7 @@ func (f *registryFetch) once(req *http.Request, dir string, signed bool) (protoc
 	}
 	client := f.client
 	if signed {
-		// A signature is for the one address, and a session token beside it is a secret of its own.
-		c := *client
-		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		client = &c
+		client = stayingPut(client)
 	}
 	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {
@@ -418,10 +423,12 @@ func (f *registryFetch) once(req *http.Request, dir string, signed bool) (protoc
 		return protocol.FetchResult{NotModified: true, ETag: resp.Header.Get("ETag")}, false, nil
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return protocol.FetchResult{}, true, &statusError{status: resp.StatusCode, retryAfter: retryAfter(resp.Header.Get("Retry-After"), f.now())}
-	case resp.StatusCode >= 500:
-		return protocol.FetchResult{}, true, &statusError{status: resp.StatusCode}
 	case resp.StatusCode != http.StatusOK:
-		return protocol.FetchResult{}, false, &statusError{status: resp.StatusCode}
+		se := &statusError{status: resp.StatusCode}
+		if signed {
+			se.code = storeCode(resp.Body)
+		}
+		return protocol.FetchResult{}, resp.StatusCode >= 500, se
 	}
 	out, err := os.CreateTemp(dir, "f-*")
 	if err != nil {
@@ -450,7 +457,36 @@ func (f *registryFetch) once(req *http.Request, dir string, signed bool) (protoc
 			f.log.Debug("fetched body not kept", "url", webreq.Redact(req.URL.String()), "err", err)
 		}
 	}
-	return protocol.FetchResult{Path: out.Name(), SizeBytes: n, ETag: resp.Header.Get("ETag")}, false, nil
+	res := protocol.FetchResult{Path: out.Name(), SizeBytes: n, ETag: resp.Header.Get("ETag")}
+	if signed {
+		res.Headers = map[string]string{}
+		for h := range resp.Header {
+			if strings.HasPrefix(h, "X-") {
+				res.Headers[h] = resp.Header.Get(h)
+			}
+		}
+	}
+	return res, false, nil
+}
+
+// stayingPut is c following no redirect: a signature is for the one address, and a session token
+// beside it is a secret of its own.
+func stayingPut(c *http.Client) *http.Client {
+	stays := *c
+	stays.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &stays
+}
+
+var errorCode = regexp.MustCompile(`<Code>([A-Za-z0-9._-]{1,64})</Code>`)
+
+// storeCode is the code a store's XML error names, or "". The rest of the document stays here: one
+// that refuses a signature repeats the request it was over, session token and all.
+func storeCode(body io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(body, maxAnswer))
+	if m := errorCode.FindSubmatch(b); m != nil {
+		return string(m[1])
+	}
+	return ""
 }
 
 // RegistryFetch is the fetch/get jkd serves its pack hosts (pack.Config.Fetch), over the
@@ -465,7 +501,8 @@ func RegistryFetch(credsDir string, log *slog.Logger) func(context.Context, stri
 // is read from the file each time); any other HTTP answer is the result, for the publisher to
 // judge (a 409 is its business), except 401 and 403, which are errors naming the login jkd sent
 // or the file it would read one from, and a redirect net/http would follow with a GET (a sign-in
-// page's 302): nothing was stored, and the error names where it led.
+// page's 302): nothing was stored, and the error names where it led. One the pack signed itself is
+// sent once and with no login, and every answer to it is the result.
 func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -482,6 +519,24 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 	fi, err := os.Stat(p.Path)
 	if err != nil || !fi.Mode().IsRegular() {
 		return protocol.PutResult{}, fmt.Errorf("fetch/put %s: %s is not a file", webreq.Redact(p.URL), p.Path)
+	}
+	for h := range p.Signed {
+		switch name := http.CanonicalHeaderKey(h); {
+		case method == http.MethodPut && (name == "Authorization" || name == "If-Match" || name == "If-None-Match" || strings.HasPrefix(name, "X-")):
+		default:
+			return protocol.PutResult{}, fmt.Errorf("fetch/put %s: %s is not a header a pack may sign a PUT with", webreq.Redact(p.URL), name)
+		}
+	}
+	if len(p.Signed) > 0 {
+		status, code, err := f.putOnce(ctx, method, p, fi.Size(), func(r *http.Request) {
+			for h, v := range p.Signed {
+				r.Header.Set(h, v)
+			}
+		})
+		if err != nil {
+			return protocol.PutResult{}, &fetchError{url: p.URL, signed: true, err: err}
+		}
+		return protocol.PutResult{Status: status, Code: code}, nil
 	}
 	cred, ok, cerr := f.logins.find(ctx, p.Realm, p.URL)
 	fe := &fetchError{url: p.URL, realm: p.Realm, dir: f.logins.store.Dir, refused: cerr}
@@ -545,17 +600,18 @@ func (e *movedError) Error() string {
 	return fmt.Sprintf("the server answered HTTP %d, a redirect to %s, and stored nothing: a sign-in page or a moved repository; check the login, or use the repository's own URL", e.status, where)
 }
 
-// maxAnswer is how much of a POST's answer comes back to the sender.
+// maxAnswer is how much of a POST's answer comes back to the sender, and of a store's error is read.
 const maxAnswer = 64 << 10
 
-// putOnce sends the file once; answer is a POST's body, up to maxAnswer.
+// putOnce sends the file once; answer is a POST's body, up to maxAnswer, or the code (storeCode) of a
+// refused request the pack signed.
 func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.PutParams, size int64, auth func(*http.Request)) (status int, answer string, err error) {
 	body, err := os.Open(p.Path)
 	if err != nil {
 		return 0, "", err
 	}
 	defer body.Close()
-	ctx, cancel := context.WithTimeout(ctx, putWithin)
+	ctx, cancel := context.WithTimeout(ctx, putWithin+time.Duration(size/putPace)*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, p.URL, body)
 	if err != nil {
@@ -567,11 +623,18 @@ func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.P
 		req.Header.Set("Content-Type", p.ContentType)
 	}
 	auth(req)
-	resp, err := f.client.Do(req)
+	client := f.client
+	if len(p.Signed) > 0 {
+		client = stayingPut(client)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, "", webreq.Cause(err)
 	}
 	defer resp.Body.Close()
+	if len(p.Signed) > 0 {
+		return resp.StatusCode, storeCode(resp.Body), nil
+	}
 	if resp.StatusCode/100 == 3 {
 		to := ""
 		if u, err := resp.Location(); err == nil {

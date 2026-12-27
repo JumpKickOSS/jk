@@ -156,7 +156,7 @@ public final class MavenPublisher {
         return new Result(results, bytes[0], alreadyThere);
     }
 
-    private static final String SNAPSHOT = "-SNAPSHOT";
+    static final String SNAPSHOT = "-SNAPSHOT";
 
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd.HHmmss");
 
@@ -207,12 +207,8 @@ public final class MavenPublisher {
             Map<String, Integer> results,
             long[] bytes)
             throws IOException, InterruptedException {
-        ZonedDateTime now = ZonedDateTime.now(clock.withZone(ZoneOffset.UTC));
-        String timestamp = STAMP.format(now);
-        String stamped = project.version().substring(0, project.version().length() - SNAPSHOT.length()) + "-"
-                + timestamp + "-" + build;
-        String stem = project.name() + "-" + stamped;
-        String updated = timestamp.replace(".", "");
+        Snapshot snapshot = Snapshot.of(project, clock, build);
+        String stem = project.name() + "-" + snapshot.stamped();
         for (Artifact a : artifacts) {
             String relPath = prefix + stem + a.filenameSuffix();
             putFileWithChecksums(
@@ -230,18 +226,56 @@ public final class MavenPublisher {
                 putWithChecksums(
                         relPath + ".sigstore.json", sigstoreBundle, contentType(".sigstore.json"), results, bytes);
             }
-            entries.put(
-                    new SnapshotMetadata.Key(a.classifier(), a.extension()),
-                    new SnapshotMetadata.Entry(stamped, updated));
+            entries.put(new SnapshotMetadata.Key(a.classifier(), a.extension()), snapshot.entry());
         }
-        String metadata = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<metadata modelVersion=\"1.1.0\">\n  <groupId>"
-                + PomXml.escape(project.group()) + "</groupId>\n  <artifactId>" + PomXml.escape(project.name())
-                + "</artifactId>\n  <version>" + PomXml.escape(project.version())
-                + "</version>\n  <versioning>\n    <snapshot>\n      <timestamp>" + timestamp
-                + "</timestamp>\n      <buildNumber>" + build + "</buildNumber>\n    </snapshot>\n"
-                + "    <lastUpdated>" + updated + "</lastUpdated>\n    <snapshotVersions>\n"
-                + SnapshotMetadata.renderEntries(entries) + "    </snapshotVersions>\n  </versioning>\n</metadata>\n";
-        return metadata.getBytes(StandardCharsets.UTF_8);
+        return snapshot.document(project, entries);
+    }
+
+    /** One build of a snapshot: the timestamp and number its files are named by. */
+    record Snapshot(String stamped, String timestamp, int build) {
+        static Snapshot of(Project project, Clock clock, int build) {
+            String timestamp = STAMP.format(ZonedDateTime.now(clock.withZone(ZoneOffset.UTC)));
+            String base = project.version().substring(0, project.version().length() - SNAPSHOT.length());
+            return new Snapshot(base + "-" + timestamp + "-" + build, timestamp, build);
+        }
+
+        private String updated() {
+            return timestamp.replace(".", "");
+        }
+
+        SnapshotMetadata.Entry entry() {
+            return new SnapshotMetadata.Entry(stamped, updated());
+        }
+
+        /**
+         * The version-level metadata naming this build's {@code artifacts}, with the entries {@code held}
+         * has beside them; {@code held} itself when a newer build is there, or this one is.
+         */
+        byte[] into(Project project, Iterable<Artifact> artifacts, Optional<byte[]> held, URI at) throws IOException {
+            SnapshotMetadata there = SnapshotMetadata.read(held, at);
+            if (held.isPresent()
+                    && there.entries().values().stream()
+                            .anyMatch(e -> e.updated().compareTo(updated()) > 0 || e.equals(entry())))
+                return held.get();
+            for (Artifact a : artifacts) {
+                there.entries().put(new SnapshotMetadata.Key(a.classifier(), a.extension()), entry());
+            }
+            return document(project, there.entries());
+        }
+
+        private byte[] document(Project project, Map<SnapshotMetadata.Key, SnapshotMetadata.Entry> entries) {
+            String metadata =
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<metadata modelVersion=\"1.1.0\">\n  <groupId>"
+                            + PomXml.escape(project.group()) + "</groupId>\n  <artifactId>"
+                            + PomXml.escape(project.name())
+                            + "</artifactId>\n  <version>" + PomXml.escape(project.version())
+                            + "</version>\n  <versioning>\n    <snapshot>\n      <timestamp>" + timestamp
+                            + "</timestamp>\n      <buildNumber>" + build + "</buildNumber>\n    </snapshot>\n"
+                            + "    <lastUpdated>" + updated() + "</lastUpdated>\n    <snapshotVersions>\n"
+                            + SnapshotMetadata.renderEntries(entries)
+                            + "    </snapshotVersions>\n  </versioning>\n</metadata>\n";
+            return metadata.getBytes(StandardCharsets.UTF_8);
+        }
     }
 
     /** Check a Maven repo's SHA-1 sidecar or stream the artifact when it has none. */
@@ -292,12 +326,17 @@ public final class MavenPublisher {
         putWithChecksums(relPath, mergeVersions(project, uri, previous), "application/xml", results, bytes);
     }
 
+    /** The version list with {@code project}'s in it. */
+    static byte[] mergeVersions(Project project, Optional<byte[]> previous) {
+        return previous.map(body -> MavenMetadata.parse(body, project.group(), project.name()))
+                .orElseGet(() -> MavenMetadata.empty(project.group(), project.name()))
+                .withVersion(project.version())
+                .render();
+    }
+
     private static byte[] mergeVersions(Project project, URI uri, Optional<byte[]> previous) throws IOException {
         try {
-            return previous.map(body -> MavenMetadata.parse(body, project.group(), project.name()))
-                    .orElseGet(() -> MavenMetadata.empty(project.group(), project.name()))
-                    .withVersion(project.version())
-                    .render();
+            return mergeVersions(project, previous);
         } catch (IllegalArgumentException e) {
             throw metadataReadFailure(project, uri, e);
         }
@@ -365,7 +404,7 @@ public final class MavenPublisher {
     }
 
     /** The four checksum sidecars of one file: suffix, then hex digest. */
-    private static String[][] sidecars(Checksums.Set sums) {
+    static String[][] sidecars(Checksums.Set sums) {
         return new String[][] {
             {".md5", sums.md5()}, {".sha1", sums.sha1()}, {".sha256", sums.sha256()}, {".sha512", sums.sha512()}
         };
@@ -436,7 +475,7 @@ public final class MavenPublisher {
         }
     }
 
-    private static String contentType(String suffix) {
+    static String contentType(String suffix) {
         if (suffix.endsWith(".jar")) return "application/java-archive";
         if (suffix.endsWith(".pom") || suffix.endsWith(".xml")) return "application/xml";
         if (suffix.endsWith(".asc")) return "application/pgp-signature";
@@ -444,7 +483,7 @@ public final class MavenPublisher {
         return "application/octet-stream";
     }
 
-    private static URI normalize(URI uri) {
+    static URI normalize(URI uri) {
         String s = uri.toString();
         return s.endsWith("/") ? uri : URI.create(s + "/");
     }

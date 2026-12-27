@@ -139,6 +139,28 @@ public final class RepoGroupBuilder {
                 literalOrNull(declared.sessionToken()));
     }
 
+    /**
+     * The object-store settings a publish to {@code target} signs with: those of {@code declared}, the
+     * project's repository it names, under the rule of {@link #expandObjectStore} for the bucket
+     * written to; without one, those of the user's own repository in that bucket.
+     */
+    public static ObjectStoreConfig publishSettings(
+            URI target, @Nullable RepositorySpec declared, Function<String, @Nullable String> env) {
+        String name = declared == null
+                ? GlobalConfig.repositories().stream()
+                        .filter(r -> r.objectStore() != null
+                                && (RepositorySpec.sameOrigin(r.url(), target)
+                                        || r.publishUrl() != null && RepositorySpec.sameOrigin(r.publishUrl(), target)))
+                        .map(RepositorySpec::name)
+                        .findFirst()
+                        .orElse(null)
+                : declared.name();
+        if (name == null) return ObjectStoreConfig.EMPTY;
+        // What the project's table says of the bucket it resolves from holds for the one written to.
+        RepositorySpec at = new RepositorySpec(name, target, null, declared == null ? null : declared.objectStore());
+        return expandObjectStore(at, RepoCredentialResolver.withEnv(env), env);
+    }
+
     /** Refuses a project's {@code key}, sent in clear, that names another variable than {@code variable}. */
     private static void inClear(String repoName, String key, @Nullable String value, String variable) {
         if (value == null

@@ -24,6 +24,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   coerced to a class and classes compiled without `invokedynamic` give uses; a property named at run
   time (`b."$name"`) is listed where the type is known, and otherwise the answer says where the use is.
   A member's facts are new with its next build.
+- **`jk publish` writes to `s3://` and `gs://` repositories.** A published version is never replaced, the
+  POM goes last so that a publish cut short is not offered to a resolve, and a store without conditional
+  writes is refused. S3 takes files up to 5 GiB.
 
 ## 0.75.0
 

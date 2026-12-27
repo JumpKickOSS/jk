@@ -936,6 +936,10 @@ func refusedByRegistry(err error) error {
 	if errors.As(err, &login) {
 		data.Login = login.LoginSaid()
 	}
+	var store interface{ StoreCode() string }
+	if errors.As(err, &store) {
+		data.Code = store.StoreCode()
+	}
 	return rpc.Errorf(rpc.CodeRequestFailed, "%v", err).WithData(data)
 }
 

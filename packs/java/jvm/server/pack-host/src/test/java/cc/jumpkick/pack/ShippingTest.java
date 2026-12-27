@@ -253,21 +253,21 @@ class ShippingTest {
 
     /** An object store is refused when the publish is planned, not at the first upload. */
     @Test
-    void aPublishTargetThatIsNotHttpIsRefused(@TempDir Path dir) throws Exception {
+    void aPublishGoesToHttpOrAnObjectStore(@TempDir Path dir) throws Exception {
         Members.Member core = workspaceMembers(dir).get("core");
         List<RepositorySpec> repos = List.of(new RepositorySpec("bucket", URI.create("s3://corp/releases/")));
-        for (String repository : List.of("s3://corp/releases/", "gs://corp/releases/", "bucket")) {
-            for (boolean dryRun : List.of(true, false)) {
-                assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, repository, dryRun)
-                                .refusal())
-                        .as(repository)
-                        .startsWith("--repository `" + repository + "` publishes to ")
-                        .endsWith("jk publishes over http(s) only");
-            }
+        for (String to : List.of("https://repo.example.com/releases", "s3://corp/other/", "gs://corp/releases/")) {
+            Shipping.Target t = Shipping.target(core, repos, PomMetadata.EMPTY, to, false);
+            assertThat(t.refusal()).as(to).isNull();
+            assertThat(t.url()).isEqualTo(URI.create(to));
         }
-        assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, "https://repo.example.com/releases", false)
+        Shipping.Target named = Shipping.target(core, repos, PomMetadata.EMPTY, "bucket", false);
+        assertThat(named.url()).isEqualTo(URI.create("s3://corp/releases/"));
+        assertThat(named.realm()).isEqualTo("bucket");
+        assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, "ftp://corp/releases/", false)
                         .refusal())
-                .isNull();
+                .isEqualTo("--repository `ftp://corp/releases/` publishes to ftp://corp/releases/,"
+                        + " and jk publishes to http(s), s3 and gs URLs only");
     }
 
     @Test

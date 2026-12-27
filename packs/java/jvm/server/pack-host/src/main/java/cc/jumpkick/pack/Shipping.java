@@ -20,6 +20,7 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.SourcesMode;
 import cc.jumpkick.repo.M2Dirs;
+import cc.jumpkick.repo.transport.RepoTransports;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.PackagingKeys;
 import cc.jumpkick.runtime.PlannerTails;
@@ -583,6 +584,8 @@ final class Shipping {
                         t.url() == null ? null : t.url().toString(),
                         "realm",
                         t.realm(),
+                        "member",
+                        m.id(),
                         ShipOps.SPEC_PORTAL,
                         t.central(),
                         "dryRun",
@@ -641,12 +644,17 @@ final class Shipping {
      * is the member's, else the root's.
      */
     static List<RepositorySpec> publishTo(Members.Member m) throws IOException {
+        return publishTo(m.build().repositories(), m.id(), m.dir());
+    }
+
+    /** As above, of member {@code id} in {@code dir}, whose own table is {@code own}. */
+    static List<RepositorySpec> publishTo(List<RepositorySpec> own, String id, Path dir) throws IOException {
         Map<String, RepositorySpec> byName = new LinkedHashMap<>();
-        for (RepositorySpec r : m.build().repositories()) byName.put(r.name(), r);
-        JkBuild root = RootInheritance.shared(m.id(), m.dir());
+        for (RepositorySpec r : own) byName.put(r.name(), r);
+        JkBuild root = RootInheritance.shared(id, dir);
         if (root != null) {
             for (RepositorySpec r : root.repositories()) {
-                byName.merge(r.name(), r, (own, roots) -> own.publishUrl() != null ? own : roots);
+                byName.merge(r.name(), r, (its, roots) -> its.publishUrl() != null ? its : roots);
             }
         }
         return List.copyOf(byName.values());
@@ -697,9 +705,12 @@ final class Shipping {
             return Target.refused("no repository to publish to; set [java.publish] repository in jk.toml"
                     + " or pass --repository <name|url>");
         }
-        if (url != null && !"https".equalsIgnoreCase(url.getScheme()) && !"http".equalsIgnoreCase(url.getScheme())) {
-            return Target.refused(
-                    source + " `" + repository + "` publishes to " + url + ", and jk publishes over http(s) only");
+        if (url != null
+                && !"https".equalsIgnoreCase(url.getScheme())
+                && !"http".equalsIgnoreCase(url.getScheme())
+                && !RepoTransports.objectStore(url)) {
+            return Target.refused(source + " `" + repository + "` publishes to " + url
+                    + ", and jk publishes to http(s), s3 and gs URLs only");
         }
         Path keyFile = null;
         if (meta.sign() && meta.keyFile() != null && !meta.keyFile().isEmpty()) {

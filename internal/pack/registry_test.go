@@ -92,6 +92,11 @@ func (e answeredError) HTTPStatus() int { return int(e) }
 
 type deniedAnswer struct{ answeredError }
 
+// storeError is a store refusing a request the pack signed.
+type storeError struct{ answeredError }
+
+func (storeError) StoreCode() string { return "AccessDenied" }
+
 func (deniedAnswer) LoginSaid() string { return "realm corp: no login" }
 
 // A registry's refusal reaches the pack with its status as a field, not in the message alone; a
@@ -115,6 +120,7 @@ func TestRegistryRefusalCarriesItsStatus(t *testing.T) {
 		{answeredError(403), `{"status":403}`},
 		{deniedAnswer{401}, `{"status":401,"login":"realm corp: no login"}`},
 		{fmt.Errorf("sent: %w", answeredError(429)), `{"status":429}`},
+		{storeError{403}, `{"status":403,"code":"AccessDenied"}`},
 		{answeredError(0), ""},
 		{errors.New("connection refused"), ""},
 	} {

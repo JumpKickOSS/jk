@@ -32,8 +32,7 @@ public final class S3Transport implements RepoTransport {
     private static final DateTimeFormatter AMZ_DATE =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
-    private static final byte[] EMPTY = new byte[0];
-    private static final String EMPTY_HASH = SigV4Signer.sha256Hex(EMPTY);
+    private static final String EMPTY_HASH = SigV4Signer.sha256Hex(new byte[0]);
 
     private final Http http;
     private final URI endpoint; // e.g. https://s3.us-east-1.amazonaws.com  (no trailing slash)
@@ -128,7 +127,7 @@ public final class S3Transport implements RepoTransport {
     @Override
     public Optional<byte[]> fetch(URI uri, RepoCredential ignored) throws IOException, InterruptedException {
         URI object = objectUri(uri);
-        HttpResponse<byte[]> resp = http.get(object, signedHeaders("GET", object, EMPTY_HASH, Map.of()));
+        HttpResponse<byte[]> resp = http.get(object, signedHeaders("GET", object, null, Map.of()));
         int status = resp.statusCode();
         if (status == 404) return Optional.empty();
         if (status >= 400) throw new IOException("S3 HTTP " + status + " fetching " + object);
@@ -144,7 +143,7 @@ public final class S3Transport implements RepoTransport {
     @Override
     public Optional<Body> fetchBody(URI uri, RepoCredential ignored) throws IOException, InterruptedException {
         URI object = objectUri(uri);
-        HttpResponse<InputStream> resp = http.getStream(object, signedHeaders("GET", object, EMPTY_HASH, Map.of()));
+        HttpResponse<InputStream> resp = http.getStream(object, signedHeaders("GET", object, null, Map.of()));
         int status = resp.statusCode();
         if (status == 404) {
             drain(resp.body());
@@ -157,7 +156,7 @@ public final class S3Transport implements RepoTransport {
         return Optional.of(new Body(resp.body(), Http.declaredLength(resp)));
     }
 
-    /** jk reads object stores; it publishes to repositories that speak HTTP. */
+    /** A write to an object store names its condition ({@link ObjectStore}). */
     @Override
     public int put(URI uri, byte[] body, String contentType, RepoCredential credential) {
         throw new UnsupportedOperationException("PUT " + uri);
@@ -175,15 +174,32 @@ public final class S3Transport implements RepoTransport {
         }
     }
 
-    /** {@code s3://bucket/prefix...} → {@code <endpoint>/bucket/prefix...} (path-style). */
-    private URI objectUri(URI s3Url) {
-        String bucket = s3Url.getHost();
-        String key = s3Url.getRawPath() == null ? "" : s3Url.getRawPath(); // already starts with '/'
-        return URI.create(endpoint.toString() + "/" + bucket + key);
+    /** Whether its requests are signed: it has keys. */
+    boolean signs() {
+        return credentials.isPresent();
     }
 
-    private Map<String, String> signedHeaders(
-            String method, URI object, String payloadHash, Map<String, String> requestHeaders) {
+    /** Whether it speaks Google's dialect, not S3's. */
+    boolean google() {
+        return gcs;
+    }
+
+    /**
+     * {@code s3://bucket/prefix...} → {@code <endpoint>/bucket/prefix...} (path-style), the path
+     * spelled as it is signed: S3 reads a bare {@code +} as a space. The bucket is the authority, since
+     * one with an underscore is no host name.
+     */
+    URI objectUri(URI s3Url) {
+        return URI.create(endpoint + "/" + s3Url.getRawAuthority() + SigV4Signer.canonicalUri(s3Url));
+    }
+
+    /**
+     * {@code requestHeaders} with those that sign them for this moment. {@code bodyHash} is the
+     * hex SHA-256 of the body, null for a request without one.
+     */
+    Map<String, String> signedHeaders(
+            String method, URI object, @Nullable String bodyHash, Map<String, String> requestHeaders) {
+        String payloadHash = bodyHash == null ? EMPTY_HASH : bodyHash;
         var dialect = gcs ? SigV4Signer.Dialect.GOOGLE : SigV4Signer.Dialect.AWS;
         String date = AMZ_DATE.format(clock.get());
         Map<String, String> headers = new LinkedHashMap<>(requestHeaders);
