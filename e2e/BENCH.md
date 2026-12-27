@@ -17003,6 +17003,17 @@ Trees npm made of the front shape after ten changes of one package each, in one 
 
 The two shapes share only 10 MiB; two real projects with more in common would favour the last row more.
 
+The real path, the front shape on NTFS, 19:40 to 19:54 EST (`node.exe` scanned, `jk.exe` not), the ten changes one after another
+through jk, one round for each store:
+
+| | new store | old store |
+|---|---|---|
+| what jk adds to the npm it ran | 0.62 s (0.53 to 0.66) | 2.46 s (2.31 to 2.71) |
+| the store grew by, for each change | 2.2 MiB (1.5 to 3.5) | 2.5 MiB (2.5 to 3.4) |
+| the store after all ten | 258.5 MiB | 267.2 MiB |
+
+The files changed are 0.02 MiB in the median: what either store writes for a change is mostly lists of the tree.
+
 ## With no exclusion at all
 
 `npm ci` of the front shape by a node the scanner covers, then that tree read, kept and laid again by a

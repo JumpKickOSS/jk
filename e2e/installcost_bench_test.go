@@ -168,7 +168,7 @@ func (b *installBench) npmHalf(only string) {
 // runJk builds root and returns the trace jkd wrote, holding the install step to status.
 func (b *installBench) runJk(from, row string, e *env, root, status string) []string {
 	trace := filepath.Join(b.dir, "phases")
-	_ = os.Remove(trace)
+	before, _ := os.ReadFile(trace) // jkd keeps it open between builds, and appends
 	jk := exe("jk")
 	if v := os.Getenv("JK_E2E_INSTALL_JK"); v != "" {
 		jk = v
@@ -189,7 +189,7 @@ func (b *installBench) runJk(from, row string, e *env, root, status string) []st
 		}
 	}
 	text, _ := os.ReadFile(trace)
-	return strings.Split(string(text), "\n")
+	return strings.Split(string(text[min(len(before), len(text)):]), "\n")
 }
 
 // jkHalf measures the jk in the directory from, its rows named with prefix.
