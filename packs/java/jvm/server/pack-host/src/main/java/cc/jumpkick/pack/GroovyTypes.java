@@ -414,6 +414,50 @@ final class GroovyTypes {
         return p instanceof LdcInsnNode ldc && ldc.cst instanceof String s ? s : null;
     }
 
+    /** What the name computed on top of the stack just before {@code at} always starts with: "" when the code does not say. */
+    String prefix(MethodNode m, AbstractInsnNode at) {
+        AbstractInsnNode p = at.getPrevious();
+        while (p != null
+                && (p.getOpcode() < 0
+                        || p.getOpcode() == Opcodes.CHECKCAST
+                        || p instanceof InvokeDynamicInsnNode indy && indy.name.equals("cast")
+                        || p instanceof MethodInsnNode mi && mi.name.equals("castToString"))) p = p.getPrevious();
+        if (!(p instanceof MethodInsnNode made)
+                || !made.name.equals("<init>")
+                || !made.owner.equals("org/codehaus/groovy/runtime/GStringImpl")) return "";
+        // The text around the values: the last argument, its first element the text before the first.
+        AbstractInsnNode texts = producer(m, made, 0);
+        for (AbstractInsnNode in = texts; in != null && in != made; in = in.getNext())
+            if (in instanceof LdcInsnNode ldc && ldc.cst instanceof String s) return s;
+        return "";
+    }
+
+    /** The names a map literal gives, {@code at} its making; null when it is no literal, or one is computed. */
+    @Nullable
+    List<String> keys(MethodNode m, @Nullable AbstractInsnNode at) {
+        if (!(at instanceof MethodInsnNode made) || !made.name.equals("createMap")) return null;
+        List<String> out = new ArrayList<>();
+        for (AbstractInsnNode put = real(made); put != null && put.getOpcode() == Opcodes.AASTORE; ) {
+            AbstractInsnNode index = producer(m, put, 1);
+            Integer i = index == null ? null : LangCallSites.integer(index);
+            if (i == null) return null;
+            if (i % 2 == 0) {
+                if (!(producer(m, put, 0) instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String key)) return null;
+                out.add(0, key);
+            }
+            AbstractInsnNode dup = real(index);
+            put = dup == null ? null : real(dup);
+        }
+        return out;
+    }
+
+    /** The instruction before {@code in}, labels and lines passed over. */
+    static @Nullable AbstractInsnNode real(AbstractInsnNode in) {
+        AbstractInsnNode p = in.getPrevious();
+        while (p != null && p.getOpcode() < 0) p = p.getPrevious();
+        return p;
+    }
+
     /** The class around a closure's or a nested class; null for a top-level one. */
     @Nullable
     String outer(String name) {

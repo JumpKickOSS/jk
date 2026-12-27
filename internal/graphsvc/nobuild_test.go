@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/protocol"
+	"jumpkick.build/jk/protocol/graphwire"
 )
 
 // rootsSource is reportSource's workspace with the member's source roots as its pack names them.
@@ -23,6 +25,59 @@ func (r *rootsSource) Workspace(ctx context.Context, dir string) (Workspace, err
 	w, err := r.reportSource.Workspace(ctx, dir)
 	w.Members[0].SourceRoots = r.roots
 	return w, err
+}
+
+// apartSource is reportSource's workspace with two more members, and what tells whether they are apart.
+type apartSource struct {
+	reportSource
+	apart func(a, b string) bool
+}
+
+func (r *apartSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
+	w, err := r.reportSource.Workspace(ctx, dir)
+	w.Members = append(w.Members, Member{Dir: "m/a", Packs: []string{"java"}}, Member{Dir: "m/b", Packs: []string{"java"}})
+	w.Apart = r.apart
+	return w, err
+}
+
+// A use by a name made at run time leaves an answer about another member's code complete only
+// where the workspace says no member uses both.
+func TestMembersApart(t *testing.T) {
+	root := t.TempDir()
+	report := filepath.Join(root, "target", "m", "compile-graph.jsonl")
+	writeReport(t, report, nil)
+	var lines []byte
+	for p, f := range map[string]*graph.Fragment{
+		"a/A.java": {Decls: []graph.Decl{{Symbol: jA, Kind: graph.KindType, Name: "A", Span: graph.SpanOn(2, 7, 8)},
+			{Symbol: jRun, Kind: graph.KindMethod, Name: "run", Parent: jA, Span: graph.SpanOn(3, 8, 11)}}},
+		"b/B.java": {Refs: []graph.Ref{{To: "java . . . `*`/`ru*`.", Rel: graph.RelCall, Span: graph.SpanOn(3, 8, 10), Grade: graph.Ambiguous}}},
+	} {
+		body := map[string]string{"a/A.java": srcA, "b/B.java": srcB}[p]
+		writeFile(t, root, "m/"+p, body)
+		f.Unit, f.Tier, f.Extractor, f.Version = p, graph.Exact, "javac", "1"
+		f.Files = []graph.File{{Path: p, Digest: graph.Digest([]byte(body)), Kind: "code"}}
+		raw, err := graphwire.Encode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(append(lines, raw...), '\n')
+	}
+	if err := os.WriteFile(report, lines, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		apart    func(a, b string) bool
+		complete bool
+	}{
+		"not known": {nil, false},
+		"together":  {func(a, b string) bool { return false }, false},
+		"apart":     {func(a, b string) bool { return a == "m/b" && b == "m/a" }, true},
+	} {
+		s := newService(t, t.TempDir(), &apartSource{reportSource{root: root, report: report, listed: true}, c.apart}, nil)
+		if r := query.Usages(mustGraph(t, s, root).Graph, "A.run"); r.Complete != c.complete {
+			t.Errorf("%s: complete %v:\n%s", name, r.Complete, r.Text(0))
+		}
+	}
 }
 
 // A code file outside every source root its member's pack named (a fixture under a resources

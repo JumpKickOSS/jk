@@ -138,6 +138,8 @@ type Graph struct {
 	memo    *graphMemo
 	unread  []UnreadFile
 	noBuild map[string]bool
+	// apart reports that the code of two files is never in one program ([Graph.WithApart]); nil: not known.
+	apart func(a, b string) bool
 }
 
 // UnreadFile is a file an extractor would read that the graph has no facts for, because the
@@ -191,6 +193,14 @@ func (g *Graph) WithNoBuild(files map[string]bool) *Graph {
 	}
 	c := *g
 	c.noBuild = files
+	return &c
+}
+
+// WithApart is g with what tells whether the code of two files (workspace-relative paths) is never in
+// one program, sharing g's indices: a use by name in one is then none of a declaration in the other.
+func (g *Graph) WithApart(apart func(a, b string) bool) *Graph {
+	c := *g
+	c.apart = apart
 	return &c
 }
 

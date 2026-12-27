@@ -68,7 +68,7 @@ type gaps struct {
 	// dynamicAccess: some of the dynamic sites read or write a property.
 	dynamicAccess bool
 	// unlisted are the uses by a name of the answer's on values whose type is not known, which
-	// too many declarations share to list ([graph.Graph.Unlisted]).
+	// too many declarations share to list, or whose name only run time knows ([graph.Graph.Unlisted]).
 	unlisted []graph.Edge
 	// unfollowed are the files with parts their extractor read but could not follow
 	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
@@ -112,21 +112,34 @@ func (gp *gaps) noteUnlisted(g *graph.Graph, ns []graph.Node, listed []graph.Edg
 	}
 }
 
-// unlistedLine names the first of them.
-func (gp *gaps) unlistedLine() string {
-	n := len(gp.unlisted)
-	if n == 0 {
-		return ""
+// unlistedLines name the first of them, by why each is not listed.
+func (gp *gaps) unlistedLines() []string {
+	var out []string
+	for _, starts := range []bool{false, true} {
+		n := 0
+		var at []string
+		for _, e := range gp.unlisted {
+			if e.StartsOnly() != starts {
+				continue
+			}
+			if n++; n <= sample {
+				at = append(at, fmt.Sprintf("%s:%d", e.File, e.Span.Line()))
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		s := count(n, "use") + " by name on a value whose type is not known may be of it, and the declarations of the name are too many to list it under each: "
+		if starts {
+			s = count(n, "use") + " by a name made at run time may be of it: "
+		}
+		s += strings.Join(at, ", ")
+		if n > sample {
+			s += ", …"
+		}
+		out = append(out, s)
 	}
-	var at []string
-	for _, e := range gp.unlisted[:min(n, sample)] {
-		at = append(at, fmt.Sprintf("%s:%d", e.File, e.Span.Line()))
-	}
-	s := fmt.Sprintf("%s by name on a value whose type is not known may be of it, and the declarations of the name are too many to list it under each: %s", count(n, "use"), strings.Join(at, ", "))
-	if n > sample {
-		s += ", …"
-	}
-	return s
+	return out
 }
 
 // doubted reports whether uses may be missing whatever the edges and files say.
@@ -775,9 +788,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		why = append(why, fmt.Sprintf("the compiler may leave no trace of a use of %s in what it writes (it copies the code into the caller, or the source spells no name): search the sources too",
 			strings.Join(gp.hidden[:min(n, sample)], ", ")))
 	}
-	if l := gp.unlistedLine(); l != "" {
-		why = append(why, l)
-	}
+	why = append(why, gp.unlistedLines()...)
 	if c.Unread > 0 {
 		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
 		if len(gp.unread) > 0 {

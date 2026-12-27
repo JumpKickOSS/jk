@@ -1086,3 +1086,64 @@ func TestUnlistedUsesAreNotComplete(t *testing.T) {
 		t.Errorf("complete %v:\n%s", r.Complete, text)
 	}
 }
+
+// A use whose name is made at run time may be of any member its start allows: of any type, or of
+// the one the pack names and those below it. An answer about one says so and where; one about a
+// type such a use cannot be of, or whose code runs in no program with it, stays complete.
+func TestNamesMadeAtRunTimeAreNotComplete(t *testing.T) {
+	typed := func(dir, name, above string) *graph.Fragment {
+		ty := "java . . . " + dir + "/" + name + "#"
+		f := frag(dir+"/"+name+".x", graph.Exact, "code")
+		f.Decls = []graph.Decl{{Symbol: ty, Kind: graph.KindType, Name: name, Span: graph.SpanOn(1, 1, 5)},
+			{Symbol: ty + "code.", Kind: graph.KindField, Name: "code", Parent: ty, Span: graph.SpanOn(2, 1, 5)},
+			{Symbol: ty + "getCode().", Kind: graph.KindMethod, Name: "getCode", Parent: ty, Span: graph.SpanOn(3, 1, 8)},
+			{Symbol: ty + "send().", Kind: graph.KindMethod, Name: "send", Parent: ty, Span: graph.SpanOn(4, 1, 5)}}
+		if above != "" {
+			f.Refs = []graph.Ref{{From: ty, To: "java . . . " + above + "#", Rel: graph.RelInherits, Span: graph.SpanOn(1, 9, 12)}}
+		}
+		return f
+	}
+	const run = "java . . . app/Run#"
+	use := func(to, rel string) *graph.Fragment {
+		f := frag("app/Run.x", graph.Exact, "code")
+		f.Decls = []graph.Decl{{Symbol: run, Kind: graph.KindType, Name: "Run", Span: graph.SpanOn(1, 1, 4)}}
+		f.Refs = []graph.Ref{{From: run, To: "java . . . " + to, Rel: rel, Span: graph.SpanOn(7, 3, 9), Context: "dynamic x", Grade: graph.Ambiguous}}
+		return f
+	}
+	for _, c := range []struct {
+		name, to, rel string
+		doubted       []string // of the eight members asked about
+	}{
+		{"none", "p/Part#send().", graph.RelCall, nil},
+		{"any type's accessor", "`*`/`get*`.", graph.RelCall, []string{"Part.getCode", "Bolt.getCode", "Other.getCode"}},
+		{"any type's field", "`*`/`*`.", graph.RelRead, []string{"Part.code", "Bolt.code", "Other.code"}},
+		{"one that starts otherwise", "`*`/`getName*`.", graph.RelCall, nil},
+		{"a type's, and those below it", "p/Part#`get*`.", graph.RelCall, []string{"Part.getCode", "Bolt.getCode"}},
+		{"a type's below alone", "p/Bolt#`co*`.", graph.RelWrite, []string{"Bolt.code"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := build(t, typed("p", "Part", ""), typed("p", "Bolt", "p/Part"), typed("lib", "Other", ""), use(c.to, c.rel))
+			for _, ty := range []string{"Part", "Bolt", "Other"} {
+				for _, m := range []string{"code", "getCode", "send"} {
+					q := ty + "." + m
+					r := Usages(g, q)
+					want := slices.Contains(c.doubted, q)
+					text := r.Text(0)
+					if q == "Part.send" && c.name == "none" {
+						continue // listed
+					}
+					if r.Complete == want || strings.Contains(text, "made at run time may be of it: app/Run.x:7") != want || strings.Contains(text, "Nothing uses it") == want {
+						t.Errorf("%s: doubted %v, want %v:\n%s", q, !r.Complete, want, text)
+					}
+				}
+			}
+			apart := g.WithApart(func(a, b string) bool { return strings.HasPrefix(a, "app/") && strings.HasPrefix(b, "lib/") })
+			if r := Usages(apart, "Other.getCode"); !r.Complete {
+				t.Errorf("a type whose code runs in no program with the use:\n%s", r.Text(0))
+			}
+			if r := Usages(apart, "Part.getCode"); r.Complete == slices.Contains(c.doubted, "Part.getCode") {
+				t.Errorf("a type whose code does:\n%s", r.Text(0))
+			}
+		})
+	}
+}

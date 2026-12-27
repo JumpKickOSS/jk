@@ -305,6 +305,10 @@ final class LangCodeRefs {
         return cls.methodId(cn.name, m.name, m.desc);
     }
 
+    static String lowerFirst(String name) {
+        return name.isEmpty() ? name : Character.toLowerCase(name.charAt(0)) + name.substring(1);
+    }
+
     private void insn(
             ClassNode cn,
             MethodNode m,
@@ -315,6 +319,10 @@ final class LangCodeRefs {
         if (in instanceof MethodInsnNode made) {
             if (!src.kotlin && properties.adapter(cn, m, made, line, from)) {
                 classes.removeFirstOccurrence(Type.getObjectType(cn.name)); // who asks, handed to the run time
+                return;
+            }
+            if (!src.kotlin && properties.coercion(cn, m, made, line, from)) {
+                classes.poll(); // the class made
                 return;
             }
             MethodInsnNode mi = src.kotlin ? written(made) : made;

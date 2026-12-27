@@ -361,7 +361,11 @@ func (p *Plan) unlisted(g *graph.Graph) {
 				continue
 			}
 			shown++
-			p.Left = append(p.Left, LeftLocal{Name: rn.Name, In: at, Why: "a use by name on a value whose type is not known"})
+			why := "a use by name on a value whose type is not known"
+			if e.StartsOnly() {
+				why = "a use by a name made at run time"
+			}
+			p.Left = append(p.Left, LeftLocal{Name: rn.Name, In: at, Why: why})
 		}
 	}
 	if more > 0 {

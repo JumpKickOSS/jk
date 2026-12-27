@@ -147,6 +147,23 @@ func TestMemberUses(t *testing.T) {
 	if got := uses.closure("top"); !slices.Equal(got, []string{"top", "app", "lib", "kit"}) {
 		t.Errorf("top uses %v", got)
 	}
+
+	// Members are together where one uses both (top: app and kit), and apart only once every pack has
+	// said what its member uses.
+	reported := map[string][]string{"lib": {"kit"}, "kit": nil, "app": {"lib"}, "top": nil}
+	if apartIn(w, reported) != nil {
+		t.Error("apart is told while what other uses is not known")
+	}
+	reported["other"] = nil
+	apart := apartIn(w, reported)
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"kit", "app", false}, {"top", "lib", false}, {"other", "other", false}, {"other", "lib", true}, {"top", "other", true}} {
+		if apart(c.a, c.b) != c.want || apart(c.b, c.a) != c.want {
+			t.Errorf("%s and %s apart: %v, want %v", c.a, c.b, !c.want, c.want)
+		}
+	}
 }
 
 // The lock job after an edit resolves the member edited and every member that uses it, and where the
