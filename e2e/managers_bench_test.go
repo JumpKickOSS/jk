@@ -48,6 +48,11 @@ func TestManagerCost(t *testing.T) {
 	var rows installRows
 	b := &managerBench{installBench: installBench{t: t, rows: &rows, dir: filepath.Join(work, "m")}, seed: seed, trees: map[string][]string{}}
 	b.shims()
+	t.Cleanup(func() {
+		if t.Failed() {
+			rows.print(t) // what was measured before it stopped
+		}
+	})
 	names := []string{"npm", "pnpm", "bun"}
 	download := os.Getenv("JK_E2E_MANAGERS_ONLY") == "download"
 	for _, m := range names {
@@ -88,12 +93,16 @@ func (b *managerBench) store(m string) string {
 	return filepath.Join(b.seed, "stores", runtime.GOOS, m)
 }
 
-// shims makes the directory jk finds pnpm and bun in, by their own names.
+// shims makes the directory jk finds pnpm and bun in, by their own names. On Windows jk cannot start a
+// bun.cmd (JK-JV1K0), so the seed holds a bun.exe that starts the plainbun.exe beside it: the scanner may
+// leave the first out by its name, and scans what the second writes.
 func (b *managerBench) shims() {
 	b.bin = b.t.TempDir()
 	for _, m := range []string{"pnpm", "bun"} {
 		tool := filepath.Join(b.tools(), exe("plain"+m))
-		if runtime.GOOS == "windows" {
+		if runtime.GOOS == "windows" && m == "bun" {
+			b.bin += string(os.PathListSeparator) + b.tools()
+		} else if runtime.GOOS == "windows" {
 			writeFile(b.t, filepath.Join(b.bin, m+".cmd"), "@\""+tool+"\" %*\r\n")
 		} else if err := os.Symlink(tool, filepath.Join(b.bin, m)); err != nil {
 			b.t.Fatal(err)
