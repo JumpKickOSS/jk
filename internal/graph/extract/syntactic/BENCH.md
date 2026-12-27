@@ -131,8 +131,8 @@ source (`ReleaseMemory`). Peak with graphsvc's bulk-read GOGC 50: 0.74–0.82 GB
 ## gotreesitter v0.59.0 (2026-12-26)
 
 v0.59.0 parses Java, TypeScript, TSX and JavaScript on its port of tree-sitter's C core (`ccore`),
-where v0.58.0 used an engine of its own. `TestParsePeak` on `bocabox-1` (10 CPUs of the Ryzen 9 7900X,
-Go 1.27.5, other work running), each arm twice, alternated:
+where v0.58.0 used an engine of its own. `TestParsePeak` on 10 CPUs of a Ryzen 9 7900X
+(Go 1.27.5, other work running), each arm twice, alternated:
 
 | Corpus | v0.58.0 | v0.59.0 |
 |---|---|---|
