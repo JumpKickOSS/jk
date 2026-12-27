@@ -392,6 +392,7 @@ func spawnWords(argv []string) ([]string, error) {
 // Bun's command as spawnWords gives it.
 const bunInstallScript = `const cp = require("child_process"), fs = require("fs");
 const [marker, bun, ...args] = process.argv.slice(1);
+if (!args.length && !process.env.SystemRoot) { console.error("SystemRoot is not set, so cmd.exe is not found to run Bun: " + bun); process.exit(1); }
 const r = args.length ? cp.spawnSync(bun, args, { stdio: "inherit" })
   : cp.spawnSync(process.env.SystemRoot + "\\System32\\cmd.exe", [bun], { stdio: "inherit", windowsVerbatimArguments: true });
 if (r.error) { console.error(r.error.message); process.exit(1); }

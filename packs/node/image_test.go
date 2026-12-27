@@ -519,10 +519,7 @@ func TestImageInstallsWithABatchFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := &member{id: "web", dir: dir, label: "web", installer: "web", out: Output{Dir: "build", Entry: "build/index.js", Framework: "sveltekit"}, pj: pj, manager: detectManager(dir, pj, Config{})}
-			home := t.TempDir()
-			if runtime.GOOS == "windows" {
-				home, _ = nodeHome(t)
-			}
+			home, _ := nodeHome(t)
 			pm, err := findTool(m.manager, map[string]string{"PATH": bin}, win, home, &versionCache{run: func(string, map[string]string) string { return "1.0.0" }})
 			if err != nil {
 				t.Fatal(err)
@@ -539,7 +536,11 @@ func TestImageInstallsWithABatchFile(t *testing.T) {
 			if last := argv[len(argv)-1]; !strings.HasPrefix(last, `/d /e:on /v:off /s /c ""`+filepath.Join(bin, name+".cmd")+`" install `) {
 				t.Errorf("its line: %q", last)
 			}
-			if runtime.GOOS != "windows" {
+			if runtime.GOOS != "windows" { // planned for Windows, whose node is node.exe: run with this one
+				argv[0] = "${toolchain}/bin/node"
+				if _, log, err := layOut(t, []string{"PATH=" + os.Getenv("PATH")}, home, dir, &acts[0], filepath.Join(dir, "build")); err == nil || !strings.Contains(log, "SystemRoot is not set") {
+					t.Errorf("without SystemRoot: %v\n%s", err, log)
+				}
 				return
 			}
 			out, log, err := layOut(t, os.Environ(), home, dir, &acts[0], filepath.Join(dir, "build"))

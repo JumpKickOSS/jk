@@ -285,12 +285,17 @@ func TestBunBatchFile(t *testing.T) {
 		t.Error("a line break in the path is passed on")
 	}
 
-	if runtime.GOOS != "windows" {
-		return // the rest is the command interpreter's
-	}
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node on PATH")
+	}
+	if runtime.GOOS != "windows" { // the interpreter runs on Windows alone; elsewhere there is no SystemRoot
+		cmd := exec.Command(node, append([]string{"-e", bunInstallScript, "marker"}, words...)...)
+		cmd.Dir, cmd.Env = t.TempDir(), []string{"PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.HasPrefix(string(out), "SystemRoot is not set") {
+			t.Errorf("without SystemRoot: %v, %s", err, out)
+		}
+		return
 	}
 	for _, code := range []string{"3", "0"} {
 		dir := t.TempDir()

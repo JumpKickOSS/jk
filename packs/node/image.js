@@ -18,6 +18,7 @@ const exists = (p) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 // run starts a command; a single word is a batch file's line for the command interpreter (spawnWords).
 function run(argv, cwd) {
   const batch = argv.length === 1;
+  if (batch && !process.env.SystemRoot) fail("SystemRoot is not set, so cmd.exe is not found to run the install: " + argv[0]);
   if (batch) argv = [process.env.SystemRoot + "\\System32\\cmd.exe", ...argv];
   const r = cp.spawnSync(argv[0], argv.slice(1), { cwd, stdio: "inherit", windowsHide: true, windowsVerbatimArguments: batch });
   if (r.error) fail(argv[0] + ": " + r.error.message);
