@@ -192,7 +192,7 @@ type wsEntry struct {
 	reportKeys map[string]action.Key
 	// dependsOn is the member edges the packs reported in their last plans (member/read's
 	// dependsOn: a go.mod replace of a sibling), beside the manifests' [uses]: build/affected
-	// widens a change over both.
+	// widens a change over both. A member read that uses none has an empty entry.
 	dependsOn map[string][]string
 	// readW is the workspace whose members build/affected last read through their packs
 	// (readMembers): the edges and included projects a fresh daemon has planned none of yet.

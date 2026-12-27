@@ -113,6 +113,11 @@ final class LangClasses implements AutoCloseable {
         return s;
     }
 
+    /** Whether {@code s} was compiled from a source of the workspace: neither a library's class nor the JDK's. */
+    boolean compiled(Shape s) {
+        return s.origin()[0].isEmpty();
+    }
+
     private @Nullable Shape read(String name) throws IOException {
         String file = name + ".class";
         for (Path d : dirs) {

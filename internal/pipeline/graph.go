@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"jumpkick.build/jk/internal/action"
@@ -39,8 +40,9 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	e.mu.Lock()
 	inproc := e.inproc
 	roots, filters := maps.Clone(e.sourceRoots), maps.Clone(e.sourceFilters)
+	apart := apartIn(w, e.dependsOn)
 	e.mu.Unlock()
-	out := graphsvc.Workspace{Root: loc.Root, Reports: e.graphReports(), OpenReport: g.p.openReport,
+	out := graphsvc.Workspace{Root: loc.Root, Apart: apart, Reports: e.graphReports(), OpenReport: g.p.openReport,
 		ReportKey: func(id, output, build string) string { return g.p.reportKey(e, id, output, build) }}
 	envNames := map[string][]string{}
 	identities := map[string]bool{} // the packs that answer their facts' identity for an environment
@@ -171,6 +173,31 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 	return out, nil
 }
 
+// apartIn is graphsvc.Workspace.Apart of w, by what its manifests and packs say each member uses:
+// nil while the pack of one has not said (no plan of this process read it).
+func apartIn(w *workspace.Workspace, reported map[string][]string) func(a, b string) bool {
+	for _, m := range w.Members() {
+		if _, read := reported[m.ID]; !read && m.Primary != "" {
+			return nil
+		}
+	}
+	uses := usesOf(w, reported)
+	closures := sync.OnceValue(func() []map[string]bool { // no question asks but one about a use by name
+		var out []map[string]bool
+		for _, id := range uses.order {
+			c := map[string]bool{}
+			for _, used := range uses.closure(id) {
+				c[used] = true
+			}
+			out = append(out, c)
+		}
+		return out
+	})
+	return func(a, b string) bool {
+		return a != b && !slices.ContainsFunc(closures(), func(c map[string]bool) bool { return c[a] && c[b] })
+	}
+}
+
 // graphToolchain is the toolchain of kind an exact pass of member runs on: the one its last plan
 // bound, else the install a build would bind without downloading (selectInstalled) for the
 // member's request of the kind in its manifest and the lock's pin; "" when it asks for none or
@@ -259,9 +286,6 @@ func (e *wsEntry) noteDependsOn(plan *pack.Plan) {
 			} else {
 				delete(e.sourceFilters, id)
 			}
-		}
-		if len(m.Read.DependsOn) == 0 {
-			continue
 		}
 		if e.dependsOn == nil {
 			e.dependsOn = map[string][]string{}

@@ -79,6 +79,17 @@ field; the line then counts "uses" in place of "calls". When a use is on a value
 known and more declarations have the name than an answer lists, it is listed under none of them:
 every answer about one says it is not complete and where the use is, and `jk code delete` refuses.
 
+A map made an object (`[code: 'x'] as Part`, `Part p = [code: 'x']`, `new Part(m)`) writes the
+properties its keys name, or, where the code does not show the keys, may write every property the
+class can write: each is listed as `inferred`. A property whose name is made at run time
+(`b."$name"`, `b."get$name"`) may be any whose name starts as the code says. On a value whose type
+the code shows, each such property of the type is listed as `inferred`, and an answer about a
+subtype's says it is not complete. On a value of any type, the answer about every such property
+says so and where the use is ("1 use by a name made at run time may be of it"), except about code
+that no member uses together with the use's: the two run in no program together, and that answer
+stays complete. This is told once a build has read what every member uses. Classes compiled without
+`invokedynamic` are read as those with it.
+
 ## Completeness
 
 An answer's second line says whether it is complete. It says `Complete` only when a type checker
@@ -248,9 +259,10 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   inline function that keeps it (`sortedBy { it.name }`, `compareBy { … }`) is compiled into a copy of
   that function's class; its uses are exact, in the function they are written in. Where the copy
   does not say which line it came from, they are listed at that function's name as `inferred`.
-- **Groovy** code that names a property only at run time (`b."$name"`), a map coerced to a class
-  (`[code: 'x'] as Part`), and classes compiled without `invokedynamic` give no uses, and the answer
-  does not know it.
+- **Groovy** code that reaches a property by index or through a method (`b[name]`, `b['code']`,
+  `b.getProperty(name)`, `b.properties`), a method called by a name made at run time (`b."$name"()`),
+  and a value of unknown type assigned to a typed variable, which Groovy coerces when it is a map
+  (`Part p = q`), give no uses, and the answer does not know it.
 - **An inherited member** used through a subclass, in Kotlin, Groovy or Java, is a use of the class
   or interface that declares it, the nearest one up the supertypes, as the JVM resolves it; a method
   the compiler wrote only to pass a call on (`by`, `@Delegate`, a trait's, an interface's default)

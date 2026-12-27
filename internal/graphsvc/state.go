@@ -2073,6 +2073,12 @@ func (st *wsState) view() View {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}
 	v.Graph = v.Graph.WithNoBuild(st.noBuildSet())
+	if ws := st.ws; ws.Apart != nil {
+		v.Graph = v.Graph.WithApart(func(a, b string) bool {
+			ma, mb := ws.memberOf(a), ws.memberOf(b)
+			return ma != "" && mb != "" && ws.Apart(ma, mb)
+		})
+	}
 	dirs := make([]string, 0, len(st.members))
 	for d := range st.members {
 		dirs = append(dirs, d)

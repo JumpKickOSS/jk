@@ -245,15 +245,61 @@ func UnlistedID(scheme, name string) string {
 	return Symbol{Scheme: scheme, Descriptors: []Descriptor{{Name: "*", Kind: Namespace}, {Name: name, Kind: Term}}}.String()
 }
 
-// Unlisted is the uses by name that may be of the declaration n without an edge to it ([UnlistedID]):
-// calls for what can be called, reads and writes for the rest.
+// Unlisted is the uses by name that may be of the declaration n without an edge to it: calls for what
+// can be called, reads and writes for the rest. A use on a value of any type goes to [UnlistedID]; one
+// whose name is made at run time names no declaration but the start of its name, "get*": on a value of
+// any type under [UnlistedID], on one of a type or a type below it as that type's member of that
+// name, which a pack writes for a member of n's type or of one above it. A use in a file whose
+// members and n's run in no program together ([Graph.WithApart]) is none.
 func (g *Graph) Unlisted(n Node) []Edge {
 	s, err := ParseSymbol(n.ID)
 	if n.Type != SymbolNode || !n.Declared() || err != nil || s.Local != "" {
 		return nil
 	}
 	calls := n.Kind == KindMethod || n.Kind == KindFunction || n.Kind == KindConstructor
-	return slices.DeleteFunc(g.Occurrences(UnlistedID(s.Scheme, n.Name)), func(e Edge) bool { return (e.Rel == RelCall) != calls })
+	var out []Edge
+	add := func(id string) {
+		for _, e := range g.Occurrences(id) {
+			if (e.Rel == RelCall) == calls && (g.apart == nil || !g.apart(e.File, n.File)) {
+				out = append(out, e)
+			}
+		}
+	}
+	add(UnlistedID(s.Scheme, n.Name))
+	last := len(s.Descriptors) - 1
+	if last < 1 || s.Descriptors[last-1].Kind != Type || n.Kind == KindConstructor ||
+		s.Descriptors[last].Kind != Term && s.Descriptors[last].Kind != Method {
+		return out // no member of a type
+	}
+	name := strings.ReplaceAll(n.Name, "`", "``")
+	owner := s
+	owner.Descriptors = s.Descriptors[:last]
+	anyType := strings.TrimSuffix(UnlistedID(s.Scheme, "*"), "`*`.")
+	for _, of := range append(g.typeAndAbove(owner.String()), anyType) {
+		for i := range len(name) + 1 {
+			add(of + "`" + name[:i] + "*`.") // as Symbol.String writes it: impact asks this of each dependent
+		}
+	}
+	return out
+}
+
+// StartsOnly reports whether the edge, one of [Graph.Unlisted]'s, is of a use whose name is made at run time.
+func (e Edge) StartsOnly() bool {
+	s, err := ParseSymbol(e.To)
+	return err == nil && len(s.Descriptors) > 0 && strings.HasSuffix(s.Descriptors[len(s.Descriptors)-1].Name, "*")
+}
+
+// typeAndAbove is the type id and every type it inherits or implements, transitively.
+func (g *Graph) typeAndAbove(id string) []string {
+	out := []string{id}
+	for i := 0; i < len(out); i++ {
+		for _, e := range g.Outgoing(out[i], RelImplements, RelInherits) {
+			if !slices.Contains(out, e.To) {
+				out = append(out, e.To)
+			}
+		}
+	}
+	return out
 }
 
 // nearSet is a file's namespaces, each with a trailing ".": the qualified names of the module

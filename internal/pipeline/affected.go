@@ -390,10 +390,6 @@ func (p *Pipeline) readMembers(ctx context.Context, e *wsEntry, grow func(*works
 		if _, planned := e.dependsOn[id]; planned && e.w != w0 {
 			continue
 		}
-		if len(d) == 0 {
-			delete(e.dependsOn, id)
-			continue
-		}
 		if e.dependsOn == nil {
 			e.dependsOn = map[string][]string{}
 		}

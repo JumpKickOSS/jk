@@ -87,15 +87,15 @@ import org.objectweb.asm.tree.MethodNode;
  *
  * <p>Dynamic Groovy's property reads and writes are {@link LangGroovyProperties}'.
  *
- * <p>Not read: Groovy's legacy call-site arrays (pre-indy), a name computed at run time ({@code
- * b."$name"}), a map coerced to a class ({@code [code: 'x'] as Part}).
+ * <p>Not read: a method's name computed at run time ({@code b."$name"()}), a property asked for by a
+ * method ({@code b[name]}, {@code b.getProperty(name)}).
  */
 final class LangFacts {
 
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "5";
+    static final String VERSION = "6";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -250,6 +250,7 @@ final class LangFacts {
             if (src != null) src.classes.add(cn);
         }
         GroovyTypes types = new GroovyTypes(classes, nodes);
+        for (ClassNode cn : nodes) LangCallSites.rewrite(cn, types);
         Map<String, String> renamed = new HashMap<>();
         for (LangSource src : byRel.values()) src.renamed.forEach((jvm, t) -> renamed.put(jvm, t.text()));
         Map<String, String> out = new LinkedHashMap<>();

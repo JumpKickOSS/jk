@@ -98,6 +98,10 @@ type Workspace struct {
 	// exact pass reads a file ([exactMemberOf]) and that a file no member takes is one no build
 	// compiles.
 	Suffixes map[string][]string
+	// Apart reports whether no member uses both members a and b (by Dir), directly or not, itself
+	// counted, so that no program holds the code of both ([graph.Graph.WithApart]). nil: what some
+	// member uses is not known.
+	Apart func(a, b string) bool
 
 	index *memberIndex // of Members, made when the service resolves the workspace
 }

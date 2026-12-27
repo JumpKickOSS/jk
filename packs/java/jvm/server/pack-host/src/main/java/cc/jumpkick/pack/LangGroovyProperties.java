@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -30,16 +31,20 @@ import org.objectweb.asm.tree.VarInsnNode;
  * {@code b.code} and Groovy 6's {@code b.code = x} ({@code invokedynamic}s named {@code getProperty}
  * and {@code setProperty}), an earlier Groovy's writes and the spread, super and {@code .@field}
  * forms (static calls of Groovy's {@code ScriptBytecodeAdapter}),
- * and the named arguments of {@code new Part(code: 'x')}.
+ * the named arguments of {@code new Part(code: 'x')}, and the maps made an object ({@code [code: 'x']
+ * as Part}).
  *
  * <p>As with calls, a use is bound when the receiver's run-time class is known ({@link
  * GroovyTypes}), and a lead under the context {@code dynamic Groovy} otherwise: on the property of
  * the type the code shows, or, with no such type, on every property and accessor of the name, for
- * the linker to grade. A use is of the accessor that runs and of the property's field.
+ * the linker to grade. A use is of the accessor that runs and of the property's field. One whose name
+ * is made at run time ({@code b."$name"}) is a lead on every property it may be of.
  */
 final class LangGroovyProperties {
 
     private static final String ADAPTER = "org/codehaus/groovy/runtime/ScriptBytecodeAdapter";
+
+    private static final String MAP = "java/util/Map";
 
     private static final Pattern ACCESS =
             Pattern.compile("(get|set)(?:GroovyObject)?(Property|Field)(OnSuper)?(Safe|SpreadSafe)?");
@@ -66,15 +71,39 @@ final class LangGroovyProperties {
         Matcher a = ACCESS.matcher(call.name);
         if (!a.matches()) return false;
         String name = types.constant(m, call);
-        if (name == null) return true; // a name computed at run time
         boolean write = a.group(1).equals("set");
         boolean field = a.group(2).equals("Field");
         Receiver r;
         if ("SpreadSafe".equals(a.group(4))) r = new Receiver(null, false, false, false); // of each element
         else if (a.group(3) != null) r = new Receiver(cn.superName, false, false, true);
         else r = receiver(cn, m, types.producer(m, call, 1), types.operand(cn, m, call, 1));
-        access(cn, r, name, write, field, line, from);
+        if (name != null) access(cn, r, name, write, field, line, from);
+        else computed(r, types.prefix(m, call), write, field, line, from);
         return true;
+    }
+
+    /** Reads {@code call} when it makes an object of a class of a value: {@code [code: 'x'] as Part}. */
+    boolean coercion(ClassNode cn, MethodNode m, MethodInsnNode call, int line, @Nullable String from) {
+        if (!call.owner.equals(ADAPTER) || !call.name.equals("asType") && !call.name.equals("castToType")) return false;
+        if (!(types.producer(m, call, 0) instanceof LdcInsnNode ldc) || !(ldc.cst instanceof Type to)) return false;
+        coercion(cn, m, call, 1, to, call.name.equals("asType"), line, from);
+        return true;
+    }
+
+    /** The object of class {@code to} that {@code at} makes of the value {@code depth} below the top of its stack. */
+    private void coercion(
+            ClassNode cn,
+            MethodNode m,
+            AbstractInsnNode at,
+            int depth,
+            Type to,
+            boolean as,
+            int line,
+            @Nullable String from) {
+        GroovyTypes.Known known = types.operand(cn, m, at, depth);
+        // "as" is written for a value of another class; a declared type's cast is at every assignment.
+        if (known == null ? as : types.isSubtype(known.type(), MAP))
+            coerced(to, types.keys(m, types.producer(m, at, depth)), line, from);
     }
 
     /** Reads {@code indy} when it is a property read or write, or a constructor call with named arguments. */
@@ -88,9 +117,25 @@ final class LangGroovyProperties {
             @Nullable String from) {
         Type[] args = Type.getArgumentTypes(indy.desc);
         if (indy.name.equals("init")) {
-            if (literal != null && args.length == 2 && args[1].getInternalName().equals("java/util/Map"))
-                namedArguments(literal, line, from);
+            if (literal == null || args.length != 2) return true;
+            AbstractInsnNode given = types.producer(m, indy, 0);
+            GroovyTypes.Known known = types.operand(cn, m, indy, 0);
+            // A value of no shown class is a map where no constructor takes one argument.
+            if (known == null ? takesOne(literal) : !types.isSubtype(known.type(), MAP)) return true;
+            if (types.keys(m, given) != null) namedArguments(literal, line, from);
+            else coerced(literal, null, line, from);
             return true;
+        }
+        if (indy.name.equals("cast")) {
+            coercion(cn, m, indy, 0, Type.getReturnType(indy.desc), false, line, from);
+            return true;
+        }
+        if (name.equals("asType")
+                && args.length == 2
+                && types.producer(m, indy, 0) instanceof LdcInsnNode ldc
+                && ldc.cst instanceof Type to) {
+            coercion(cn, m, indy, 1, to, true, line, from);
+            return false; // a call as well, of a method of the workspace when it is written so
         }
         boolean write = indy.name.equals("setProperty");
         if (!write && !indy.name.equals("getProperty") || name.isEmpty()) return false;
@@ -153,9 +198,98 @@ final class LangGroovyProperties {
         if (!write) src.namedCall(from, "is" + accessor, span, DYNAMIC, true);
     }
 
+    /**
+     * A use of a property whose name is made at run time, starting with {@code prefix}: a lead on each
+     * property the receiver's type shows, and a use of whatever is named so in the types below it,
+     * or in any type when none is shown ({@code Part#`get*`}, {@code `*`/`get*`}: the graph's names
+     * for declarations by the start of their name).
+     */
+    private void computed(Receiver r, String prefix, boolean write, boolean field, int line, @Nullable String from) {
+        String span = src.lineSpan(line);
+        if (span == null) return;
+        String owner = r.type;
+        while (owner != null && r.self && closure(owner)) owner = types.outer(owner);
+        if (owner != null && (cls.shape(owner) == null || owner.equals("java/lang/Object"))) owner = null;
+        if (owner != null) {
+            Map<String, String> found = new LinkedHashMap<>();
+            for (String name : properties(owner, prefix)) found.putAll(uses(owner, name, write, field, r.literal));
+            found.forEach((to, rel) -> src.ref(from, to, rel, span, DYNAMIC, "inferred"));
+            if (settled(owner, r)) return;
+        }
+        String head = owner == null ? "java . . . `*`/" : cls.typeId(owner);
+        if (head == null) return;
+        String start = prefix.length() < 2 ? "" : prefix;
+        src.ref(from, head + "`" + start + "*`.", write ? "write" : "read", span, DYNAMIC, "ambiguous");
+        if (field) return;
+        String accessor = start.isEmpty() ? "" : capitalized(start);
+        for (String kind : write ? List.of("set") : List.of("get", "is"))
+            src.ref(from, head + "`" + kind + accessor + "*`.", "call", span, DYNAMIC, "ambiguous");
+    }
+
+    /** The names of the properties of {@code owner} that start with {@code prefix}. */
+    private Set<String> properties(String owner, String prefix) {
+        Set<String> out = new TreeSet<>();
+        for (Shape s : cls.lineage(owner, false)) {
+            if (!cls.compiled(s)) continue;
+            for (FieldNode f : s.fields()) if (!f.name.contains("$")) out.add(f.name);
+            for (MethodNode m : s.methods()) {
+                String p = LangFacts.propertyOf(m.name);
+                if (p != null) out.add(m.name.startsWith("is") ? LangCodeRefs.lowerFirst(m.name.substring(2)) : p);
+            }
+        }
+        out.remove("metaClass"); // every Groovy object's, its compiler's
+        out.removeIf(p -> !p.startsWith(prefix));
+        return out;
+    }
+
+    /**
+     * A map made an object of class {@code made}: Groovy makes one and sets each property the map
+     * names ({@code keys}; null when the code does not say: any of them), unless a constructor takes the map.
+     */
+    private void coerced(Type made, @Nullable List<String> keys, int line, @Nullable String from) {
+        if (made.getSort() != Type.OBJECT) return;
+        String owner = made.getInternalName();
+        Shape s = cls.shape(owner);
+        if (s == null || s.isInterface() || types.isSubtype(owner, MAP) || takesMap(s)) return;
+        for (String name : keys == null ? properties(owner, "") : keys) {
+            Tok t = keys == null ? null : key(line, name);
+            String span = t != null ? src.span(t.start(), t.end()) : src.lineSpan(line);
+            if (span == null) continue;
+            uses(owner, name, true, false, false)
+                    .forEach((to, rel) -> src.ref(from, to, rel, span, DYNAMIC, "inferred"));
+        }
+    }
+
+    /** The key {@code name} of the map literal written nearest after {@code line}'s start. */
+    private @Nullable Tok key(int line, String name) {
+        for (int l = line; l <= Math.min(src.lines(), line + 40); l++) {
+            for (Tok t : src.byLine.getOrDefault(l, List.of()))
+                if (t.text().equals(name) && src.after(t.end()) == ':') return t;
+        }
+        return null;
+    }
+
+    private boolean takesOne(Type made) {
+        Shape s = cls.shape(made.getInternalName());
+        return s == null
+                || s.methods().stream()
+                        .anyMatch(m -> m.name.equals("<init>") && Type.getArgumentTypes(m.desc).length == 1);
+    }
+
+    private boolean takesMap(Shape s) {
+        for (MethodNode m : s.methods()) {
+            Type[] ps = Type.getArgumentTypes(m.desc);
+            if (m.name.equals("<init>")
+                    && ps.length == 1
+                    && ps[0].getSort() == Type.OBJECT
+                    && types.isSubtype(ps[0].getInternalName(), MAP)) return true;
+        }
+        return false;
+    }
+
     /** Whether no value of the receiver has a property its type does not show: a key of a map, or a type that is what runs. */
     private boolean settled(String owner, Receiver r) {
-        return cls.shape(owner) != null && (r.exact || types.isFinal(owner) || types.isSubtype(owner, "java/util/Map"));
+        return cls.shape(owner) != null && (r.exact || types.isFinal(owner) || types.isSubtype(owner, MAP));
     }
 
     /** What a use of property {@code name} on {@code owner} is of: the relation of each symbol, none when it has no such property. */
@@ -241,14 +375,7 @@ final class LangGroovyProperties {
     private void namedArguments(Type made, int line, @Nullable String from) {
         String owner = made.getInternalName();
         Shape s = cls.shape(owner);
-        if (s == null) return;
-        for (MethodNode m : s.methods()) {
-            Type[] ps = Type.getArgumentTypes(m.desc);
-            if (m.name.equals("<init>")
-                    && ps.length == 1
-                    && ps[0].getSort() == Type.OBJECT
-                    && types.isSubtype(ps[0].getInternalName(), "java/util/Map")) return;
-        }
+        if (s == null || takesMap(s)) return;
         String simple = cls.simpleName(owner);
         for (Tok t : src.byLine.getOrDefault(line, List.of())) {
             Tok p = src.prev(t);

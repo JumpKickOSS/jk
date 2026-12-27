@@ -16,6 +16,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **After an update from 0.74, run `jk format` once** in a Java project that checks its format: 0.75.0's
   formatter lays out some lines, a `switch` in an assignment among them, another way.
 
+- **An answer about a property no longer says complete when Groovy code may use it unseen.** A map
+  coerced to a class and classes compiled without `invokedynamic` give uses; a property named at run
+  time (`b."$name"`) is listed where the type is known, and otherwise the answer says where the use is.
+  A member's facts are new with its next build.
+
 ## 0.75.0
 
 **After installing**, in this order:

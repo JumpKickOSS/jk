@@ -110,6 +110,32 @@ func TestPlanUsesByNameInCode(t *testing.T) {
 	}
 }
 
+// A use whose name is made at run time ("get" and what a value says) may be of any member of that
+// start: a rename says so, and a delete is refused, of those alone.
+func TestPlanUsesByANameMadeAtRunTime(t *testing.T) {
+	const src = "package q\nq.side\n"
+	tr, _ := shapes(t)
+	f := tr.file("q/Loose.x", src, graph.Exact)
+	f.Refs = []graph.Ref{{To: "lang . . . `*`/`get*`.", Rel: graph.RelCall, Span: span(src, 2, "side", 0), Grade: graph.Ambiguous, Context: "dynamic x"}}
+	g := tr.graph()
+	for _, c := range []struct {
+		address, to string
+		left        int
+	}{{"Sq.getSide", "getEdge", 1}, {"Sq.setSide", "setEdge", 0}} {
+		p, err := planRename(g, tr.root, langRules, c.address, c.to, noneBuilt, callform.MCP)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Left) != c.left || c.left > 0 && (p.Left[0].In != "q/Loose.x:2" || !strings.Contains(p.Left[0].Why, "made at run time")) {
+			t.Errorf("%s: left %v, want %d", c.address, p.Left, c.left)
+		}
+		_, err = planDelete(g, tr.root, langRules, c.address, "", noneBuilt)
+		if refused := err != nil && strings.Contains(err.Error(), "q/Loose.x:2"); refused != (c.left > 0) {
+			t.Errorf("a delete of %s: %v", c.address, err)
+		}
+	}
+}
+
 // A comment or a document writing a renamed member as a use (Owner.name, owner.name, Owner#name,
 // #name in its own file) is a candidate in comments; the name alone, another type's member of the
 // name and the code are not. A declaration's own doc comment opening with its name is edited.

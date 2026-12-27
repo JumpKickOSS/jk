@@ -168,7 +168,7 @@ class LangCopiesTest {
     }
 
     /** The source's refs ("line from to rel grade ctx") and mentions ("line text rel ctx"). */
-    private static List<String> facts(Path dir, Path classes, String rel, String text) throws Exception {
+    static List<String> facts(Path dir, Path classes, String rel, String text) throws Exception {
         Path src = dir.resolve(rel);
         Files.createDirectories(src.getParent());
         Files.writeString(src, text);
@@ -199,7 +199,7 @@ class LangCopiesTest {
         return s.substring(s.lastIndexOf('/') + 1);
     }
 
-    private static void compile(Path out, String name, String source) throws Exception {
+    static void compile(Path out, String name, String source) throws Exception {
         Path src = out.resolveSibling("java").resolve(name + ".java");
         Files.createDirectories(src.getParent());
         Files.createDirectories(out);
@@ -219,7 +219,7 @@ class LangCopiesTest {
     }
 
     /** Gives the class at {@code file} the source file and map its own compiler would have written. */
-    private static void source(Path file, String name, @Nullable String map) throws Exception {
+    static void source(Path file, String name, @Nullable String map) throws Exception {
         ClassWriter cw = new ClassWriter(0);
         new ClassReader(Files.readAllBytes(file))
                 .accept(
