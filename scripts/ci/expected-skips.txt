@@ -14,6 +14,7 @@ batch suites e2e TestGoOldGoLineDownloadsCurrentGo
 batch suites e2e TestGuardHelperAlone
 batch suites e2e TestGuardHelperLeak
 batch suites e2e TestGuardHelperParallel
+batch suites e2e TestInstallCost
 batch suites e2e TestJavaBuildLogicKotlin
 batch suites e2e TestJavaCoverage
 batch suites e2e TestJavaDayOneExamples
@@ -77,6 +78,7 @@ merge suites e2e TestGoOldGoLineDownloadsCurrentGo
 merge suites e2e TestGuardHelperAlone
 merge suites e2e TestGuardHelperLeak
 merge suites e2e TestGuardHelperParallel
+merge suites e2e TestInstallCost
 merge suites e2e TestJavaBuildLogicKotlin
 merge suites e2e TestJavaCoverage
 merge suites e2e TestJavaDayOneExamples
