@@ -9,6 +9,7 @@ import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.config.FormatStyles;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.format.CodeFormatter;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.ClassPathJar;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HostTemp;
@@ -1072,7 +1073,7 @@ public final class PackWorkerMain {
 
         /** The caller's values of the variables the action keys on (an unset one is not here). */
         Map<String, String> env() {
-            Map<String, String> out = new LinkedHashMap<>();
+            Map<String, String> out = ChildEnv.map();
             J.map(params, "env").forEach((k, v) -> {
                 if (v != null) out.put(k, String.valueOf(v));
             });
@@ -1087,7 +1088,7 @@ public final class PackWorkerMain {
         Map<String, String> jobEnv() {
             Object raw = params.get("jobEnv");
             if (!(raw instanceof Map<?, ?>)) return null;
-            Map<String, String> out = new LinkedHashMap<>();
+            Map<String, String> out = ChildEnv.map();
             J.map(params, "jobEnv").forEach((k, v) -> {
                 if (v != null) out.put(k, String.valueOf(v));
             });

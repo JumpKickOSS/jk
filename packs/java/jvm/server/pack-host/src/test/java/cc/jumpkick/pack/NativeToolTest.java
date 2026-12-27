@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.host.Os;
 import cc.jumpkick.model.JdkTable;
 import cc.jumpkick.model.ToolchainSpec;
 import java.io.IOException;
@@ -30,6 +31,13 @@ class NativeToolTest {
         Path graal = graal("graal", "one");
         NativeTool.Found found = find(jdk(), Map.of("GRAALVM_HOME", graal.toString(), "PATH", ""));
         assertThat(found.launcher()).isEqualTo(launcher(graal));
+    }
+
+    @Test
+    void windowsCallsPathPath() {
+        Map<String, String> env = PackHostMain.jobEnv(Map.of("env", Map.of("Path", "tools")));
+        assertThat(env).isNotNull();
+        assertThat(env.get("PATH")).isEqualTo(Os.isWindows() ? "tools" : null);
     }
 
     @Test

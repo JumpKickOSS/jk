@@ -5,6 +5,7 @@ import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.guard.rules.GuardsPresence;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
@@ -829,11 +830,14 @@ public final class PackHostMain {
         void emit(String type, Map<String, Object> fields);
     }
 
-    /** The job's environment a plan request carries ({@code env}), or null when it carries none. */
+    /**
+     * The job's environment a plan request carries ({@code env}), or null when it carries none. On
+     * Windows, whose shells call PATH Path, a name is found under any spelling.
+     */
     static @Nullable Map<String, String> jobEnv(Map<String, Object> p) {
         Map<String, Object> env = J.map(p, "env");
         if (env.isEmpty()) return null;
-        Map<String, String> out = new LinkedHashMap<>();
+        Map<String, String> out = ChildEnv.map();
         env.forEach((k, v) -> out.put(k, String.valueOf(v)));
         return out;
     }
