@@ -11,6 +11,7 @@ import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.Languages;
+import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -42,6 +43,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -630,7 +633,7 @@ final class GradleModelImporter {
             Map<Scope, List<Dependency>> deps,
             ImportReport.Builder local,
             boolean platformed) {
-        Scope scope = GradleDependencies.mapConfiguration(c.name());
+        Scope scope = scopeOf(p, c, local);
         if (scope == null) {
             if (!isToolConfiguration(c.name()) && !c.dependencies().isEmpty()) {
                 List<String> coords = c.dependencies().stream()
@@ -665,6 +668,56 @@ final class GradleModelImporter {
                     + " went to [java.test-dependencies], so also on the test runtime");
         }
     }
+
+    /**
+     * The scope of {@code c}: its name's, else what a configuration of the build's own feeds, else the
+     * tests' for one of a source set jk compiles with them ({@link #suiteRoot}).
+     */
+    private @Nullable Scope scopeOf(GradleModel.Project p, GradleModel.Configuration c, ImportReport.Builder local) {
+        Scope named = GradleDependencies.mapConfiguration(c.name());
+        if (named != null || isToolConfiguration(c.name())) return named;
+        if (c.feeds() != null) {
+            return switch (c.feeds()) {
+                case "main" -> Scope.MAIN;
+                case "runtime" -> Scope.RUNTIME;
+                case "test" -> Scope.TEST;
+                default -> {
+                    if (!c.dependencies().isEmpty())
+                        local.warning("configuration " + c.name() + " is not published with the library; written to"
+                                + " [java.provided-dependencies]");
+                    yield Scope.PROVIDED;
+                }
+            };
+        }
+        for (GradleModel.SourceSet s : p.sourceSets()) {
+            if (suiteRoot(p, s) == null) continue;
+            for (String use : List.of("Implementation", "Api", "CompileOnly", "RuntimeOnly")) {
+                if (c.name().equals(s.name() + use)) return Scope.TEST;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The {@code src/<name>} jk reads source set {@code s} from as a test suite of its own, which
+     * compiles with the tests; null for {@code main}, {@code test} and sources in no such place.
+     */
+    private @Nullable String suiteRoot(GradleModel.Project p, GradleModel.SourceSet s) {
+        if (Set.of("main", "test", "testFixtures").contains(s.name())) return null;
+        Path dir = buildRoot.resolve(p.dir());
+        List<String> suites = TestSuites.discover(dir, false);
+        for (List<String> roots : List.of(s.java(), s.kotlin())) {
+            for (String root : roots) {
+                Matcher suite = SUITE_ROOT.matcher(root);
+                if (suite.matches()
+                        && suites.contains(suite.group(1))
+                        && !suite.group(1).equals(TestSuites.DEFAULT)) return suite.group(1);
+            }
+        }
+        return null;
+    }
+
+    private static final Pattern SUITE_ROOT = Pattern.compile("src/([^/]+)/(?:java|kotlin)");
 
     /** Whether {@code p} declares a dependency on a configuration jk maps — tool configurations do not count. */
     private static boolean declaresDependencies(GradleModel.Project p) {
@@ -713,13 +766,21 @@ final class GradleModelImporter {
                 if (fixtures) fixturesApi(p, d.projectPath(), deps, local, platformed);
             }
             case "module" -> mapModule(p, scope, d, deps, local, platformed);
-            case "files" ->
+            case "files" -> {
+                // The module's own classes (sourceSets.main.output), which the tests have.
+                if (scope == Scope.TEST && d.files().stream().allMatch(f -> f.startsWith(ownOutput(p)))) return;
                 local.warning("file dependency " + String.join(", ", d.files()) + " (" + configuration
                         + ") has no coordinate; dropped");
+            }
             default ->
                 local.warning((d.text() == null ? d.kind() : d.text()) + " (" + configuration
                         + ") is not a coordinate or project; dropped");
         }
+    }
+
+    /** The root-relative directory {@code p} builds into, with a trailing {@code /}. */
+    private static String ownOutput(GradleModel.Project p) {
+        return (p.dir().isEmpty() ? "" : p.dir() + "/") + p.buildDir() + "/";
     }
 
     /**
@@ -910,7 +971,13 @@ final class GradleModelImporter {
                 continue;
             }
             if (!s.name().equals("main") && !s.name().equals("test")) {
-                local.warning("source set " + s.name() + " has no jk equivalent; sources not imported");
+                String suite = suiteRoot(p, s);
+                local.warning(
+                        suite == null
+                                ? "source set " + s.name() + " has no jk equivalent; sources not imported"
+                                : "source set " + s.name() + ": src/" + suite
+                                        + " is a test suite, compiled with the tests;" + " jk test -s " + suite
+                                        + " runs it");
                 continue;
             }
             List<String> odd = new ArrayList<>();

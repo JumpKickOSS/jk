@@ -261,7 +261,12 @@ record GradleModel(
         }
     }
 
-    record Configuration(String name, List<Dependency> dependencies, List<Constraint> constraints) {}
+    record Configuration(
+            String name,
+            /** The class path its dependencies reach: {@code main}, {@code provided}, {@code runtime} or {@code test}. */
+            @Nullable String feeds,
+            List<Dependency> dependencies,
+            List<Constraint> constraints) {}
 
     /**
      * One declared dependency. {@code kind} is {@code module} (Maven coordinates), {@code project}
@@ -320,6 +325,7 @@ record GradleModel(
     static final String DESCRIPTION = "description";
     static final String EXCLUDES = "excludes";
     static final String FILES = "files";
+    static final String FEEDS = "feeds";
     static final String FIXTURES = "fixtures";
     static final String GRADLE = "gradle";
     static final String IMPORTED_BOMS = "importedBoms";
@@ -514,7 +520,7 @@ record GradleModel(
             for (String k : Jsonl.objectArray(c, CONSTRAINTS)) {
                 constraints.add(new Constraint(str(k, "module"), str(k, "version")));
             }
-            configurations.add(new Configuration(str(c, "name"), deps, constraints));
+            configurations.add(new Configuration(str(c, "name"), Jsonl.str(c, FEEDS), deps, constraints));
         }
         List<Task> tasks = new ArrayList<>();
         for (String t : Jsonl.objectArray(p, TASKS))

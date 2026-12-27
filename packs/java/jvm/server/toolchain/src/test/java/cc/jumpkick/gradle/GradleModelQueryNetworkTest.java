@@ -22,6 +22,8 @@ import java.util.Objects;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The real thing: a three-module Gradle build with a version catalog, evaluated by a Gradle the
@@ -340,6 +342,67 @@ class GradleModelQueryNetworkTest {
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .noneSatisfy(m -> assertThat(m).contains("glpat-not-a-real-token"));
+    }
+
+    /**
+     * A wrapper before 7.3 runs on no JDK jk builds on: Gradle 4 is evaluated on JDK 8 and 6.9 on 11,
+     * fetched for it when the machine has none, and the init script reads what each knows.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"4.10.3", "6.9.2"})
+    void a_wrapper_older_than_every_jdk_jk_builds_on_is_evaluated(String gradle, @TempDir Path tmp) throws Exception {
+        Path root = Files.createDirectories(tmp.resolve("old"));
+        Files.createDirectories(root.resolve("gradle/wrapper"));
+        Files.writeString(
+                root.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-" + gradle + "-bin.zip\n");
+        Files.writeString(root.resolve("settings.gradle"), """
+                rootProject.name = 'old'
+                include 'app', 'lib'
+                includeBuild 'extra'
+                """);
+        Files.createDirectories(root.resolve("extra"));
+        Files.writeString(root.resolve("extra/settings.gradle"), "rootProject.name = 'extra'\n");
+        Files.writeString(root.resolve("extra/build.gradle"), """
+                apply plugin: 'java'
+                group = 'com.other'
+                sourceCompatibility = 1.8
+                """);
+        Files.writeString(root.resolve("build.gradle"), """
+                subprojects {
+                    apply plugin: 'java'
+                    group = 'com.acme'
+                    version = '1.0'
+                    sourceCompatibility = 1.8
+                }
+                """);
+        Files.createDirectories(root.resolve("lib"));
+        Files.writeString(root.resolve("lib/build.gradle"), "compileJava { exclude 'module-info.java' }\n");
+        Files.createDirectories(root.resolve("app"));
+        Files.writeString(root.resolve("app/build.gradle"), """
+                apply plugin: 'application'
+                mainClassName = 'com.acme.App'
+                dependencies {
+                    implementation project(':lib')
+                    implementation 'com.other:extra:1'
+                }
+                """);
+        GradleBuildImport imports = GradleBuildImport.withModel(GradleModelQuery.provisioning(
+                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+
+        GradleBuildImport.Result result = imports.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
+
+        assertThat(Objects.requireNonNull(result.root().workspace()).modules()).containsExactly("app", "lib");
+        JkBuild app = module(result, "app");
+        assertThat(Objects.requireNonNull(app.application()).main()).isEqualTo("com.acme.App");
+        assertThat(app.dependencies().of(Scope.MAIN))
+                .extracting(Dependency::library)
+                .containsExactlyInAnyOrder("lib", "extra");
+        assertThat(module(result, "lib").build().sourceGlobs().exclude()).containsExactly("module-info.java");
+        assertThat(result.report().issues())
+                .extracting(ImportReport.Issue::message)
+                .anyMatch(m -> m.startsWith("includeBuild extra: not imported"))
+                .anyMatch(m -> m.contains("com.other:extra is built by an included build"));
     }
 
     /**

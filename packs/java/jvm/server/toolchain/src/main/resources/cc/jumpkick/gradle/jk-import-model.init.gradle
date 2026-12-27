@@ -549,10 +549,16 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             try { kotlinDirs = s.extensions.findByName('kotlin')?.srcDirs ?: [] } catch (Throwable ignored) { }
             def r = [name: s.name, java: relDirs(p, s.java.srcDirs), resources: relDirs(p, s.resources.srcDirs), kotlin: relDirs(p, kotlinDirs)]
             try { r.classes = relDirs(p, s.output.classesDirs.files) } catch (Throwable ignored) { }
-            // The Java sources' own patterns (sourceSets { main { java { exclude '**/Foo*' } } }).
+            // The Java sources' own patterns (sourceSets { main { java { exclude '**/Foo*' } } }), and
+            // its compile task's (compileJava { exclude 'module-info.java' }).
             try {
+                def compile = p.tasks.findByName(s.compileJavaTaskName)
                 def inc = s.java.includes.collect { it.toString() }
                 def exc = s.java.excludes.collect { it.toString() }
+                if (compile != null) {
+                    exc = (exc + compile.excludes.collect { it.toString() }).unique()
+                    if (!inc) inc = compile.includes.collect { it.toString() }
+                }
                 if (inc) r.javaIncludes = inc
                 if (exc) r.javaExcludes = exc
             } catch (Throwable ignored) { }
@@ -567,6 +573,7 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             .findAll { !it.dependencies.isEmpty() || !constraintsOf(it).isEmpty() }
             .collect { c ->
                 [name: c.name,
+                 feeds: feeds(p, c),
                  dependencies: c.dependencies.collect { describeDependency(it, root) },
                  constraints: constraintsOf(c).collect { [module: it.group + ':' + it.name, version: constraintVersion(it)] }]
             }
@@ -586,7 +593,10 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         }
         m.importedBoms = importedBoms(p)
     }
-    m.tasks = p.tasks.findAll { isScriptTask(it) }.collect { [name: it.name, type: taskType(it), group: it.group ?: ''] }
+    // A compile no source set has is the script's own (a module-info compiled apart).
+    def compiles = []
+    try { compiles = sourceSetsOf(p)?.collect { it.compileJavaTaskName } ?: [] } catch (Throwable ignored) { }
+    m.tasks = p.tasks.findAll { isScriptTask(it) || taskType(it) == 'org.gradle.api.tasks.compile.JavaCompile' && !compiles.contains(it.name) }.collect { [name: it.name, type: taskType(it), group: it.group ?: ''] }
     try {
         def producers = producers(p, m)
         if (producers) m.producers = producers
@@ -913,6 +923,16 @@ def plainValue(Project p, Object v) {
 
 def relDirs(Project p, Collection dirs) {
     dirs.collect { p.projectDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
+}
+
+// Which of the main and test sources' class paths a configuration's dependencies reach, by the
+// configurations those extend: `main` (published with the library too), `provided` (compiled
+// against, not published: a feature's), `runtime` or `test`; null for none of them.
+def feeds(Project p, configuration) {
+    def on = { String name -> p.configurations.findByName(name)?.hierarchy?.contains(configuration) }
+    if (on('compileClasspath')) return on('runtimeElements') || on('apiElements') ? 'main' : 'provided'
+    if (on('runtimeClasspath')) return 'runtime'
+    return on('testCompileClasspath') || on('testRuntimeClasspath') ? 'test' : null
 }
 
 def constraintsOf(configuration) {

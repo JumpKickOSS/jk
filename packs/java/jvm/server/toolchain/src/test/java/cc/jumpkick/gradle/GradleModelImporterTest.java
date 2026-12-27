@@ -480,6 +480,59 @@ class GradleModelImporterTest {
                 .noneMatch(m -> m.contains("jacocoagent"));
     }
 
+    /**
+     * junit-pioneer's jacksonImplementation: a configuration of the build's own that a class path
+     * extends is written to the scope it reaches; one that reaches none stays a row.
+     */
+    @Test
+    void a_configuration_of_the_builds_own_has_the_scope_it_feeds() {
+        String own = "{\"name\":\"%s\",\"feeds\":\"%s\",\"dependencies\":[{\"kind\":\"module\",\"group\":\"org.own\","
+                + "\"artifact\":\"%s\",\"version\":\"1\",\"excludes\":[]}],\"constraints\":[]},";
+        String model = THREE_MODULES.replace(
+                "{\"name\":\"intTestImplementation\"",
+                own.formatted("jacksonImplementation", "provided", "feature")
+                        + own.formatted("shaded", "main", "shaded")
+                        + own.formatted("agents", "test", "agent")
+                        + "{\"name\":\"intTestImplementation\"");
+
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE);
+        JkBuild.Dependencies deps = module(result, "api").dependencies();
+
+        assertThat(deps.of(Scope.PROVIDED)).extracting(Dependency::module).contains("org.own:feature");
+        assertThat(deps.of(Scope.MAIN)).extracting(Dependency::module).contains("org.own:shaded");
+        assertThat(deps.of(Scope.TEST)).extracting(Dependency::module).contains("org.own:agent");
+        assertThat(messages(result.report()))
+                .anyMatch(m -> m.contains("configuration jacksonImplementation is not published with the library"))
+                .anyMatch(m -> m.contains("configuration intTestImplementation has no jk table"))
+                .noneMatch(m -> m.contains("configuration shaded") || m.contains("configuration agents"));
+    }
+
+    /**
+     * java-jwt's src/jmh: jk compiles a src/<name> that holds sources with the tests, so the source
+     * set's dependencies are the tests' and the row says how it runs, not that it was left out.
+     */
+    @Test
+    void a_source_set_jk_compiles_as_a_suite_brings_its_dependencies(@TempDir Path tmp) throws Exception {
+        Path bench = Files.createDirectories(tmp.resolve("api/src/bench/java"));
+        Files.writeString(bench.resolve("DbTest.java"), "class DbTest {}\n");
+        String model = THREE_MODULES
+                .replace("intTestImplementation", "benchImplementation")
+                .replace(
+                        "\"sourceSets\":[{\"name\":\"main\"",
+                        "\"sourceSets\":[{\"name\":\"bench\",\"java\":[\"src/bench/java\"],\"resources\":[],\"kotlin\":[]},"
+                                + "{\"name\":\"main\"");
+
+        GradleBuildImport.Result result = GradleModelImporter.importModel(model, tmp, RefreshVersions.NONE);
+
+        assertThat(module(result, "api").dependencies().of(Scope.TEST))
+                .extracting(Dependency::module)
+                .contains("org.testcontainers:postgresql");
+        assertThat(messages(result.report()))
+                .anyMatch(m -> m.contains("source set bench: src/bench is a test suite"))
+                .noneMatch(m -> m.contains("benchImplementation has no jk table"));
+    }
+
     /** An included build's modules are not here: each is a row, and so is a library this build takes from one. */
     @Test
     void an_included_build_is_reported() {
