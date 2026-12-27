@@ -75,7 +75,10 @@ A suite's classes share test JVMs (as many as the machine's cores and the record
 (which `jk import` maps to it): a suite whose `jvm-args` size the heap for one class at a time
 (commons-io's `-Xmx25M`) needs it; a JVM per class costs a JVM start per class.
 
-**Which JDK.** A member's tests run on an installed JDK of their own line (their level, never below
+**Which JDK.** A member's annotation processors run inside the compiler, on the JDK it runs on (jk's
+own, 25 or newer), whatever JDK `[java] jdk` names, `required` or not: each must support that JDK
+(Lombok 1.18.42 supports 25, 1.18.36 does not). One that fails to start fails every build, by name.
+A member's tests run on an installed JDK of their own line (their level, never below
 17), else the nearest newer one. `[java] jdk = { version = "24" }` raises that line (a suggestion;
 `required = true` makes it exactly that line, downloaded when absent). `[java.test] jdk = 21` names
 the tests' line apart from the `jdk` table, softly: the table then speaks for the compile alone.

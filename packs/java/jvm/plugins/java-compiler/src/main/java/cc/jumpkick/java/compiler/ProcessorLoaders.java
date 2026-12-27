@@ -341,7 +341,7 @@ final class ProcessorLoaders {
             } catch (IOException ignored) {
                 // loader teardown is best-effort on the failure path
             }
-            throw new IllegalStateException("broken annotation processor registration: " + e.getMessage(), e);
+            throw unusable(e);
         } catch (LinkageError e) {
             try {
                 loader.close();
@@ -370,11 +370,20 @@ final class ProcessorLoaders {
             // cycle already wrote class files without persistAnalysis. loadProcessors fails fast
             // for entries broken at load time; this guards ones that break mid-compile (a jar
             // rewritten under us).
-            throw new IllegalStateException("broken annotation processor registration: " + e.getMessage(), e);
+            throw unusable(e);
         } catch (LinkageError e) {
             throw unlinkable(e);
         }
         return processors;
+    }
+
+    /** A processor that is registered and not there, or whose constructor or class initialiser threw. */
+    private static IllegalStateException unusable(ServiceConfigurationError e) {
+        Throwable cause = e.getCause();
+        return new IllegalStateException(
+                "broken annotation processor registration: " + e.getMessage()
+                        + (cause == null ? "" : ProcessorFailure.wayOut() + "\n" + ZincJavaCompiler.trace(cause)),
+                e);
     }
 
     /**
@@ -382,6 +391,13 @@ final class ProcessorLoaders {
      * of it): named, as a compile failure, not an {@link Error} past every catch of the compile.
      */
     static IllegalStateException unlinkable(LinkageError e) {
+        if (e instanceof UnsupportedClassVersionError) {
+            return new IllegalStateException(
+                    "an annotation processor on the processor path is built for a newer JDK than the one that"
+                            + " compiles (" + e.getMessage() + "): take a version of it for JDK "
+                            + Runtime.version().feature(),
+                    e);
+        }
         return new IllegalStateException(
                 "an annotation processor on the processor path cannot load (" + e + "): a class it needs is"
                         + " not on the processor path; add its dependency there, or turn processing off"

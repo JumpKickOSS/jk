@@ -32,6 +32,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   failure went unnamed, or a failing test was called flaky. Results have a file of their own now, and a
   run whose results do not add up fails with `java:test-results-lost`. A test that ends the test JVM with
   any status fails by name. Suites run once more.
+- **Java: an annotation processor that fails to start fails every build.** Lombok too old for the JDK
+  that compiles failed one build and was left out of the next, which passed and was cached. The error
+  names the processor, its jar and the way out: move to a version that supports the JDK.
 - **On a machine that offers the Java pack's worker one slot, a test run's output and diagnostics reach
   its report again** when another step ran beside it.
 
