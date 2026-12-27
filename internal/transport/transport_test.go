@@ -771,4 +771,11 @@ func TestDaemonArgsAndEnv(t *testing.T) {
 	if strings.Contains(joined, "SECRET_TOKEN") {
 		t.Errorf("env keeps a secret: %q", env)
 	}
+	// A setting of the command that starts jkd is that command's; the background update's switch and
+	// what jkd reads for itself are the daemon's.
+	got := DaemonEnv([]string{"JK_OFFLINE=1", "JK_TOOLCHAIN_DOWNLOAD=0", "JK_TOOLCHAIN_DOWNLOAD_FROM=/w/jk.toml", "JK_FORCE=1",
+		"JK_QUIET=1", "JK_AUTO_UPDATE=0", "JK_HTTP=0"}, home)
+	if want := []string{"JK_AUTO_UPDATE=0", "JK_HTTP=0", EnvTransport + "=" + resolveTransport(""), EnvHome + "=" + Paths(home).Home}; !slices.Equal(got, want) {
+		t.Errorf("env %q, want %q", got, want)
+	}
 }

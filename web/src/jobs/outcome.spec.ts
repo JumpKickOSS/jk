@@ -98,8 +98,6 @@ describe('a run and its members', () => {
     expect(line('success')).toBe('Built 1 module');
     expect(line('success', 'success', 'waiting')).toBe('Built 2 modules');
     expect(line('success', 'success', 'failed')).toBe('3 modules · 1 failed');
-    expect(line('unchanged', 'unchanged')).toBe('Built before, same inputs (2 modules checked)');
-    expect(line('success', 'unchanged')).toBe('Built 1 module, 1 unchanged');
   });
 
   it('names a member by its manifest, else by its directory', () => {

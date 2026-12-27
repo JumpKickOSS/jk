@@ -2,8 +2,8 @@ import type { Diagnostic, JobEvent, JobStatus, TestResult, TestTotals } from '..
 
 /** How a step stands. `skipped` did no work. */
 export type StepState = 'running' | 'success' | 'skipped' | 'failed' | 'cancelled';
-/** How a member stands. `waiting` has not started; `unchanged` had no work, its inputs being the same. */
-export type MemberState = 'waiting' | 'running' | 'success' | 'unchanged' | 'failed' | 'cancelled';
+/** How a member stands. `waiting` has not started. */
+export type MemberState = 'waiting' | 'running' | 'success' | 'failed' | 'cancelled';
 
 /** One step of a member. */
 export interface StepRun {

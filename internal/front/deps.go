@@ -151,44 +151,27 @@ func (m mcpDeps) Update(ctx context.Context, u tools.DepsUpdate) (tools.DepsUpda
 		return plan, nil
 	}
 	plan.Notes = diag
-	for _, mem := range r.Members {
-		p := protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Member: mem.Member, DryRun: u.Preview, Update: true}
-		for _, d := range mem.Updates {
-			to := d.Move(u.Packages, u.Major)
-			if to == "" {
-				continue
-			}
-			sc, _, _ := strings.Cut(d.Scope, ",")
-			p.Add = append(p.Add, protocol.DepChange{Package: d.Package, Version: to, Scope: sc})
-		}
-		if len(p.Add) == 0 {
-			continue
-		}
-		er, err := m.p.DepsEdit(ctx, p)
-		if err != nil {
-			plan.Error = err.Error()
-			return plan, nil
-		}
-		diag, failed := problems(er.Diagnostics)
-		if failed {
-			plan.Error = strings.Join(diag, "\n")
-			return plan, nil
-		}
-		for _, pkg := range er.Changed {
-			if !slices.Contains(plan.Moved, pkg) {
-				plan.Moved = append(plan.Moved, pkg)
-			}
-		}
-		for _, id := range er.Relock {
-			if !slices.Contains(plan.Relock, id) {
-				plan.Relock = append(plan.Relock, id)
-			}
-		}
-		plan.Undo = append(plan.Undo, undoOf(er)...)
-		for _, d := range er.Declared {
+	moves := protocol.Moves(r.Members, u.Packages, u.Major)
+	if len(moves) == 0 {
+		return plan, nil
+	}
+	er, err := m.p.DepsEdit(ctx, protocol.DepsEditParams{Env: mcp.EnvOf(ctx), Dir: u.Dir, Members: moves, DryRun: u.Preview, Update: true})
+	if err != nil {
+		plan.Error = err.Error()
+		return plan, nil
+	}
+	diag, failed = problems(er.Diagnostics)
+	if failed {
+		plan.Error = strings.Join(diag, "\n")
+		return plan, nil
+	}
+	plan.Moved, plan.Relock, plan.Undo = er.Changed, er.Relock, undoOf(er)
+	for _, mem := range er.Members {
+		for _, d := range mem.Declared {
 			plan.Notes = append(plan.Notes, mem.Member+": "+d)
 		}
 	}
+	plan.Notes = append(plan.Notes, diag...)
 	return plan, nil
 }
 

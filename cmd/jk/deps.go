@@ -282,7 +282,7 @@ func (c *client) cmdDepsRemove(ctx context.Context, inv *args.Invocation) int {
 const updateNamedNote = "name the packages to update to leave the others: jk update <pkg>"
 
 // cmdDepsUpdate moves each exact pin to its newest version on its major (--major: the newest),
-// member by member, then relocks moving those packages (or every one when none is named).
+// every member's in one edit, then relocks moving those packages (or every one when none is named).
 func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 	r, _, con, code, ok := c.outdated(ctx, inv, "Update", true, inv.Positionals()...)
 	if !ok {
@@ -300,32 +300,16 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitFailure
 	}
 	con.Close()
-	var moved, relock, said, undo []string
-	for _, m := range r.Members {
-		p := protocol.DepsEditParams{Update: true, Member: m.Member, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
-		for _, u := range m.Updates {
-			to := u.Move(named, inv.IsSet("major"))
-			if to == "" {
-				continue
-			}
-			sc, _, _ := strings.Cut(u.Scope, ",")
-			p.Add = append(p.Add, protocol.DepChange{Package: u.Package, Version: to, Scope: sc})
-		}
-		if len(p.Add) == 0 {
-			continue
-		}
-		var er protocol.DepsEditResult
-		_, econ, ecode, eok := c.depsCall(ctx, inv, "Update", "deps/edit", func(dir string) any { p.Dir, p.Env = dir, envMap(c.environ()); return p }, &er)
+	var er protocol.DepsEditResult
+	if moves := protocol.Moves(r.Members, named, inv.IsSet("major")); len(moves) > 0 {
+		_, econ, ecode, eok := c.depsCall(ctx, inv, "Update", "deps/edit", func(dir string) any {
+			return protocol.DepsEditParams{Update: true, Dir: dir, Env: envMap(c.environ()), Members: moves, DryRun: inv.IsSet("dry-run"), Offline: c.boolSetting(inv, "offline")}
+		}, &er)
 		if !eok {
 			econ.Close()
 			return ecode
 		}
-		// A version the workspace shares is one line, whichever members use it.
-		econ.Out(slices.DeleteFunc(slices.Clone(er.Declared), func(line string) bool { return slices.Contains(said, line) })...)
-		said = union(said, er.Declared)
-		moved = union(moved, er.Changed)
-		relock = union(relock, er.Relock)
-		undo = append(undo, undoOf(er)...)
+		econ.Out(er.Declared...)
 		failed := c.depsProblems(econ, inv, er.Diagnostics)
 		econ.Close()
 		if failed {
@@ -339,10 +323,10 @@ func (c *client) cmdDepsUpdate(ctx context.Context, inv *args.Invocation) int {
 	// package and git dependency), whatever the edits moved.
 	c.lockUpdate = []string{}
 	if len(named) > 0 {
-		c.lockUpdate = append(append(c.lockUpdate, named...), moved...)
+		c.lockUpdate = append(append(c.lockUpdate, named...), er.Changed...)
 	}
 	req := c.buildRequest(inv)
-	req.LockMembers, req.Undo = relock, undo
+	req.LockMembers, req.Undo = er.Relock, undoOf(er)
 	return c.runJobAt(ctx, inv, "lock", "Update", "", req)
 }
 
@@ -352,15 +336,4 @@ func undoOf(r protocol.DepsEditResult) []string {
 		return nil
 	}
 	return []string{r.Undo}
-}
-
-// union is a and what of b it lacks, in order.
-func union(a, b []string) []string {
-	out := slices.Clone(a)
-	for _, s := range b {
-		if !slices.Contains(out, s) {
-			out = append(out, s)
-		}
-	}
-	return out
 }

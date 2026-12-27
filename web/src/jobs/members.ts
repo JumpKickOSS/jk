@@ -9,7 +9,7 @@ export type CellState = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled';
 
 export function cellState(member: MemberRun): CellState {
   if (member.state === 'failed' || member.diagnostics.length > 0) return 'failed';
-  return member.state === 'success' || member.state === 'unchanged' ? 'done' : member.state;
+  return member.state === 'success' ? 'done' : member.state;
 }
 
 /** `service · Test`: a member, and the stage it is in or the last it reached. */

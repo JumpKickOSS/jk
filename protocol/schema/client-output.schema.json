@@ -869,6 +869,9 @@
         "edits": {
           "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/edits"
         },
+        "members": {
+          "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/members"
+        },
         "relock": {
           "$ref": "deps.schema.json#/$defs/DepsEditResult/properties/relock"
         },

@@ -473,7 +473,7 @@ func init() {
 	register(sTest, (*CollectParams)(nil), "CollectParams", (*CollectResult)(nil), "CollectResult")
 	register(sDeps, (*DepsParams)(nil), "DepsParams", (*DepsResult)(nil), "DepsResult", (*MemberDeps)(nil), "MemberDeps",
 		(*DepNode)(nil), "DepNode", (*DepPath)(nil), "DepPath", (*DepUpdate)(nil), "DepUpdate",
-		(*DepsEditParams)(nil), "DepsEditParams", (*DepChange)(nil), "DepChange", (*DepsEditResult)(nil), "DepsEditResult",
+		(*DepsEditParams)(nil), "DepsEditParams", (*DepChange)(nil), "DepChange", (*MemberChange)(nil), "MemberChange", (*MemberDeclared)(nil), "MemberDeclared", (*DepsEditResult)(nil), "DepsEditResult",
 		(*FileEdit)(nil), "FileEdit")
 	register(sOps, (*GroupParams)(nil), "GroupParams", (*GroupResult)(nil), "GroupResult", (*GroupMember)(nil), "GroupMember",
 		(*CleanParams)(nil), "CleanParams", (*CleanResult)(nil), "CleanResult", (*CleanedPath)(nil), "CleanedPath",

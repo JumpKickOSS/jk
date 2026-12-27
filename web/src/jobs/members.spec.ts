@@ -22,8 +22,8 @@ describe('a cell', () => {
     const broken = member('web', 'success');
     addDiagnostic(broken, '', { severity: 'error', message: 'x' });
     const testing = member('backend/service', 'running', { steps: [step('compile-main', 'compile'), step('test', 'test', 'running')] });
-    const cells = [member('core', 'success'), member('api', 'unchanged'), testing, broken, member('cli', 'waiting'), member('old', 'cancelled')];
-    expect(cells.map(cellState)).toEqual(['done', 'done', 'running', 'failed', 'waiting', 'cancelled']);
+    const cells = [member('core', 'success'), testing, broken, member('cli', 'waiting'), member('old', 'cancelled')];
+    expect(cells.map(cellState)).toEqual(['done', 'running', 'failed', 'waiting', 'cancelled']);
     expect(cellLabel(testing)).toBe('service · Test');
     expect(cellLabel(member('cli', 'waiting'))).toBe('cli · not started');
     expect(cellLabel(member('core', 'success'))).toBe('core');

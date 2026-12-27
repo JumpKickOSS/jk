@@ -39,6 +39,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk image` of a new project needs no container engine on macOS and Windows.** Its `jk.toml` asked for
   a startup cache, which only Linux trains without one. The templates now say `aot-cache = false`; a project
   made earlier sets that itself, or keeps `true` where an engine is installed.
+- **`JK_OFFLINE=1` and `JK_TOOLCHAIN_DOWNLOAD=0` count for the command that has them.** The daemon that
+  such a command started refused downloads to every later command until `jk daemon stop`. A service
+  installed from such a shell kept them for good: run `jk daemon install-service` again.
+- **`jk update` edits every member's `jk.toml` or none.** When one member's edit failed, those before it
+  stayed changed with no lock to match.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.

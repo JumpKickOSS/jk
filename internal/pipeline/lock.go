@@ -245,32 +245,16 @@ func readLockState(home string, w *workspace.Workspace, freshen bool, frozen str
 	return ls, locks, modes
 }
 
-// ciName is the variable that says a job's environment (else jkd's) is a CI's, "" when none does.
+// ciName is the variable that says the asker's environment (lookupFor) is a CI's, "" when none does.
 func (p *Pipeline) ciName(env map[string]string) string {
-	return ci.Name(p.jobGetenv(env))
-}
-
-// jobGetenv reads a job's variable: its client's environment env, else jkd's own.
-func (p *Pipeline) jobGetenv(env map[string]string) func(string) string {
-	return func(k string) string {
-		if v, ok := env[k]; ok {
-			return v
-		}
-		v, _ := p.cfg.LookupEnv(k)
-		return v
-	}
+	return ci.Name(func(k string) string { v, _ := p.lookupFor(env)(k); return v })
 }
 
 // FormFrozen is why a job whose client's environment is env may not write the project's files by
-// itself (the AGENTS.md refresh after a build): the off switch or CI (release.UpdatesOff), each
-// read from env first and from jkd's own environment after; "" when it may.
+// itself (the AGENTS.md refresh after a build): the off switch or CI (release.UpdatesOff), read
+// from env (lookupFor); "" when it may.
 func (p *Pipeline) FormFrozen(env map[string]string) string {
-	why, _ := release.UpdatesOff(p.cfg.Home, func(k string) (string, bool) {
-		if v, ok := env[k]; ok {
-			return v, true
-		}
-		return p.cfg.LookupEnv(k)
-	})
+	why, _ := release.UpdatesOff(p.cfg.Home, p.lookupFor(env))
 	return why
 }
 

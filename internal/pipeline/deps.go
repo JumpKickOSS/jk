@@ -142,14 +142,71 @@ func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsPara
 // DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
 // the new text of each manifest it edits, and jkd writes it, atomically and keeping the file's
 // mode, unless the request is a dry run. A lock that cannot be used refuses it, naming jk lock. Only a
-// member's own manifest or the workspace's may be written.
+// member's own manifest or the workspace's may be written. An edit of several members writes each one's
+// or none.
 func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (protocol.DepsEditResult, error) {
+	// One edit of a workspace at a time: each is of the manifests as the one before left them.
+	if !in.DryRun {
+		e, _, err := p.workspace(in.Dir)
+		if err != nil {
+			return protocol.DepsEditResult{}, err
+		}
+		select {
+		case e.editing <- struct{}{}:
+			defer func() { <-e.editing }()
+		case <-ctx.Done():
+			return protocol.DepsEditResult{}, ctx.Err()
+		}
+	}
+	if len(in.Members) == 0 {
+		out, wrote, err := p.editMember(ctx, in)
+		out.Undo = p.undo.keep(wrote)
+		return out, err
+	}
+	var all protocol.DepsEditResult
+	var wrote []undoFile
+	for _, m := range in.Members {
+		one := in
+		one.Members, one.Member, one.Add, one.Remove = nil, m.Member, m.Add, nil
+		r, files, err := p.editMember(ctx, one)
+		wrote = append(wrote, files...)
+		if failed := slices.ContainsFunc(r.Diagnostics, isError); err != nil || failed {
+			_, back := putBack(wrote)
+			if back != nil {
+				back = fmt.Errorf("the edit could not be taken back: %w", back)
+			}
+			return protocol.DepsEditResult{Diagnostics: r.Diagnostics}, errors.Join(err, back)
+		}
+		all.Edits = append(all.Edits, r.Edits...)
+		all.Declared = appendNew(all.Declared, r.Declared)
+		all.Members = append(all.Members, protocol.MemberDeclared{Member: m.Member, Declared: r.Declared})
+		all.Changed = appendNew(all.Changed, r.Changed)
+		all.Relock = appendNew(all.Relock, r.Relock)
+		all.Diagnostics = append(all.Diagnostics, r.Diagnostics...)
+	}
+	all.Undo = p.undo.keep(wrote)
+	return all, nil
+}
+
+func isError(d protocol.Diagnostic) bool { return d.Severity == protocol.SeverityError }
+
+// appendNew is to and what of from it lacks, in order.
+func appendNew(to, from []string) []string {
+	for _, s := range from {
+		if !slices.Contains(to, s) {
+			to = append(to, s)
+		}
+	}
+	return to
+}
+
+// editMember is DepsEdit of one member, and the files it wrote. The caller holds the workspace's edit.
+func (p *Pipeline) editMember(ctx context.Context, in protocol.DepsEditParams) (out protocol.DepsEditResult, wrote []undoFile, err error) {
 	env := in.Env
 	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
-	var out protocol.DepsEditResult
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	w, mgr := e.current()
 	id := in.Member
@@ -160,26 +217,17 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		id = w.IDs()[0]
 	}
 	if id == "" {
-		return out, fmt.Errorf("deps/edit: name the member to edit (-m); %s is in no one member", in.Dir)
+		return out, nil, fmt.Errorf("deps/edit: name the member to edit (-m); %s is in no one member", in.Dir)
 	}
 	if ids, err := w.Select(id); err == nil && len(ids) == 1 {
 		id = ids[0]
 	}
 	m := w.Member(id)
 	if m == nil {
-		return out, fmt.Errorf("deps/edit: no member %s", id)
+		return out, nil, fmt.Errorf("deps/edit: no member %s", id)
 	}
 	if m.Primary == "" {
-		return out, fmt.Errorf("deps/edit: member %s belongs to no pack", id)
-	}
-	// One edit of a workspace at a time: each is of the manifests as the one before left them.
-	if !in.DryRun {
-		select {
-		case e.editing <- struct{}{}:
-			defer func() { <-e.editing }()
-		case <-ctx.Done():
-			return out, ctx.Err()
-		}
+		return out, nil, fmt.Errorf("deps/edit: member %s belongs to no pack", id)
 	}
 	// The relock after the edit does not write over a lock that cannot be used: nothing is edited.
 	var lock json.RawMessage
@@ -187,13 +235,13 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	if !in.DryRun {
 		ls, locks, modes := readLockState(p.cfg.Home, w, false, p.FormFrozen(env))
 		if err := ls.editable(p.cfg.Version, in.Update); err != nil {
-			return out, err
+			return out, nil, err
 		}
 		lock, whole = locks[m.Primary], modes[m.Primary] == protocol.ResolveFrozen
 	}
 	_, members, err := depsMembers(w, loc, []string{id})
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	ctx, grow := p.questionSecrets(ctx, w, in.Dir, env)
 	if _, err := mgr.Plan(ctx, pack.PlanRequest{Verb: "deps", Members: members, ReadOnly: true}); err != nil {
@@ -202,20 +250,20 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 			for _, d := range pe.Diagnostics {
 				out.Diagnostics = append(out.Diagnostics, d.Diagnostic)
 			}
-			return out, nil
+			return out, nil, nil
 		}
-		return out, err
+		return out, nil, err
 	}
 	h, err := mgr.Host(m.Primary)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	desc, err := h.Describe(ctx)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	if !slices.Contains(desc.Methods, "deps/edit") {
-		return out, fmt.Errorf("the %s pack does not edit dependencies", m.Primary)
+		return out, nil, fmt.Errorf("the %s pack does not edit dependencies", m.Primary)
 	}
 	top := filepath.Join(w.Root, workspace.ManifestName)
 	before := map[string][]byte{} // what the pack's edits are of
@@ -225,7 +273,7 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	params := in
 	params.Dir, params.Member, params.DryRun, params.Lock = "", id, false, lock
 	if err := h.Call(ctx, "deps/edit", params, &out); err != nil {
-		return out, err
+		return out, nil, err
 	}
 	// What the workspace's own manifest says of a version holds for every member.
 	if m.Dir != w.Root && slices.ContainsFunc(out.Edits, func(ed protocol.FileEdit) bool { return filepath.Clean(ed.File) == top }) {
@@ -244,21 +292,20 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 	}
 	for _, ed := range out.Edits {
 		if !manifests[filepath.Clean(ed.File)] {
-			return out, fmt.Errorf("the %s pack answered an edit of %s, which is neither a member's %s nor the workspace's", m.Primary, ed.File, workspace.ManifestName)
+			return out, nil, fmt.Errorf("the %s pack answered an edit of %s, which is neither a member's %s nor the workspace's", m.Primary, ed.File, workspace.ManifestName)
 		}
 	}
 	if in.DryRun {
-		return out, nil
+		return out, nil, nil
 	}
 	for _, ed := range out.Edits {
 		// An editor or another program wrote it meanwhile: its change is not written over.
 		if was, read := before[filepath.Clean(ed.File)]; read {
 			if now, _ := os.ReadFile(ed.File); !bytes.Equal(was, now) {
-				return protocol.DepsEditResult{}, fmt.Errorf("%s changed while it was being edited, so nothing was written: run it again", ed.File)
+				return protocol.DepsEditResult{}, nil, fmt.Errorf("%s changed while it was being edited, so nothing was written: run it again", ed.File)
 			}
 		}
 	}
-	var wrote []undoFile
 	for _, ed := range out.Edits {
 		was, err := os.ReadFile(ed.File)
 		if err == nil {
@@ -266,12 +313,11 @@ func (p *Pipeline) DepsEdit(ctx context.Context, in protocol.DepsEditParams) (pr
 		}
 		if err != nil {
 			_, _ = putBack(wrote) // an edit is made whole or not at all
-			return out, err
+			return out, nil, err
 		}
 		wrote = append(wrote, undoFile{path: ed.File, before: was, after: []byte(ed.Text)})
 	}
-	out.Undo = p.undo.keep(wrote)
-	return out, nil
+	return out, wrote, nil
 }
 
 // notLocked warns of each of unread that the lock job over planned leaves out, with the members that
