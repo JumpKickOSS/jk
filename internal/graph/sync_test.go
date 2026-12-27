@@ -7,9 +7,10 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // The package's tests write thousands of snapshot, delta and union files to t.TempDir and never
@@ -164,7 +165,7 @@ func TestDiskBuildSyncsTheBaseOnly(t *testing.T) {
 	if segments < 2 {
 		t.Fatalf("%d segments: the test needs several", segments)
 	}
-	if len(names) != 1 || !strings.HasPrefix(names[0], ".base-") {
+	if len(names) != 1 || !cas.IsStagingName(names[0]) {
 		t.Fatalf("synced %v over %d segments, want the base alone", names, segments)
 	}
 }

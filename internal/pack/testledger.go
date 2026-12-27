@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -146,48 +147,31 @@ func writeLedger(stateRoot, key string, l ledger, sources ...string) error {
 		return err
 	}
 	// The cases first: a ledger never names containers its cases file lacks.
-	tmp := cp + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	w := bufio.NewWriterSize(f, 256<<10)
 	keep := make(map[string]bool, len(l.Passed))
 	for name := range l.Passed {
 		keep[quoted(name)] = true
 	}
-	var werr error
-	for _, src := range sources {
-		if err := eachLedgerLine(src, func(outer, rest []byte) error {
-			if keep[string(outer)] {
-				w.Write(outer)
-				w.WriteByte('\t')
-				_, err := w.Write(rest)
+	if err := cas.WriteFileFunc(cp, 0o600, func(f *os.File) error {
+		w := bufio.NewWriterSize(f, 256<<10)
+		for _, src := range sources {
+			if err := eachLedgerLine(src, func(outer, rest []byte) error {
+				if keep[string(outer)] {
+					w.Write(outer)
+					w.WriteByte('\t')
+					_, err := w.Write(rest)
+					return err
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
-			return nil
-		}); err != nil && werr == nil {
-			werr = err
 		}
-	}
-	if werr == nil {
-		werr = w.Flush()
-	}
-	if err := f.Close(); werr == nil {
-		werr = err
-	}
-	if werr == nil {
-		werr = os.Rename(tmp, cp)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-		return werr
-	}
-	tmp = p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return w.Flush()
+	}); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	cas.SweepStagedIn(filepath.Dir(p), time.Now()) // what a jkd killed mid-write left
+	return cas.WriteFileAtomic(p, b, 0o600)
 }
 
 // testWatch sits between a test action's step events and the job's sink: it sees every case and

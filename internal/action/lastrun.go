@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"jumpkick.build/jk/internal/cas"
 )
 
 // A test action is answered from the cache only by its newest run. Each stable key keeps one
@@ -53,7 +55,7 @@ func (l *LocalBackend) lastRunPath(k Key) string {
 // LastRun is the newest run kept under stable key k; ok is false when none is.
 func (c *Cache) LastRun(k Key) (LastRun, bool) {
 	var r LastRun
-	b, err := os.ReadFile(c.local.lastRunPath(k))
+	b, err := cas.ReadFile(c.local.lastRunPath(k))
 	if err != nil || json.Unmarshal(b, &r) != nil {
 		return LastRun{}, false
 	}
@@ -76,7 +78,7 @@ func (c *Cache) SetLastRun(k Key, r LastRun) error {
 	if err != nil {
 		return err
 	}
-	return replaceFile(c.local.lastRunPath(k), b)
+	return replaceFile(c.local.lastRunPath(k), b, true)
 }
 
 // SuiteRun is what a workspace's test action last ran (or was answered) under as a whole suite:
@@ -101,7 +103,7 @@ func (l *LocalBackend) suitePath(suite string) string {
 // Suite is the stable key and inputs suite last ran (or was answered) under as a whole.
 func (c *Cache) Suite(suite string) (SuiteRun, bool) {
 	var r SuiteRun
-	b, err := os.ReadFile(c.local.suitePath(suite))
+	b, err := cas.ReadFile(c.local.suitePath(suite))
 	if err != nil || json.Unmarshal(b, &r) != nil {
 		return SuiteRun{}, false
 	}
@@ -114,7 +116,7 @@ func (c *Cache) SetSuite(suite string, r SuiteRun) error {
 	if err != nil {
 		return err
 	}
-	return replaceFile(c.local.suitePath(suite), b)
+	return replaceFile(c.local.suitePath(suite), b, true)
 }
 
 // SuiteFile is the path of a file kept with suite's record (a listing its next lookup compares
@@ -125,38 +127,19 @@ func (c *Cache) SuiteFile(suite, name string) string {
 
 // WriteSuiteFile replaces suite's file name with b.
 func (c *Cache) WriteSuiteFile(suite, name string, b []byte) error {
-	return replaceFile(c.SuiteFile(suite, name), b)
+	return replaceFile(c.SuiteFile(suite, name), b, true)
 }
 
-// replaceFile writes b to p whole and durably, through a temporary file beside it synced before
-// the rename, and the directory synced after it: a crash leaves the old file or the new one, never
-// an empty one. Concurrent writers each replace the file whole: the last one wins.
-func replaceFile(p string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+// replaceFile writes b to p whole, and durably (cas.WriteFileDurable) or not. Concurrent writers each
+// replace the file whole: the last one wins. A directory a sweep removed meanwhile is no error:
+// the file would have gone with it.
+func replaceFile(p string, b []byte, durable bool) error {
+	write := cas.WriteFileAtomic
+	if durable {
+		write = cas.WriteFileDurable
+	}
+	if err := write(p, b, 0o600); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, werr := f.Write(b)
-	if werr == nil {
-		werr = f.Sync()
-	}
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp)
-		return werr
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	return syncDir(filepath.Dir(p))
+	return nil
 }

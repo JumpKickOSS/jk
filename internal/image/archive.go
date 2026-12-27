@@ -17,7 +17,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/proc"
 )
 
@@ -134,22 +134,7 @@ func (img *Image) WriteArchive(ctx context.Context, bases *Bases, ref name.Tag, 
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(file), ".jk-image-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	err = img.Archive(ctx, bases, ref, f)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(f.Name(), 0o644)
-	}
-	if err == nil {
-		err = osfile.Rename(f.Name(), file)
-	}
-	return err
+	return cas.WriteFileFunc(file, 0o644, func(f *os.File) error { return img.Archive(ctx, bases, ref, f) })
 }
 
 // Engines are the container engines looked for on PATH, in this order.

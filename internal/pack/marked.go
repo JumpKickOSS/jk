@@ -16,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/bundle"
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
@@ -267,7 +268,7 @@ func (x *Executor) restoreMarked(ctx context.Context, pa *PlannedAction, r *acti
 		beforeMarkers(pa)
 	}
 	for p, tmp := range staged {
-		if err := os.Rename(tmp, p); err != nil {
+		if err := cas.CommitStaged(tmp, p); err != nil {
 			return fail("marker %s: %v", p, err)
 		}
 	}

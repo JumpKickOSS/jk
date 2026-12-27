@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 )
 
@@ -565,6 +566,24 @@ func (s *Store) SweepTemps(dryRun bool) (int, int64, error) {
 	return count, bytes, err
 }
 
+// SweepStagedIn removes the staging files in dir (not below it) that are older than MinAgeForSweep at
+// now, which a WriteFileAtomic killed before its rename left behind: for the owner of a directory
+// outside the store.
+func SweepStagedIn(dir string, now time.Time) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if !isStaging(e.Name()) {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) >= MinAgeForSweep {
+			_ = removeFile(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
 // SweepReport is what one Sweep found.
 type SweepReport struct {
 	Deleted    int
@@ -651,10 +670,11 @@ func createStaging(dir, tag string) (*os.File, string, error) {
 }
 
 // createStagingIn is createStaging; mkdir false leaves a missing dir missing (the error says so).
+// The file shares delete (osfile), so its directory can be removed on Windows while it is written.
 func createStagingIn(dir, tag string, mkdir bool) (*os.File, string, error) {
 	for attempt := 0; ; attempt++ {
 		name := stagingName(dir, tag)
-		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		f, err := osfile.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
 			return f, name, nil
 		}

@@ -3,13 +3,9 @@ package trust
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-
-	"jumpkick.build/jk/internal/osfile"
 )
 
 // PluginsFileName is the plugin trust list's file under the state directory: `plugins = [ "…", … ]`.
@@ -19,50 +15,19 @@ const PluginsFileName = "trusted-plugins.toml"
 
 // Plugins is a loaded plugin trust list. An entry is a jar's bytes (sha256:<64 hex>), never a name
 // or a group (SECURITY.md); any other entry trusts nothing.
-type Plugins struct {
-	file    string
-	entries []string
-}
+type Plugins struct{ list }
 
 // LoadPlugins reads the plugin trust list in stateDir (empty when there is none), as the Java
-// pack's host reads it: the quoted strings of the `plugins = [` array, # comments skipped.
+// pack's host reads it.
 func LoadPlugins(stateDir string) (*Plugins, error) {
-	p := &Plugins{file: filepath.Join(stateDir, PluginsFileName)}
-	b, err := readPrivate(p.file)
-	if err != nil {
+	p := &Plugins{list{file: filepath.Join(stateDir, PluginsFileName), key: "plugins",
+		head: "# Third-party build plugins allowed to run worker code during builds, by the\n" +
+			"# sha256:<hex> of a jar pinned by path. Managed by `jk trust plugin|remove`.\n"}}
+	if err := p.load(); err != nil {
 		return nil, err
-	}
-	in := false
-	for _, raw := range strings.Split(string(b), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if !in {
-			if !strings.HasPrefix(line, "plugins") {
-				continue
-			}
-			_, rest, ok := strings.Cut(line, "=")
-			if !ok {
-				continue
-			}
-			line = strings.TrimPrefix(strings.TrimSpace(rest), "[")
-			in = true
-		}
-		last := strings.LastIndexByte(line, '"')
-		closes := strings.IndexByte(line[last+1:], ']') >= 0
-		for _, m := range quoted().FindAllStringSubmatch(line, -1) {
-			p.entries = append(p.entries, strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(m[1]))
-		}
-		if closes {
-			break
-		}
 	}
 	return p, nil
 }
-
-// List is the entries as stored.
-func (p *Plugins) List() []string { return slices.Clone(p.entries) }
 
 // PluginKey checks key as `jk trust plugin` takes it and returns it as stored: sha256:<64 hex>
 // (lower-cased). A path:<alias> key is refused (a jar pinned by path is trusted by its bytes, never
@@ -105,41 +70,20 @@ func (p *Plugins) Add(key string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, e := range p.entries {
-		if strings.EqualFold(strings.TrimSpace(e), k) {
-			return false, nil
+	return p.edit(func(entries []string) ([]string, bool) {
+		if slices.ContainsFunc(entries, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), k) }) {
+			return entries, false
 		}
-	}
-	p.entries = append(p.entries, k)
-	return true, p.save()
+		return append(entries, k), true
+	})
 }
 
 // Remove drops key (compared without case); false when absent.
 func (p *Plugins) Remove(key string) (bool, error) {
 	k := strings.TrimSpace(key)
-	n := len(p.entries)
-	p.entries = slices.DeleteFunc(p.entries, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), k) })
-	if len(p.entries) == n {
-		return false, nil
-	}
-	return true, p.save()
-}
-
-func (p *Plugins) save() error {
-	var b strings.Builder
-	b.WriteString("# Third-party build plugins allowed to run worker code during builds, by the\n")
-	b.WriteString("# sha256:<hex> of a jar pinned by path. Managed by `jk trust plugin|remove`.\n")
-	b.WriteString("plugins = [\n")
-	for _, e := range p.entries {
-		b.WriteString("  " + strconv.Quote(e) + ",\n")
-	}
-	b.WriteString("]\n")
-	if err := osfile.MkdirPrivate(filepath.Dir(p.file)); err != nil {
-		return err
-	}
-	tmp := p.file + ".tmp"
-	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p.file)
+	return p.edit(func(entries []string) ([]string, bool) {
+		n := len(entries)
+		entries = slices.DeleteFunc(entries, func(e string) bool { return strings.EqualFold(strings.TrimSpace(e), k) })
+		return entries, len(entries) < n
+	})
 }

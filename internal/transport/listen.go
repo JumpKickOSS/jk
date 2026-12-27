@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
 )
 
@@ -331,32 +332,14 @@ func bytesOf(data []byte) func(io.Writer) error {
 	}
 }
 
+// writeFileAtomicWith is cas.WriteFileFunc of a file restrict makes this user's alone before its first byte.
 func writeFileAtomicWith(path string, write func(io.Writer) error, restrict func(string) error) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_ = f.Chmod(0o600)
-	if err := restrict(tmp); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := write(f); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return cas.WriteFileFunc(path, 0o600, func(f *os.File) error {
+		if err := restrict(f.Name()); err != nil {
+			return err
+		}
+		return write(f)
+	})
 }
 
 // readShared reads a file the daemon writes through a handle that shares delete (osfile.Open): on

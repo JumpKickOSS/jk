@@ -238,11 +238,10 @@ type frozenBase struct {
 // every section's place, last), so a freeze holds little beyond the linker: the string offsets
 // and hash table, and one index's sorted entries at a time.
 func (l *Linker) writeFrozen(path string, files map[uint32]*fileState) error {
-	tmp := path + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
+	return replaceFile(path, func(f *os.File) error { return l.writeFrozenTo(f, files) })
+}
+
+func (l *Linker) writeFrozenTo(f *os.File, files map[uint32]*fileState) error {
 	w := &secWriter{f: f, buf: make([]byte, 16+16*secCount, 1<<20), off: 16 + 16*secCount} // the header's place
 	n := l.strs.len()
 	// Strings: offsets, bytes, hash table.
@@ -251,8 +250,6 @@ func (l *Linker) writeFrozen(path string, files map[uint32]*fileState) error {
 	for i := 0; i < n; i++ {
 		size += uint64(len(l.strs.str(uint32(i))))
 		if size > 1<<32-1 {
-			f.Close()
-			os.Remove(tmp)
 			return errors.New("graph linker: strings too large to freeze")
 		}
 		offs[i+1] = uint32(size)
@@ -317,30 +314,20 @@ func (l *Linker) writeFrozen(path string, files map[uint32]*fileState) error {
 	}
 	w.section(secMeta, l.encodeMeta(files))
 	w.flush()
-	err = w.err
-	if err == nil {
-		head := make([]byte, 0, 16+16*secCount)
-		head = append(head, frozenMagic...)
-		head = binary.NativeEndian.AppendUint32(head, frozenOrder)
-		for _, sec := range w.secs {
-			head = binary.LittleEndian.AppendUint64(head, sec[0])
-			head = binary.LittleEndian.AppendUint64(head, sec[1])
-		}
-		_, err = f.WriteAt(head, 0)
+	if w.err != nil {
+		return w.err
 	}
-	if err == nil {
-		err = syncFile(f)
+	head := make([]byte, 0, 16+16*secCount)
+	head = append(head, frozenMagic...)
+	head = binary.NativeEndian.AppendUint32(head, frozenOrder)
+	for _, sec := range w.secs {
+		head = binary.LittleEndian.AppendUint64(head, sec[0])
+		head = binary.LittleEndian.AppendUint64(head, sec[1])
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	if _, err := f.WriteAt(head, 0); err != nil {
+		return err
 	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return syncFile(f)
 }
 
 // secWriter writes sections 8-byte aligned and records where each is.
