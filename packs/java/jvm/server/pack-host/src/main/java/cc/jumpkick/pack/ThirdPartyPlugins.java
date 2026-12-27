@@ -470,7 +470,8 @@ final class ThirdPartyPlugins {
      * coordinate pin came from) carrying its closure ({@link #closureOf}). A row {@code previous}
      * holds for the same pin is kept as it is, closure and all, unless {@code refresh} names the
      * plugin ({@code jk update}, or a row jk did not write): a lock never takes other bytes for a plugin's jars on its own. A
-     * declaration that does not check out is left out (the plan refuses it with the reason).
+     * declaration that does not check out fails the lock with the reason: no build is covered by a
+     * lock without its row.
      */
     static Lockfile pin(
             Lockfile lock,
@@ -491,7 +492,7 @@ final class ThirdPartyPlugins {
         }
         for (PluginDeclaration d : b.plugins()) {
             Checked c = check(moduleDir, d, () -> repos);
-            if (c.jar() == null) continue;
+            if (c.jar() == null) throw new IOException(String.valueOf(c.problem()));
             Lockfile.PluginEntry kept = previous == null ? null : row(previous, d);
             if (kept != null
                     && !refresh.test(d)

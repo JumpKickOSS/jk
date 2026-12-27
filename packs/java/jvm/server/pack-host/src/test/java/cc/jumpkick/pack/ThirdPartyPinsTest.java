@@ -21,6 +21,7 @@ import cc.jumpkick.repo.HostClassifiers;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -289,6 +290,20 @@ class ThirdPartyPinsTest {
                     .hasMessageContaining("cc.jumpkick:" + artifact + ":" + p.sdk())
                     .hasMessageContaining("jk lock");
         }
+    }
+
+    /** A jar that is not its pin fails the lock with the digest it has: a lock without its row covers no build. */
+    @Test
+    void aJarThatIsNotItsPinFailsTheLock(@TempDir Path tmp) throws Exception {
+        Published p = publish(tmp.resolve("repo"));
+        Path project = tmp.resolve("proj");
+        JkBuild b = consumer(project, p, "0".repeat(64));
+        RepoGroup repos = RepoGroupBuilder.buildFor(b, p.repo().toUri(), JkStores.storeCas());
+
+        assertThatThrownBy(() -> ThirdPartyPlugins.pin(empty(), null, x -> false, project, b, repos, n -> {}))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("[java.plugins] hello pins")
+                .hasMessageContaining("0".repeat(64));
     }
 
     /** A pin the previous lock holds keeps its closure; only a refresh (jk update) resolves it again. */
