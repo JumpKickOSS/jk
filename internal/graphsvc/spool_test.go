@@ -341,12 +341,15 @@ func TestCrashBetweenAnswerAndStores(t *testing.T) {
 
 // Fragments neither the helper nor this process could store are never named by a table: the
 // state stays in memory, and the next question reads again the files whose blobs are missing and
-// writes a table naming only blobs that are there. With an exact tier, a pass that lands between
-// the lost stores and that question writes no table either: one would record those files as read
-// with no syntactic facts, and no later refresh would read them again.
+// writes a table naming only blobs that are there. An exact pass that lands between the lost stores
+// and that question reads those files again itself: what is lost again keeps the table from being
+// written, and what this process read and stored is in the table, whole. Neither records a file as
+// read without its facts: no later refresh would read it again.
 func TestLostStoresAreParsedAgain(t *testing.T) {
-	for _, exact := range []bool{false, true} {
-		t.Run(fmt.Sprintf("exact=%v", exact), func(t *testing.T) {
+	const none, lostAgain, readHere = "no pass", "a pass whose reading is lost again", "a pass that reads them here"
+	for _, pass := range []string{none, lostAgain, readHere} {
+		t.Run(pass, func(t *testing.T) {
+			exact := pass != none
 			t.Setenv("JKD_GRAPHSVC_PARSE_HELPER", "1")
 			release := releaseThenKill(t)
 			files, _ := helperTree()
@@ -364,24 +367,44 @@ func TestLostStoresAreParsedAgain(t *testing.T) {
 			mustGraph(t, s, root)
 			release()
 			w := wsOf(s, root)
-			waitState(t, w, "the lost stores told", func() bool {
-				w.mu.Lock()
-				defer w.mu.Unlock()
-				return len(w.parsers) == 0 && len(w.reread) > 0 && w.inFlight.Load() == 0
-			})
+			allLost := func() {
+				t.Helper()
+				waitState(t, w, "the lost stores told", func() bool {
+					w.mu.Lock()
+					defer w.mu.Unlock()
+					return len(w.parsers) == 0 && len(w.reread) == len(files) && w.inFlight.Load() == 0
+				})
+			}
+			allLost()
 			if exact {
+				w.mu.Lock()
+				if pass == readHere {
+					s.cfg.ParseCommand = nil
+				} else if err := os.Remove(os.Getenv("JKD_GRAPHSVC_PARSE_HOLD")); err != nil {
+					t.Error(err) // the pass's helper reports every file before it is killed
+				}
+				w.mu.Unlock()
 				close(gate)
 				src.set(func(f *fakeSource) { f.gate = nil })
 				waitState(t, w, "the exact pass's end", func() bool {
 					w.mu.Lock()
 					defer w.mu.Unlock()
-					return !w.working && w.inFlight.Load() == 0
+					return !w.working && len(w.reread) == 0
 				})
 				if n := src.callCount(); n == 0 {
 					t.Fatal("no exact pass ran between the lost stores and the next question")
 				}
+				if pass == lostAgain {
+					release()
+					allLost()
+				}
 			}
-			if _, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json")); !errors.Is(err, fs.ErrNotExist) {
+			if pass == readHere {
+				waitWritten(t, s, root)
+				if !sameContents(settledGraph(t, copyState(t, state), src, root), want) {
+					t.Fatal("the table the exact pass wrote reloads other than a fresh index")
+				}
+			} else if _, err := os.Stat(filepath.Join(s.stateDirOf(root), "table.json")); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("a table was written over lost blobs: %v", err)
 			}
 			checkState(t, state)
