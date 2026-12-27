@@ -284,9 +284,9 @@ worktree or clone gets its tree in 3.2 s instead of 11.6 s (copy, which every pl
 on APFS, btrfs and XFS would be cheaper, not measured on this overlay file system). Hardlinks are
 not offered: tools write into `node_modules` (caches, patched files), and a write through a
 hardlink would corrupt the cached copy. pnpm's own store already links; for pnpm jk keys and skips
-and leaves the linking to pnpm. npm 11 runs a dependency's install script only when the
-project's `allowScripts` covers it (`npm install-scripts ls` lists 5 uncovered in nest, among them
-esbuild, nx, es5-ext and `@apollo/protobufjs`); a tree
+and leaves the linking to pnpm. npm 11 lists the dependencies whose install scripts the
+project's `allowScripts` does not cover (`npm install-scripts ls`: 5 in nest, among them
+esbuild, nx, es5-ext and `@apollo/protobufjs`), but 11.13 and 11.17 still ran them (2026-12-26); a tree
 restored by jk is the tree npm made, so the same scripts have or have not run, and the key includes
 `allowScripts` (pnpm's `onlyBuiltDependencies`, Bun's `trustedDependencies`).
 
