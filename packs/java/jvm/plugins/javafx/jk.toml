@@ -4,22 +4,13 @@ description = "JumpKick's JavaFX plugin: the project's OpenJFX modules on the mo
 [java.dependencies]
 jk-plugin-sdk.workspace = true
 
-[java.processor-dependencies]
-error_prone_core = { group = "com.google.errorprone", version = "2.54.0" }
-nullaway = { group = "com.uber.nullaway", version = "0.14.4" }
+# Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
+# NullAway checks what is marked, the tests too, at error severity.
+[java.nullness]
+include = []
+explicit = true
+tests = true
 
-# Nullness is enforced here: every production package is @NullMarked (JSpecify) and NullAway
-# checks it at error severity, with the same flags in every enforced module so the block is one
-# block. The pins are exact; `jk update` moves them and the lock follows.
 [java.javac]
-args = ["-XDcompilePolicy=simple", "--should-stop=ifError=FLOW", "-Xmaxerrs", "10000"]
-
-[java.javac.plugins.ErrorProne]
-options = [
-  "-XepDisableAllChecks",
-  "-Xep:RequireExplicitNullMarking:ERROR",
-  "-Xep:NullAway:ERROR",
-  "-XepOpt:NullAway:OnlyNullMarked=true",
-  "-XepOpt:NullAway:JSpecifyMode=true",
-]
+args = ["-Xmaxerrs", "10000"]
 
