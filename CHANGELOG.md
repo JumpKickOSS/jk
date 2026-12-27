@@ -27,6 +27,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk publish` writes to `s3://` and `gs://` repositories.** A published version is never replaced, the
   POM goes last so that a publish cut short is not offered to a resolve, and a store without conditional
   writes is refused. S3 takes files up to 5 GiB.
+- **Windows: Java projects work in a folder named with accents and other letters of the system's
+  encoding.** Tests failed with "could not find or load main class", and with a jk home there no test
+  ran. For a letter the encoding lacks, which `java` itself cannot read, jk names the path and the letter.
 
 ## 0.75.0
 

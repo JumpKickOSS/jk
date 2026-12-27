@@ -4,6 +4,7 @@ package cc.jumpkick.plugin.build;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.HostTemp;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.TreeContent;
@@ -17,8 +18,6 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.nio.charset.Charset;
-import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,7 +28,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -373,21 +371,15 @@ public interface TaskExec {
         public Process start(ProcessBuilder.Redirect output) throws IOException {
             List<String> cmd = command();
             Path argFile = null;
-            if (isJavaLauncher(cmd)) {
-                // The launcher decodes its command line in the system encoding at any length, and
-                // an argfile in its own charset, so an argument that charset cannot hold reaches
-                // the child mangled either way: a classpath entry fails later as a missing class.
-                boolean viaArgFile = needsArgFile(cmd);
-                Charset charset = viaArgFile ? argFileCharset(cmd.get(0)) : systemCharset();
-                String unreadable = unencodable(cmd, charset);
-                if (unreadable != null) {
-                    throw new IOException(
-                            unreadable + ": " + Path.of(cmd.get(0)).getFileName()
-                                    + " cannot read it in the system encoding " + charset.name());
-                }
-                if (viaArgFile) {
-                    argFile = HostTemp.file("tool-args", ".txt");
-                    cmd = writeArgFile(cmd, argFile, charset);
+            if (isJavaLauncher(cmd) && needsArgFile(cmd)) {
+                argFile = HostTemp.file("tool-args", ".txt");
+                try {
+                    List<String> filed = new ArrayList<>(List.of(cmd.get(0)));
+                    filed.addAll(JavaArgs.write(argFile, cmd.get(0), cmd.subList(1, cmd.size())));
+                    cmd = filed;
+                } catch (IOException e) {
+                    deleteQuietly(argFile);
+                    throw e;
                 }
             }
             // No terminal behind a tool a step forks: a passphrase or "overwrite?" prompt reads end
@@ -408,42 +400,6 @@ public interface TaskExec {
                 deleteQuietly(written);
                 throw e;
             }
-        }
-
-        /**
-         * The encoding the tool reads an {@code @argfile} in: javac decodes it with the default charset
-         * (UTF-8), the {@code java} launcher passes its bytes through in the native (ANSI) code page.
-         */
-        private static Charset argFileCharset(String exe) {
-            String name = Path.of(exe).getFileName().toString().toLowerCase(Locale.ROOT);
-            return name.startsWith("javac") ? StandardCharsets.UTF_8 : systemCharset();
-        }
-
-        /** The native (ANSI) code page the launcher decodes its command line in. */
-        private static Charset systemCharset() {
-            String nativeEncoding = System.getProperty("native.encoding");
-            try {
-                return nativeEncoding == null ? Charset.defaultCharset() : Charset.forName(nativeEncoding);
-            } catch (IllegalArgumentException e) {
-                return Charset.defaultCharset();
-            }
-        }
-
-        /**
-         * The first argument {@code charset} cannot encode, narrowed to the element of a path list
-         * that holds the character; null when every argument encodes.
-         */
-        private static @Nullable String unencodable(List<String> cmd, Charset charset) {
-            CharsetEncoder encoder = charset.newEncoder();
-            for (int i = 1; i < cmd.size(); i++) {
-                String arg = cmd.get(i);
-                if (encoder.canEncode(arg)) continue;
-                for (String element : arg.split(Pattern.quote(Classpaths.SEPARATOR), -1)) {
-                    if (!encoder.canEncode(element)) return element;
-                }
-                return arg;
-            }
-            return null;
         }
 
         private static void deleteQuietly(Path file) {
@@ -473,30 +429,6 @@ public interface TaskExec {
             int chars = 0;
             for (String a : cmd) chars += a.length() + 3;
             return chars > ARG_FILE_THRESHOLD;
-        }
-
-        /** One argument per line; quoted when it holds whitespace, a quote or a backslash, or starts a comment. */
-        private static List<String> writeArgFile(List<String> cmd, Path argFile, Charset charset) throws IOException {
-            StringBuilder body = new StringBuilder();
-            for (int i = 1; i < cmd.size(); i++) {
-                String a = cmd.get(i);
-                if (a.isEmpty()
-                        || a.startsWith("#")
-                        || a.indexOf(' ') >= 0
-                        || a.indexOf('\t') >= 0
-                        || a.indexOf('"') >= 0
-                        || a.indexOf('\'') >= 0
-                        || a.indexOf('\\') >= 0) {
-                    body.append('"')
-                            .append(a.replace("\\", "\\\\").replace("\"", "\\\""))
-                            .append('"');
-                } else {
-                    body.append(a);
-                }
-                body.append('\n');
-            }
-            Files.writeString(argFile, body.toString(), charset);
-            return List.of(cmd.get(0), "@" + argFile.toAbsolutePath());
         }
 
         /** Fork and drain: exit code + combined stdout/stderr. */

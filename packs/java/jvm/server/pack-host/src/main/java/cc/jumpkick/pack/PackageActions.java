@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
@@ -132,6 +133,15 @@ final class PackageActions {
      */
     static void program(MemberActions a, Plugins.@Nullable Packaging packaging, List<Object> out) throws IOException {
         JkBuild.Application app = a.b.application();
+        if (a.want.program()) {
+            // jkd's client starts the program, with a path under the member's directory: what java
+            // cannot read of it is said here, where a JVM the pack starts says it at its start.
+            String why = JavaArgs.unreadable(a.m.dir().toString());
+            if (why != null) {
+                a.diags.add(a.diagnostic("error", "java:run", why));
+                return;
+            }
+        }
         if (a.want.program() && !Planner.mainClass(a.m).isEmpty() && !(packaging != null && packaging.program())) {
             out.add(launch(a, null));
         } else if (a.want.program() && packaging != null && packaging.program() && develops(a)) {

@@ -3,6 +3,7 @@ package cc.jumpkick.compile;
 
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ModuleDescriptors;
 import cc.jumpkick.host.ModulePath;
@@ -11,7 +12,6 @@ import cc.jumpkick.jdk.JavaHomes;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.model.JavadocMode;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -76,10 +76,10 @@ public final class JavadocTool {
             throws IOException, InterruptedException {
         Path argfile = Files.createTempFile(outDir.getParent(), "javadoc-", ".args");
         try {
-            Files.write(argfile, argfileLines(outDir, sources, classpath, options), StandardCharsets.UTF_8);
-            ProcessBuilder pb = JavaHomes.underJdk(
-                            new ProcessBuilder(executable(javaHome).toString(), "@" + argfile.toAbsolutePath()),
-                            javaHome)
+            String tool = executable(javaHome).toString();
+            List<String> command = new ArrayList<>(List.of(tool));
+            command.addAll(JavaArgs.write(argfile, tool, arguments(outDir, sources, classpath, options)));
+            ProcessBuilder pb = JavaHomes.underJdk(new ProcessBuilder(command), javaHome)
                     .directory(workdir.toFile())
                     .redirectErrorStream(true);
             Process proc = ChildEnv.start(pb);
@@ -104,15 +104,15 @@ public final class JavadocTool {
         return new Result(exit, List.copyOf(warnings), List.copyOf(errors), output, pid);
     }
 
-    static List<String> argfileLines(Path outDir, List<Path> sources, List<Path> classpath, List<String> options) {
+    static List<String> arguments(Path outDir, List<Path> sources, List<Path> classpath, List<String> options) {
         List<String> lines = new ArrayList<>();
         lines.add("-d");
-        lines.add(quote(outDir.toAbsolutePath().toString()));
-        for (String opt : options) lines.add(quote(opt));
+        lines.add(outDir.toAbsolutePath().toString());
+        lines.addAll(options);
         if (!classpath.isEmpty()) {
             List<Path> absolute = new ArrayList<>();
             for (Path p : classpath) absolute.add(p.toAbsolutePath());
-            String joined = quote(Classpaths.join(absolute));
+            String joined = Classpaths.join(absolute);
             lines.add("-classpath");
             lines.add(joined);
             // A module's descriptor reads its requires from the module path, as the compile's does:
@@ -124,12 +124,12 @@ public final class JavadocTool {
                 for (Path p : ModulePath.forCompile(sources, List.of(), classpath)) modulePath.add(p.toAbsolutePath());
                 if (!modulePath.isEmpty()) {
                     lines.add("--module-path");
-                    lines.add(quote(Classpaths.join(modulePath)));
+                    lines.add(Classpaths.join(modulePath));
                 }
                 lines.addAll(patchOwnClasses(sources, classpath));
             }
         }
-        for (Path src : sources) lines.add(quote(src.toAbsolutePath().toString()));
+        for (Path src : sources) lines.add(src.toAbsolutePath().toString());
         return lines;
     }
 
@@ -148,7 +148,7 @@ public final class JavadocTool {
             for (Path entry : classpath) {
                 var d = ModuleDescriptors.of(entry);
                 if (d.isPresent() && d.get().name().equals(declared.name())) {
-                    return List.of("--patch-module", quote(declared.name() + "=" + entry.toAbsolutePath()));
+                    return List.of("--patch-module", declared.name() + "=" + entry.toAbsolutePath());
                 }
             }
             return List.of();
@@ -162,10 +162,5 @@ public final class JavadocTool {
             if (name != null && name.toString().equals("module-info.java")) return true;
         }
         return false;
-    }
-
-    /** javadoc's argfile syntax: double quotes, with backslashes and quotes escaped. */
-    private static String quote(String s) {
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 }

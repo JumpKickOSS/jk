@@ -118,7 +118,7 @@ class ToolRunForkTest {
     @Test
     void a_long_command_with_an_argument_the_system_encoding_cannot_hold_is_refused_by_name() {
         String unreadable = "lib/日本.jar";
-        Charset system = Charset.forName(System.getProperty("native.encoding", "UTF-8"));
+        Charset system = Charset.forName(System.getProperty("sun.jnu.encoding", "UTF-8"));
         assumeFalse(system.newEncoder().canEncode(unreadable), "the system encoding holds every character");
         TaskExec.ToolRun run = probe();
         run.arg(String.join(Classpaths.SEPARATOR, "a.jar", unreadable, "b.jar"));
@@ -141,8 +141,8 @@ class ToolRunForkTest {
         TaskExec.ToolRun run = probe().arg(String.join(Classpaths.SEPARATOR, "a.jar", unreadable, "b.jar"));
 
         // An ANSI-like system encoding on every host, read at the fork.
-        String saved = System.getProperty("native.encoding");
-        System.setProperty("native.encoding", "US-ASCII");
+        String saved = System.getProperty("sun.jnu.encoding");
+        System.setProperty("sun.jnu.encoding", "US-ASCII");
         try {
             assertThatThrownBy(run::run)
                     .isInstanceOf(IOException.class)
@@ -150,9 +150,9 @@ class ToolRunForkTest {
                     .hasMessageContaining("US-ASCII");
         } finally {
             if (saved == null) {
-                System.clearProperty("native.encoding");
+                System.clearProperty("sun.jnu.encoding");
             } else {
-                System.setProperty("native.encoding", saved);
+                System.setProperty("sun.jnu.encoding", saved);
             }
         }
     }

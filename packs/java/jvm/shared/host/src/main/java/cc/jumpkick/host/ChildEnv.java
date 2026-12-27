@@ -154,8 +154,12 @@ public final class ChildEnv {
         return pb;
     }
 
-    /** Starts {@code pb}'s child without the {@link #withheld} names: how jk's engine starts a process. */
+    /**
+     * Starts {@code pb}'s child without the {@link #withheld} names: how jk's engine starts a process.
+     * A JDK program that cannot read its command line is refused ({@link JavaArgs}).
+     */
     public static Process start(ProcessBuilder pb) throws IOException {
+        JavaArgs.check(pb.command());
         Process p = withhold(pb).start();
         if (STARTED.get() == null && UNCLAIMED.isEmpty()) return p;
         hear(p, WALKER.getCallerClass().getClassLoader());

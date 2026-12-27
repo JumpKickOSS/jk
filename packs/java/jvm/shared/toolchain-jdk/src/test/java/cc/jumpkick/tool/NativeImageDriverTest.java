@@ -6,6 +6,7 @@ import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.host.GraalLauncher;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.Processes;
 import java.io.File;
@@ -137,7 +138,7 @@ class NativeImageDriverTest {
                         "\"-cp\"",
                         "\"a.jar" + File.pathSeparator + "b.jar\"",
                         "\"-o\"",
-                        NativeImageDriver.argFileToken(tmp.resolve("out").toString()),
+                        JavaArgs.token(tmp.resolve("out").toString()),
                         "\"com.example.Main\"");
     }
 
@@ -216,9 +217,8 @@ class NativeImageDriverTest {
         assertThat(Files.readAllLines(argFile))
                 .startsWith(
                         "\"-cp\"",
-                        NativeImageDriver.argFileToken(
-                                cp.stream().map(Path::toString).collect(joining(File.pathSeparator))))
-                .contains(NativeImageDriver.argFileToken("[/\\\\]\\Qlib-7.jar\\E$"));
+                        JavaArgs.token(cp.stream().map(Path::toString).collect(joining(File.pathSeparator))))
+                .contains(JavaArgs.token("[/\\\\]\\Qlib-7.jar\\E$"));
     }
 
     /** Tokens an argument file's grammar would end, open, escape or comment out, had they no quotes. */
@@ -236,7 +236,7 @@ class NativeImageDriverTest {
 
     @Test
     void every_arg_file_token_is_quoted_and_escaped() {
-        assertThat(TOKENS.stream().map(NativeImageDriver::argFileToken))
+        assertThat(TOKENS.stream().map(JavaArgs::token))
                 .containsExactly(
                         "\"C:\\\\src\\\\C#\\\\app\"",
                         "\"#x\"",

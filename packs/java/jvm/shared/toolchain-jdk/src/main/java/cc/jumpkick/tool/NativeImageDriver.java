@@ -3,6 +3,7 @@ package cc.jumpkick.tool;
 
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.Os;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -204,7 +205,7 @@ public final class NativeImageDriver {
      * on its own line (Java/Graal argfile form).
      */
     static List<String> withArgFile(List<String> command, Path argFile) throws IOException {
-        StringBuilder body = new StringBuilder();
+        List<String> filed = new ArrayList<>();
         List<String> out = new ArrayList<>();
         out.add(command.getFirst());
         for (int i = 1; i < command.size(); i++) {
@@ -214,33 +215,10 @@ public final class NativeImageDriver {
                 out.add(a);
                 continue;
             }
-            body.append(argFileToken(a));
-            body.append('\n');
+            filed.add(a);
         }
-        Files.writeString(argFile, body.toString(), StandardCharsets.UTF_8);
-        out.add("@" + argFile.toAbsolutePath());
+        out.addAll(JavaArgs.write(argFile, command.getFirst(), filed));
         return List.copyOf(out);
-    }
-
-    /**
-     * {@code arg} as one token of an argument file, always quoted: outside quotes the file's grammar
-     * (java's own) ends a token at white space, opens a quoted run at a quote and a comment at a
-     * {@code #}, wherever in the token it stands. Inside, only a backslash, the quote and a line's
-     * end need a backslash.
-     */
-    static String argFileToken(String arg) {
-        StringBuilder out = new StringBuilder("\"");
-        for (int i = 0; i < arg.length(); i++) {
-            char c = arg.charAt(i);
-            switch (c) {
-                case '\\', '"' -> out.append('\\').append(c);
-                case '\n' -> out.append("\\n");
-                case '\r' -> out.append("\\r");
-                case '\f' -> out.append("\\f");
-                default -> out.append(c);
-            }
-        }
-        return out.append('"').toString();
     }
 
     /**

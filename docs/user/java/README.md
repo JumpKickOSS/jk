@@ -320,6 +320,11 @@ resident memory.
 
 ## What is missing
 
+- **Windows: a folder named with letters the system's encoding lacks** (`日本` on a Windows set to
+  English). `java` reads its command line and its argument files in that encoding, so jk refuses to run
+  tests or start a program from such a folder, or with its home in one, and names the path. Letters the
+  encoding has (`Jörg`) work. Use another folder (`JK_HOME` moves jk's), or turn on "Use Unicode UTF-8
+  for worldwide language support" in Windows' region settings.
 - The member `clients/intellij` of jk's tree (the old jk's own IntelliJ client, a Gradle build)
   does not build.
 - Quarkus builds, tests and ships its image (below); `jk native` of a Quarkus or
