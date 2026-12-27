@@ -13,6 +13,11 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
   question asked for yields to builds and reads only what they compiled).
 - `jk daemon stop` waits for jobs; `--now` cancels them. `jk daemon restart`.
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
+- `JK_OFFLINE`, `JK_TOOLCHAIN_DOWNLOAD` and the other variables that set how a command runs count for
+  the command that has them, never for a later one, whichever command started the daemon. For every
+  command, write the setting in `[config]` of `<home>/config.toml`. A daemon given one on purpose (a
+  line you add to its service, or the shell you run `jk daemon run` in) follows it only in work no
+  command asked for, such as a build from the dashboard.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
 - A Linux container that shares your home directory (Toolbox, Distrobox, a mounted home) gets a
   daemon of its own, so its builds run with its programs and within its limits. The cache and the

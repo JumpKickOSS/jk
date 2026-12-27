@@ -26,7 +26,9 @@ jk daemon status              # a "Service" row: unit name, manager, state (json
 unit runs the daemon this `jk` would spawn, its own executable (links resolved; for an installed jk
 that is `<home>/bin/jk`, which `jk self update` replaces in place), as `jk daemon run --home
 <home> --idle-timeout 0`, with the environment a spawn would get (the minimal one: `PATH`, the
-locale, proxies, `JK_*`; the file is owner-only). A Windows task has no environment of its own:
+locale, proxies, `JK_*` but the settings of one command such as `JK_OFFLINE`, `workspace.CommandVar`;
+the file is owner-only). A line added to the unit by hand counts for jkd's own work and for a request
+that carries no environment, never for a command that sent its own (`lookupFor`, internal/pipeline). A Windows task has no environment of its own:
 jkd gets the logon's, and its home from `--home`. Task Scheduler restarts only a task that fails
 to start, so the task runs `jk daemon supervise --home <home> --idle-timeout 0`, which runs `jk
 daemon run` as its child in a job object and starts it again whenever it ends other than

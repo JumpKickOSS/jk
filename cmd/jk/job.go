@@ -23,6 +23,7 @@ import (
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
+	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -481,7 +482,7 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 		if params.Env == nil {
 			params.Env = map[string]string{}
 		}
-		params.Env["JK_TOOLCHAIN_DOWNLOAD"], params.Env["JK_TOOLCHAIN_DOWNLOAD_FROM"] = s.Value.Raw, s.Value.Where
+		params.Env["JK_TOOLCHAIN_DOWNLOAD"], params.Env[workspace.ToolchainDownloadFrom] = s.Value.Raw, s.Value.Where
 	}
 	if t := params.Build.Tests; t != nil && t.Debug != "" {
 		addr, how, _ := strings.Cut(t.Debug, ",")

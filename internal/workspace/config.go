@@ -85,6 +85,27 @@ var CoreKeys = []Key{
 		Doc: "update jk in the background (false: only jk self update; for CI and offline machines)"},
 }
 
+// ToolchainDownloadFrom is the variable a client sends beside JK_TOOLCHAIN_DOWNLOAD when it read
+// the setting from a file: the file and line a refusal names, since the user set no variable.
+const ToolchainDownloadFrom = "JK_TOOLCHAIN_DOWNLOAD_FROM"
+
+// CommandVar reports whether name is a variable that sets how one command runs (JK_OFFLINE,
+// JK_TOOLCHAIN_DOWNLOAD, JK_FORCE…): every one of CoreKeys' own but the machine keys'. A command
+// sends its own to jkd, so a daemon that command starts is not started with them.
+func CommandVar(name string) bool {
+	if strings.EqualFold(name, ToolchainDownloadFrom) {
+		return true
+	}
+	for _, k := range CoreKeys {
+		for _, src := range k.Env {
+			if !k.Machine && strings.EqualFold(name, src.Name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ParseBool reads jk's one truth set, trimmed and case-insensitive: 1 true yes on, 0 false no
 // off. Anything else is unset (ok false).
 func ParseBool(s string) (value, ok bool) {

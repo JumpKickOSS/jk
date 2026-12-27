@@ -36,6 +36,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Windows: Java projects work in a folder named with accents and other letters of the system's
   encoding.** Tests failed with "could not find or load main class", and with a jk home there no test
   ran. For a letter the encoding lacks, which `java` itself cannot read, jk names the path and the letter.
+- **`JK_OFFLINE=1` and `JK_TOOLCHAIN_DOWNLOAD=0` count for the command that has them.** The daemon that
+  such a command started refused downloads to every later command until `jk daemon stop`. A service
+  installed from such a shell kept them for good: run `jk daemon install-service` again.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.

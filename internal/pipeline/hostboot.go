@@ -43,24 +43,24 @@ func withHostDownloads(st protocol.Descriptor, d pack.Descriptor) protocol.Descr
 }
 
 // mirror says where the downloads a pack lists for kind's host come from on ctx's behalf: a mirror
-// the job's environment names, else jkd's.
+// the asker's environment names (lookupFor).
 func (p *Pipeline) mirror(ctx context.Context, kind string) func(url string) string {
 	d := p.hostBoot[kind]
 	if d == nil {
 		return nil
 	}
-	return func(url string) string { return d.HostDownloads.Mirrored(url, p.jobLookup(ctx)) }
+	return func(url string) string { return d.HostDownloads.Mirrored(url, p.lookupFor(pack.JobEnvOf(ctx))) }
 }
 
-// jobLookup reads a variable from the environment of the job ctx carries, else from jkd's.
-func (p *Pipeline) jobLookup(ctx context.Context) func(string) (string, bool) {
-	job := pack.JobEnvOf(ctx)
-	return func(k string) (string, bool) {
-		if v, ok := job[k]; ok {
-			return v, true
-		}
-		return p.cfg.LookupEnv(k)
+// lookupFor reads what one who asked with the environment env has set. A variable it lacks is unset,
+// whatever jkd's own says: jkd's is that of the client which started it, or its service's. Jkd's
+// answers only for work nobody asked for and for one who sent no environment (nil: the dashboard,
+// the HTTP API). A setting meant for everyone is a line of the home's config.toml.
+func (p *Pipeline) lookupFor(env map[string]string) func(string) (string, bool) {
+	if env == nil {
+		return p.cfg.LookupEnv
 	}
+	return newJobEnv(env, nil).lookup
 }
 
 type consentKey struct{}
@@ -77,14 +77,10 @@ func withConsent(ctx context.Context) context.Context {
 // what to install instead.
 const ToolchainDownloadKey = "toolchain-download"
 
-// ToolchainDownloadFrom is the variable a client sends beside JK_TOOLCHAIN_DOWNLOAD when it read
-// the setting from a file: the file and line a refusal names, since the user set no variable.
-const ToolchainDownloadFrom = "JK_TOOLCHAIN_DOWNLOAD_FROM"
-
-// askersConfig is the settings on ctx's behalf: the job's environment, else jkd's, over the home's
+// askersConfig is the settings on ctx's behalf: the asker's environment (lookupFor) over the home's
 // config.toml.
 func (p *Pipeline) askersConfig(ctx context.Context) (*workspace.Config, error) {
-	return workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(p.cfg.Home, "config.toml"), Env: p.jobLookup(ctx)})
+	return workspace.LoadConfig(workspace.ConfigOptions{UserFile: filepath.Join(p.cfg.Home, "config.toml"), Env: p.lookupFor(pack.JobEnvOf(ctx))})
 }
 
 // offline says whether nothing is to be fetched on ctx's behalf, and why: it was asked for without
@@ -101,7 +97,7 @@ func (p *Pipeline) offline(ctx context.Context) (bool, string) {
 }
 
 // downloadsOff says whether a toolchain download on ctx's behalf is refused, and why: the job is
-// offline, or the user turned automatic downloads off (the job's environment, else jkd's, then
+// offline, or the user turned automatic downloads off (the asker's environment, then
 // <home>/config.toml). An explicit install (withConsent) is never refused here; offline still is.
 func (p *Pipeline) downloadsOff(ctx context.Context) (bool, string) {
 	if off, why := p.offline(ctx); off {
@@ -110,13 +106,12 @@ func (p *Pipeline) downloadsOff(ctx context.Context) (bool, string) {
 	if ctx.Value(consentKey{}) != nil {
 		return false, ""
 	}
-	lookup := p.jobLookup(ctx)
 	cfg, err := p.askersConfig(ctx)
 	if err != nil {
 		return false, ""
 	}
 	if s, ok := cfg.Lookup(ToolchainDownloadKey); ok && !cfg.Bool(ToolchainDownloadKey) {
-		if from, _ := lookup(ToolchainDownloadFrom); from != "" && s.Layer == workspace.LayerEnv {
+		if from, _ := p.lookupFor(pack.JobEnvOf(ctx))(workspace.ToolchainDownloadFrom); from != "" && s.Layer == workspace.LayerEnv {
 			s.Source = from
 		}
 		return true, "automatic toolchain downloads are off (" + ToolchainDownloadKey + " = " + s.Value + ", " + s.Source + ")"
