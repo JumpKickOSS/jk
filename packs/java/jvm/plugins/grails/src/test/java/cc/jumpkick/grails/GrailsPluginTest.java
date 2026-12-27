@@ -53,6 +53,11 @@ class GrailsPluginTest {
                 .contains("url: \\${JDBC_URL:jdbc:h2:mem:prodDb;")
                 .doesNotContain("jdbc:h2:.");
         assertThat(resource(at + "jk.toml")).contains("jvm-args = [\"-Dgrails.env=development\"]");
+        // Data that a stop loses is said, where it is read and where it starts.
+        assertThat(resource(at + "README.md")).contains("lost when the application stops, until you set `JDBC_URL`");
+        assertThat(resource(at + "grails-app/init/$package$/BootStrap.groovy"))
+                .contains("log.warn(")
+                .contains("set JDBC_URL to keep it");
     }
 
     private static String resource(String name) throws IOException {
