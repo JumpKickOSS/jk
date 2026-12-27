@@ -406,8 +406,11 @@ func (d *Daemon) closeSessions() {
 	var wg sync.WaitGroup
 	for _, s := range ss {
 		wg.Go(func() {
-			_ = s.conn.Shutdown(ctx)
-			s.conn.Wait()
+			s.mu.Lock() // one that is only being opened has no conn yet
+			conn := s.conn
+			s.mu.Unlock()
+			_ = conn.Shutdown(ctx)
+			conn.Wait()
 		})
 	}
 	ended := make(chan struct{})

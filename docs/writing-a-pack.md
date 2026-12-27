@@ -334,6 +334,11 @@ it with an error naming `jk lock`; resolve in its place only when the request sa
 Then keep what still reads as preferences, and resolve a list that may have lost a line (a closure)
 again. `deps/edit` carries the section too (`lock`): refuse a changed one before you write a manifest.
 
+A request may name only some members, so keep the rows of the others, except of a member that
+`workspace` does not list: it was renamed or taken out, and its rows go. An included member (`@…`) is
+listed only when a member of the request includes it: drop its rows only when the request is about the
+whole workspace. With no `workspace`, drop nothing.
+
 ## 6. One pack per member
 
 Only a member's primary pack plans it. A member with another ecosystem inside it (an ASP.NET

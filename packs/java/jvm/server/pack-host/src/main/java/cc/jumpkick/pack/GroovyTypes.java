@@ -175,7 +175,8 @@ final class GroovyTypes {
     // ---- the producer of a stack value ----------------------------------------------------
 
     /** The instruction that pushed the value {@code depth} below the top just before {@code at}, within straight-line code. */
-    private @Nullable AbstractInsnNode producer(MethodNode m, AbstractInsnNode at, int depth) {
+    @Nullable
+    AbstractInsnNode producer(MethodNode m, AbstractInsnNode at, int depth) {
         int d = depth;
         int steps = 0;
         for (AbstractInsnNode p = at.getPrevious(); p != null && steps++ < MAX_STEPS; p = p.getPrevious()) {
@@ -284,6 +285,11 @@ final class GroovyTypes {
         }
         if (p instanceof TypeInsnNode ti) {
             if (ti.getOpcode() == Opcodes.NEW) return new Known(ti.desc, true);
+            if (ti.getOpcode() == Opcodes.CHECKCAST && ti.desc.equals("groovy/lang/GroovyObject")) {
+                // How the compiler hands any object of a Groovy class to its run time: says nothing more.
+                AbstractInsnNode cast = producer(m, p, 0);
+                return cast == null ? null : typeOf(cn, m, cast, hops + 1);
+            }
             if (ti.getOpcode() == Opcodes.CHECKCAST && !ti.desc.startsWith("[")) {
                 return new Known(ti.desc, isFinal(ti.desc));
             }
@@ -344,8 +350,15 @@ final class GroovyTypes {
             boolean instance = (m.access & Opcodes.ACC_STATIC) == 0;
             if (instance && v.var == 0) return new Known(cn.name, false);
             int params = instance ? 1 : 0;
-            for (Type t : Type.getArgumentTypes(m.desc)) params += t.getSize();
-            if (v.var < params) return null; // a parameter: whatever the caller passed
+            for (Type t : Type.getArgumentTypes(m.desc)) {
+                if (v.var == params) {
+                    // A parameter: whatever the caller passed, of the type it declares.
+                    return t.getSort() == Type.OBJECT && !t.getInternalName().equals(OBJECT)
+                            ? new Known(t.getInternalName(), isFinal(t.getInternalName()))
+                            : null;
+                }
+                params += t.getSize();
+            }
             List<VarInsnNode> st = stores(m).get(v.var);
             if (st == null || st.size() != 1 || st.get(0).getOpcode() != Opcodes.ASTORE) return null;
             AbstractInsnNode from = producer(m, st.get(0), 0);
@@ -393,7 +406,17 @@ final class GroovyTypes {
         return false;
     }
 
-    private @Nullable String outer(String name) {
+    /** The string constant on top of the stack just before {@code at}; null when it is computed. */
+    @Nullable
+    String constant(MethodNode m, AbstractInsnNode at) {
+        AbstractInsnNode p = producer(m, at, 0);
+        if (p instanceof TypeInsnNode cast && cast.getOpcode() == Opcodes.CHECKCAST) p = producer(m, cast, 0);
+        return p instanceof LdcInsnNode ldc && ldc.cst instanceof String s ? s : null;
+    }
+
+    /** The class around a closure's or a nested class; null for a top-level one. */
+    @Nullable
+    String outer(String name) {
         ClassNode cn = own.get(name);
         if (cn != null && cn.outerClass != null) return cn.outerClass;
         String[] n = cls.nesting(name);

@@ -125,8 +125,9 @@ func firstPassLimit(cpus int) time.Duration {
 	return max(20*time.Second, 240*time.Second/time.Duration(max(cpus, 1)))
 }
 
-// runningFirstPass reports whether an answer's summary names member .'s first exact pass,
-// running, and says to ask again (no failure).
+// runningFirstPass reports whether an answer's summary names member .'s first exact pass, running
+// or about to (a busy machine's first index alone may take as long as the answer waits, and the
+// pass starts after it), and says to ask again (no failure).
 func runningFirstPass(sum map[string]any) bool {
 	passes, _ := sum["passes"].([]any)
 	if len(passes) != 1 {
@@ -134,7 +135,8 @@ func runningFirstPass(sum map[string]any) bool {
 	}
 	p, _ := passes[0].(map[string]any)
 	note := fmt.Sprint(sum["note"])
-	return p["member"] == "." && p["running"] == true && p["first"] == true &&
+	return p["member"] == "." && p["first"] == true &&
+		(p["running"] == true || strings.Contains(note, "exact pass starting")) &&
 		strings.Contains(note, "ask again") && !strings.Contains(note, "failed")
 }
 

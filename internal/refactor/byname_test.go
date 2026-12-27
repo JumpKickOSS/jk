@@ -69,6 +69,47 @@ func TestPlanTemplateUses(t *testing.T) {
 	}
 }
 
+// Code that reads a property by its name at run time (sq.side for getSide) is a use matched by
+// name, as a template's is; one that no answer lists under a declaration is told, and refuses a
+// delete.
+func TestPlanUsesByNameInCode(t *testing.T) {
+	const src = "package q\nq.side\n"
+	tr, _ := shapes(t)
+	f := tr.file("q/Loose.x", src, graph.Exact)
+	mention := func(text, rel string, kind graph.DeclKind) graph.Mention {
+		return graph.Mention{Kind: graph.MentionName, Text: text, Rel: rel, Span: span(src, 2, "side", 0), Scheme: "lang",
+			DeclKinds: []graph.DeclKind{kind}, Unique: true, Hidden: true, Context: "dynamic x"}
+	}
+	f.Mentions = []graph.Mention{mention("getSide", graph.RelCall, graph.KindMethod)}
+	p, err := planRename(tr.graph(), tr.root, langRules, "Sq.getSide", "getEdge", noneBuilt, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateSummary(p.Candidates); len(got) != 1 || !strings.HasPrefix(got[0], "q/Loose.x:2 side>edge ") || len(p.Left) != 0 {
+		t.Errorf("candidates %v, left %v", got, p.Left)
+	}
+
+	// Too many declarations of the name to list the use under each.
+	f.Mentions = []graph.Mention{mention("grow", graph.RelCall, graph.KindMethod)}
+	for i := range 5 {
+		body := fmt.Sprintf("package r%d\nclass T { grow }\n", i)
+		ty := fmt.Sprintf("lang . . . r%d/T#", i)
+		o := tr.file(fmt.Sprintf("r%d/T.x", i), body, graph.Exact)
+		o.Decls = []graph.Decl{{Symbol: ty, Kind: graph.KindType, Name: "T", Span: span(body, 2, "T", 0)},
+			{Symbol: ty + "grow().", Kind: graph.KindMethod, Name: "grow", Parent: ty, Span: span(body, 2, "grow", 0)}}
+	}
+	g := tr.graph()
+	if p, err = planRename(g, tr.root, langRules, "Sq.grow", "swell", noneBuilt, callform.MCP); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Left) != 1 || p.Left[0].In != "q/Loose.x:2" {
+		t.Errorf("left %v, want the use by name", p.Left)
+	}
+	if _, err := planDelete(g, tr.root, langRules, "Sq.grow", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "q/Loose.x:2") {
+		t.Errorf("a delete of a method a use by name may be of: %v", err)
+	}
+}
+
 // A comment or a document writing a renamed member as a use (Owner.name, owner.name, Owner#name,
 // #name in its own file) is a candidate in comments; the name alone, another type's member of the
 // name and the code are not. A declaration's own doc comment opening with its name is edited.

@@ -971,7 +971,12 @@ type ResolveParams struct {
 	Token   string   `json:"token,omitempty"`
 	Mode    string   `json:"mode"` // ResolveFrozen, ResolveLock, ResolveUpdate
 	Members []string `json:"members,omitempty"`
-	Update  []string `json:"update,omitempty"`
+	// Workspace are all the members of the workspace the pack builds, those of Members among them:
+	// what Lock holds for any other goes, its member being renamed or taken out. An included member
+	// (WorkspaceMember.Included) is among them only when a member of the request includes it, so its
+	// part goes only from a request about the whole workspace. Empty: not known, everything stays.
+	Workspace []string `json:"workspace,omitempty"`
+	Update    []string `json:"update,omitempty"`
 	// Hold are those of Members that ResolveUpdate does not move: each is resolved as ResolveLock
 	// resolves it.
 	Hold []string `json:"hold,omitempty"`

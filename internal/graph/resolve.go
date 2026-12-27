@@ -155,10 +155,15 @@ func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]ce
 	grade := m.tier.DefaultGrade()
 	var targets []uint32
 	var deps []uint64
+	unlisted := false // a name mention nothing checked, some of whose candidates get no edge
 	switch m.kind.kind() {
 	case MentionName:
 		deps = []uint64{dep(depName, m.key)}
 		targets = l.filter(l.named(fs, m, near), m, from)
+		if t.str(m.rel) == RelCall {
+			targets = l.callable(targets)
+		}
+		all := len(targets)
 		grade = Inferred
 		if len(targets) > 1 {
 			var plausible bool
@@ -173,6 +178,10 @@ func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]ce
 		if grade == Inferred && slices.ContainsFunc(targets, func(s uint32) bool { return l.foreign(fs, s, near) }) {
 			grade = Ambiguous
 		}
+		if len(targets) > MaxAmbiguous {
+			targets = nil
+		}
+		unlisted = m.unique && m.hidden && len(targets) < all
 	case MentionQualified:
 		deps = []uint64{dep(depQual, m.key)}
 		targets = l.filter(l.qualified(m.key, t.str(m.text)), m, from)
@@ -216,6 +225,10 @@ func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]ce
 		}
 		out = append(out, cedge{from: from, to: x, rel: m.rel, ctx: m.ctx, span: m.span, grade: grade})
 	}
+	if unlisted {
+		x := t.id(UnlistedID(t.str(m.scheme), t.str(m.text)))
+		out = append(out, cedge{from: from, to: x, rel: m.rel, ctx: m.ctx, span: m.span, grade: Ambiguous})
+	}
 	return out, deps
 }
 
@@ -223,6 +236,25 @@ func (l *Linker) resolveMention(fs *fileFacts, m *cmention, near *nearSet) ([]ce
 // [Linker.narrow] kept only candidates of the file's own or imported namespaces; with more, or
 // when no candidate is in one, it links to none.
 const MaxUniqueAmbiguous = 4
+
+// UnlistedID is the symbol, declared nowhere, that a use by name goes to when nothing checked it
+// (a Unique, Hidden name mention) and it links to only some of its candidates, or to none, too many
+// being alike: a use of any declaration of the name may be among its occurrences, so an answer
+// about one is not complete.
+func UnlistedID(scheme, name string) string {
+	return Symbol{Scheme: scheme, Descriptors: []Descriptor{{Name: "*", Kind: Namespace}, {Name: name, Kind: Term}}}.String()
+}
+
+// Unlisted is the uses by name that may be of the declaration n without an edge to it ([UnlistedID]):
+// calls for what can be called, reads and writes for the rest.
+func (g *Graph) Unlisted(n Node) []Edge {
+	s, err := ParseSymbol(n.ID)
+	if n.Type != SymbolNode || !n.Declared() || err != nil || s.Local != "" {
+		return nil
+	}
+	calls := n.Kind == KindMethod || n.Kind == KindFunction || n.Kind == KindConstructor
+	return slices.DeleteFunc(g.Occurrences(UnlistedID(s.Scheme, n.Name)), func(e Edge) bool { return (e.Rel == RelCall) != calls })
+}
 
 // nearSet is a file's namespaces, each with a trailing ".": the qualified names of the module
 // declarations it holds (a package clause) and of what it imports. Computed once per file and
@@ -362,28 +394,27 @@ func (l *Linker) nearOf(fs *fileFacts, near *nearSet) []string {
 	return near.list
 }
 
-// narrow is the best of a name mention's several candidates: for a call, those that can be
-// called (methods, functions, constructors) when any can; then those declared in the file's own
+// callable is the candidates of a call by name that can be called (methods, functions,
+// constructors), or all of them when none can.
+func (l *Linker) callable(cands []uint32) []uint32 {
+	var out []uint32
+	for _, s := range cands {
+		switch DeclKind(l.strs.str(l.declKind.at(s))) {
+		case KindMethod, KindFunction, KindConstructor:
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return cands
+	}
+	return out
+}
+
+// narrow is the best of a name mention's several candidates: those declared in the file's own
 // namespace or one it imports, when any is (plausible). A value's type is mostly declared in a
 // package its file names, though not always (a method on a value a call returned), so this ranks
 // and never claims: the edges stay inferred or ambiguous.
 func (l *Linker) narrow(fs *fileFacts, m *cmention, cands []uint32, near *nearSet) (_ []uint32, plausible bool) {
-	t := l.strs
-	if t.str(m.rel) == RelCall {
-		var callable []uint32
-		for _, s := range cands {
-			switch DeclKind(t.str(l.declKind.at(s))) {
-			case KindMethod, KindFunction, KindConstructor:
-				callable = append(callable, s)
-			}
-		}
-		if len(callable) > 0 {
-			cands = callable
-		}
-		if len(cands) == 1 {
-			return cands, true
-		}
-	}
 	ns := l.nearOf(fs, near)
 	if len(ns) == 0 {
 		return cands, false

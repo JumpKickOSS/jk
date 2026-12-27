@@ -129,6 +129,7 @@ under `## Unreleased`, which the commit that sets the version renames.
 - `jk update` moves a version where it is written: a shared version in the root's `jk.toml`, a
   framework's in its table (`jk update grails`). `jk add` refuses a version the workspace shares.
 - `jk lock -F` asks every repository again. A lock covers every platform's build tools.
+- `jk lock` drops what the lock holds of a module that was removed or renamed.
 - POMs mean what Maven takes them to mean: profiles, BOM order and exclusions.
 - `s3://` and `gs://` repositories take their own region, endpoint and keys. Mirrors get their logins.
 - A repository that limits requests is left alone after a restart of the daemon too.
@@ -174,6 +175,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 - `jk code signature` names arguments it no longer evaluates, or evaluates twice.
 - An answer says when uses may be missing, as for Kotlin's inline functions and constants.
 - A Kotlin or Groovy call of an inherited member through a subclass is found.
+- A Kotlin use in `sortedBy { it.name }` or `compareBy { … }` is found, and a dynamic Groovy property
+  use (`b.code = x`) is found or the answer says it is not complete.
 - A type that no code uses, but a string names, is no longer called unused.
 - Routes are found through functions that wrap the call. SQL Server's `[dbo].[orders]` and `GO` are
   read.

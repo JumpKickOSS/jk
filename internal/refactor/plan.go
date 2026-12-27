@@ -598,6 +598,11 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				continue
 			}
 			if text != oldText {
+				// A use by name may spell an accessor's property, as a template does.
+				if from, to, ok := propertyForm(p.rules, text, oldText, rn.To); ok {
+					c.Old, c.New = from, to
+					p.Candidates = append(p.Candidates, c)
+				}
 				continue
 			}
 			u, isPun, unknown := fs.pun(e.File, e.Span)
@@ -648,6 +653,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			len(blind), plural(len(blind)), p.Address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
 	}
 	numberCandidates(p.Candidates)
+	p.unlisted(g)
 	for path := range p.Edits {
 		sortEdits(p.Edits[path])
 	}

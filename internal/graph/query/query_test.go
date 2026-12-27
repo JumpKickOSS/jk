@@ -1061,3 +1061,28 @@ func TestUsagesCutListsEveryFile(t *testing.T) {
 		t.Errorf("token_budget=%d does not give the whole answer:\n%s", tokens, got)
 	}
 }
+
+// Uses by name on values of unknown type, too many declarations having the name to list them,
+// keep every answer about one from saying complete or that nothing uses it.
+func TestUnlistedUsesAreNotComplete(t *testing.T) {
+	var fs []*graph.Fragment
+	for i := range 6 {
+		ty := fmt.Sprintf("java . . . p%d/T#", i)
+		f := frag(fmt.Sprintf("p%d/T.x", i), graph.Exact, "code")
+		f.Decls = []graph.Decl{{Symbol: ty, Kind: graph.KindType, Name: "T", Span: graph.SpanOn(1, 1, 2)},
+			{Symbol: ty + "code.", Kind: graph.KindField, Name: "code", Parent: ty, Span: graph.SpanOn(2, 1, 5)}}
+		fs = append(fs, f)
+	}
+	user := frag("app/Run.x", graph.Exact, "code")
+	user.Decls = []graph.Decl{{Symbol: "java . . . app/Run#", Kind: graph.KindType, Name: "Run", Span: graph.SpanOn(1, 1, 4)}}
+	if r := Usages(build(t, append(fs, user)...), "p0.T.code"); !r.Complete {
+		t.Fatalf("without a use by name: %s", r.Text(0))
+	}
+	user.Mentions = []graph.Mention{{From: "java . . . app/Run#", Kind: graph.MentionName, Text: "code", Rel: graph.RelWrite, Span: graph.SpanOn(4, 3, 7),
+		Scheme: "java", DeclKinds: []graph.DeclKind{graph.KindField}, Unique: true, Hidden: true, Context: "dynamic x"}}
+	g := build(t, append(fs, user)...)
+	r := Usages(g, "p0.T.code")
+	if text := r.Text(0); r.Complete || !strings.Contains(text, "Not complete: 1 use by name") || !strings.Contains(text, "app/Run.x:4") || strings.Contains(text, "Nothing uses it") {
+		t.Errorf("complete %v:\n%s", r.Complete, text)
+	}
+}

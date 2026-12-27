@@ -12,6 +12,7 @@ import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.PlatformPolicy;
@@ -229,6 +230,58 @@ class ResolutionsTest {
         assertThat(answer.get("lock"))
                 .as("a section beside an error is whole, and these members have no rows")
                 .isNull();
+    }
+
+    /**
+     * What a lock holds of a member that left the workspace, or changed its name, goes with the next
+     * one: its lines on what others use too, and the packages, plugins and tools it alone used. Without
+     * a listing of the workspace nothing goes, and a frozen resolve changes nothing.
+     */
+    @Test
+    void a_lock_drops_what_it_holds_of_a_member_that_left_the_workspace() throws Exception {
+        Lockfile.Artifact shared = LockRows.jar("g:shared", "1", "ab".repeat(32), Scope.MAIN);
+        Lockfile kept = LockRows.lock(shared, LockRows.jar("g:kept", "1", "ef".repeat(32), Scope.MAIN));
+        Lockfile left = new Lockfile(
+                null,
+                null,
+                List.of(shared, LockRows.jar("g:own", "1", "cd".repeat(32), Scope.MAIN)),
+                List.of(),
+                List.of(ToolEntry.atUrl("https://example.com/tool.zip", "cd".repeat(32))),
+                null,
+                null,
+                List.of(),
+                List.of());
+        Map<String, Object> held = LockSection.of(Map.of("a", kept, "b", left));
+
+        assertThat(sectionOf("lock", held, List.of("a", "c"))).isEqualTo(LockSection.of(Map.of("a", kept)));
+        assertThat(sectionOf("lock", held, List.of("a", "b"))).isEqualTo(held);
+        assertThat(sectionOf("lock", held, List.of())).isEqualTo(held);
+        assertThat(sectionOf("frozen", held, List.of("a", "c"))).isEqualTo(held);
+    }
+
+    /** The section a resolve of no member answers over {@code held}, beside the members it lists. */
+    private static Map<String, Object> sectionOf(String mode, Map<String, Object> held, List<String> workspace)
+            throws Exception {
+        Map<String, Object> answer = new Resolutions(new Members(() -> "s"))
+                .resolve(
+                        J.obj("mode", mode, "members", List.of(), "workspace", workspace, "lock", held),
+                        (type, fields) -> {});
+        assertThat(J.maps(answer, "diagnostics")).isEmpty();
+        return J.map(answer, "lock");
+    }
+
+    /**
+     * A project built from source is listed only while a member of the request includes it, so what the
+     * lock holds of it leaves only with a lock of the whole workspace.
+     */
+    @Test
+    void a_lock_of_some_members_keeps_what_an_included_project_holds() {
+        Set<String> held = Set.of("a", "b", "gone", "@lib");
+        assertThat(LockAsk.gone(held, List.of("a"), List.of("a", "b"))).containsExactly("gone");
+        assertThat(LockAsk.gone(held, List.of("a", "b"), List.of("a", "b"))).containsExactly("@lib", "gone");
+        assertThat(LockAsk.gone(held, List.of("a", "b", "@lib"), List.of("a", "b", "@lib")))
+                .containsExactly("gone");
+        assertThat(LockAsk.gone(held, List.of("a"), List.of())).isEmpty();
     }
 
     /**
