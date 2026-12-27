@@ -69,7 +69,8 @@ type Descriptor struct {
 	Resolution  string              `json:"resolution"` // own, lock-adapter, none
 	// PlanEnv names the variables of the job's environment plan/actions receives
 	// (PlanParams.Env): exact names, NAME* for a prefix in any letter case (tools that read settings
-	// by a prefix take them so), "*" for all. A pack whose planning runs
+	// by a prefix take them so), "*" for all. On Windows a name too is matched in any letter case, and
+	// the pack gets the variable under the name it asked for. A pack whose planning runs
 	// a tool that reads the environment (the go command's go list) declares what it reads, so the
 	// plan describes the build the job's processes will run. Nothing by default.
 	PlanEnv []string `json:"planEnv,omitempty"`

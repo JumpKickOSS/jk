@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -463,7 +464,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		early := req.Early != nil && !req.ResolveOnly && mode == protocol.ResolveLock && !params.Offline && earlyKinds(descs[p], req.Verb) != nil
 		if early {
 			c := &earlyCall{h: hosts[p], pack: p, desc: descs[p], members: map[string]PlannedMember{}, verb: req.Verb,
-				request: req.Request, env: planEnv(descs[p].PlanEnv, req.Env), platform: m.cfg.Platform, binds: binds}
+				request: req.Request, env: SelectEnv(descs[p].PlanEnv, req.Env), platform: m.cfg.Platform, binds: binds}
 			for _, id := range byPack[p] {
 				c.members[id] = plan.Members[id]
 			}
@@ -576,7 +577,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			cand[id] = true
 		}
 		params := protocol.PlanParams{Verb: req.Verb, Request: req.Request, Platform: m.cfg.Platform,
-			Env: planEnv(descs[p].PlanEnv, req.Env), Later: c.later}
+			Env: SelectEnv(descs[p].PlanEnv, req.Env), Later: c.later}
 		upSeen := map[string]bool{}
 		for _, id := range ids {
 			mi := protocol.PlanInput{Member: id, Dir: plan.Members[id].Dir}
@@ -1090,23 +1091,28 @@ func compact(s []string) []string {
 }
 
 // SelectEnv is the part of env that patterns (a descriptor's planEnv or graph.env: names, NAME*
-// prefixes in any letter case, "*") name; nil when none.
+// prefixes in any letter case, "*") name; nil when none. Windows takes a name in any letter case, and
+// calls PATH Path: there a variable goes to the pack under the name the pack asks for.
 func SelectEnv(patterns []string, env map[string]string) map[string]string {
-	return planEnv(patterns, env)
+	return selectEnv(patterns, env, runtime.GOOS == "windows")
 }
 
-// planEnv is SelectEnv.
-func planEnv(patterns []string, env map[string]string) map[string]string {
-	if len(patterns) == 0 || len(env) == 0 {
-		return nil
-	}
+func selectEnv(patterns []string, env map[string]string, fold bool) map[string]string {
 	out := map[string]string{}
-	for k, v := range env {
-		for _, p := range patterns {
-			prefix, isPrefix := strings.CutSuffix(p, "*")
-			if p == k || isPrefix && len(k) >= len(prefix) && strings.EqualFold(k[:len(prefix)], prefix) {
+	for _, p := range patterns {
+		prefix, isPrefix := strings.CutSuffix(p, "*")
+		if v, ok := env[p]; ok && !isPrefix {
+			out[p] = v
+			continue
+		}
+		if !isPrefix && !fold {
+			continue
+		}
+		for k, v := range env {
+			if isPrefix && len(k) >= len(prefix) && strings.EqualFold(k[:len(prefix)], prefix) {
 				out[k] = v
-				break
+			} else if !isPrefix && strings.EqualFold(k, p) {
+				out[p] = v
 			}
 		}
 	}
