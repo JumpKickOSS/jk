@@ -27,6 +27,14 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk publish` writes to `s3://` and `gs://` repositories.** A published version is never replaced, the
   POM goes last so that a publish cut short is not offered to a resolve, and a store without conditional
   writes is refused. S3 takes files up to 5 GiB.
+- **`jk export maven` and `jk export gradle` write builds that work.** The JUnit and the Kotlin runtime
+  that jk adds are in them, Kotlin sources compile, and the tests are the ones `jk test` runs. What an
+  export leaves out is a warning that names it.
+- **A failed `jk add`, `jk remove` or `jk update` leaves `jk.toml` as it was.**
+- **A member that was not built no longer has a green tick,** and `jk flaky` lists only tests that passed
+  and failed with nothing changed.
+- **`jk new` with `-o` or `JK_OFFLINE=1` downloads nothing,** and says what it would need.
+- **`jk publish` says what it sent,** and `jk publish -U` what it would send.
 
 ## 0.75.0
 

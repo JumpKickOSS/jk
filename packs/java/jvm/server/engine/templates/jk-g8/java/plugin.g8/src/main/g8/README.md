@@ -1,7 +1,8 @@
 # $name$
 
-A JumpKick build plugin. It owns the `[java.$name$]` table of a consumer's `jk.toml` and adds one command,
-`jk $name$`, that prints the table's `greeting`.
+A JumpKick build plugin. It owns the `[java.$name$]` table of a consumer's `jk.toml` and registers
+one command, `$name$`, that prints the table's `greeting`. JumpKick does not run a plugin's
+commands yet; the unit test calls it.
 
 ```text
 jk.toml                                   # compiles against cc.jumpkick:jk-plugin-sdk
@@ -22,8 +23,8 @@ packagers and commands; its protocol prefix must equal `[code] protocol-prefix`.
 A consumer pins the jar by content and trusts its code layer before JumpKick forks it:
 
 ```toml
-[plugins]
-$name$ = { path = "vendor/$name$-0.1.0.jar", sha256 = "<sha256sum of the jar>" }
+[java.plugins]
+$name$ = { path = "vendor/$name$-0.1.0-SNAPSHOT.jar", sha256 = "<sha256sum of the jar>" }
 
 [java.$name$]
 greeting = "hi"
@@ -31,7 +32,6 @@ greeting = "hi"
 
 ```bash
 jk trust plugin sha256:<sha256sum of the jar>
-jk $name$        # hi from the $name$ plugin
 ```
 
 `sdk` in `jk-plugin.toml` and the `jk-plugin-sdk` pin in `jk.toml` name the same release: a

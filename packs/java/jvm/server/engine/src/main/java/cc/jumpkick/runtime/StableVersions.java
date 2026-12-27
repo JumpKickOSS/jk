@@ -3,14 +3,18 @@ package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.library.LibraryCatalog;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,10 +40,20 @@ public final class StableVersions {
         String coord = group + ":" + artifact;
         @Nullable List<String> available;
         try {
-            available = offline()
-                    ? localVersions(repos, group, artifact)
-                    : repos.availableVersions(Coordinate.of(group, artifact, "0"));
+            if (offline()) {
+                available = localVersions(repos, group, artifact);
+            } else {
+                RepoGroup.Listing listing = repos.listing(Coordinate.of(group, artifact, "0"));
+                available = listing.versions();
+                // One that refused or did not answer may be the one that has it: never "no such module".
+                if (available.isEmpty() && !listing.silent().isEmpty()) {
+                    throw unanswered(coord, listing);
+                }
+            }
+        } catch (UncheckedIOException e) {
+            throw new IOException("could not look up the newest version of " + coord + ": " + Errors.text(e), e);
         } catch (IOException e) {
+            if (e instanceof Unanswered) throw e;
             throw new IOException(
                     "could not look up the newest version of " + coord + ": " + e.getMessage() + "; pass one as "
                             + coord + ":<version>",
@@ -81,6 +95,27 @@ public final class StableVersions {
         }
         if (!anyLocal || (union.isEmpty() && !asked.stream().allMatch(MavenRepo::local))) return null;
         return List.copyOf(union);
+    }
+
+    /** No repository lists the package and some gave no account of it; the text names each and why. */
+    private static final class Unanswered extends IOException {
+        Unanswered(String message, @Nullable Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    private static Unanswered unanswered(String coord, RepoGroup.Listing listing) {
+        List<String> said = new ArrayList<>();
+        Throwable first = null;
+        for (Map.Entry<MavenRepo, RepoGroup.Silence> e : listing.silent().entrySet()) {
+            IOException why = e.getValue().why();
+            if (first == null) first = why;
+            said.add("repository " + e.getKey().name() + " could not be asked: " + Errors.text(why));
+        }
+        return new Unanswered(
+                "no repository that answered has " + coord + "; " + String.join("; ", said)
+                        + "; to add it unasked, pass a version as " + coord + ":<version>",
+                first);
     }
 
     private static boolean offline() {

@@ -658,12 +658,20 @@ final class Members {
         return out;
     }
 
+    /** Drops what an earlier manifest of {@code id} said: its errors are not this one's. */
+    private void forget(String id) {
+        byId.remove(id);
+        providers.remove(id);
+        withSources.remove(id);
+    }
+
     private Map<String, Object> readNow(String id, Map<String, Object> p, LibraryRegistry.Use registry) {
         Path dir = Path.of(J.str(p, "dir", ".")).toAbsolutePath().normalize();
         Path toml = dir.resolve(ManifestNames.MANIFEST);
         paramsById.put(id, p);
         String fallbackName = String.valueOf(dir.getFileName());
         if (!Files.isRegularFile(toml)) {
+            forget(id);
             return J.obj(
                     "name", J.str(p, "name", fallbackName),
                     "diagnostics",
@@ -711,6 +719,7 @@ final class Members {
                                 dir, build, () -> Resolutions.whileReading(this, id, dir, declaring))) break;
             }
         } catch (JkBuildParseException | IOException | IllegalStateException e) {
+            forget(id);
             // A battery's table jk's model refuses for want of the plugin (none is installed in
             // the pack): say that the pack does not build it, not that a plugin is missing.
             Unsupported.Finding battery = Unsupported.refusedTable(String.valueOf(e.getMessage()));

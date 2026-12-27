@@ -179,6 +179,22 @@ func TestA401NamesTheRefusedLogin(t *testing.T) {
 	}
 }
 
+// TestA401WithNoLoginSaysHowToStoreOne: the refusal names the command, with the realm and the
+// registry's origin in it, never a file of jk's to write by hand.
+func TestA401WithNoLoginSaysHowToStoreOne(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	f := newRegistryFetch(creds.Store{Dir: dir}, nil, nil)
+	f.wait = func(int) time.Duration { return time.Millisecond }
+	_, err := f.fetch(context.Background(), t.TempDir(), protocol.FetchParams{URL: srv.URL + "/m/a.jar", Realm: "corp"})
+	if err == nil || !strings.Contains(err.Error(), "`jk repo login corp --url "+srv.URL+"`") || strings.Contains(err.Error(), dir) {
+		t.Errorf("%v, want the command that stores a login for %s", err, srv.URL)
+	}
+}
+
 // TestRegistryPost covers fetch/put with method POST, the shape of a registry's API calls (the
 // Central Portal's upload, status and release): the body is the file's, the answer's body comes
 // back for the sender to read, a 5xx is not sent again (a POST may have taken effect), and auth

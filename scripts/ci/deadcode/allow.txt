@@ -97,8 +97,6 @@ internal/toolchain MustRequirement
 internal/toolchain MustVersion
 internal/toolchain ParseDescriptor
 internal/transport Connect
-internal/workspace Config.Settings
-internal/workspace Config.String
 internal/workspace Locate
 internal/workspace Stamp
 internal/workspace WriteLock

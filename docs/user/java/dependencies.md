@@ -112,6 +112,14 @@ use depends on it. When the version you wrote differs from the
 source's, a warning names both; the source's is used. Remove the include to go back to the
 published artifact.
 
+## Using another project's install
+
+`jk install` puts a project's jar and POM into this machine's Maven local repository as
+`<version>-SNAPSHOT`, unless the tree is a release. Another project asks for that version by name:
+`jk add com.acme:lib@0.3.0-SNAPSHOT`. It is never offered for `0.3.0`, nor for a dependency added
+with no version. On another machine, publish the library to a repository, or name its source
+([above](#another-projects-source)).
+
 ## Editing
 
 | Shell | MCP | What |
@@ -133,7 +141,9 @@ that moves it too, or the selector, managed version or BOM that holds it.
 it), or as the `version` of a plugin's table that brings a platform (`[java.grails]`,
 `[java.quarkus]`, `[java.micronaut]`, `[java.helidon]`, `[java.spring-boot]` with `platform = true`);
 `jk update grails` names that one. A range or `latest` keeps its text and moves on the relock.
-`jk add` over a shared version is refused: change it in the root's `jk.toml`.
+`jk add` over a shared version is refused: change it in the root's `jk.toml`. When the relock after
+`jk add`, `jk remove` or `jk update` fails, `jk.toml` is put back as it was, unless something else
+changed it meanwhile. A member of the workspace is declared by hand, as `core.workspace = true`.
 
 Edits keep the file's comments and land in the right `[java.*-dependencies]` table. `deps` replies
 with what the manifest now declares, then the lock's verdict; no separate lock step is needed

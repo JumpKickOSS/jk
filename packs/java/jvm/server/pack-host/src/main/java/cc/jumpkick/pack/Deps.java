@@ -12,6 +12,7 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenMetadataCache;
@@ -425,6 +426,21 @@ final class Deps {
         return new Named(s, hit.get().group(), hit.get().artifact(), version);
     }
 
+    /** Refuses a member of this workspace: it is declared by its name, not by a version. */
+    private void refuseSibling(Members.Member m, String spelled) {
+        String s = spelled.startsWith("maven:") ? spelled.substring("maven:".length()) : spelled;
+        if (s.indexOf('@') >= 0) s = s.substring(0, s.indexOf('@'));
+        for (Members.Member other : members.all().values()) {
+            Project p = other.build().project();
+            if (other.id().equals(m.id())) continue;
+            if (!s.equals(p.name()) && !s.equals(p.group() + ":" + p.name())) continue;
+            throw new Rpc.Failure(
+                    Rpc.INVALID_PARAMS,
+                    p.name() + " is a member of this workspace: write " + p.name() + ".workspace = true under"
+                            + " [java.dependencies] in " + m.dir().resolve(ManifestNames.MANIFEST));
+        }
+    }
+
     /** The manifest's new text; refused over a lock the relock after it would refuse. */
     Map<String, Object> edit(Map<String, Object> p) throws Exception {
         Resolutions.locks(p);
@@ -436,6 +452,7 @@ final class Deps {
         List<Object> declared = new ArrayList<>();
         RepoGroup repos = null;
         for (Map<String, Object> add : J.maps(p, "add")) {
+            refuseSibling(m, J.str(add, "package", ""));
             Named n;
             try {
                 n = named(J.str(add, "package", ""), catalog);
@@ -450,7 +467,11 @@ final class Deps {
             if (version == null || version.isBlank()) version = n.version();
             if (version == null || version.isBlank() || version.equals("latest")) {
                 if (repos == null) repos = resolutions.repositories(m);
-                version = StableVersions.newest(repos, n.group(), n.artifact());
+                try {
+                    version = StableVersions.newest(repos, n.group(), n.artifact());
+                } catch (IOException e) {
+                    throw new Rpc.Failure(Rpc.INVALID_PARAMS, Errors.text(e));
+                }
             }
             String table = scope.tomlTable();
             try {
