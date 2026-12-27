@@ -618,7 +618,11 @@ func (f *registryFetch) putOnce(ctx context.Context, method string, p protocol.P
 		return 0, "", err
 	}
 	req.ContentLength = size
-	req.GetBody = func() (io.ReadCloser, error) { return os.Open(p.Path) } // a 307 or 308 sends it again
+	if len(p.Signed) == 0 {
+		// A 307 or 308 sends it again. Never a signed one: it goes once, and net/http, told to stay,
+		// would leave open the file it had opened to follow.
+		req.GetBody = func() (io.ReadCloser, error) { return os.Open(p.Path) }
+	}
 	if p.ContentType != "" {
 		req.Header.Set("Content-Type", p.ContentType)
 	}
