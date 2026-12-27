@@ -17086,15 +17086,152 @@ There a restore takes half of npm's time.
 
 ## On Linux
 
-The workstation, btrfs, Node 24.15, npm 11.13, 19:42 to 19:44 EST, three pairs in the first three orders above;
-load 2 at the start and 6 at the most, of 24 processors, the series' own work with it.
+The workstation, btrfs, Node 24.15, npm 11.13. Pairs 1 to 3 at 19:42 to 19:44 EST, load 2 at the start and 6 at
+the most, of 24 processors, the series' own work with it. Pairs 4 and 5 (in the first two orders again) at 21:24:57 to
+21:26:06, load 6.8 at the start, of which not all was the series': pair 4's front has the old store's slowest run.
 
-| | front | icons |
+| | front, pairs 1 to 5 | icons, pairs 1 to 5 |
 |---|---|---|
-| `npm ci` | 1.98, 1.96, 1.89 s | 2.92, 2.94, 2.98 s |
-| **what jk adds to the npm it ran, new store** | **0.21 s** (0.20 to 0.26) | **0.36 s** (0.34 to 0.36) |
-| the same, old store | 1.21 s (1.15 to 1.56) | 2.21 s (2.10 to 2.25) |
-| restore, new store | 0.57, 0.67, 0.30 s | 1.02, 1.02, 0.69 s |
-| restore, old store | 0.51, 2.96, 1.32 s | 1.35, 1.16, 1.27 s |
-| no-op, new store / old | 0.01 / 0.07 s | 0.01 / 0.13 s |
-| jkd's peak after both, new / old (medians) | 70 / 82 MiB | 86 / 128 MiB |
+| `npm ci` | 1.98, 1.96, 1.89, 2.13, 1.94 s | 2.92, 2.94, 2.98, 2.97, 2.92 s |
+| **what jk adds to the npm it ran, new store, median** | **0.22 s** (0.20 to 0.48) | **0.35 s** (0.34 to 0.36) |
+| the same, old store, pairs 1 to 3 | 1.21 s (1.15 to 1.56) | 2.21 s (2.10 to 2.25) |
+| restore, new store | 0.57, 0.67, 0.30, 0.78, 0.50 s | 1.02, 1.02, 0.69, 0.96, 1.02 s |
+| restore, old store | 0.51, 2.96, 1.32, 0.55, 0.51 s | 1.35, 1.16, 1.27, 1.28, 1.14 s |
+| no-op, new store / old, most | 0.03 / 0.09 s | 0.01 / 0.13 s |
+| jkd's peak after both, new / old (medians, pairs 1 to 3) | 70 / 82 MiB | 86 / 128 MiB |
+
+## The TypeScript package of JK-HQ2Z2, cold
+
+One small package and its TypeScript (1,129 files, 73 MB): `npm ci` alone, and `jk build` (install, compile, 4 tests) in a new
+jk home by three jks. No network. 21:23:57 to 21:24:18 EST, load 1.4 to 1.7, five rounds, the order turning by one:
+
+| | median | rounds 1 to 5 | the install step |
+|---|---|---|---|
+| `npm ci` alone | 0.416 s | 0.421, 0.416, 0.416, 0.416, 0.426 | |
+| jk that keeps no installed tree (before JK-2ZB5B) | 1.100 s | 1.124, 1.097, 1.101, 1.100, 1.080 | 447 ms |
+| jk with a blob a file | 1.165 s | 1.187, 1.152, 1.165, 1.154, 1.195 | 551 ms |
+| **jk with bundles** | **1.102 s** | 1.124, 1.102, 1.077, 1.107, 1.079 | 491 ms, 59 of them keeping the tree |
+
+Keeping the tree cost 65 ms of the command with a blob a file and is not seen in the command with bundles.
+
+# npm, pnpm and Bun for a locked web install (2026-12-26, JK-93539)
+
+`TestManagerCost`: one Angular front end, its dependencies and generated icons (npm's tree: 42,778 files and
+274 MiB on Linux, 42,863 and 262 MiB on Windows), installed from a frozen lock by npm (11.13 on Linux, 11.17
+on Windows), pnpm 12.31.0 and Bun 1.5.0, alone and under jk. pnpm's and Bun's locks were converted from
+npm's (`pnpm import`, Bun's own migration): 270 packages are the same, npm keeps four more (vite 8.3.5,
+rolldown and two of its own). Dependency scripts are off for all three. Each manager has its own store,
+filled once; then the network is dead, but for the last row. The order turns by one each round. The Angular
+build and its 7 tests pass on each manager's tree on both systems.
+
+Seconds, median (least to most) of five rounds, three for the last row. The first three rows and the last
+are the manager alone; the `jk build` rows are jk's whole command. jk restores npm's tree into a second
+checkout from its own store; pnpm and Bun install there again from theirs.
+
+**Linux**: btrfs, 24 processors, Node 24.15, 21:28 to 21:31 EST, load 1.8 at the start and 8.8 at the most,
+the series' own work with it; downloads 21:35.
+
+| s | npm | pnpm | Bun |
+|---|---|---|---|
+| clean install: an empty checkout, the manager's own store full | 3.26 (3.10 to 3.29) | 0.58 (0.47 to 0.97) | 0.35 (0.33 to 0.70) |
+| the same install again, on its own tree (npm removes it first) | 3.89 (3.61 to 3.91) | 0.11 (0.07 to 0.16) | 0.01 (0.01 to 0.01) |
+| one package changed in the lock, on the old tree | 3.78 (3.63 to 4.27) | 0.17 (0.14 to 0.18) | 0.01 (0.01 to 0.01) |
+| `jk build`, first install in a new jk home | 3.79 (3.58 to 9.04) | 0.54 (0.51 to 0.73) | 0.40 (0.38 to 0.41) |
+| `jk build` again | 0.01 (0.01 to 0.01) | 0.01 (0.01 to 0.01) | 0.01 (0.01 to 0.01) |
+| `jk build` in a second checkout | 1.02 (0.98 to 1.13) | 0.49 (0.43 to 0.53) | 0.37 (0.36 to 0.41) |
+| `jk build` after the lock's change | 4.25 (4.08 to 4.70) | 0.18 (0.17 to 0.20) | 0.04 (0.04 to 0.04) |
+| empty store, from the registry | 3.43 (3.34 to 3.66) | 3.50 (3.11 to 3.86) | 2.56 (2.44 to 2.89) |
+
+Round by round:
+
+| s | npm | pnpm | Bun |
+|---|---|---|---|
+| clean install: an empty checkout, the manager's own store full | 3.28, 3.29, 3.20, 3.26, 3.10 | 0.84, 0.52, 0.97, 0.58, 0.47 | 0.70, 0.35, 0.36, 0.35, 0.33 |
+| the same install again, on its own tree (npm removes it first) | 3.91, 3.79, 3.89, 3.91, 3.61 | 0.16, 0.11, 0.11, 0.08, 0.07 | 0.01, 0.01, 0.01, 0.01, 0.01 |
+| one package changed in the lock, on the old tree | 4.27, 3.90, 3.78, 3.77, 3.63 | 0.17, 0.14, 0.18, 0.17, 0.14 | 0.01, 0.01, 0.01, 0.01, 0.01 |
+| `jk build`, first install in a new jk home | 4.05, 3.58, 9.04, 3.79, 3.63 | 0.71, 0.52, 0.73, 0.51, 0.54 | 0.38, 0.40, 0.41, 0.38, 0.40 |
+| `jk build` again | 0.01, 0.01, 0.01, 0.01, 0.01 | 0.01, 0.01, 0.01, 0.01, 0.01 | 0.01, 0.01, 0.01, 0.01, 0.01 |
+| `jk build` in a second checkout | 1.13, 1.02, 1.06, 0.98, 1.00 | 0.53, 0.45, 0.49, 0.43, 0.51 | 0.36, 0.41, 0.38, 0.37, 0.36 |
+| `jk build` after the lock's change | 4.70, 4.44, 4.25, 4.09, 4.08 | 0.19, 0.17, 0.18, 0.20, 0.17 | 0.04, 0.04, 0.04, 0.04, 0.04 |
+| empty store, from the registry | 3.34, 3.66, 3.43 | 3.11, 3.50, 3.86 | 2.56, 2.89, 2.44 |
+
+**Windows**: NTFS, 20 processors, Node 24.19, Defender's real-time protection on. It leaves out `bun.exe`,
+`jk.exe`, `npm.exe`, `npx.exe` and `pnpm.exe` on this machine, not `node.exe`; so pnpm, Bun and jk ran under
+other names, and **all four programs were scanned alike**. 21:19 to 22:07 EST, no other test on the host at
+the start, processors 0 to 15% busy between rounds; downloads 21:07 to 21:17, another project's Go tests
+beside them.
+
+| s | npm | pnpm | Bun |
+|---|---|---|---|
+| clean install: an empty checkout, the manager's own store full | 55.3 (52.6 to 62.9) | 16.9 (12.5 to 18.2) | 20.3 (14.8 to 28.2) |
+| the same install again, on its own tree (npm removes it first) | 61.2 (56.0 to 70.8) | 0.08 (0.07 to 0.09) | 0.07 (0.04 to 0.07) |
+| one package changed in the lock, on the old tree | 61.3 (56.9 to 65.7) | 0.25 (0.25 to 0.29) | 0.13 (0.11 to 0.16) |
+| `jk build`, first install in a new jk home | 61.2 (57.2 to 68.8) | 17.2 (14.0 to 17.9) | 15.6 (14.6 to 25.0) |
+| `jk build` again | 0.08 (0.08 to 0.12) | 0.06 (0.06 to 0.07) | 0.06 (0.06 to 0.07) |
+| `jk build` in a second checkout | 58.6 (57.1 to 62.1) | 16.5 (13.5 to 18.7) | 16.5 (14.8 to 25.0) |
+| `jk build` after the lock's change | 61.6 (59.7 to 72.6) | 0.39 (0.36 to 0.42) | 0.32 (0.25 to 0.36) |
+| empty store, from the registry | 57.4 (55.8 to 58.5) | 43.2 (41.8 to 46.4) | 48.3 (47.8 to 56.6) |
+
+Round by round:
+
+| s | npm | pnpm | Bun |
+|---|---|---|---|
+| clean install: an empty checkout, the manager's own store full | 55.31, 62.91, 53.71, 61.41, 52.56 | 14.53, 12.49, 17.50, 18.25, 16.92 | 28.16, 15.32, 14.76, 20.28, 21.33 |
+| the same install again, on its own tree (npm removes it first) | 61.24, 70.79, 61.81, 59.42, 55.97 | 0.07, 0.08, 0.09, 0.08, 0.08 | 0.04, 0.07, 0.07, 0.06, 0.07 |
+| one package changed in the lock, on the old tree | 59.94, 61.31, 56.91, 65.68, 62.28 | 0.25, 0.25, 0.29, 0.25, 0.25 | 0.11, 0.13, 0.13, 0.14, 0.16 |
+| `jk build`, first install in a new jk home | 58.90, 61.20, 57.25, 68.76, 68.37 | 13.96, 16.86, 17.85, 17.62, 17.22 | 14.89, 14.62, 15.58, 18.67, 25.00 |
+| `jk build` again | 0.08, 0.08, 0.08, 0.10, 0.12 | 0.06, 0.07, 0.07, 0.06, 0.06 | 0.07, 0.06, 0.06, 0.06, 0.06 |
+| `jk build` in a second checkout | 57.84, 57.09, 60.84, 62.15, 58.64 | 13.49, 16.50, 18.73, 16.51, 16.74 | 16.47, 14.84, 14.95, 22.08, 24.99 |
+| `jk build` after the lock's change | 61.56, 61.25, 72.64, 59.74, 69.43 | 0.38, 0.39, 0.42, 0.40, 0.36 | 0.25, 0.26, 0.32, 0.34, 0.36 |
+| empty store, from the registry | 55.80, 57.38, 58.52 | 46.44, 43.23, 41.84 | 56.62, 48.26, 47.84 |
+
+With jk left out of the scanner and Node not, jk's restore of a tree this size took 10.4 s there ("What a
+first web install costs"); that is a setting of this machine and not what others have.
+
+Disk, MiB:
+
+| | npm | pnpm | Bun |
+|---|---|---|---|
+| the tree, Linux / Windows | 274 / 262 | 252 / 239 | 252 / 238 |
+| the manager's store after one lock, Linux / Windows | 75 / 70 (compressed) | 271 / 258 | 251 / 238 |
+| jk's own store after two locks, Linux / Windows | 283 / 271 | 0.2 / 0.2 | 0.2 / 0.2 |
+
+pnpm's and Bun's trees are hard links to their stores, so a second checkout adds almost nothing; npm's is a
+full copy each time.
+
+**Reproducible**: the five clean installs of each manager wrote one and the same tree, on both systems
+(names and contents, without the managers' own records).
+
+## What differs beside the time
+
+- **What a package may import.** npm hoists: an import the manifest does not declare resolves. pnpm refuses
+  it, and Bun does in a workspace. A project that leans on hoisting has imports to declare first.
+- **Workspaces.** pnpm and Bun link each package's own dependencies below it; npm puts one tree at the root.
+- **Dependency scripts.** npm 11.13 ran esbuild's `postinstall` unasked, and 11.17 ran a global install's
+  with a warning. Bun leaves an unapproved one out and says little. pnpm 12 leaves it out and **exits 1**
+  (`ERR_PNPM_IGNORED_BUILDS`) until the project approves or refuses it.
+- **An edit inside `node_modules`** (tried on Linux) goes through the link into the store. The next checkout
+  has it with Bun, without a word; not with pnpm. npm's tree shares nothing with its store.
+- **Offline.** pnpm 12 checks a frozen lock's package ages with the registry the first time on a machine,
+  even with a full store, and remembers the answer.
+
+## Recommendation
+
+**npm stays the default, no example's lock changes, and nothing is to be built.** npm comes with Node, and
+changing for a project means a changed lock, stricter imports and a decision about scripts, which only the
+project can make.
+
+**A project whose web tree is large should be told that pnpm is worth it.** Under jk, after one changed
+package it takes 0.2 s instead of 4.3 on Linux and 0.4 s instead of 62 on Windows; a second checkout 0.5 s
+instead of 1.0, and 17 s instead of 59. It costs a larger store of its own and the points above. jk already
+takes a `pnpm-lock.yaml` as the choice, so there is no switch to add.
+
+**Bun is faster on Linux and about as fast as pnpm on Windows, and is not recommended for this**: one edited
+file in a tree becomes every later checkout's.
+
+These figures do not support restoring pnpm's and Bun's trees from jk's store
+(JK-T0VXP-node-restore-other-pms): their own second checkout is faster than jk's restore of npm's tree on
+both systems, at 0.2 MiB of jk's store. Yarn was not measured.
+
+What the data cannot say: one project, one shape (many tiny files), one machine for each system, and
+dependency scripts off.

@@ -284,9 +284,9 @@ worktree or clone gets its tree in 3.2 s instead of 11.6 s (copy, which every pl
 on APFS, btrfs and XFS would be cheaper, not measured on this overlay file system). Hardlinks are
 not offered: tools write into `node_modules` (caches, patched files), and a write through a
 hardlink would corrupt the cached copy. pnpm's own store already links; for pnpm jk keys and skips
-and leaves the linking to pnpm. npm 11 runs a dependency's install script only when the
-project's `allowScripts` covers it (`npm install-scripts ls` lists 5 uncovered in nest, among them
-esbuild, nx, es5-ext and `@apollo/protobufjs`); a tree
+and leaves the linking to pnpm. npm 11 lists the dependencies whose install scripts the
+project's `allowScripts` does not cover (`npm install-scripts ls`: 5 in nest, among them
+esbuild, nx, es5-ext and `@apollo/protobufjs`), but 11.13 and 11.17 still ran them (2026-12-26); a tree
 restored by jk is the tree npm made, so the same scripts have or have not run, and the key includes
 `allowScripts` (pnpm's `onlyBuiltDependencies`, Bun's `trustedDependencies`).
 
@@ -393,8 +393,9 @@ npm from its own cache (34 s). Lanes, folders, handles and renames change nothin
 On the TypeScript package below, a fresh checkout's whole `jk build` (install and `lib/` restored,
 tests cached) takes 0.051–0.058 s against npm's own `npm ci` with its warm cache at 0.41–0.44 s
 (five alternated rounds; before, jk ran `npm ci` there: 0.43–0.47 s). The cold build pays for
-storing the tree: 1.25–1.38 s against 1.12–1.14 s before, with a blob a file. That package is not measured
-again with bundles; on btrfs they bring what a save adds to 18,175 files from 1.21 s to 0.21 s.
+storing the tree: with a blob a file 1.15–1.20 s against 1.08–1.12 s for a jk that stores none, with bundles
+1.08–1.12 s (JK-HVM7A, five rounds: `e2e/BENCH.md`). On btrfs bundles bring what a save adds to 18,175
+files from 1.21 s to 0.22 s.
 
 **Not owned by jk:** the resolver, the lockfile, the bundler's graph. jk writes its own installer
 only after a scoreboard shows it winning (D9).
