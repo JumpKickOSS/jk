@@ -758,6 +758,16 @@
         "etag": {
           "type": "string",
           "description": "The document's ETag, when the registry sends one."
+        },
+        "headers": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[Xx]-[A-Za-z0-9-]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The X- headers of the answer to a signed GET: a store may name the copy it sent by one of its own."
         }
       },
       "additionalProperties": false
@@ -799,9 +809,15 @@
           ],
           "description": "Send the login as a bearer token: a token as stored, a username and password as the base64 of user:password."
         },
-        "token": {
-          "type": "string",
-          "description": "The request or execution the upload serves, as FetchParams.token."
+        "signed": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^([Aa]uthorization|[Ii]f-(None-)?Match|[Xx]-[A-Za-z0-9-]+)$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "PUT: the headers of a request the pack signed itself, as FetchParams.signed, and the condition it holds under: sent once, as they are; whatever the store answers is the result."
         },
         "root": {
           "type": "string",
@@ -815,7 +831,7 @@
       "additionalProperties": false
     },
     "PutResult": {
-      "description": "The registry's HTTP status for the upload, for the sender to judge; 401 and 403, and a failure to reach the registry, are errors instead.",
+      "description": "The registry's HTTP status for the upload, for the sender to judge; 401 and 403 (but of a signed request), and a failure to reach the registry, are errors instead.",
       "type": "object",
       "properties": {
         "status": {
@@ -824,6 +840,10 @@
         "body": {
           "type": "string",
           "description": "A POST's answer, up to 64 KiB."
+        },
+        "code": {
+          "type": "string",
+          "description": "Why a store refused a signed request: the code its XML error names, and nothing more of that document."
         }
       },
       "required": [
@@ -1007,6 +1027,10 @@
         "login": {
           "type": "string",
           "description": "For a 401 or 403: which login jkd sent, or why it sent none. Never the login itself."
+        },
+        "code": {
+          "type": "string",
+          "description": "A store's own word for refusing a signed request, as PutResult.code."
         }
       },
       "required": ["status"],

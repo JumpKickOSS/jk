@@ -1098,6 +1098,9 @@ type FetchResult struct {
 	NotModified bool `json:"notModified,omitempty"`
 	// ETag is the document's, when the registry sends one.
 	ETag string `json:"etag,omitempty"`
+	// Headers are the X-… headers of the answer to a signed GET: a store may name the copy it sent
+	// by one of its own, which the pack states when it replaces that copy.
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // FetchErrorData is the error.data of a fetch/get or fetch/put the registry refused: the HTTP status
@@ -1105,9 +1108,11 @@ type FetchResult struct {
 // without it is one no registry answered: no connection, silence, an offline request.
 //
 // Login is, for a 401 or 403, which login jkd sent or why it sent none, never the login itself.
+// Code is a store's own word for refusing a signed request, as PutResult.code.
 type FetchErrorData struct {
 	Status int    `json:"status"`
 	Login  string `json:"login,omitempty"`
+	Code   string `json:"code,omitempty"`
 }
 
 // PutParams: fetch/put (pack or worker → jkd). A pack that publishes asks jkd to send each file
@@ -1118,6 +1123,11 @@ type FetchErrorData struct {
 // looks the login up with that job's environment. A registry that redirects an upload has not
 // taken it: jkd sends the file again where a 307 or 308 points (the login only within its origin),
 // and any other redirect fails the request, naming where it led.
+//
+// Signed are the headers of a PUT the pack signed itself, as FetchParams.signed, and with them the
+// condition it holds under (If-Match, If-None-Match). jkd sends it once, as it is: a signature is
+// for one moment, so the pack signs again to send again. Whatever the store answers is the result,
+// a refusal and a redirect too.
 type PutParams struct {
 	URL         string `json:"url"`
 	Realm       string `json:"realm,omitempty"`
@@ -1130,7 +1140,8 @@ type PutParams struct {
 	Method string `json:"method,omitempty"`
 	// Auth "bearer" sends the login as a bearer token: a token as stored, a username and
 	// password as the base64 of user:password (the form some registries' user tokens take).
-	Auth string `json:"auth,omitempty"`
+	Auth   string            `json:"auth,omitempty"`
+	Signed map[string]string `json:"signed,omitempty"`
 }
 
 // TrustPluginsParams: trust/plugins (pack or worker → jkd). Before a pack runs a third-party build
@@ -1230,11 +1241,15 @@ type CredsForgeParams struct {
 }
 
 // PutResult is the registry's answer to an upload, for the sender to judge (a 409 says the
-// repository holds other bytes); 401, 403 and an unreachable registry are errors instead.
+// repository holds other bytes); 401 and 403 (but of a signed request) and an unreachable registry are
+// errors instead.
 type PutResult struct {
 	Status int `json:"status"`
 	// Body is a POST's answer (up to 64 KiB), for the sender to read: an id, a status document.
 	Body string `json:"body,omitempty"`
+	// Code is why a store refused a signed request: the code its XML error names, and nothing more of
+	// that document, which may repeat the request with what signed it.
+	Code string `json:"code,omitempty"`
 }
 
 // LockChange is one package the resolution added, removed or moved.

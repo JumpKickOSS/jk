@@ -153,11 +153,12 @@ func TestRegistryFetchSigned(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/ok":
+			w.Header().Set("x-goog-generation", "7")
 			_, _ = io.WriteString(w, "ok")
 		case "/moved":
 			http.Redirect(w, r, other.URL+"/moved", http.StatusTemporaryRedirect)
 		default:
-			http.Error(w, "no", http.StatusForbidden)
+			http.Error(w, "<Error><Code>AccessDenied</Code><Token>"+session+"</Token></Error>", http.StatusForbidden)
 		}
 	}))
 	defer srv.Close()
@@ -179,11 +180,14 @@ func TestRegistryFetchSigned(t *testing.T) {
 	if b, err := get("/ok", headers); err != nil || b != "ok" {
 		t.Errorf("signed: %q %v", b, err)
 	}
+	if r, err := f.fetch(context.Background(), t.TempDir(), protocol.FetchParams{URL: srv.URL + "/ok", Signed: headers}); err != nil || r.Headers["X-Goog-Generation"] != "7" {
+		t.Errorf("the store's own headers: %v %v", r.Headers, err)
+	}
 	if b, err := get("/unsigned", nil); err != nil || b != "Bearer jkds-own" {
 		t.Errorf("jkd's own login of the host: %q %v", b, err)
 	}
 	said := log.String()
-	for path, want := range map[string]string{"/moved": "HTTP 307", "/denied": "the signature the pack sent with it was refused"} {
+	for path, want := range map[string]string{"/moved": "HTTP 307", "/denied": "HTTP 403 AccessDenied (the signature the pack sent with it was refused)"} {
 		_, err := get(path, headers)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", path, err, want)

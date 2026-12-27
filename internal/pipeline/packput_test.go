@@ -3,6 +3,8 @@ package pipeline
 import (
 	"context"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -304,5 +306,74 @@ func TestAnUploadIsNotLostToARedirect(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "/stored, and stored nothing") || strings.Contains(err.Error(), "made-up") {
 			t.Errorf("%s %s: %+v %v, want an error naming where it led", c.method, c.to, res, err)
 		}
+	}
+}
+
+// A PUT the pack signed is the store's to judge: sent once and as it is, condition included, with
+// no login of jkd's and past no redirect, whatever it answers handed back. A refusal that repeats
+// the request, as a store's does, reaches the pack as its code alone.
+func TestRegistryPutSigned(t *testing.T) {
+	const signature, session = "AWS4-HMAC-SHA256 made-up-signature", "made-up-session"
+	sent := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent[r.URL.Path]++
+		body, _ := io.ReadAll(r.Body)
+		if r.Header.Get("Authorization") != signature || r.Header.Get("X-Amz-Security-Token") != session || r.Header.Get("If-None-Match") != "*" || string(body) != "jar" {
+			t.Errorf("%s: %v %q", r.URL.Path, r.Header, body)
+		}
+		switch r.URL.Path {
+		case "/moved":
+			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+		case "/there":
+			w.WriteHeader(http.StatusPreconditionFailed)
+		case "/busy":
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, "<Error><Code>SlowDown</Code></Error>")
+		case "/denied":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, "<Error><Code>SignatureDoesNotMatch</Code><CanonicalRequest>x-amz-security-token:"+session+"</CanonicalRequest></Error>")
+		}
+	}))
+	defer srv.Close()
+	store := filepath.Join(t.TempDir(), "creds")
+	writeLogin(t, filepath.Join(store, "repo", "corp"), "bearer "+srv.URL+"\njkds-own\n")
+	var log strings.Builder
+	f := newRegistryFetch(creds.Store{Dir: store}, slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})), nil)
+	file := filepath.Join(t.TempDir(), "a.jar")
+	if err := os.WriteFile(file, []byte("jar"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put := func(url string, more map[string]string) (protocol.PutResult, error) {
+		h := map[string]string{"Authorization": signature, "x-amz-security-token": session, "If-None-Match": "*"}
+		maps.Copy(h, more)
+		return f.put(context.Background(), protocol.PutParams{URL: url, Realm: "corp", Path: file, Signed: h})
+	}
+	for path, want := range map[string]protocol.PutResult{
+		"/new":    {Status: 200},
+		"/there":  {Status: 412},
+		"/moved":  {Status: 307},
+		"/busy":   {Status: 503, Code: "SlowDown"},
+		"/denied": {Status: 403, Code: "SignatureDoesNotMatch"},
+	} {
+		if got, err := put(srv.URL+path, nil); err != nil || got != want {
+			t.Errorf("%s: %+v %v, want %+v", path, got, err, want)
+		}
+		if sent[path] != 1 {
+			t.Errorf("%s was sent %d times", path, sent[path])
+		}
+	}
+	if sent["/elsewhere"] != 0 {
+		t.Error("a signed request was sent on")
+	}
+	if _, err := put(srv.URL+"/new", map[string]string{"Cookie": "a=b"}); err == nil || !strings.Contains(err.Error(), "not a header") {
+		t.Errorf("a Cookie was taken: %v", err)
+	}
+	srv.Close()
+	_, err := put(srv.URL+"/gone", nil)
+	if err == nil {
+		t.Fatal("no server, and no error")
+	}
+	if said := err.Error() + log.String(); strings.Contains(said, "made-up") || strings.Contains(said, "jkds-own") {
+		t.Errorf("a header is in an error or the log: %s", said)
 	}
 }
