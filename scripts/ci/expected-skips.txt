@@ -49,6 +49,7 @@ batch suites e2e TestJavaQuarkusRootClaim
 batch suites e2e TestJavaTestJdkNeverOlder
 batch suites e2e TestJavaToolRun
 batch suites e2e TestLeakHelper
+batch suites e2e TestManagerCost
 batch suites e2e TestNodeDownloaded
 batch suites e2e TestNodeTSGraphLargeExact
 batch suites e2e TestRemoveHeldOutlastsAHolder
@@ -114,6 +115,7 @@ merge suites e2e TestJavaTestJdkNeverOlder
 merge suites e2e TestJavaTestJvmThatDoesNotExit
 merge suites e2e TestJavaToolRun
 merge suites e2e TestLeakHelper
+merge suites e2e TestManagerCost
 merge suites e2e TestNodeDownloaded
 merge suites e2e TestNodeTSGraphLargeExact
 merge suites e2e TestReleaseShipsJavaPack
