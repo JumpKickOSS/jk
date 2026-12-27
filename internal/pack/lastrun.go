@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
 )
@@ -135,8 +136,8 @@ func relPath(base, abs string) string {
 	if base == "" {
 		return abs
 	}
-	r, err := filepath.Rel(base, filepath.Clean(abs))
-	if err != nil || !filepath.IsLocal(r) && r != "." {
+	r, ok := osfile.Below(base, abs)
+	if !ok {
 		return abs
 	}
 	return filepath.ToSlash(r)
@@ -421,11 +422,7 @@ func (x *Executor) outBefore(pa *PlannedAction, lr action.LastRun) map[string]st
 // underOutputs reports whether abs is under the output root.
 func (x *Executor) underOutputs(abs string) bool {
 	root := x.m.cfg.OutputRoot
-	if root == "" {
-		return false
-	}
-	rel, err := filepath.Rel(root, abs)
-	return err == nil && filepath.IsLocal(rel)
+	return root != "" && osfile.Holds(root, abs)
 }
 
 // settleOutReads sorts what a test run read under the output root, by what the files held before

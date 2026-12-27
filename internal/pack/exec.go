@@ -23,6 +23,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/journal"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/sched"
@@ -948,9 +949,9 @@ func (p *prepared) inputsMoved(pa *PlannedAction) string {
 			d, _, err = digestPath(abs)
 		}
 		if err != nil || d != c.token {
-			rel, rerr := filepath.Rel(pa.Dir, abs)
-			if rerr != nil || strings.HasPrefix(rel, "..") {
-				if rel, rerr = filepath.Rel(pa.Root, abs); rerr != nil {
+			rel, ok := osfile.Below(pa.Dir, abs)
+			if !ok {
+				if rel, err = filepath.Rel(pa.Root, abs); err != nil {
 					rel = abs
 				}
 			}

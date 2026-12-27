@@ -21,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -201,7 +202,7 @@ func keySpelling(pa *PlannedAction, abs string) string {
 		if base == "" {
 			continue
 		}
-		if rel, err := filepath.Rel(base, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if rel, ok := osfile.Below(base, abs); ok {
 			return filepath.ToSlash(rel)
 		}
 	}
@@ -314,11 +315,8 @@ func (x *Executor) toShared(pa *PlannedAction, rs *protocol.ExecReads) ([]byte, 
 		return nil, false
 	}
 	rel := func(abs string) (string, bool) {
-		r, err := filepath.Rel(base, filepath.Clean(abs))
-		if err != nil || !filepath.IsLocal(r) && r != "." {
-			return "", false
-		}
-		return filepath.ToSlash(r), true
+		r, ok := osfile.Below(base, abs)
+		return filepath.ToSlash(r), ok
 	}
 	for _, k := range pa.Key.Readable {
 		if sealed(k) && slices.Contains(rs.Material, k.Name) {

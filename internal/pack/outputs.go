@@ -129,7 +129,7 @@ func (m *Manager) JudgePath(what, p string, self bool) error {
 func JudgeOutputPath(what, p string, self bool, allow []string, roots ...string) error {
 	anchor := ""
 	for _, a := range roots {
-		if rel, err := filepath.Rel(a, p); a != "" && err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if a != "" && osfile.Holds(a, p) {
 			anchor = a
 			break
 		}
