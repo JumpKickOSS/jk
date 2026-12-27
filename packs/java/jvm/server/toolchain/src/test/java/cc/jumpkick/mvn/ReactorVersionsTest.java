@@ -36,9 +36,10 @@ class ReactorVersionsTest {
 
         ReactorVersions.Hoisted hoisted = ReactorVersions.hoist(members, supplied, Set.of());
 
-        assertThat(hoisted.dependencies()).hasEntrySatisfying("infinispan-core", ws -> assertThat(
-                        requireNonNull(ws.version()).raw())
-                .isEqualTo("=16.0.14"));
+        assertThat(hoisted.dependencies())
+                .hasEntrySatisfying(
+                        "infinispan-core",
+                        ws -> assertThat(requireNonNull(ws.version()).raw()).isEqualTo("=16.0.14"));
         Dependency runtime = requireNonNull(hoisted.members().get("quarkus/runtime"))
                 .dependencies()
                 .of(Scope.MAIN)

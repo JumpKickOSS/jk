@@ -74,13 +74,12 @@ public final class CodeText {
                 out.append(c);
                 continue;
             }
-            boolean keep =
-                    switch (mode) {
-                        case COMMENTS -> kinds[i] != COMMENT;
-                        case COMMENTS_AND_STRINGS -> kinds[i] == CODE;
-                        case CODE -> kinds[i] == COMMENT;
-                        case NONE -> true;
-                    };
+            boolean keep = switch (mode) {
+                case COMMENTS -> kinds[i] != COMMENT;
+                case COMMENTS_AND_STRINGS -> kinds[i] == CODE;
+                case CODE -> kinds[i] == COMMENT;
+                case NONE -> true;
+            };
             out.append(keep ? c : ' ');
         }
         return out.toString();

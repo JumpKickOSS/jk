@@ -37,15 +37,14 @@ final class ClassesView {
      * compiled from, sorted; empty for a lane that reads no class index.
      */
     static List<String> uncompiled(EvalContext ctx) {
-        List<Path> modules =
-                switch (ctx.lane()) {
-                    case MODULE -> {
-                        Path dir = ctx.moduleDir();
-                        yield dir == null ? List.of() : List.of(dir);
-                    }
-                    case WORKSPACE -> ctx.modules();
-                    default -> List.of();
-                };
+        List<Path> modules = switch (ctx.lane()) {
+            case MODULE -> {
+                Path dir = ctx.moduleDir();
+                yield dir == null ? List.of() : List.of(dir);
+            }
+            case WORKSPACE -> ctx.modules();
+            default -> List.of();
+        };
         if (modules.isEmpty()) return List.of();
         Set<String> compiled = compiledTails(ctx.facts());
         List<String> out = new ArrayList<>();

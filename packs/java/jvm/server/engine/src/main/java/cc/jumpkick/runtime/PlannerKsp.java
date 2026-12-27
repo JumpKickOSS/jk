@@ -36,13 +36,12 @@ public final class PlannerKsp {
         for (String line : output.split("\n", -1)) {
             String trimmed = line.strip();
             if (trimmed.length() < 2 || trimmed.charAt(1) != ':') continue;
-            String severity =
-                    switch (trimmed.charAt(0)) {
-                        case 'w' -> "warn";
-                        case 'i' -> "info";
-                        case 'v' -> "verbose";
-                        default -> null;
-                    };
+            String severity = switch (trimmed.charAt(0)) {
+                case 'w' -> "warn";
+                case 'i' -> "info";
+                case 'v' -> "verbose";
+                default -> null;
+            };
             if (severity == null) continue;
             // KSP tags its own output; kotlinc-level warnings on the same stream are the Kotlin
             // compile step's business, not ours.

@@ -165,8 +165,11 @@ class GradleSchemaImportTest {
         assertThat(result.root().pluginConfig("avro").orElseThrow().values())
                 .as("the download directory is the store's to fill, not a source root")
                 .doesNotContainKey("src");
-        assertThat(result.machineCredentials()).singleElement().satisfies(c -> assertThat(c.credential())
-                .containsExactly(Map.entry("username", "${env:SR_KEY}"), Map.entry("password", "${env:SR_SECRET}")));
+        assertThat(result.machineCredentials())
+                .singleElement()
+                .satisfies(c -> assertThat(c.credential())
+                        .containsExactly(
+                                Map.entry("username", "${env:SR_KEY}"), Map.entry("password", "${env:SR_SECRET}")));
         assertThat(messages(result.report()))
                 .contains(
                         "schemaRegistry: pattern payments-.* not imported; list its subjects",

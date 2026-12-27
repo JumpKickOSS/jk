@@ -182,8 +182,9 @@ class EffectivePomBuilderTest {
                 """);
 
         EffectivePom pom = newBuilder(tempDir).build(Coordinate.of("org.example", "child", "1.0"));
-        assertThat(pom.dependencies()).singleElement().satisfies(d -> assertThat(d.version())
-                .isEqualTo("2.18.2"));
+        assertThat(pom.dependencies())
+                .singleElement()
+                .satisfies(d -> assertThat(d.version()).isEqualTo("2.18.2"));
     }
 
     @Test
@@ -574,8 +575,9 @@ class EffectivePomBuilderTest {
                 """);
         EffectivePom pom = newBuilder(tempDir).build(Coordinate.of("org.example", "app", "1.0"));
         assertThat(pom.managedDependencies()).isEmpty();
-        assertThat(pom.dependencies()).singleElement().satisfies(d -> assertThat(d.version())
-                .isEqualTo("1.5"));
+        assertThat(pom.dependencies())
+                .singleElement()
+                .satisfies(d -> assertThat(d.version()).isEqualTo("1.5"));
     }
 
     @Test

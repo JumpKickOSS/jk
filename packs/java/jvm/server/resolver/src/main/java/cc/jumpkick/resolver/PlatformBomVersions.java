@@ -108,15 +108,14 @@ public final class PlatformBomVersions {
         }
 
         boolean preferPreRelease = selector instanceof VersionSelector.Snapshot;
-        String anchor =
-                switch (selector) {
-                    case VersionSelector.Caret c -> c.version();
-                    case VersionSelector.Tilde t -> t.version();
-                    case VersionSelector.Latest ignored -> null;
-                    case VersionSelector.Snapshot ignored -> null;
-                    case VersionSelector.Exact ignored -> throw new IllegalStateException("unreachable");
-                    case VersionSelector.Range r -> throw reject(group, artifact, r.raw());
-                };
+        String anchor = switch (selector) {
+            case VersionSelector.Caret c -> c.version();
+            case VersionSelector.Tilde t -> t.version();
+            case VersionSelector.Latest ignored -> null;
+            case VersionSelector.Snapshot ignored -> null;
+            case VersionSelector.Exact ignored -> throw new IllegalStateException("unreachable");
+            case VersionSelector.Range r -> throw reject(group, artifact, r.raw());
+        };
 
         VersionSet allowed = VersionSelectors.toVersionSet(selector);
         Coordinate listed = Coordinate.of(group, artifact, anchor != null ? anchor : "0");

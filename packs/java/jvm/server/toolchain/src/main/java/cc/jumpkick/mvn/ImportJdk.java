@@ -71,13 +71,12 @@ record ImportJdk(int feature, String why) {
             for (String line : lines) {
                 String text = line.strip();
                 if (text.isEmpty() || text.startsWith("#")) continue;
-                String value =
-                        switch (name) {
-                            case ".sdkmanrc" -> text.startsWith("java=") ? text.substring(5) : null;
-                            case ".tool-versions" ->
-                                text.startsWith("java ") ? text.substring(5).strip() : null;
-                            default -> text;
-                        };
+                String value = switch (name) {
+                    case ".sdkmanrc" -> text.startsWith("java=") ? text.substring(5) : null;
+                    case ".tool-versions" ->
+                        text.startsWith("java ") ? text.substring(5).strip() : null;
+                    default -> text;
+                };
                 if (value == null) continue;
                 int feature = feature(value);
                 if (feature >= JavaRelease.OLDEST)

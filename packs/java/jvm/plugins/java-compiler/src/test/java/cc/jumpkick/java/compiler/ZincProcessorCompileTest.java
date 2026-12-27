@@ -166,8 +166,9 @@ class ZincProcessorCompileTest {
                 List.of(src), List.of(), classOut, workdir, dir.resolve("gen"), 25, List.of(), List.of()));
 
         assertThat(r.success()).isTrue();
-        assertThat(r.compiledSources()).singleElement().satisfies(p -> assertThat(p)
-                .endsWith(Path.of("Hello.java")));
+        assertThat(r.compiledSources())
+                .singleElement()
+                .satisfies(p -> assertThat(p).endsWith(Path.of("Hello.java")));
         assertThat(classOut.resolve("a/Hello.class")).isRegularFile();
         assertThat(workdir.resolve("zinc")).isRegularFile();
     }
@@ -339,8 +340,9 @@ class ZincProcessorCompileTest {
         ZincJavaCompiler.Result r = compile(procDir, classOut, genOut, workdir, widget, other);
         assertThat(r.success()).isTrue();
         assertThat(r.fullReason()).isEmpty();
-        assertThat(r.compiledSources()).singleElement().satisfies(p -> assertThat(p)
-                .endsWith(Path.of("Other.java")));
+        assertThat(r.compiledSources())
+                .singleElement()
+                .satisfies(p -> assertThat(p).endsWith(Path.of("Other.java")));
         assertThat(classOut.resolve("app/Widget.class")).isRegularFile();
     }
 

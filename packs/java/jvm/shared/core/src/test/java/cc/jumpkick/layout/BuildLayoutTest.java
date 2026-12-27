@@ -71,8 +71,9 @@ class BuildLayoutTest {
         assertThat(BuildLayout.of(dir, project("widget", "1.2.3-SNAPSHOT")).mainJar())
                 .as("a version already a snapshot is not suffixed twice")
                 .isEqualTo(dir.resolve("target/widget-1.2.3-SNAPSHOT.jar"));
-        assertThat(SessionContext.where(Session.defaults().withRelease(true), () -> BuildLayout.of(dir, declared)
-                        .mainJar()))
+        assertThat(SessionContext.where(
+                        Session.defaults().withRelease(true),
+                        () -> BuildLayout.of(dir, declared).mainJar()))
                 .isEqualTo(dir.resolve("target/widget-1.2.3.jar"));
     }
 

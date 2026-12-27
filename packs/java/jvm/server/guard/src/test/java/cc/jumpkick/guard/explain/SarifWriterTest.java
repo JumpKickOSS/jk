@@ -119,8 +119,10 @@ class SarifWriterTest {
         Object artifact = MiniJson.get(MiniJson.get(location, "physicalLocation"), "artifactLocation");
         assertThat(MiniJson.str(artifact, "uri")).isEqualTo("mod/src/main/java/a/A.java");
         assertThat(MiniJson.str(artifact, "uriBaseId")).isEqualTo("%SRCROOT%");
-        Object baselined = pick(results, r -> "a.B#g() -> MessageDigest#getInstance"
-                .equals(MiniJson.str(MiniJson.get(r, "partialFingerprints"), SarifWriter.FINGERPRINT_KEY)));
+        Object baselined = pick(
+                results,
+                r -> "a.B#g() -> MessageDigest#getInstance"
+                        .equals(MiniJson.str(MiniJson.get(r, "partialFingerprints"), SarifWriter.FINGERPRINT_KEY)));
         assertThat(MiniJson.str(baselined, "baselineState")).isEqualTo("unchanged");
         Object suppression = MiniJson.list(baselined, "suppressions").get(0);
         assertThat(MiniJson.str(suppression, "kind")).isEqualTo("external");
@@ -145,8 +147,9 @@ class SarifWriterTest {
 
         List<String> jsonl = Files.readAllLines(root.resolve("target/jk-guards.jsonl"));
         assertThat(jsonl).hasSize(3);
-        assertThat(jsonl).anySatisfy(l -> assertThat(MiniJson.str(MiniJson.parse(l), "code"))
-                .isEqualTo("one-digest-surface"));
+        assertThat(jsonl)
+                .anySatisfy(
+                        l -> assertThat(MiniJson.str(MiniJson.parse(l), "code")).isEqualTo("one-digest-surface"));
     }
 
     private static Object pick(List<?> results, Predicate<Object> p) {

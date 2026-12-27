@@ -319,8 +319,9 @@ class LockPlatformsTest {
                         List.of(missing),
                         List.of("org.demo:tcnative:jar:" + os)));
         assertThat(row(lock, "org.demo:tcnative:jar:" + os).platforms()).hasSize(2);
-        assertThat(lock.artifacts()).allSatisfy(r -> assertThat(r.deps())
-                .noneMatch(d -> d.contains(Objects.requireNonNull(DETECTED.get(missing)))));
+        assertThat(lock.artifacts())
+                .allSatisfy(r ->
+                        assertThat(r.deps()).noneMatch(d -> d.contains(Objects.requireNonNull(DETECTED.get(missing)))));
         assertThat(warnings).as("no build on this machine lacks it").isEmpty();
     }
 

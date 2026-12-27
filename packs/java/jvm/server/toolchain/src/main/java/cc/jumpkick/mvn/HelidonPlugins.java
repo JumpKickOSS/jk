@@ -291,12 +291,11 @@ final class HelidonPlugins {
         boolean stripDebug = flag(config, "stripDebug", false);
         String aot = PluginFacts.child(config, "aotCache");
         boolean cds = flag(config, "addClassDataSharingArchive", true);
-        Jlink.AotCache cache =
-                switch (aot == null ? "true" : aot) {
-                    case "cds" -> Jlink.AotCache.CDS;
-                    case "false" -> cds ? Jlink.AotCache.CDS : Jlink.AotCache.OFF;
-                    default -> Jlink.AotCache.AUTO;
-                };
+        Jlink.AotCache cache = switch (aot == null ? "true" : aot) {
+            case "cds" -> Jlink.AotCache.CDS;
+            case "false" -> cds ? Jlink.AotCache.CDS : Jlink.AotCache.OFF;
+            default -> Jlink.AotCache.AUTO;
+        };
         int timeout = Jlink.DEFAULT_START_TIMEOUT;
         String seconds = PluginFacts.child(config, "maxAppStartSeconds");
         if (seconds != null) {

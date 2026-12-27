@@ -21,13 +21,12 @@ public final class FieldLine {
 
     /** The command-line answer the field takes: {@code -p database=none|postgres|mysql}. */
     public static String param(Field f) {
-        String takes =
-                switch (f.kind()) {
-                    case CHOICE -> ids(f, "|");
-                    case MULTI -> ids(f, ",");
-                    case BOOL -> "true|false";
-                    case TEXT, SEARCH, PATH -> "…";
-                };
+        String takes = switch (f.kind()) {
+            case CHOICE -> ids(f, "|");
+            case MULTI -> ids(f, ",");
+            case BOOL -> "true|false";
+            case TEXT, SEARCH, PATH -> "…";
+        };
         return "-p " + f.key() + "=" + takes;
     }
 

@@ -194,9 +194,11 @@ class PubGrubUniverseGrowthTest {
                                 "root",
                                 "1.0",
                                 List.of(Term.positive("a", VersionSet.ALL), Term.positive("b", VersionSet.ALL))))
-                .isInstanceOfSatisfying(UnsatisfiableException.class, e -> assertThat(Diagnostics.render(e.rootCause()))
-                        .contains("a 2.0 depends on p [1.5,2.0)")
-                        .doesNotContain("depends on x"));
+                .isInstanceOfSatisfying(
+                        UnsatisfiableException.class,
+                        e -> assertThat(Diagnostics.render(e.rootCause()))
+                                .contains("a 2.0 depends on p [1.5,2.0)")
+                                .doesNotContain("depends on x"));
     }
 
     /**
@@ -252,10 +254,11 @@ class PubGrubUniverseGrowthTest {
             String coord = pkg + "@" + version;
             List<Term> deps = poms.get(coord);
             if (deps == null) throw new VersionUnavailableException(coord + " has no POM");
-            plainEdges.getOrDefault(coord, Map.of()).forEach((dep, v) -> declared.computeIfAbsent(
-                            dep, k -> new LinkedHashMap<>())
-                    .computeIfAbsent(v, k -> new LinkedHashSet<>())
-                    .add(coord));
+            plainEdges
+                    .getOrDefault(coord, Map.of())
+                    .forEach((dep, v) -> declared.computeIfAbsent(dep, k -> new LinkedHashMap<>())
+                            .computeIfAbsent(v, k -> new LinkedHashSet<>())
+                            .add(coord));
             return deps;
         }
     }

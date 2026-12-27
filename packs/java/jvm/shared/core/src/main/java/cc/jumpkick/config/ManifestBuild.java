@@ -637,12 +637,11 @@ public final class ManifestBuild {
             if (m.matches()) {
                 long n = Long.parseLong(m.group(1));
                 String unit = m.group(2) == null ? "s" : m.group(2);
-                long millis =
-                        switch (unit) {
-                            case "ms" -> n;
-                            case "m" -> n * 60_000;
-                            default -> n * 1000;
-                        };
+                long millis = switch (unit) {
+                    case "ms" -> n;
+                    case "m" -> n * 60_000;
+                    default -> n * 1000;
+                };
                 if (millis > 0) return millis;
             }
         }

@@ -93,8 +93,9 @@ class GuardPacksPinTest {
                 "[guards]\nextends = [\"cc.jumpkick.guards:library:0.50.2\"]\n");
 
         LoadResult load = held(root, () -> GuardRules.load(root, GuardsConfig.ABSENT));
-        assertThat(load.problems()).extracting(LoadError::message).anySatisfy(m -> assertThat(m)
-                .contains("cc.jumpkick.guards:library:0.50.2", "run jk build"));
+        assertThat(load.problems())
+                .extracting(LoadError::message)
+                .anySatisfy(m -> assertThat(m).contains("cc.jumpkick.guards:library:0.50.2", "run jk build"));
         assertThat(load.rules().ids()).doesNotContain("no-system-out");
     }
 

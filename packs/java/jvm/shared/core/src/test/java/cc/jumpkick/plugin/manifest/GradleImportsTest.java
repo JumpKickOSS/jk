@@ -70,8 +70,10 @@ class GradleImportsTest {
                 credentials = { username = "apiKey", password = "apiSecret" }
                 """);
 
-        assertThat(GradleImports.read(file)).singleElement().satisfies(rule -> assertThat(rule.credentials())
-                .containsExactlyInAnyOrderEntriesOf(Map.of("username", "apiKey", "password", "apiSecret")));
+        assertThat(GradleImports.read(file))
+                .singleElement()
+                .satisfies(rule -> assertThat(rule.credentials())
+                        .containsExactlyInAnyOrderEntriesOf(Map.of("username", "apiKey", "password", "apiSecret")));
         assertThat(GradleImports.read(dir.resolve("missing.toml"))).isEmpty();
     }
 

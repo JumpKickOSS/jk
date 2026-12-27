@@ -69,16 +69,18 @@ class BuildLogicScriptsTest {
             // the nested recognized stem says why it will not run. The .txt file is not a script
             // and stays silent.
             assertThat(warned).hasSize(2);
-            assertThat(warned).anySatisfy(w -> assertThat(w)
-                    .contains("befor-compile.groovy")
-                    .contains("will not run")
-                    .contains("did you mean before-compile?")
-                    .contains("before-compile / after-compile / after-resources / before-package")
-                    .contains("after-build / guard"));
-            assertThat(warned).anySatisfy(w -> assertThat(w)
-                    .contains("scripts")
-                    .contains("before-package.groovy")
-                    .contains("top level"));
+            assertThat(warned)
+                    .anySatisfy(w -> assertThat(w)
+                            .contains("befor-compile.groovy")
+                            .contains("will not run")
+                            .contains("did you mean before-compile?")
+                            .contains("before-compile / after-compile / after-resources / before-package")
+                            .contains("after-build / guard"));
+            assertThat(warned)
+                    .anySatisfy(w -> assertThat(w)
+                            .contains("scripts")
+                            .contains("before-package.groovy")
+                            .contains("top level"));
         } finally {
             RunNotices.clear();
         }

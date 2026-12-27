@@ -76,12 +76,11 @@ public record Platform(String os, String arch) {
         String os =
                 Os.isLinux(osName) ? "linux" : Os.isDarwin(osName) ? "darwin" : Os.isWindows(osName) ? "windows" : null;
         if (os == null || osArch == null) return null;
-        String arch =
-                switch (ReleasePlatform.arch(osArch)) {
-                    case "x86_64" -> "amd64";
-                    case "aarch64" -> "arm64";
-                    default -> null;
-                };
+        String arch = switch (ReleasePlatform.arch(osArch)) {
+            case "x86_64" -> "amd64";
+            case "aarch64" -> "arm64";
+            default -> null;
+        };
         return arch == null ? null : new Platform(os, arch);
     }
 }

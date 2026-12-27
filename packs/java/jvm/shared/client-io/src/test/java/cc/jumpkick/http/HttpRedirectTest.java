@@ -65,8 +65,9 @@ class HttpRedirectTest {
 
         http().get(origin.base().resolve("/repo/s.jar"), Map.of("x-amz-security-token", "made-up"));
 
-        assertThat(elsewhere.headersFor("/cdn/s.jar")).get().satisfies(h -> assertThat(h.toString())
-                .doesNotContain("made-up"));
+        assertThat(elsewhere.headersFor("/cdn/s.jar"))
+                .get()
+                .satisfies(h -> assertThat(h.toString()).doesNotContain("made-up"));
     }
 
     @Test

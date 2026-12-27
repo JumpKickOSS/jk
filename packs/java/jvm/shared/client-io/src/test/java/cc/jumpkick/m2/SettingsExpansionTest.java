@@ -119,8 +119,9 @@ class SettingsExpansionTest {
 
         MavenSettings settings = MavenSettings.loadFrom(xml, k -> null);
 
-        assertThat(settings.mirrors()).singleElement().satisfies(m -> assertThat(m.url())
-                .hasToString("https://nexus.example/m2/"));
+        assertThat(settings.mirrors())
+                .singleElement()
+                .satisfies(m -> assertThat(m.url()).hasToString("https://nexus.example/m2/"));
         assertThat(settings.profileRepositories()).singleElement().satisfies(r -> {
             assertThat(Path.of(r.url())).isEqualTo(Path.of(System.getProperty("user.home"), "team-repo"));
             assertThat(r.url().getPath()).endsWith("/team-repo/");
@@ -181,9 +182,11 @@ class SettingsExpansionTest {
                 .hasValueSatisfying(s -> assertThat(s.username()).isEqualTo("${settings.localRepository}"));
         assertThat(settings.server("b"))
                 .hasValueSatisfying(s -> assertThat(s.username()).isEqualTo("${project.version}"));
-        assertThat(settings.warnings()).anySatisfy(w -> assertThat(w)
-                .contains("<server> `a` <username> names ${settings.localRepository}, which settings.xml does not"
-                        + " expand"));
+        assertThat(settings.warnings())
+                .anySatisfy(w -> assertThat(w)
+                        .contains(
+                                "<server> `a` <username> names ${settings.localRepository}, which settings.xml does not"
+                                        + " expand"));
     }
 
     /**

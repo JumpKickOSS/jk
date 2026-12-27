@@ -68,9 +68,10 @@ class UserConfigParseFailureTest {
             throws IOException {
         Path file = Files.writeString(dir.resolve("config.toml"), BROKEN);
 
-        assertThat(GlobalConfig.userConfigProblem(file)).hasValueSatisfying(e -> assertThat(e.unreadWarning())
-                .startsWith(file + ":5:" + e.column() + ": " + e.reason())
-                .endsWith("; commands that resolve or fetch fail until fixed"));
+        assertThat(GlobalConfig.userConfigProblem(file))
+                .hasValueSatisfying(e -> assertThat(e.unreadWarning())
+                        .startsWith(file + ":5:" + e.column() + ": " + e.reason())
+                        .endsWith("; commands that resolve or fetch fail until fixed"));
     }
 
     @Test

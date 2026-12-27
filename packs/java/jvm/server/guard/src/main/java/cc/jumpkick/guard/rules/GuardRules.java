@@ -576,18 +576,17 @@ public final class GuardRules {
     /** The TOML shape of {@code key} against its spec, or {@code null} when it fits. */
     static @Nullable String shapeError(TomlTable t, String key, KeySpec spec) {
         Object v = t.get(List.of(key));
-        boolean ok =
-                switch (spec.type()) {
-                    case STRING -> v instanceof String;
-                    case STRING_LIST -> isStringList(v);
-                    case STRING_OR_LIST -> v instanceof String || isStringList(v);
-                    case BOOL -> v instanceof Boolean;
-                    case INT -> v instanceof Long;
-                    case NUMBER -> v instanceof Long || v instanceof Double;
-                    case NUMBER_OR_TABLE -> v instanceof Long || v instanceof Double || v instanceof TomlTable;
-                    case TABLE -> v instanceof TomlTable;
-                    case TABLE_LIST -> v instanceof TomlArray a && allOf(a, TomlTable.class);
-                };
+        boolean ok = switch (spec.type()) {
+            case STRING -> v instanceof String;
+            case STRING_LIST -> isStringList(v);
+            case STRING_OR_LIST -> v instanceof String || isStringList(v);
+            case BOOL -> v instanceof Boolean;
+            case INT -> v instanceof Long;
+            case NUMBER -> v instanceof Long || v instanceof Double;
+            case NUMBER_OR_TABLE -> v instanceof Long || v instanceof Double || v instanceof TomlTable;
+            case TABLE -> v instanceof TomlTable;
+            case TABLE_LIST -> v instanceof TomlArray a && allOf(a, TomlTable.class);
+        };
         if (!ok) return "`" + key + "` must be " + describe(spec.type());
         if (!spec.values().isEmpty() && v instanceof String s && !spec.values().contains(s)) {
             return "`" + key + "` must be one of " + String.join(", ", spec.values()) + ", not `" + s + "`";

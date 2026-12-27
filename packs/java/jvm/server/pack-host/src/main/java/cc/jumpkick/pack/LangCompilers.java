@@ -254,12 +254,11 @@ final class LangCompilers {
      */
     static @Nullable Map<String, Object> diagnostic(Map<String, Object> m) {
         String sev = J.str(m, "sev", "").toUpperCase(Locale.ROOT);
-        String severity =
-                switch (sev) {
-                    case "ERROR", "EXCEPTION" -> "error";
-                    case "WARNING", "STRONG_WARNING", "MANDATORY_WARNING" -> "warning";
-                    default -> null;
-                };
+        String severity = switch (sev) {
+            case "ERROR", "EXCEPTION" -> "error";
+            case "WARNING", "STRONG_WARNING", "MANDATORY_WARNING" -> "warning";
+            default -> null;
+        };
         if (severity == null) return null;
         String msg = J.str(m, "msg", "");
         String file = J.str(m, "file");

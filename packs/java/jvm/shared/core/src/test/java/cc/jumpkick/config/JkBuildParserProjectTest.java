@@ -216,8 +216,9 @@ class JkBuildParserProjectTest {
         assertThat(parsed.project().isGroovy()).isTrue();
         assertThat(parsed.project().languageName()).isEqualTo("groovy");
         assertThat(parsed.project().groovy())
-                .isInstanceOfSatisfying(VersionSelector.Exact.class, exact -> assertThat(exact.version())
-                        .isEqualTo("5.0.4"));
+                .isInstanceOfSatisfying(
+                        VersionSelector.Exact.class,
+                        exact -> assertThat(exact.version()).isEqualTo("5.0.4"));
     }
 
     @Test
@@ -249,8 +250,9 @@ class JkBuildParserProjectTest {
         assertThat(parsed.project().isScala()).isTrue();
         assertThat(parsed.project().languageName()).isEqualTo("scala");
         assertThat(parsed.project().scala())
-                .isInstanceOfSatisfying(VersionSelector.Exact.class, exact -> assertThat(exact.version())
-                        .isEqualTo("3.8.4"));
+                .isInstanceOfSatisfying(
+                        VersionSelector.Exact.class,
+                        exact -> assertThat(exact.version()).isEqualTo("3.8.4"));
     }
 
     @Test

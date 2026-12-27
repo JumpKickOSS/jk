@@ -488,9 +488,10 @@ class MavenRepoTest {
         assertThat(Objects.requireNonNull(
                         RepoArtifactStore.forRepository(tempDir, "mirror", base).root()))
                 .as("refused bytes are not left in the store")
-                .satisfiesAnyOf(dir -> assertThat(dir).doesNotExist(), dir -> assertThat(
-                                Files.list(dir).filter(Files::isRegularFile))
-                        .isEmpty());
+                .satisfiesAnyOf(
+                        dir -> assertThat(dir).doesNotExist(),
+                        dir -> assertThat(Files.list(dir).filter(Files::isRegularFile))
+                                .isEmpty());
     }
 
     @Test

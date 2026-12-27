@@ -109,9 +109,10 @@ class ProjectModelJsonTest {
                                 "generated",
                                 false),
                         Map.of("kind", "project", "name", "lib", "test", false));
-        assertThat(entries).anySatisfy(e -> assertThat(((Map<?, ?>) e).get("path"))
-                .isEqualTo("org.eclipse.jdt.launching.JRE_CONTAINER/"
-                        + "org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-25"));
+        assertThat(entries)
+                .anySatisfy(e -> assertThat(((Map<?, ?>) e).get("path"))
+                        .isEqualTo("org.eclipse.jdt.launching.JRE_CONTAINER/"
+                                + "org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-25"));
     }
 
     @Test

@@ -63,9 +63,10 @@ class PomGeneratorImportTest {
         assertThat(rows).anySatisfy(m -> assertThat(m).contains("fetched to api/apollo-openapi.yaml"));
         assertThat(rows)
                 .anySatisfy(m -> assertThat(m).contains("<skipValidateSpec>").contains("not imported"));
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .contains("target/generated-sources/openapi/src/main/java")
-                .contains("the [java.openapi] output; no extra-src needed"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .contains("target/generated-sources/openapi/src/main/java")
+                        .contains("the [java.openapi] output; no extra-src needed"));
         assertThat(rows).noneMatch(m -> m.startsWith("openapi-generator-maven-plugin not imported"));
 
         String rendered = JkBuildRenderer.render(build);
@@ -270,9 +271,10 @@ class PomGeneratorImportTest {
                 .isEmpty();
 
         List<String> rows = messages(result);
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .contains("build-helper-maven-plugin adds target/generated-test-sources/wire")
-                .contains("[java.generate.wire]"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .contains("build-helper-maven-plugin adds target/generated-test-sources/wire")
+                        .contains("[java.generate.wire]"));
         assertThat(rows)
                 .noneMatch(m -> m.startsWith("wire-maven-plugin not imported"))
                 .noneMatch(m -> m.startsWith("maven-dependency-plugin not imported"));
@@ -319,14 +321,16 @@ class PomGeneratorImportTest {
 
         assertThat(result.jkBuild().pluginConfigs()).isEmpty();
         List<String> rows = messages(result);
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .startsWith("graphqlcodegen-maven-plugin: not imported")
-                .contains("[java.generate.<name>] entry")
-                .contains("docs/user/generate.md"));
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .startsWith("graphql-codegen-maven-plugin: not imported")
-                .contains("no CLI")
-                .contains("jk mvn"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("graphqlcodegen-maven-plugin: not imported")
+                        .contains("[java.generate.<name>] entry")
+                        .contains("docs/user/generate.md"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("graphql-codegen-maven-plugin: not imported")
+                        .contains("no CLI")
+                        .contains("jk mvn"));
         assertThat(rows).noneMatch(m -> m.contains("docs/user/migration.md"));
     }
 
@@ -370,9 +374,10 @@ class PomGeneratorImportTest {
                 .containsEntry("args", List.of("--proto_path=${module.dir}/src/main/proto", "--java_out=${out}"))
                 .doesNotContainKey("unpack")
                 .doesNotContainKey("contributes");
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .startsWith("wire-maven-plugin: no wire-runtime version")
-                .contains(":latest"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("wire-maven-plugin: no wire-runtime version")
+                        .contains(":latest"));
     }
 
     /**

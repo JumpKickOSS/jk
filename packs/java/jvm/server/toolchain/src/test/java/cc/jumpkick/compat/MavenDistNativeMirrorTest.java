@@ -68,8 +68,9 @@ class MavenDistNativeMirrorTest {
                 .install(pinned, ToolProgress.NONE);
 
         assertThat(http.requested()).contains(ZIP_PATH);
-        assertThat(http.headersFor(ZIP_PATH)).hasValueSatisfying(headers -> assertThat(headers.get("Authorization"))
-                .containsExactly("Bearer corp-secret"));
+        assertThat(http.headersFor(ZIP_PATH))
+                .hasValueSatisfying(
+                        headers -> assertThat(headers.get("Authorization")).containsExactly("Bearer corp-secret"));
     }
 
     private static byte[] mavenZip() throws IOException {

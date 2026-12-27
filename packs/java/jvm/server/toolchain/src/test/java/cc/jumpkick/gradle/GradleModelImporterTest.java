@@ -147,10 +147,11 @@ class GradleModelImporterTest {
         assertThat(rows)
                 .anySatisfy(m -> assertThat(m).contains("task release (").contains("not translated"));
         assertThat(rows).anySatisfy(m -> assertThat(m).contains("core").contains("task generateVersionFile ("));
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .contains("api")
-                .contains("configuration intTestImplementation has no jk table")
-                .contains("org.testcontainers:postgresql"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .contains("api")
+                        .contains("configuration intTestImplementation has no jk table")
+                        .contains("org.testcontainers:postgresql"));
         assertThat(result.report().hasErrors()).isFalse();
     }
 
@@ -352,8 +353,11 @@ class GradleModelImporterTest {
 
         GradleBuildImport.Result result = GradleModelImporter.importModel(model, root, RefreshVersions.NONE);
 
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .isEqualTo("api: @NullMarked code but no null checker; add [java.nullness] include = [] to check it"));
+        assertThat(messages(result.report()))
+                .anySatisfy(
+                        m -> assertThat(m)
+                                .isEqualTo(
+                                        "api: @NullMarked code but no null checker; add [java.nullness] include = [] to check it"));
         assertThat(messages(GradleModelImporter.importModel(THREE_MODULES, root, RefreshVersions.NONE)
                         .report()))
                 .as("no JSpecify, no row")
@@ -410,9 +414,10 @@ class GradleModelImporterTest {
 
         assertThat(api.build().testJvm().jvmArgs())
                 .containsExactly("--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED");
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .contains("-javaagent:/home/u/.gradle/caches/jacocoagent.jar")
-                .contains("not imported"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m -> assertThat(m)
+                        .contains("-javaagent:/home/u/.gradle/caches/jacocoagent.jar")
+                        .contains("not imported"));
     }
 
     /**
@@ -673,8 +678,9 @@ class GradleModelImporterTest {
                 .isEmpty();
         assertThat(application.build().buildInfo()).isNotNull();
         assertThat(result.root().project().name()).isEqualTo("gs-multi-module");
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .isEqualTo("library: Gradle plugin com.acme.gradle.HousePlugin: not imported"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m ->
+                        assertThat(m).isEqualTo("library: Gradle plugin com.acme.gradle.HousePlugin: not imported"));
     }
 
     /** A library under dependency-management importing Spring Cloud's BOM beside Boot's, as the script text names them. */
@@ -708,8 +714,9 @@ class GradleModelImporterTest {
                 .allMatch(Dependency::isPlatformManaged);
         List<String> rows = messages(result.report());
         assertThat(rows).noneMatch(m -> m.contains("pinned exactly"));
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .contains("BOM com.acme:acme-bom:${acmeVersion}: version reads an undefined property"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .contains("BOM com.acme:acme-bom:${acmeVersion}: version reads an undefined property"));
     }
 
     /** A `dependencyManagement { dependencies { } }` block with no BOM: the plugin's version is all there is to write. */
@@ -730,8 +737,9 @@ class GradleModelImporterTest {
         Dependency guava = only(result.root(), Scope.MAIN);
         assertThat(guava.version().raw()).isEqualTo("33.4.8-jre");
         assertThat(result.root().dependencies().of(Scope.PLATFORM)).isEmpty();
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .isEqualTo("com.google.guava:guava 33.4.8-jre from dependencyManagement { }; pinned exactly"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m -> assertThat(m)
+                        .isEqualTo("com.google.guava:guava 33.4.8-jre from dependencyManagement { }; pinned exactly"));
     }
 
     @Test

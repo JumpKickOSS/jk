@@ -96,9 +96,10 @@ class FoldedJdkRangeTest {
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.test]\njdk = { version = \"17\", through = \"21\", required = true }\n");
         assertThat(JkBuildParser.parse(rendered).build().testJdk()).isEqualTo("17..21");
-        assertThat(TestImporters.messages(result)).anySatisfy(m -> assertThat(m)
-                .startsWith("tests held to JDK 17 to 21")
-                .contains("profile java-11-21 (jdk [11,21])", "as on JDK 17", "To lift it, delete that line"));
+        assertThat(TestImporters.messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("tests held to JDK 17 to 21")
+                        .contains("profile java-11-21 (jdk [11,21])", "as on JDK 17", "To lift it, delete that line"));
     }
 
     /** A profile open above whose lower end is at or below the tests' line changes nothing. */

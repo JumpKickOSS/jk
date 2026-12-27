@@ -376,9 +376,11 @@ class LockClosuresTest {
         assertThat(relock(Lockfile.EMPTY, previous, false, tmp, build, true, progress)
                         .tools())
                 .containsExactlyElementsOf(previous.tools());
-        assertThat(warned).isNotEmpty().allSatisfy(w -> assertThat(w)
-                .startsWith("lock-closure-unconfirmed: ")
-                .contains("(io.quarkus)", "run jk lock online"));
+        assertThat(warned)
+                .isNotEmpty()
+                .allSatisfy(w -> assertThat(w)
+                        .startsWith("lock-closure-unconfirmed: ")
+                        .contains("(io.quarkus)", "run jk lock online"));
 
         warned.clear();
         relock(Lockfile.EMPTY, lockWithRow(build, tmp), false, tmp, build, true, progress);
@@ -446,8 +448,9 @@ class LockClosuresTest {
                 .containsExactlyInAnyOrder(
                         "org/x/lib/1/lib-1.pom".replace('/', File.separatorChar),
                         "io/quarkus/arc/arc/1/arc-1.jar".replace('/', File.separatorChar));
-        assertThat(held).anySatisfy(root -> assertThat(root.resolve(MavenLayout.artifactPath(DEPLOYMENT)))
-                .hasContent("deployment classes"));
+        assertThat(held)
+                .anySatisfy(root -> assertThat(root.resolve(MavenLayout.artifactPath(DEPLOYMENT)))
+                        .hasContent("deployment classes"));
         // With no claim, every tree is offered as it is.
         assertThat(LockClosures.held(cas, RepoGroup.of(repos.repos().getFirst()), tmp.resolve("none")))
                 .contains(central);

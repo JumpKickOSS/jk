@@ -170,13 +170,12 @@ public final class LaneRun {
     public static String noBiteNote(Rule rule, @Nullable FixtureProof proof) {
         if (proof != null && proof.problem() != null)
             return "the rule fired nowhere, and its fixture proves nothing: " + proof.problem();
-        String path =
-                switch (rule.kind()) {
-                    case FORBID ->
-                        "add `owner` (a class that legitimately uses the primitive) so the rule proves it can see one";
-                    case TEXT -> "add `hit` (a snippet the pattern must match through its view)";
-                    default -> "give the rule something to examine";
-                };
+        String path = switch (rule.kind()) {
+            case FORBID ->
+                "add `owner` (a class that legitimately uses the primitive) so the rule proves it can see one";
+            case TEXT -> "add `hit` (a snippet the pattern must match through its view)";
+            default -> "give the rule something to examine";
+        };
         return "the rule fired nowhere and carries no evidence it can — " + path
                 + ", or `fixture` (a directory with a Bad file the rule must catch and an Ok file it must not)";
     }

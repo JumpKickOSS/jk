@@ -338,11 +338,12 @@ public final class MinimalXml {
             case Comment c -> sb.append("<!--").append(c.value()).append("-->");
             case Element e -> {
                 sb.append('<').append(e.name());
-                e.attributes().forEach((k, v) -> sb.append(' ')
-                        .append(k)
-                        .append("=\"")
-                        .append(escapeAttr(v))
-                        .append('"'));
+                e.attributes()
+                        .forEach((k, v) -> sb.append(' ')
+                                .append(k)
+                                .append("=\"")
+                                .append(escapeAttr(v))
+                                .append('"'));
                 List<Node> kids = e.children();
                 if (kids.isEmpty()) {
                     sb.append(" />");

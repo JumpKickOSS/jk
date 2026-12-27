@@ -78,8 +78,9 @@ class LockSnapshotRefreshTest {
         assertThat(sha256Of(second, "com.foo:lib:"))
                 .as("the re-installed jar, not the store's first copy")
                 .isEqualTo("sha256:" + Hashing.sha256Hex(jar("B")));
-        assertThat(second.artifacts()).as("the re-installed POM's dependency").anyMatch(a -> a.name()
-                .startsWith("com.foo:extra:"));
+        assertThat(second.artifacts())
+                .as("the re-installed POM's dependency")
+                .anyMatch(a -> a.name().startsWith("com.foo:extra:"));
     }
 
     @Test

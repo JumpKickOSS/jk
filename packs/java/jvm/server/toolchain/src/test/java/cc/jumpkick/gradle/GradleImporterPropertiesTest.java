@@ -174,9 +174,10 @@ class GradleImporterPropertiesTest {
 
         Dependency logging = only(result.jkBuild(), Scope.MAIN);
         assertThat(logging.isPlatformManaged()).isTrue();
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .startsWith("io.github.microutils:kotlin-logging: no ")
-                .contains("in versions.properties; pin it in jk.toml"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("io.github.microutils:kotlin-logging: no ")
+                        .contains("in versions.properties; pin it in jk.toml"));
     }
 
     /** spring-petclinic-kotlin: {@code kotlin("jvm") version kotlinVersion} with the val declared in the plugins block. */

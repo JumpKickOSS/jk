@@ -84,13 +84,12 @@ final class CouplingEvaluator implements Evaluator {
         }
         Graph g = graph(facts, Set.copyOf(nodes.keySet()));
         String where = ctx.module().isEmpty() ? "workspace" : ctx.module();
-        List<Observation> out =
-                switch (measure) {
-                    case "mutual" -> mutual(g, nodes, ctx, where);
-                    case "efferent" -> efferent(g, nodes, ctx, where, cap);
-                    case "static-fan-in" -> staticFanIn(g, nodes, ctx, where, cap);
-                    default -> List.of();
-                };
+        List<Observation> out = switch (measure) {
+            case "mutual" -> mutual(g, nodes, ctx, where);
+            case "efferent" -> efferent(g, nodes, ctx, where, cap);
+            case "static-fan-in" -> staticFanIn(g, nodes, ctx, where, cap);
+            default -> List.of();
+        };
         Map<String, Long> population = Map.of("classes", (long) nodes.size(), "edges", g.edgeCount());
         if (nodes.isEmpty()) {
             return new Evaluation(Outcome.BLIND, population, List.of(), "no classes in scope to measure");

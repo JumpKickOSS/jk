@@ -707,12 +707,11 @@ public final class PackWorkerMain {
     }
 
     private static Map<String, Object> diagnostic(ZincJavaCompiler.Diag d) {
-        String sev =
-                switch (d.kind()) {
-                    case "ERROR" -> "error";
-                    case "WARNING" -> "warning";
-                    default -> "info";
-                };
+        String sev = switch (d.kind()) {
+            case "ERROR" -> "error";
+            case "WARNING" -> "warning";
+            default -> "info";
+        };
         Map<String, Object> loc = null;
         if (d.file() != null && !d.file().isBlank()) {
             loc = J.obj(

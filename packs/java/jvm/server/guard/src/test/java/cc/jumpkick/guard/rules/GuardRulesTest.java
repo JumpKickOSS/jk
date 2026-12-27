@@ -201,8 +201,9 @@ class GuardRulesTest {
                 dir,
                 "[guards.x]\nkind = \"text\"\npattern = \"a\"\nblank = \"everything\"\ninstead = \"i\"\nwhy = \"w\"\nfiles = \"not-a-list\"\n");
         assertThat(messages(r)).hasSize(2);
-        assertThat(messages(r)).anySatisfy(m -> assertThat(m)
-                .contains("`blank` must be one of comments, comments+strings, none, code"));
+        assertThat(messages(r))
+                .anySatisfy(
+                        m -> assertThat(m).contains("`blank` must be one of comments, comments+strings, none, code"));
         assertThat(messages(r)).anySatisfy(m -> assertThat(m).contains("`files` must be a list of strings"));
     }
 
@@ -210,9 +211,10 @@ class GuardRulesTest {
     void an_unprovisioned_pack_and_unknown_top_level_tables_are_refused_not_ignored(@TempDir Path dir)
             throws IOException {
         LoadResult r = load(dir, "[guards]\nextends = [\"com.acme:rules:1\"]\n[rules.x]\nkind = \"forbid\"\n");
-        assertThat(messages(r)).anySatisfy(m -> assertThat(m)
-                .contains("pack com.acme:rules:1 is not unpacked")
-                .contains("run jk lock"));
+        assertThat(messages(r))
+                .anySatisfy(m -> assertThat(m)
+                        .contains("pack com.acme:rules:1 is not unpacked")
+                        .contains("run jk lock"));
         assertThat(messages(r)).anySatisfy(m -> assertThat(m).contains("unknown top-level table `rules`"));
     }
 

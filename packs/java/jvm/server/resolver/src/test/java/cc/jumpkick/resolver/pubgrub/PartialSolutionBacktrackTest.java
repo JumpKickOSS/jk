@@ -109,12 +109,11 @@ class PartialSolutionBacktrackTest {
 
     private static Term randomTerm(Random random, String pkg) {
         String v = VERSIONS.get(random.nextInt(VERSIONS.size()));
-        VersionSet set =
-                switch (random.nextInt(3)) {
-                    case 0 -> VersionSet.exact(v);
-                    case 1 -> VersionSet.atLeast(v, true);
-                    default -> VersionSet.ALL;
-                };
+        VersionSet set = switch (random.nextInt(3)) {
+            case 0 -> VersionSet.exact(v);
+            case 1 -> VersionSet.atLeast(v, true);
+            default -> VersionSet.ALL;
+        };
         return random.nextBoolean() ? Term.positive(pkg, set) : Term.negative(pkg, set);
     }
 

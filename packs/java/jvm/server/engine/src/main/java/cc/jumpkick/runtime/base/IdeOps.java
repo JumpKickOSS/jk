@@ -220,8 +220,9 @@ public final class IdeOps {
             JkBuild module = Objects.requireNonNull(allModules.get(dirs.get(i)), "module");
             for (String flag : module.applicationJvmArgs()) rows.add(i + "|" + flag);
             int row = i;
-            PluginTableRegistry.packaging(module, dirs.get(i)).ifPresent(shape -> shape.runSystemProperties()
-                    .forEach((k, v) -> rows.add(row + "|-D" + k + "=" + v)));
+            PluginTableRegistry.packaging(module, dirs.get(i))
+                    .ifPresent(shape ->
+                            shape.runSystemProperties().forEach((k, v) -> rows.add(row + "|-D" + k + "=" + v)));
         }
         return rows;
     }

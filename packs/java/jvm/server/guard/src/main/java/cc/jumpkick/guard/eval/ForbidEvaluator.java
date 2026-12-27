@@ -550,12 +550,11 @@ final class ForbidEvaluator implements Evaluator {
         if (hash < 0 || !in.substring(0, hash).equals(c.binaryName())) return false;
         String method = in.substring(hash + 1);
         if (m.name().equals(method)) return true;
-        String body =
-                switch (method) {
-                    case "<init>" -> "new";
-                    case "<clinit>" -> "static";
-                    default -> method;
-                };
+        String body = switch (method) {
+            case "<init>" -> "new";
+            case "<clinit>" -> "static";
+            default -> method;
+        };
         return m.name().startsWith("lambda$" + body + "$");
     }
 

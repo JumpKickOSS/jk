@@ -80,13 +80,12 @@ public final class JupiterLine {
     public static @Nullable String trainVersion(JkBuild project, Map<String, String> managed) {
         Dependency jupiter = declaredJupiter(project);
         if (jupiter != null) {
-            String declared =
-                    switch (jupiter.version()) {
-                        case VersionSelector.Exact e -> e.version();
-                        case VersionSelector.Caret c -> c.version();
-                        case VersionSelector.Tilde t -> t.version();
-                        default -> null;
-                    };
+            String declared = switch (jupiter.version()) {
+                case VersionSelector.Exact e -> e.version();
+                case VersionSelector.Caret c -> c.version();
+                case VersionSelector.Tilde t -> t.version();
+                default -> null;
+            };
             if (declared != null && !declared.isBlank()) return declared;
         }
         for (var e : managed.entrySet()) {

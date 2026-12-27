@@ -30,8 +30,11 @@ class ClassifierPackageIdentityTest {
         String root = PackageId.ofGa("com.example:app").key();
 
         InMemoryPackageSource source = InMemoryPackageSource.builder()
-                .version(root, "1.0", deps -> deps.require(plain, VersionSet.exact("4.1.100.Final"))
-                        .require(linux, VersionSet.exact("4.1.100.Final")))
+                .version(
+                        root,
+                        "1.0",
+                        deps -> deps.require(plain, VersionSet.exact("4.1.100.Final"))
+                                .require(linux, VersionSet.exact("4.1.100.Final")))
                 .version(plain, "4.1.100.Final")
                 .version(linux, "4.1.100.Final")
                 .build();

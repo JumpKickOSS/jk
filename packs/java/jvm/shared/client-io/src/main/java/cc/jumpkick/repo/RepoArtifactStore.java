@@ -411,9 +411,11 @@ public final class RepoArtifactStore {
     public Optional<String> readSha256Sidecar(String relativePath) {
         if (root == null) return Optional.empty();
         try {
-            return SIDECARS.get(sidecarPath(relativePath), file -> ArtifactMemo.read(file)
-                            .map(ArtifactMemo::sha256)
-                            .orElse(""))
+            return SIDECARS.get(
+                            sidecarPath(relativePath),
+                            file -> ArtifactMemo.read(file)
+                                    .map(ArtifactMemo::sha256)
+                                    .orElse(""))
                     .filter(sha -> !sha.isEmpty());
         } catch (IOException e) {
             return Optional.empty();

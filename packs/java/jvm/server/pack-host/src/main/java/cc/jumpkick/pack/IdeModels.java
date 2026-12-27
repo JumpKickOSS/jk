@@ -119,16 +119,14 @@ final class IdeModels {
             }
         }
         String view = J.str(p, "view", "");
-        Object doc =
-                switch (view) {
-                    case "" -> MiniJson.parse(wire.encode());
-                    // One Eclipse JDT project per member, what the VS Code extension imports (jk's own
-                    // GET /api/project/model body).
-                    case "jdt" -> ProjectModelJson.of(wire);
-                    default ->
-                        throw new Rpc.Failure(
-                                Rpc.INVALID_PARAMS, "ide/model: the Java pack's views are jdt, not " + view);
-                };
+        Object doc = switch (view) {
+            case "" -> MiniJson.parse(wire.encode());
+            // One Eclipse JDT project per member, what the VS Code extension imports (jk's own
+            // GET /api/project/model body).
+            case "jdt" -> ProjectModelJson.of(wire);
+            default ->
+                throw new Rpc.Failure(Rpc.INVALID_PARAMS, "ide/model: the Java pack's views are jdt, not " + view);
+        };
         Map<String, Object> out = J.obj(
                 "pack",
                 "java",

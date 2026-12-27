@@ -165,8 +165,9 @@ class MvnencPasswordsTest {
         MavenSettings settings = read(settings(dir, SERVER, PROXY), home, Map.of("MAVEN_MASTER_PASSWORD", ENV_MASTER));
 
         assertThat(server(settings)).isEqualTo("jk-fixture-server-password");
-        assertThat(settings.proxies()).singleElement().satisfies(p -> assertThat(p.password())
-                .isEqualTo("proxy p@ss/wörd"));
+        assertThat(settings.proxies())
+                .singleElement()
+                .satisfies(p -> assertThat(p.password()).isEqualTo("proxy p@ss/wörd"));
         assertThat(settings.warnings()).isEmpty();
     }
 

@@ -476,8 +476,9 @@ class JkdFetchTest {
         for (int status : new int[] {401, 403, 429, 502}) {
             assertThat(JkdFetch.refusal(new Rpc.Failure(1, "https://r.example/x: refused", J.obj("status", status))))
                     .hasMessage("https://r.example/x: refused")
-                    .isInstanceOfSatisfying(HttpStatusException.class, e -> assertThat(e.status())
-                            .isEqualTo(status));
+                    .isInstanceOfSatisfying(
+                            HttpStatusException.class,
+                            e -> assertThat(e.status()).isEqualTo(status));
         }
         assertThat(JkdFetch.refusal(new Rpc.Failure(1, "https://r.example/HTTP 403: connection refused")))
                 .isNotInstanceOf(HttpStatusException.class)

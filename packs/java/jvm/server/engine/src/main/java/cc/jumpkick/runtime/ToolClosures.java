@@ -432,12 +432,11 @@ final class ToolClosures {
         if (!(cause instanceof FileSystemException fs)) {
             return message == null ? cause.getClass().getSimpleName() : message;
         }
-        String detail =
-                switch (fs) {
-                    case FileAlreadyExistsException ignored -> " already exists";
-                    case NoSuchFileException ignored -> " does not exist";
-                    default -> fs.getReason() == null ? "" : " (" + fs.getReason() + ")";
-                };
+        String detail = switch (fs) {
+            case FileAlreadyExistsException ignored -> " already exists";
+            case NoSuchFileException ignored -> " does not exist";
+            default -> fs.getReason() == null ? "" : " (" + fs.getReason() + ")";
+        };
         String what = fs.getOtherFile() == null ? fs.getFile() : fs.getFile() + " -> " + fs.getOtherFile();
         return cause.getClass().getSimpleName() + ": " + what + detail;
     }

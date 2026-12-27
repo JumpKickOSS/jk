@@ -67,9 +67,10 @@ class PomProcessorPathsImportTest {
                 .as("default-testCompile runs the plugin-level list")
                 .containsExactly("com.ex:proc-a", "com.ex:proc-b");
         assertThat(build.dependencies().testProcessorsInherit()).isFalse();
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("testCompile runs com.ex:proc-a, com.ex:proc-b, not compile's path")
-                .contains("inherit = false"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .contains("testCompile runs com.ex:proc-a, com.ex:proc-b, not compile's path")
+                        .contains("inherit = false"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.test-processor-dependencies]\ninherit = false\nproc-a = ");

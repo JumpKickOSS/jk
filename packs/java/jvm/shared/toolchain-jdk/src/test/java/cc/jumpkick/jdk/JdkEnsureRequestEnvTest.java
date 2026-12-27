@@ -46,9 +46,11 @@ class JdkEnsureRequestEnvTest {
     }
 
     private static List<Path> homes(Map<String, String> shell, Path project) throws Exception {
-        return RequestShell.where(shell, () -> JdkEnsure.sharedRegistry(null, project).listHits().stream()
-                .map(JdkHit::home)
-                .toList());
+        return RequestShell.where(
+                shell,
+                () -> JdkEnsure.sharedRegistry(null, project).listHits().stream()
+                        .map(JdkHit::home)
+                        .toList());
     }
 
     private static Path fakeJdk(Path home) throws IOException {

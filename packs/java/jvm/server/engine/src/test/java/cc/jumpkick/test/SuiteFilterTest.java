@@ -194,8 +194,9 @@ class SuiteFilterTest {
         SuiteFilter beside = Objects.requireNonNull(slow.part("e2e"));
         assertThat(runs(beside).matcher("com.acme.CheckoutE2e").matches()).isTrue();
         assertThat(runs(beside).matcher("com.acme.FooTest").matches()).isFalse();
-        assertThat(beside.members()).singleElement().satisfies(m -> assertThat(m)
-                .startsWith("slow||"));
+        assertThat(beside.members())
+                .singleElement()
+                .satisfies(m -> assertThat(m).startsWith("slow||"));
         assertThat(slow.part("test"))
                 .as("the default suite's sources hold tagged tests too")
                 .isNotNull();

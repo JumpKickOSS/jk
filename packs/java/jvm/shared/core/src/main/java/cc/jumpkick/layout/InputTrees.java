@@ -173,9 +173,10 @@ public final class InputTrees {
             List<Path> cached = (List<Path>) RequestScope.current()
                     .get(
                             new ExtMemo(root, skipId, List.of(ext)),
-                            k -> livePaths(root, skipId, p -> p.getFileName()
-                                    .toString()
-                                    .endsWith(ext)),
+                            k -> livePaths(
+                                    root,
+                                    skipId,
+                                    p -> p.getFileName().toString().endsWith(ext)),
                             InputTrees::ownedListBytes);
             return cached;
         }

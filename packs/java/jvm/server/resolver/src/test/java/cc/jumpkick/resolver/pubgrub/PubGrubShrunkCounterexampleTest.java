@@ -41,8 +41,11 @@ class PubGrubShrunkCounterexampleTest {
                 .version("p0", "2.0", d -> d.require("p1", VersionSet.between("2.0", true, "3.0", false)))
                 .version("p0", "3.0-rc2", d -> d.require("p1", VersionSet.between("1.0", true, "2.0", false)))
                 .version("p0", "3.0", d -> d.require("p2", VersionSet.lessThan("1.0", false)))
-                .version("p0", "1.1", d -> d.require("p2", VersionSet.lessThan("1.1", false))
-                        .require("p1", VersionSet.atLeast("2.0", true)))
+                .version(
+                        "p0",
+                        "1.1",
+                        d -> d.require("p2", VersionSet.lessThan("1.1", false))
+                                .require("p1", VersionSet.atLeast("2.0", true)))
                 .version("p1", "3.0-rc1")
                 .version("p1", "1.0")
                 .version("p1", "3.0")
@@ -65,27 +68,46 @@ class PubGrubShrunkCounterexampleTest {
     void a_partially_satisfied_pivot_keeps_its_residual() throws Exception {
         PackageSource src = InMemoryPackageSource.builder()
                 .version("p0", "3.0-rc1")
-                .version("p0", "2.0", d -> d.require("p1", VersionSet.ALL)
-                        .require("p3", VersionSet.lessThan("3.0-rc1", false)))
+                .version(
+                        "p0",
+                        "2.0",
+                        d -> d.require("p1", VersionSet.ALL).require("p3", VersionSet.lessThan("3.0-rc1", false)))
                 .version("p0", "1.0", d -> d.require("p2", VersionSet.between("3.0-rc2", true, "3.0", false)))
-                .version("p0", "1.1", d -> d.require("p2", VersionSet.lessThan("3.0-rc2", false))
-                        .require("p1", VersionSet.between("1.1", true, "3.0-rc2", false)))
+                .version(
+                        "p0",
+                        "1.1",
+                        d -> d.require("p2", VersionSet.lessThan("3.0-rc2", false))
+                                .require("p1", VersionSet.between("1.1", true, "3.0-rc2", false)))
                 .version("p1", "1.0", d -> d.require("p2", VersionSet.between("1.1", true, "2.0", false)))
-                .version("p1", "3.0", d -> d.require("p3", VersionSet.ALL)
-                        .require("p0", VersionSet.between("3.0-rc1", true, "3.0", false)))
+                .version(
+                        "p1",
+                        "3.0",
+                        d -> d.require("p3", VersionSet.ALL)
+                                .require("p0", VersionSet.between("3.0-rc1", true, "3.0", false)))
                 .version("p1", "3.0-rc2", d -> d.require("p3", VersionSet.between("3.0-rc2", true, "3.0", false)))
-                .version("p1", "1.1", d -> d.require("p2", VersionSet.lessThan("3.0-rc1", false))
-                        .require("p0", VersionSet.between("3.0-rc2", true, "3.0", false)))
+                .version(
+                        "p1",
+                        "1.1",
+                        d -> d.require("p2", VersionSet.lessThan("3.0-rc1", false))
+                                .require("p0", VersionSet.between("3.0-rc2", true, "3.0", false)))
                 .version("p2", "3.0-rc1", d -> d.require("p3", VersionSet.atLeast("1.1", true)))
                 .version("p2", "1.0", d -> d.require("p0", VersionSet.ALL).require("p1", VersionSet.exact("1.0")))
                 .version("p2", "1.1", d -> d.require("p0", VersionSet.atLeast("3.0", true)))
                 .version("p3", "1.0")
-                .version("p3", "3.0-rc1", d -> d.require("p2", VersionSet.exact("3.0"))
-                        .require("p0", VersionSet.exact("3.0-rc2")))
-                .version("p3", "1.1", d -> d.require("p1", VersionSet.atLeast("1.1", true))
-                        .require("p0", VersionSet.exact("3.0-rc2")))
-                .version("p3", "2.0", d -> d.require("p1", VersionSet.lessThan("3.0", false))
-                        .require("p2", VersionSet.between("2.0", true, "3.0-rc2", false)))
+                .version(
+                        "p3",
+                        "3.0-rc1",
+                        d -> d.require("p2", VersionSet.exact("3.0")).require("p0", VersionSet.exact("3.0-rc2")))
+                .version(
+                        "p3",
+                        "1.1",
+                        d -> d.require("p1", VersionSet.atLeast("1.1", true))
+                                .require("p0", VersionSet.exact("3.0-rc2")))
+                .version(
+                        "p3",
+                        "2.0",
+                        d -> d.require("p1", VersionSet.lessThan("3.0", false))
+                                .require("p2", VersionSet.between("2.0", true, "3.0-rc2", false)))
                 .build();
         List<Term> root = List.of(Term.positive("p3", VersionSet.lessThan("3.0-rc1", false)));
         assertThat(solve(src, root)).containsEntry("p3", "1.0");
@@ -113,8 +135,11 @@ class PubGrubShrunkCounterexampleTest {
                 .version("p0", "1.1", d -> d.require("p1", VersionSet.ALL).require("p2", VersionSet.exact("3.0")))
                 .version("p0", "1.0", d -> d.require("p1", VersionSet.atLeast("1.1", true)))
                 .version("p0", "3.0-rc1", d -> d.require("p1", VersionSet.ALL).require("p2", VersionSet.exact("1.1")))
-                .version("p1", "3.0-rc2", d -> d.require("p2", VersionSet.lessThan("1.1", false))
-                        .require("p0", VersionSet.lessThan("3.0-rc1", false)))
+                .version(
+                        "p1",
+                        "3.0-rc2",
+                        d -> d.require("p2", VersionSet.lessThan("1.1", false))
+                                .require("p0", VersionSet.lessThan("3.0-rc1", false)))
                 .version("p2", "3.0-rc2")
                 .version("p2", "1.0")
                 .version("p2", "1.1", d -> d.require("p0", VersionSet.exact("3.0-rc1")))
@@ -147,25 +172,43 @@ class PubGrubShrunkCounterexampleTest {
     @Test
     void a_four_package_universe_with_a_single_pre_release_threaded_solution() throws Exception {
         PackageSource src = InMemoryPackageSource.builder()
-                .version("p0", "1.1", d -> d.require("p3", VersionSet.between("2.0", true, "3.0", false))
-                        .require("p1", VersionSet.ALL))
+                .version(
+                        "p0",
+                        "1.1",
+                        d -> d.require("p3", VersionSet.between("2.0", true, "3.0", false))
+                                .require("p1", VersionSet.ALL))
                 .version("p0", "1.0", d -> d.require("p3", VersionSet.atLeast("3.0-rc1", true)))
                 .version("p0", "2.0", d -> d.require("p1", VersionSet.lessThan("1.1", false)))
-                .version("p0", "3.0", d -> d.require("p2", VersionSet.atLeast("3.0-rc2", true))
-                        .require("p3", VersionSet.ALL))
-                .version("p1", "2.0", d -> d.require("p2", VersionSet.ALL)
-                        .require("p3", VersionSet.between("2.0", true, "3.0-rc1", false)))
+                .version(
+                        "p0",
+                        "3.0",
+                        d -> d.require("p2", VersionSet.atLeast("3.0-rc2", true))
+                                .require("p3", VersionSet.ALL))
+                .version(
+                        "p1",
+                        "2.0",
+                        d -> d.require("p2", VersionSet.ALL)
+                                .require("p3", VersionSet.between("2.0", true, "3.0-rc1", false)))
                 .version("p1", "1.1", d -> d.require("p2", VersionSet.lessThan("3.0", false)))
                 .version("p2", "3.0-rc1", d -> d.require("p1", VersionSet.between("1.0", true, "3.0", false)))
                 .version("p2", "3.0", d -> d.require("p3", VersionSet.lessThan("3.0", false)))
                 .version("p2", "2.0", d -> d.require("p1", VersionSet.lessThan("3.0-rc1", false)))
-                .version("p2", "3.0-rc2", d -> d.require("p3", VersionSet.atLeast("3.0-rc2", true))
-                        .require("p0", VersionSet.lessThan("1.1", false)))
-                .version("p3", "3.0-rc2", d -> d.require("p2", VersionSet.atLeast("2.0", true))
-                        .require("p1", VersionSet.between("1.0", true, "2.0", false)))
+                .version(
+                        "p2",
+                        "3.0-rc2",
+                        d -> d.require("p3", VersionSet.atLeast("3.0-rc2", true))
+                                .require("p0", VersionSet.lessThan("1.1", false)))
+                .version(
+                        "p3",
+                        "3.0-rc2",
+                        d -> d.require("p2", VersionSet.atLeast("2.0", true))
+                                .require("p1", VersionSet.between("1.0", true, "2.0", false)))
                 .version("p3", "3.0", d -> d.require("p1", VersionSet.lessThan("3.0-rc2", false)))
-                .version("p3", "1.0", d -> d.require("p1", VersionSet.ALL)
-                        .require("p0", VersionSet.between("2.0", true, "3.0-rc2", false)))
+                .version(
+                        "p3",
+                        "1.0",
+                        d -> d.require("p1", VersionSet.ALL)
+                                .require("p0", VersionSet.between("2.0", true, "3.0-rc2", false)))
                 .version("p3", "2.0", d -> d.require("p1", VersionSet.exact("1.0")))
                 .build();
         List<Term> root = List.of(Term.positive("p0", VersionSet.atLeast("1.0", true)));
@@ -176,8 +219,11 @@ class PubGrubShrunkCounterexampleTest {
     @Test
     void a_negative_satisfier_of_a_positive_pivot_keeps_the_pivots_presence() throws Exception {
         PackageSource src = InMemoryPackageSource.builder()
-                .version("p0", "1.1", d -> d.require("p1", VersionSet.exact("1.1"))
-                        .require("p3", VersionSet.between("3.0-rc1", true, "3.0-rc2", false)))
+                .version(
+                        "p0",
+                        "1.1",
+                        d -> d.require("p1", VersionSet.exact("1.1"))
+                                .require("p3", VersionSet.between("3.0-rc1", true, "3.0-rc2", false)))
                 .version("p0", "3.0-rc2")
                 .version("p0", "3.0", d -> d.require("p3", VersionSet.between("1.1", true, "3.0", false)))
                 .version("p0", "2.0", d -> d.require("p2", VersionSet.ALL))
@@ -186,10 +232,14 @@ class PubGrubShrunkCounterexampleTest {
                 .version("p2", "2.0")
                 .version("p2", "1.1")
                 .version("p2", "3.0")
-                .version("p3", "2.0", d -> d.require("p0", VersionSet.exact("1.1"))
-                        .require("p2", VersionSet.exact("1.0")))
-                .version("p3", "3.0-rc1", d -> d.require("p0", VersionSet.exact("1.0"))
-                        .require("p1", VersionSet.exact("1.0")))
+                .version(
+                        "p3",
+                        "2.0",
+                        d -> d.require("p0", VersionSet.exact("1.1")).require("p2", VersionSet.exact("1.0")))
+                .version(
+                        "p3",
+                        "3.0-rc1",
+                        d -> d.require("p0", VersionSet.exact("1.0")).require("p1", VersionSet.exact("1.0")))
                 .build();
         List<Term> root = List.of(
                 Term.positive("p2", VersionSet.exact("1.1")),

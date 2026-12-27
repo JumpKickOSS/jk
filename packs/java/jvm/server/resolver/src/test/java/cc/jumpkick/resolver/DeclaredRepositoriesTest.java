@@ -59,8 +59,9 @@ class DeclaredRepositoriesTest {
         assertThat(declared.reposFor("org.acme:child").repos())
                 .extracting(r -> r.baseUrl().toString())
                 .containsExactly("https://repo1.maven.org/maven2/");
-        assertThat(declared.notes(List.of())).singleElement().satisfies(note -> assertThat(note)
-                .contains("from the POM of org.acme:parent:1.0 not used: "));
+        assertThat(declared.notes(List.of()))
+                .singleElement()
+                .satisfies(note -> assertThat(note).contains("from the POM of org.acme:parent:1.0 not used: "));
     }
 
     @Test
@@ -120,10 +121,12 @@ class DeclaredRepositoriesTest {
                 List.of("org.acme:child"));
         declared.reposFor("org.acme:child");
 
-        assertThat(declared.notes(List.of())).singleElement().satisfies(note -> assertThat(note)
-                .contains("(http://repo.example/maven2/?token=***)")
-                .doesNotContain("hunter2")
-                .doesNotContain("abc123"));
+        assertThat(declared.notes(List.of()))
+                .singleElement()
+                .satisfies(note -> assertThat(note)
+                        .contains("(http://repo.example/maven2/?token=***)")
+                        .doesNotContain("hunter2")
+                        .doesNotContain("abc123"));
     }
 
     @Test
@@ -135,10 +138,12 @@ class DeclaredRepositoriesTest {
         Lockfile.Artifact row =
                 new Lockfile.Artifact("org.acme:child:jar:", "1.0", "jitpack+" + url, "sha256:00", null, List.of());
 
-        assertThat(declared.notes(List.of(row))).singleElement().satisfies(note -> assertThat(note)
-                .contains("(https://jitpack.io/?api_key=***)")
-                .doesNotContain("hunter2")
-                .doesNotContain("abc123"));
+        assertThat(declared.notes(List.of(row)))
+                .singleElement()
+                .satisfies(note -> assertThat(note)
+                        .contains("(https://jitpack.io/?api_key=***)")
+                        .doesNotContain("hunter2")
+                        .doesNotContain("abc123"));
     }
 
     @ParameterizedTest
@@ -163,9 +168,11 @@ class DeclaredRepositoriesTest {
         assertThat(declared.reposFor("org.acme:child").repos())
                 .extracting(r -> r.baseUrl().toString())
                 .containsExactly("https://repo1.maven.org/maven2/");
-        assertThat(declared.notes(List.of())).singleElement().satisfies(note -> assertThat(note)
-                .contains("from the POM of org.acme:parent:1.0 not used: it resolves to an internal address (")
-                .endsWith("declare it in [java.repositories] to use it"));
+        assertThat(declared.notes(List.of()))
+                .singleElement()
+                .satisfies(note -> assertThat(note)
+                        .contains("from the POM of org.acme:parent:1.0 not used: it resolves to an internal address (")
+                        .endsWith("declare it in [java.repositories] to use it"));
     }
 
     @Test
@@ -177,8 +184,9 @@ class DeclaredRepositoriesTest {
         local.propagate("org.acme:parent", pomDeclaring("https://lo.example/"), List.of("org.acme:child"));
 
         assertThat(remote.reposFor("org.acme:child").repos()).hasSize(1);
-        assertThat(remote.notes(List.of())).singleElement().satisfies(note -> assertThat(note)
-                .contains("not used: it resolves to this machine (127.0.0.1)"));
+        assertThat(remote.notes(List.of()))
+                .singleElement()
+                .satisfies(note -> assertThat(note).contains("not used: it resolves to this machine (127.0.0.1)"));
         assertThat(local.reposFor("org.acme:child").repos()).hasSize(2);
     }
 
@@ -210,8 +218,10 @@ class DeclaredRepositoriesTest {
                 "org.acme:parent", pomDeclaring("https://10.20.30.40:8443/maven/"), List.of("org.acme:child"));
 
         assertThat(declared.reposFor("org.acme:child").repos()).hasSize(1);
-        assertThat(declared.notes(List.of())).singleElement().satisfies(note -> assertThat(note)
-                .contains("not used: it resolves to an internal address (10.20.30.40)"));
+        assertThat(declared.notes(List.of()))
+                .singleElement()
+                .satisfies(note ->
+                        assertThat(note).contains("not used: it resolves to an internal address (10.20.30.40)"));
     }
 
     @Test

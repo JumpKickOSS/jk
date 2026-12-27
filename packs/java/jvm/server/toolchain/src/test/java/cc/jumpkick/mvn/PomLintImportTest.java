@@ -572,10 +572,11 @@ class PomLintImportTest {
         assertThat(unserved.jkBuild().pluginConfig("lint").orElseThrow().values())
                 .as("a release whose POM no repository serves pins nothing")
                 .doesNotContainKey("pmd-version");
-        assertThat(messages(unserved)).anySatisfy(m -> assertThat(m)
-                .startsWith("maven-pmd-plugin 3.99.0: bundled PMD unknown")
-                .contains("POM")
-                .contains("pmd-version defaults to"));
+        assertThat(messages(unserved))
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("maven-pmd-plugin 3.99.0: bundled PMD unknown")
+                        .contains("POM")
+                        .contains("pmd-version defaults to"));
     }
 
     /** A {@code maven-pmd-plugin} release's POM under {@code repo}, naming the PMD it bundles the way the real ones do. */
@@ -783,14 +784,16 @@ class PomLintImportTest {
 
         assertThat(result.jkBuild().pluginConfigs()).isEmpty();
         List<String> rows = messages(result);
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .startsWith("flyway-maven-plugin: not imported")
-                .contains("Flyway CLI")
-                .contains("docs/user/database.md"));
-        assertThat(rows).anySatisfy(m -> assertThat(m)
-                .startsWith("liquibase-maven-plugin: not imported")
-                .contains("Liquibase CLI")
-                .contains("docs/user/database.md"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("flyway-maven-plugin: not imported")
+                        .contains("Flyway CLI")
+                        .contains("docs/user/database.md"));
+        assertThat(rows)
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("liquibase-maven-plugin: not imported")
+                        .contains("Liquibase CLI")
+                        .contains("docs/user/database.md"));
         assertThat(rows).noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
     }
 
@@ -840,9 +843,10 @@ class PomLintImportTest {
 
         PomImporter.WorkspaceImportResult result = TestImporters.offline(root).importWorkspace(root.resolve("pom.xml"));
 
-        assertThat(result.modules().values()).allSatisfy(module -> assertThat(
-                        module.pluginConfig("lint").orElseThrow().stringList("pmd"))
-                .containsExactly("rulesets/java/maven-pmd-plugin-default.xml"));
+        assertThat(result.modules().values())
+                .allSatisfy(module -> assertThat(
+                                module.pluginConfig("lint").orElseThrow().stringList("pmd"))
+                        .containsExactly("rulesets/java/maven-pmd-plugin-default.xml"));
         assertThat(result.report().issues()).noneMatch(i -> i.message().contains("no <execution>, so no [java.lint]"));
     }
 
@@ -880,9 +884,10 @@ class PomLintImportTest {
 
         PluginConfig lint = result.jkBuild().pluginConfig("lint").orElseThrow();
         assertThat(lint.stringList("pmd")).containsExactly("rulesets/java/quickstart.xml");
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("ruleset ${tutorialsproject.basedir}/baeldung-pmd-rules.xml: undefined property")
-                .contains("quickstart.xml stands in"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .contains("ruleset ${tutorialsproject.basedir}/baeldung-pmd-rules.xml: undefined property")
+                        .contains("quickstart.xml stands in"));
     }
 
     /** A root declaring {@code plugin} under {@code <build><plugins>} over two leaf modules. */

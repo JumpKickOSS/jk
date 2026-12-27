@@ -488,8 +488,9 @@ class PomPluginImportTest {
         assertThat(result.jkBuild().build().javac().args())
                 .as("the flags jk grants are gone; the one it does not stays")
                 .containsExactly("-XDcompilePolicy=simple", "-J--add-opens=java.base/java.lang=ALL-UNNAMED");
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .matches("<compilerArgs>: dropped \\d+ -J jdk.compiler opens jk already grants"));
+        assertThat(messages(result))
+                .anySatisfy(m ->
+                        assertThat(m).matches("<compilerArgs>: dropped \\d+ -J jdk.compiler opens jk already grants"));
     }
 
     @Test

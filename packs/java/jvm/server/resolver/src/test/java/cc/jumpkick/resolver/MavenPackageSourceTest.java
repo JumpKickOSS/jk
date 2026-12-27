@@ -221,9 +221,10 @@ class MavenPackageSourceTest {
         } finally {
             RunNotices.clear();
         }
-        assertThat(said).anySatisfy(line -> assertThat(line)
-                .startsWith("repo-snapshot-unread:com.foo:widget ")
-                .contains("the lock's 1.0-SNAPSHOT is kept", "503"));
+        assertThat(said)
+                .anySatisfy(line -> assertThat(line)
+                        .startsWith("repo-snapshot-unread:com.foo:widget ")
+                        .contains("the lock's 1.0-SNAPSHOT is kept", "503"));
     }
 
     private MavenPackageSource newSource(Path tempDir) {

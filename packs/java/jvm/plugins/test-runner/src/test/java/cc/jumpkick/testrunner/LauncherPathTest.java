@@ -521,8 +521,9 @@ class LauncherPathTest {
                         0,
                         events))
                 .isFalse();
-        assertThat(events.finishedTests()).singleElement().satisfies(e -> assertThat(e)
-                .containsEntry("status", "SUCCESSFUL"));
+        assertThat(events.finishedTests())
+                .singleElement()
+                .satisfies(e -> assertThat(e).containsEntry("status", "SUCCESSFUL"));
     }
 
     // --- a method selection ------------------------------------------------------

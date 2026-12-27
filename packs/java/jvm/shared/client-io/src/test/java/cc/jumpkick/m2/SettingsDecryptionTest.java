@@ -112,12 +112,13 @@ class SettingsDecryptionTest {
             assertThat(p.username()).isNull();
             assertThat(p.password()).isNull();
         });
-        assertThat(settings.warnings()).anySatisfy(w -> assertThat(w)
-                .startsWith("jk: warning: <server> `nexus` in " + xml + " has an encrypted <password> JumpKick"
-                        + " cannot decrypt: there is no "
-                        + dir.resolve("home").resolve(".m2").resolve("settings-security.xml"))
-                .endsWith("; the repository is accessed anonymously")
-                .doesNotContain(SERVER_PASSWORD));
+        assertThat(settings.warnings())
+                .anySatisfy(w -> assertThat(w)
+                        .startsWith("jk: warning: <server> `nexus` in " + xml + " has an encrypted <password> JumpKick"
+                                + " cannot decrypt: there is no "
+                                + dir.resolve("home").resolve(".m2").resolve("settings-security.xml"))
+                        .endsWith("; the repository is accessed anonymously")
+                        .doesNotContain(SERVER_PASSWORD));
     }
 
     @Test
@@ -131,9 +132,10 @@ class SettingsDecryptionTest {
         MavenSettings settings = read(xml, home, Map.of());
 
         assertThat(settings.server("nexus")).isEmpty();
-        assertThat(settings.warnings()).anySatisfy(w -> assertThat(w)
-                .contains("<server> `nexus` in " + xml)
-                .contains("the <master> in " + sec + " does not decrypt"));
+        assertThat(settings.warnings())
+                .anySatisfy(w -> assertThat(w)
+                        .contains("<server> `nexus` in " + xml)
+                        .contains("the <master> in " + sec + " does not decrypt"));
     }
 
     @Test

@@ -86,9 +86,11 @@ class LockDeclaredRepositoryTest {
         assertThat(everit.version()).isEqualTo("1.14.4");
         assertThat(everit.source()).isEqualTo("jitpack.io+" + jitpack.baseUrl());
         assertThat(everit.checksum()).startsWith("sha256:");
-        assertThat(notes).singleElement().satisfies(note -> assertThat(note)
-                .startsWith("repository `jitpack.io` (" + jitpack.baseUrl() + ")")
-                .contains("from the POM of io.apicurio:schema-util-json:2.6.13"));
+        assertThat(notes)
+                .singleElement()
+                .satisfies(note -> assertThat(note)
+                        .startsWith("repository `jitpack.io` (" + jitpack.baseUrl() + ")")
+                        .contains("from the POM of io.apicurio:schema-util-json:2.6.13"));
     }
 
     @Test
@@ -135,10 +137,12 @@ class LockDeclaredRepositoryTest {
         assertThatThrownBy(() -> new LockOrchestrator(repos(dir))
                         .lock(project("io.apicurio:over-http", "=1.0"), List.of(), true, observer()))
                 .hasMessageContaining("only-there");
-        assertThat(notes).singleElement().satisfies(note -> assertThat(note)
-                .startsWith("repository `plain` (http://repo.example.com/maven")
-                .contains("from the POM of io.apicurio:over-http:1.0")
-                .contains("not used: plain http"));
+        assertThat(notes)
+                .singleElement()
+                .satisfies(note -> assertThat(note)
+                        .startsWith("repository `plain` (http://repo.example.com/maven")
+                        .contains("from the POM of io.apicurio:over-http:1.0")
+                        .contains("not used: plain http"));
     }
 
     @Test
@@ -238,9 +242,11 @@ class LockDeclaredRepositoryTest {
                 .lock(project("org.apache.httpcomponents:httpcore5", "=5.3"), List.of(), true, observer());
 
         assertThat(lock.artifacts()).anyMatch(a -> a.name().startsWith("com.foo:leaf:"));
-        assertThat(notes).singleElement().satisfies(note -> assertThat(note)
-                .startsWith("repository `apache.snapshots` (http://repository.apache.org/snapshots")
-                .contains("not used: plain http"));
+        assertThat(notes)
+                .singleElement()
+                .satisfies(note -> assertThat(note)
+                        .startsWith("repository `apache.snapshots` (http://repository.apache.org/snapshots")
+                        .contains("not used: plain http"));
     }
 
     /** A POM that declares a repository no row of the lock came from earns no note. */

@@ -127,9 +127,11 @@ class PomProtobufImportTest {
                 .as("the output is the preset's contribution")
                 .isEmpty();
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [java.protobuf]"
-                        + " output; no extra-src needed"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .contains(
+                                "build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [java.protobuf]"
+                                        + " output; no extra-src needed"));
         assertThat(protobuf.entries())
                 .as("compile-custom's grpc-java plugin is the [java.protobuf.grpc-java] entry")
                 .containsOnlyKeys("grpc-java");
@@ -163,9 +165,10 @@ class PomProtobufImportTest {
 
         PluginConfig protobuf = result.jkBuild().pluginConfig("protobuf").orElseThrow();
         assertThat(protobuf.string("src")).isEqualTo("src/main/resources/proto");
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("<useArgumentFile>, <checkStaleness>")
-                .contains("have no [java.protobuf] key"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .contains("<useArgumentFile>, <checkStaleness>")
+                        .contains("have no [java.protobuf] key"));
     }
 
     /** {@code <pluginParameter>} is the plugin's parameter string: its comma-separated items are the entry's {@code options}. */
@@ -306,9 +309,11 @@ class PomProtobufImportTest {
         assertThat(result.jkBuild().pluginConfig("protobuf")).isEmpty();
         assertThat(result.jkBuild().build().extraSrc()).isEmpty();
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .contains("build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [java.protobuf]"
-                        + " output, but the module has no .proto files; no extra-src"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .contains(
+                                "build-helper-maven-plugin adds target/generated-sources/protobuf/java, the [java.protobuf]"
+                                        + " output, but the module has no .proto files; no extra-src"));
         assertThat(messages(result)).noneMatch(m -> m.contains("protoc plugin"));
     }
 
@@ -455,11 +460,13 @@ class PomProtobufImportTest {
                         .stringMap("replace"))
                 .as("the rule round-trips through jk.toml, its quoted key with the dots inside it")
                 .isEqualTo(protobuf.stringMap("replace"));
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .isEqualTo("replacer execution replace-sources edits src/main/java outside the protobuf output;"
-                        + " not imported"));
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m)
-                .startsWith("replacer execution replace-generated-sources <excludes> ignored"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m)
+                        .isEqualTo("replacer execution replace-sources edits src/main/java outside the protobuf output;"
+                                + " not imported"));
+        assertThat(messages(result))
+                .anySatisfy(m ->
+                        assertThat(m).startsWith("replacer execution replace-generated-sources <excludes> ignored"));
         assertThat(messages(result)).noneMatch(m -> m.startsWith("replacer not imported"));
         assertThat(messages(result))
                 .as("the test protos' output is not the table's, so the execution over it is a row, not a rule")

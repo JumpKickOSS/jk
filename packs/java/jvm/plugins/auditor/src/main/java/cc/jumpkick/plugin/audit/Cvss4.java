@@ -247,12 +247,11 @@ final class Cvss4 {
         else if (m(s, "SC").equals("H") || m(s, "SI").equals("H") || m(s, "SA").equals("H")) eq4 = 1;
         else eq4 = 2;
 
-        int eq5 =
-                switch (m(s, "E")) {
-                    case "A" -> 0;
-                    case "P" -> 1;
-                    default -> 2;
-                };
+        int eq5 = switch (m(s, "E")) {
+            case "A" -> 0;
+            case "P" -> 1;
+            default -> 2;
+        };
 
         boolean eq6High = (m(s, "CR").equals("H") && vc)
                 || (m(s, "IR").equals("H") && vi)

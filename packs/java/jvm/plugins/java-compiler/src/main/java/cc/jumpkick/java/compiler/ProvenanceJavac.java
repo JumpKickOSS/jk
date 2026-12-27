@@ -149,9 +149,10 @@ final class ProvenanceJavac implements JavaCompiler {
             // and no processor path, javac finds the processors on the classpath itself.
             boolean processorsMayRun = loader != null || ZincWorkdir.processingAsked(Arrays.asList(options));
             JavaFileManager manager = processorsMayRun
-                    ? provenance.manager(fileOps.wrap(fm), descriptorRoot(srcPaths), path -> fm.getJavaFileObjects(path)
-                            .iterator()
-                            .next())
+                    ? provenance.manager(
+                            fileOps.wrap(fm),
+                            descriptorRoot(srcPaths),
+                            path -> fm.getJavaFileObjects(path).iterator().next())
                     : fileOps.wrap(fm);
             if (pathLoader != null) manager = new SharedProcessorPath(manager, pathLoader);
             JavacTask task = (JavacTask) javac.getTask(written, manager, diags, Arrays.asList(options), null, units);

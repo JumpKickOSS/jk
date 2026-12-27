@@ -17,10 +17,12 @@ class TemplateCloneTest {
 
     @Test
     void a_clone_that_never_exits_or_closes_its_output_times_out() {
-        assertTimeoutPreemptively(Duration.ofSeconds(15), () -> assertThatThrownBy(
-                        () -> TemplateClone.run(List.of("sh", "-c", "echo started; sleep 60"), Duration.ofMillis(500)))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("timed out"));
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(15),
+                () -> assertThatThrownBy(() -> TemplateClone.run(
+                                List.of("sh", "-c", "echo started; sleep 60"), Duration.ofMillis(500)))
+                        .isInstanceOf(IOException.class)
+                        .hasMessageContaining("timed out"));
     }
 
     @Test

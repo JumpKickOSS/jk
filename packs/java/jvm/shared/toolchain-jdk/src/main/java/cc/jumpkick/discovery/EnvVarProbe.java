@@ -35,14 +35,13 @@ public final class EnvVarProbe implements LocalToolProbe {
 
     @Override
     public Optional<DiscoveredTool> find(ToolSpec spec) throws IOException {
-        String[] vars =
-                switch (spec.kind()) {
-                    case "java" -> new String[] {"JAVA_HOME"};
-                    case "kotlin" -> new String[] {"KOTLIN_HOME"};
-                    case "maven" -> new String[] {"M2_HOME", "MAVEN_HOME"};
-                    case "gradle" -> new String[] {"GRADLE_HOME"};
-                    default -> new String[0];
-                };
+        String[] vars = switch (spec.kind()) {
+            case "java" -> new String[] {"JAVA_HOME"};
+            case "kotlin" -> new String[] {"KOTLIN_HOME"};
+            case "maven" -> new String[] {"M2_HOME", "MAVEN_HOME"};
+            case "gradle" -> new String[] {"GRADLE_HOME"};
+            default -> new String[0];
+        };
         for (String var : vars) {
             String value = env.apply(var);
             if (value == null || value.isBlank()) continue;

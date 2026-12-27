@@ -588,20 +588,19 @@ public final class CodeFormatter implements Plugin {
         }
 
         private @Nullable Formatter build(Kind kind) {
-            List<FormatterStep> steps =
-                    switch (kind) {
-                        case JAVA -> spec.javaJars.isEmpty() ? null : javaSteps(spec);
-                        case KOTLIN ->
-                            spec.kotlinJars.isEmpty()
-                                    ? null
-                                    : List.of(KtfmtStep.create(
-                                            spec.kotlinVersion,
-                                            provisioner(spec.kotlinJars),
-                                            ktfmtStyle(spec.kotlinStyle),
-                                            ktfmtOptions(spec.kotlinMaxWidth)));
-                        case GROOVY -> groovySteps();
-                        case SCALA -> spec.scalaJars.isEmpty() ? null : scalaSteps(spec);
-                    };
+            List<FormatterStep> steps = switch (kind) {
+                case JAVA -> spec.javaJars.isEmpty() ? null : javaSteps(spec);
+                case KOTLIN ->
+                    spec.kotlinJars.isEmpty()
+                            ? null
+                            : List.of(KtfmtStep.create(
+                                    spec.kotlinVersion,
+                                    provisioner(spec.kotlinJars),
+                                    ktfmtStyle(spec.kotlinStyle),
+                                    ktfmtOptions(spec.kotlinMaxWidth)));
+                case GROOVY -> groovySteps();
+                case SCALA -> spec.scalaJars.isEmpty() ? null : scalaSteps(spec);
+            };
             if (steps == null) return null;
             Formatter f = Formatter.builder()
                     .lineEndingsPolicy(LineEnding.UNIX.createPolicy())
@@ -620,11 +619,10 @@ public final class CodeFormatter implements Plugin {
          * first real file, like any other failure.
          */
         private static void warm(Formatter f, Kind kind) {
-            String stub =
-                    switch (kind) {
-                        case JAVA, GROOVY -> "class A {}\n";
-                        case KOTLIN, SCALA -> "class A\n";
-                    };
+            String stub = switch (kind) {
+                case JAVA, GROOVY -> "class A {}\n";
+                case KOTLIN, SCALA -> "class A\n";
+            };
             try {
                 DirtyState.of(f, new File("A" + extension(kind)), stub.getBytes(StandardCharsets.UTF_8));
             } catch (RuntimeException ignored) {

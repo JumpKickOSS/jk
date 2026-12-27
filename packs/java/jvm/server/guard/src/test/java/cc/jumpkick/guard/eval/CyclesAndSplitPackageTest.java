@@ -120,8 +120,9 @@ class CyclesAndSplitPackageTest {
         Map<String, Set<String>> edges = new LinkedHashMap<>();
         int n = 200_000;
         for (int i = 0; i < n; i++) edges.put("n" + i, Set.of("n" + (i + 1) % n));
-        assertThat(CyclesEvaluator.Tarjan.components(edges)).singleElement().satisfies(c -> assertThat(c)
-                .hasSize(n));
+        assertThat(CyclesEvaluator.Tarjan.components(edges))
+                .singleElement()
+                .satisfies(c -> assertThat(c).hasSize(n));
     }
 
     @Test

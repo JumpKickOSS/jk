@@ -195,8 +195,10 @@ class LockSectionTest {
         Lockfile test = new Lockfile(List.of(WIDGET.withScopes(List.of(Scope.TEST))));
         Map<String, Object> section = LockSection.of(Map.of("app", main, "lib", test));
 
-        assertThat(rows(section, "artifact")).singleElement().satisfies(row -> assertThat(row.get("members"))
-                .isEqualTo(Map.of("app", List.of("main"), "lib", List.of("test"))));
+        assertThat(rows(section, "artifact"))
+                .singleElement()
+                .satisfies(row -> assertThat(row.get("members"))
+                        .isEqualTo(Map.of("app", List.of("main"), "lib", List.of("test"))));
         assertThat(LockSection.members(section)).containsExactly(Map.entry("app", main), Map.entry("lib", test));
     }
 
@@ -498,16 +500,20 @@ class LockSectionTest {
 
     static Stream<Arguments> a_members_rows_are_the_ones_it_locked() {
         return Stream.of(
-                edited("a shared row moved", List.of("app", "lib", "z"), s -> rows(s, "artifact")
-                        .getFirst()
-                        .put("version", "1.2.4")),
-                edited("a member dropped from a row", List.of("lib"), s -> holders(s)
-                        .remove("lib")),
+                edited(
+                        "a shared row moved",
+                        List.of("app", "lib", "z"),
+                        s -> rows(s, "artifact").getFirst().put("version", "1.2.4")),
+                edited(
+                        "a member dropped from a row",
+                        List.of("lib"),
+                        s -> holders(s).remove("lib")),
                 edited("a scope changed", List.of("lib"), s -> holders(s).put("lib", List.of("runtime"))),
                 edited("a scope dropped", List.of("lib"), s -> holders(s).put("lib", List.of("main"))),
-                edited("a member added to a plugin's row", List.of("z"), s -> rows(s, "plugin")
-                        .getFirst()
-                        .put("members", List.of("app", "z"))),
+                edited(
+                        "a member added to a plugin's row",
+                        List.of("z"),
+                        s -> rows(s, "plugin").getFirst().put("members", List.of("app", "z"))),
                 edited("a tool's row gone", List.of("app"), s -> rows(s, "tool").removeFirst()),
                 edited("the platforms narrowed", List.of("app"), s -> s.put("platforms", List.of("linux-amd64"))),
                 edited("a gap gone", List.of("app"), s -> s.remove("unpublished")),

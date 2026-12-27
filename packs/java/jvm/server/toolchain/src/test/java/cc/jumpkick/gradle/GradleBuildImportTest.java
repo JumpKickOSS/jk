@@ -78,10 +78,11 @@ class GradleBuildImportTest {
         assertThat(result.modules()).isEmpty();
         assertThat(result.root().project().name()).isEqualTo("shop");
         assertThat(result.root().dependencies().of(Scope.MAIN)).hasSize(1);
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .startsWith("Gradle failed (")
-                .contains("com.acme.house")
-                .contains("read build.gradle.kts only"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("Gradle failed (")
+                        .contains("com.acme.house")
+                        .contains("read build.gradle.kts only"));
         assertThat(result.report().hasErrors()).isTrue();
     }
 
@@ -126,9 +127,10 @@ class GradleBuildImportTest {
 
         assertThat(reads).as("a subproject alone is not evaluated by Gradle").isEmpty();
         assertThat(result.root().project().name()).isEqualTo("core");
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .startsWith("build.gradle.kts is one project of ")
-                .endsWith("; import settings.gradle.kts there for every module"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m -> assertThat(m)
+                        .startsWith("build.gradle.kts is one project of ")
+                        .endsWith("; import settings.gradle.kts there for every module"));
     }
 
     @Test

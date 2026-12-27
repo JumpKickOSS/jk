@@ -358,8 +358,9 @@ public final class LockSection {
                 views.put(id, new StringBuilder(MiniJson.write(settings)));
             });
             for (var shared : artifacts.values()) {
-                shared.holders().forEach((id, scopes) -> view(views, id, ARTIFACT, shared.digest())
-                        .append(scopes));
+                shared.holders()
+                        .forEach((id, scopes) ->
+                                view(views, id, ARTIFACT, shared.digest()).append(scopes));
             }
             for (var shared : plugins.values()) {
                 for (String id : shared.holders()) view(views, id, PLUGIN, shared.digest());
@@ -438,8 +439,9 @@ public final class LockSection {
             for (var shared : artifacts.values()) {
                 // Members that take the row in the same scopes share one instance.
                 Map<EnumSet<Scope>, Lockfile.Artifact> byScopes = new HashMap<>();
-                shared.holders().forEach((id, scopes) -> rows.computeIfAbsent(id, k -> new ArrayList<>())
-                        .add(byScopes.computeIfAbsent(scopes, in -> taken(shared.row(), in))));
+                shared.holders()
+                        .forEach((id, scopes) -> rows.computeIfAbsent(id, k -> new ArrayList<>())
+                                .add(byScopes.computeIfAbsent(scopes, in -> taken(shared.row(), in))));
             }
             Map<String, List<Lockfile.PluginEntry>> pluginRows = byMember(plugins.values());
             Map<String, List<ToolEntry>> toolRows = byMember(tools.values());

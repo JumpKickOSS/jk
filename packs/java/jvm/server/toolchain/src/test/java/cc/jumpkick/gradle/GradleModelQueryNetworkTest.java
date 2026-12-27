@@ -333,8 +333,10 @@ class GradleModelQueryNetworkTest {
                     assertThat(r.groups()).containsExactly("com.corp");
                     assertThat(r.snapshots()).isFalse();
                 });
-        assertThat(result.machineCredentials()).singleElement().satisfies(t -> assertThat(t.credential())
-                .containsExactly(Map.entry("token", "${env:JK_TEST_CORP_PULL_TOKEN}")));
+        assertThat(result.machineCredentials())
+                .singleElement()
+                .satisfies(t -> assertThat(t.credential())
+                        .containsExactly(Map.entry("token", "${env:JK_TEST_CORP_PULL_TOKEN}")));
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .noneSatisfy(m -> assertThat(m).contains("glpat-not-a-real-token"));
@@ -453,10 +455,12 @@ class GradleModelQueryNetworkTest {
                         Map.entry("url", "https://registry.example.com"),
                         Map.entry("subjects", Map.of("flags-value", "18")),
                         Map.entry("repository", "kafka-helper"));
-        assertThat(result.machineCredentials()).singleElement().satisfies(c -> assertThat(c.credential())
-                .containsExactly(
-                        Map.entry("username", "${env:ACME_REGISTRY_KEY}"),
-                        Map.entry("password", "${env:ACME_REGISTRY_SECRET}")));
+        assertThat(result.machineCredentials())
+                .singleElement()
+                .satisfies(c -> assertThat(c.credential())
+                        .containsExactly(
+                                Map.entry("username", "${env:ACME_REGISTRY_KEY}"),
+                                Map.entry("password", "${env:ACME_REGISTRY_SECRET}")));
         assertThat(String.join("\n", rows)).doesNotContain("0123456789").doesNotContain("kafka-helper: not imported");
     }
 
@@ -516,9 +520,12 @@ class GradleModelQueryNetworkTest {
                         Map.entry("url", "https://registry.example.com"),
                         Map.entry("subjects", Map.of("orders-value", "3", "money", "latest")),
                         Map.entry("repository", "schema-registry"));
-        assertThat(result.machineCredentials()).singleElement().satisfies(c -> assertThat(c.credential())
-                .containsExactly(
-                        Map.entry("username", "${env:ACME_SR_KEY}"), Map.entry("password", "${env:ACME_SR_SECRET}")));
+        assertThat(result.machineCredentials())
+                .singleElement()
+                .satisfies(c -> assertThat(c.credential())
+                        .containsExactly(
+                                Map.entry("username", "${env:ACME_SR_KEY}"),
+                                Map.entry("password", "${env:ACME_SR_SECRET}")));
         assertThat(String.join("\n", rows)).doesNotContain("0123456789").doesNotContain("SchemaRegistryPlugin");
     }
 

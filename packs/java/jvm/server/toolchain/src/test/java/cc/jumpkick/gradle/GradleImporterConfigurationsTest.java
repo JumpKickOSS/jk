@@ -83,10 +83,11 @@ class GradleImporterConfigurationsTest {
         assertThat(result.jkBuild().dependencies().of(Scope.TEST))
                 .extracting(Dependency::module)
                 .containsExactly("org.apiguardian:apiguardian-api");
-        assertThat(messages(result.report())).anySatisfy(m -> assertThat(m)
-                .contains("testCompileOnly")
-                .contains("org.apiguardian:apiguardian-api")
-                .contains("[java.test-dependencies]"));
+        assertThat(messages(result.report()))
+                .anySatisfy(m -> assertThat(m)
+                        .contains("testCompileOnly")
+                        .contains("org.apiguardian:apiguardian-api")
+                        .contains("[java.test-dependencies]"));
     }
 
     /** junit-jupiter-extensions: every dependency carries a {@code because} closure. */

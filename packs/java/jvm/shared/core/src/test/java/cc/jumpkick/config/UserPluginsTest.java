@@ -108,8 +108,9 @@ class UserPluginsTest {
             JkBuildParser.dropMemos();
 
             assertThatThrownBy(() -> JkBuildParser.parse(toml))
-                    .isInstanceOfSatisfying(UserConfigParseException.class, e -> assertThat(e.file())
-                            .isEqualTo(config));
+                    .isInstanceOfSatisfying(
+                            UserConfigParseException.class,
+                            e -> assertThat(e.file()).isEqualTo(config));
         } finally {
             GlobalConfig.clearCache();
         }

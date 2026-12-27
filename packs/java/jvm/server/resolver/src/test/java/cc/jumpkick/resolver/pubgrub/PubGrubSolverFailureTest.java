@@ -24,8 +24,10 @@ class PubGrubSolverFailureTest {
                 .version("mid", "1.0", deps -> deps.requirePlain("widget", "1.0"))
                 .build();
 
-        UnsatisfiableException unsat = catchThrowableOfType(UnsatisfiableException.class, () -> new PubGrubSolver(src)
-                .solve("root", "1.0", List.of(Term.positive("mid", VersionSet.exact("1.0")))));
+        UnsatisfiableException unsat = catchThrowableOfType(
+                UnsatisfiableException.class,
+                () -> new PubGrubSolver(src)
+                        .solve("root", "1.0", List.of(Term.positive("mid", VersionSet.exact("1.0")))));
 
         assertThat(unsat).isNotNull();
         assertThat(Diagnostics.render(unsat.rootCause(), Diagnostics.Palette.PLAIN))

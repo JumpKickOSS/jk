@@ -138,45 +138,42 @@ final class ConditionParser {
                 int end = i + 1;
                 while (end < s.length() && (Character.isLetterOrDigit(s.charAt(end)) || s.charAt(end) == '_')) end++;
                 String word = s.substring(i, end);
-                Kind kind =
-                        switch (word) {
-                            case "true" -> Kind.TRUE;
-                            case "false" -> Kind.FALSE;
-                            case "in" -> Kind.IN;
-                            default -> Kind.KEY;
-                        };
+                Kind kind = switch (word) {
+                    case "true" -> Kind.TRUE;
+                    case "false" -> Kind.FALSE;
+                    case "in" -> Kind.IN;
+                    default -> Kind.KEY;
+                };
                 out.add(new Token(kind, word, column));
                 i = end;
             } else {
                 String two = i + 1 < s.length() ? s.substring(i, i + 2) : "";
                 @Nullable
-                Kind pair =
-                        switch (two) {
-                            case "==" -> Kind.EQ;
-                            case "!=" -> Kind.NE;
-                            case "&&" -> Kind.AND;
-                            case "||" -> Kind.OR;
-                            default -> null;
-                        };
+                Kind pair = switch (two) {
+                    case "==" -> Kind.EQ;
+                    case "!=" -> Kind.NE;
+                    case "&&" -> Kind.AND;
+                    case "||" -> Kind.OR;
+                    default -> null;
+                };
                 if (pair != null) {
                     out.add(new Token(pair, two, column));
                     i += 2;
                     continue;
                 }
-                Kind one =
-                        switch (c) {
-                            case '!' -> Kind.NOT;
-                            case '(' -> Kind.LPAREN;
-                            case ')' -> Kind.RPAREN;
-                            case '[' -> Kind.LBRACKET;
-                            case ']' -> Kind.RBRACKET;
-                            case ',' -> Kind.COMMA;
-                            default ->
-                                throw fail(
-                                        new Token(Kind.END, "", column),
-                                        "has '" + c
-                                                + "', which is not part of the language (==, !=, in [...], &&, ||, !, parentheses)");
-                        };
+                Kind one = switch (c) {
+                    case '!' -> Kind.NOT;
+                    case '(' -> Kind.LPAREN;
+                    case ')' -> Kind.RPAREN;
+                    case '[' -> Kind.LBRACKET;
+                    case ']' -> Kind.RBRACKET;
+                    case ',' -> Kind.COMMA;
+                    default ->
+                        throw fail(
+                                new Token(Kind.END, "", column),
+                                "has '" + c
+                                        + "', which is not part of the language (==, !=, in [...], &&, ||, !, parentheses)");
+                };
                 out.add(new Token(one, String.valueOf(c), column));
                 i++;
             }

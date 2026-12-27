@@ -47,8 +47,11 @@ class PubGrubUnresolvableSubtreeTest {
         // root → a; a → b + d; d fine; b's subtree dead — the solve must not "succeed" by
         // silently omitting b.
         var builder = InMemoryPackageSource.builder()
-                .version("a", "1.0", d -> d.require("b", VersionSet.atLeast("1.0", true))
-                        .require("d", VersionSet.atLeast("1.0", true)))
+                .version(
+                        "a",
+                        "1.0",
+                        d -> d.require("b", VersionSet.atLeast("1.0", true))
+                                .require("d", VersionSet.atLeast("1.0", true)))
                 .version("d", "1.0");
         for (String bv : List.of("1.0", "1.1", "1.2")) {
             builder.version("b", bv, d -> d.require("c", VersionSet.atLeast("1.0", true)));

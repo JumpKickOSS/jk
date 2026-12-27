@@ -82,9 +82,11 @@ public final class VariantApply {
         EnumMap<Scope, List<Dependency>> extraDeps = new EnumMap<>(Scope.class);
         for (Chosen c : chosen) {
             extraSrc.addAll(c.overlay().extraSrc());
-            c.overlay().dependencies().forEach((scope, deps) -> extraDeps
-                    .computeIfAbsent(scope, s -> new ArrayList<>())
-                    .addAll(deps));
+            c.overlay()
+                    .dependencies()
+                    .forEach((scope, deps) -> extraDeps
+                            .computeIfAbsent(scope, s -> new ArrayList<>())
+                            .addAll(deps));
         }
         if (!extraSrc.isEmpty()) out = out.withBuild(out.build().withExtraSrc(extraSrc));
         if (!extraDeps.isEmpty()) {

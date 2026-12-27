@@ -135,8 +135,9 @@ class InHostCancelTest {
                     .as("process %d of the cancelled step", h.pid())
                     .isFalse();
         }
-        assertThat(ProcessHandle.current().descendants().filter(d -> all.stream()
-                        .anyMatch(a -> a.pid() == d.pid())))
+        assertThat(ProcessHandle.current()
+                        .descendants()
+                        .filter(d -> all.stream().anyMatch(a -> a.pid() == d.pid())))
                 .isEmpty();
         assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)).isLessThan(BOUND_MS);
         // The tool, whichever thread started it, was read for the step's memory.

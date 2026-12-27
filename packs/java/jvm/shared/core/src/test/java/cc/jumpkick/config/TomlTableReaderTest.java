@@ -154,8 +154,10 @@ class TomlTableReaderTest {
     void a_refusal_is_located_at_the_key() throws Exception {
         Path f = manifest("[image]\nname = \"app\"\nbase = 1\n");
         assertThatThrownBy(() -> JkBuildParser.parse(f))
-                .isInstanceOfSatisfying(JkBuildParseException.class, e -> assertThat(e.location())
-                        .isEqualTo(SourceLocation.at(8, 1).in(f)));
+                .isInstanceOfSatisfying(
+                        JkBuildParseException.class,
+                        e -> assertThat(e.location())
+                                .isEqualTo(SourceLocation.at(8, 1).in(f)));
     }
 
     @Test

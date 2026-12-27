@@ -121,8 +121,9 @@ class EffectivePomHostClassifierTest {
 
         EffectivePom pom = newBuilder(tempDir).build(Coordinate.of("org.demo", "app", "1.0"));
 
-        assertThat(pom.dependencies()).singleElement().satisfies(d -> assertThat(d.classifier())
-                .isEqualTo("linux-monocle"));
+        assertThat(pom.dependencies())
+                .singleElement()
+                .satisfies(d -> assertThat(d.classifier()).isEqualTo("linux-monocle"));
         assertThat(pom.platformClassified())
                 .as("the chain's own value is not the platform's")
                 .isEmpty();

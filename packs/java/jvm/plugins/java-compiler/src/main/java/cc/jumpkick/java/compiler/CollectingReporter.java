@@ -56,12 +56,11 @@ final class CollectingReporter implements Reporter {
         String file = pos.sourcePath().orElse(null);
         long line = pos.line().map(Integer::longValue).orElse(0L);
         long col = pos.pointer().map(c -> c.longValue() + 1).orElse(0L);
-        String kind =
-                switch (p.severity()) {
-                    case Error -> "ERROR";
-                    case Warn -> "WARNING";
-                    case Info -> "NOTE";
-                };
+        String kind = switch (p.severity()) {
+            case Error -> "ERROR";
+            case Warn -> "WARNING";
+            case Info -> "NOTE";
+        };
         return new Diag(kind, file, line, col, p.message(), key);
     }
 

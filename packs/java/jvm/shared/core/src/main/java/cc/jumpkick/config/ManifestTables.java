@@ -310,13 +310,11 @@ public final class ManifestTables {
                     "[java.build-info] file must be a relative path in the jar, e.g. git.properties");
         }
         String time = optionalString(table, "time", "java.build-info.time");
-        boolean buildTime =
-                switch (time == null ? "commit" : time.trim().toLowerCase(Locale.ROOT)) {
-                    case "commit" -> false;
-                    case "build" -> true;
-                    default ->
-                        throw new JkBuildParseException("[java.build-info] time must be \"commit\" or \"build\"");
-                };
+        boolean buildTime = switch (time == null ? "commit" : time.trim().toLowerCase(Locale.ROOT)) {
+            case "commit" -> false;
+            case "build" -> true;
+            default -> throw new JkBuildParseException("[java.build-info] time must be \"commit\" or \"build\"");
+        };
         return Optional.of(
                 new BuildBlock.BuildInfo(file == null ? BuildBlock.BuildInfo.DEFAULT_FILE : file, buildTime));
     }

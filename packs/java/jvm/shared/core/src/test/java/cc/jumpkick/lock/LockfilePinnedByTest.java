@@ -48,10 +48,12 @@ class LockfilePinnedByTest {
         Map<String, Lockfile> read = LockSection.members(LockSection.of(Map.of(".", root, "lib", lib)));
 
         assertThat(read).hasSize(2);
-        assertThat(read.get(".")).isNotNull().satisfies(l -> assertThat(l.platformPins())
-                .isEqualTo(Map.of("org.example:the-bom", "1.0")));
-        assertThat(read.get("lib")).isNotNull().satisfies(l -> assertThat(l.platformPins())
-                .isEqualTo(Map.of("org.example:the-bom", "2.0")));
+        assertThat(read.get("."))
+                .isNotNull()
+                .satisfies(l -> assertThat(l.platformPins()).isEqualTo(Map.of("org.example:the-bom", "1.0")));
+        assertThat(read.get("lib"))
+                .isNotNull()
+                .satisfies(l -> assertThat(l.platformPins()).isEqualTo(Map.of("org.example:the-bom", "2.0")));
     }
 
     private static Lockfile.Artifact artifact(String name, String version, @Nullable String pinnedBy) {

@@ -81,13 +81,12 @@ class ExtensionHelpersTest {
         for (String id : IDS) workspace.add(J.obj("member", id, "name", id, "packs", List.of("java")));
         for (String id : IDS) {
             Path d = Files.createDirectories(dir.resolve(id));
-            String deps =
-                    switch (id) {
-                        case "helper" -> "deep.workspace = true\n";
-                        case "proc" -> "helper.workspace = true\n";
-                        case "app" -> "proc.workspace = true\nplain.workspace = true\n";
-                        default -> "";
-                    };
+            String deps = switch (id) {
+                case "helper" -> "deep.workspace = true\n";
+                case "proc" -> "helper.workspace = true\n";
+                case "app" -> "proc.workspace = true\nplain.workspace = true\n";
+                default -> "";
+            };
             Files.writeString(
                     d.resolve("jk.toml"),
                     "name = \"" + id + "\"\n[java]\nversion = 25\ngroup = \"g\"\n[java.dependencies]\n" + deps);

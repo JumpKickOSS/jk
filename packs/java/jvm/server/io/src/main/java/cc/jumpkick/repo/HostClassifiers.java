@@ -31,11 +31,10 @@ public final class HostClassifiers {
      * publishes for the pair (it publishes nothing for Windows on arm64).
      */
     public static Map<String, String> properties(Platform platform) {
-        String os =
-                switch (platform.os()) {
-                    case "darwin" -> "osx";
-                    default -> platform.os();
-                };
+        String os = switch (platform.os()) {
+            case "darwin" -> "osx";
+            default -> platform.os();
+        };
         String arch = "arm64".equals(platform.arch()) ? "aarch_64" : "x86_64";
         Map<String, String> out = new LinkedHashMap<>();
         out.put("os.detected.name", os);

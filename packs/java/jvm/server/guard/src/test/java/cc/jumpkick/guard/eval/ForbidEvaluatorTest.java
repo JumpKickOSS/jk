@@ -93,8 +93,9 @@ class ForbidEvaluatorTest {
                 .as("no-arg overload is not called")
                 .isEmpty();
         Evaluation type = run(dir, "signatures = [\"java.util.function.Supplier\"]\n");
-        assertThat(type.observations()).anySatisfy(o -> assertThat(o.key())
-                .isEqualTo("cc.jumpkick.guard.extract.fixture.Sample -> java.util.function.Supplier"));
+        assertThat(type.observations())
+                .anySatisfy(o -> assertThat(o.key())
+                        .isEqualTo("cc.jumpkick.guard.extract.fixture.Sample -> java.util.function.Supplier"));
         assertThat(run(dir, "signatures = [\"java.security.**\"]\n").observations())
                 .isNotEmpty();
     }

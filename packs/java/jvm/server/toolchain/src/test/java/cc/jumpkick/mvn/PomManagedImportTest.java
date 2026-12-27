@@ -71,8 +71,10 @@ class PomManagedImportTest {
                 .containsExactly("com.google.guava:guava");
         assertThat(build.dependencies().of(Scope.MANAGED))
                 .as("the pin guava's declaration uses is guava's own; commons-io governs a transitive")
-                .extracting(Dependency::library, Dependency::module, d -> d.version()
-                        .raw())
+                .extracting(
+                        Dependency::library,
+                        Dependency::module,
+                        d -> d.version().raw())
                 .containsExactly(tuple("commons-io", "commons-io:commons-io", "2.16.1"));
 
         List<String> messages = TestImporters.messages(result);

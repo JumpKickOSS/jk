@@ -96,8 +96,9 @@ class ClassesEvaluatorTest {
         FactsIndex idx = facts(Sample.class, Sample.Inner.class, Tier.class, ClassesEvaluatorTest.class);
         Evaluation depends =
                 run(dir, "that = { named = \"Sample\" }\nshould = { not-depend-on = \"java.security..\" }\n", idx);
-        assertThat(depends.observations()).singleElement().satisfies(o -> assertThat(o.detail())
-                .contains("depends on java.security.MessageDigest"));
+        assertThat(depends.observations())
+                .singleElement()
+                .satisfies(o -> assertThat(o.detail()).contains("depends on java.security.MessageDigest"));
         Evaluation depOk =
                 run(dir, "that = { named = \"Sample\" }\nshould = { not-depend-on = \"javax.swing..\" }\n", idx);
         assertThat(depOk.outcome()).isEqualTo(Outcome.CLEAN);
@@ -105,8 +106,10 @@ class ClassesEvaluatorTest {
         // This test class references Sample from another package: an outsider.
         Evaluation access = run(
                 dir, "that = { named = \"Sample\" }\nshould = { only-be-accessed-by = \"" + FIXTURE + ".**\" }\n", idx);
-        assertThat(access.observations()).singleElement().satisfies(o -> assertThat(o.detail())
-                .contains("accessed by cc.jumpkick.guard.eval.ClassesEvaluatorTest"));
+        assertThat(access.observations())
+                .singleElement()
+                .satisfies(o ->
+                        assertThat(o.detail()).contains("accessed by cc.jumpkick.guard.eval.ClassesEvaluatorTest"));
         Evaluation accessOk = run(
                 dir,
                 "that = { named = \"Sample\" }\nshould = { only-be-accessed-by = \"cc.jumpkick.guard.eval.*\" }\n",

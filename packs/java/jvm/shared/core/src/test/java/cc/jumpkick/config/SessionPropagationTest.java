@@ -37,7 +37,8 @@ class SessionPropagationTest {
         SessionContext.install(installed);
 
         Session seen = SessionContext.where(
-                scoped, () -> CompletableFuture.supplyAsync(SessionContext::current, JkThreads.platform())
+                scoped,
+                () -> CompletableFuture.supplyAsync(SessionContext::current, JkThreads.platform())
                         .get());
 
         assertThat(seen).isSameAs(scoped);
@@ -51,7 +52,8 @@ class SessionPropagationTest {
         SessionContext.install(installed);
 
         Session seen = SessionContext.where(
-                scoped, () -> CompletableFuture.supplyAsync(SessionContext::current, JkThreads.cpu())
+                scoped,
+                () -> CompletableFuture.supplyAsync(SessionContext::current, JkThreads.cpu())
                         .get());
 
         assertThat(seen).isSameAs(scoped);
@@ -134,9 +136,11 @@ class SessionPropagationTest {
     void where_keeps_the_bound_request_and_a_pool_task_carries_both() throws Exception {
         Request request = Request.of(7, new IoLedger());
         Session scoped = sessionAt("/tmp/jk-where-keeps");
-        Object[] seen = request.call(() -> SessionContext.where(scoped, () -> CompletableFuture.supplyAsync(
-                        () -> new Object[] {Request.current(), SessionContext.current()}, JkThreads.cpu())
-                .get()));
+        Object[] seen = request.call(() -> SessionContext.where(
+                scoped,
+                () -> CompletableFuture.supplyAsync(
+                                () -> new Object[] {Request.current(), SessionContext.current()}, JkThreads.cpu())
+                        .get()));
         assertThat(seen[0]).isSameAs(request);
         assertThat(seen[1]).isSameAs(scoped);
         assertThat(CompletableFuture.supplyAsync(Request::current, JkThreads.cpu())

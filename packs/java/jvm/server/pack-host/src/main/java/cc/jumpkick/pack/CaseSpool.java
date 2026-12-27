@@ -122,12 +122,11 @@ final class CaseSpool implements Closeable {
         List<Object> canonical = new ArrayList<>(path.size());
         for (Object name : path) canonical.add(names.computeIfAbsent(name, k -> k));
         List<Object> shared = paths.computeIfAbsent(List.copyOf(canonical), k -> k);
-        byte outcome =
-                switch (String.valueOf(c.get("outcome"))) {
-                    case "failed" -> FAILED;
-                    case "skipped" -> SKIPPED;
-                    default -> PASSED;
-                };
+        byte outcome = switch (String.valueOf(c.get("outcome"))) {
+            case "failed" -> FAILED;
+            case "skipped" -> SKIPPED;
+            default -> PASSED;
+        };
         if (retryMark < 0 && outcome == FAILED) failedKeys.add(key(path, c));
         if (retryMark >= 0 && outcome == PASSED && failedKeys.contains(key(path, c))) {
             c = new LinkedHashMap<>(c);

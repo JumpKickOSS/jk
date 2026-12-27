@@ -122,10 +122,11 @@ class GradleExporterTest {
                         + "        isTransitive = false\n"
                         + "    }\n")
                 .contains("        implementation(\"com.google.guava:guava:33.5.0-jre\")\n");
-        assertThat(result.report().issues()).anySatisfy(i -> assertThat(i.message())
-                .contains("com.google.guava:guava")
-                .contains("*:listenablefuture")
-                .contains("dropped; add them where the dependency is declared"));
+        assertThat(result.report().issues())
+                .anySatisfy(i -> assertThat(i.message())
+                        .contains("com.google.guava:guava")
+                        .contains("*:listenablefuture")
+                        .contains("dropped; add them where the dependency is declared"));
     }
 
     @Test

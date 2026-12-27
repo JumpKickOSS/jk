@@ -175,10 +175,12 @@ public final class JkBuildRenderer {
         SourceTemplatesToml.renderFromClasses(sb, resources.fromClasses());
         if (!resources.properties().isEmpty()) {
             sb.append(header("resources.properties"));
-            resources.properties().forEach((k, v) -> sb.append(MinimalToml.key(k))
-                    .append(" = ")
-                    .append(quote(v))
-                    .append('\n'));
+            resources
+                    .properties()
+                    .forEach((k, v) -> sb.append(MinimalToml.key(k))
+                            .append(" = ")
+                            .append(quote(v))
+                            .append('\n'));
         }
     }
 
@@ -217,10 +219,11 @@ public final class JkBuildRenderer {
         if (!jlink.testStart()) sb.append("test-start = false\n");
         if (!jlink.trainingEnv().isEmpty()) {
             sb.append(header("jlink.training-env"));
-            new TreeMap<>(jlink.trainingEnv()).forEach((k, v) -> sb.append(MinimalToml.key(k))
-                    .append(" = ")
-                    .append(quote(v))
-                    .append('\n'));
+            new TreeMap<>(jlink.trainingEnv())
+                    .forEach((k, v) -> sb.append(MinimalToml.key(k))
+                            .append(" = ")
+                            .append(quote(v))
+                            .append('\n'));
         }
     }
 

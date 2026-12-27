@@ -174,18 +174,25 @@ class InputTreesTest {
         } finally {
             Files.setPosixFilePermissions(listed, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
-        closed(module.resolve("pgdata/src"), () -> assertThat(TestSuites.discover(module, true))
-                .containsExactly("e2e", "integration"));
-        closed(module.resolve("integration"), () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
-                .hasMessage("cannot read the directory " + module.resolve("integration") + ": permission denied"));
-        closed(module.resolve("guard"), () -> assertThat(TestSuites.hasGuardSuite(module, true))
-                .isFalse());
+        closed(
+                module.resolve("pgdata/src"),
+                () -> assertThat(TestSuites.discover(module, true)).containsExactly("e2e", "integration"));
+        closed(
+                module.resolve("integration"),
+                () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
+                        .hasMessage(
+                                "cannot read the directory " + module.resolve("integration") + ": permission denied"));
+        closed(
+                module.resolve("guard"),
+                () -> assertThat(TestSuites.hasGuardSuite(module, true)).isFalse());
 
         Path within = module.resolve("e2e/src/closed");
         closed(within, () -> assertThat(TestSuites.discover(module, true)).containsExactly("integration", "pgdata"));
         Symlinks.create(module.resolve("e2e/src/BTest.java"), module.resolve("integration/src/ATest.java"));
-        closed(within, () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
-                .hasMessage("cannot read the directory " + within + ": permission denied"));
+        closed(
+                within,
+                () -> assertThatThrownBy(() -> TestSuites.discover(module, true))
+                        .hasMessage("cannot read the directory " + within + ": permission denied"));
     }
 
     /** A workspace member named guard under a simple-layout root is a member, not the root's guard tests. */

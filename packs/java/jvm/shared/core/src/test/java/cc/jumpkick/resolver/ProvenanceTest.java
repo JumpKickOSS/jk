@@ -27,8 +27,9 @@ class ProvenanceTest {
                 lockOf(pkg("com.foo:root", "1.0", List.of("com.foo:leaf@1.0")), pkg("com.foo:leaf", "1.0", List.of()));
 
         List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
-        assertThat(paths).singleElement().satisfies(p -> assertThat(p.render())
-                .isEqualTo("com.foo:root v1.0 -> com.foo:leaf v1.0"));
+        assertThat(paths)
+                .singleElement()
+                .satisfies(p -> assertThat(p.render()).isEqualTo("com.foo:root v1.0 -> com.foo:leaf v1.0"));
     }
 
     @Test
@@ -206,17 +207,20 @@ class ProvenanceTest {
                 pkg("com.foo:bom:pom:", "1.0", List.of()));
 
         List<Provenance.Path> toLeaf = Provenance.pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:", dir);
-        assertThat(toLeaf).singleElement().satisfies(p -> assertThat(p.rootUnit())
-                .isEqualTo("com.example:mod-a, com.example:mod-b"));
+        assertThat(toLeaf)
+                .singleElement()
+                .satisfies(p -> assertThat(p.rootUnit()).isEqualTo("com.example:mod-a, com.example:mod-b"));
 
         List<Provenance.Path> toBom = Provenance.pathsTo(workspaceRoot, lock, "com.foo:bom:pom:", dir);
-        assertThat(toBom).singleElement().satisfies(p -> assertThat(p.rootUnit())
-                .isEqualTo("com.example:workspace"));
+        assertThat(toBom)
+                .singleElement()
+                .satisfies(p -> assertThat(p.rootUnit()).isEqualTo("com.example:workspace"));
 
         List<Provenance.Path> standalone =
                 Provenance.pathsTo(projectWithMainDeps("com.foo:root"), lock, "com.foo:leaf:jar:");
-        assertThat(standalone).singleElement().satisfies(p -> assertThat(p.rootUnit())
-                .isNull());
+        assertThat(standalone)
+                .singleElement()
+                .satisfies(p -> assertThat(p.rootUnit()).isNull());
     }
 
     @Test
@@ -227,8 +231,9 @@ class ProvenanceTest {
                 lockOf(pkg("com.foo:root", "1.0", List.of("com.foo:leaf@1.0")), pkg("com.foo:leaf", "1.0", List.of()));
 
         List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
-        assertThat(paths).singleElement().satisfies(p -> assertThat(p.render())
-                .isEqualTo("com.foo:root v1.0 -> com.foo:leaf v1.0"));
+        assertThat(paths)
+                .singleElement()
+                .satisfies(p -> assertThat(p.render()).isEqualTo("com.foo:root v1.0 -> com.foo:leaf v1.0"));
     }
 
     @Test

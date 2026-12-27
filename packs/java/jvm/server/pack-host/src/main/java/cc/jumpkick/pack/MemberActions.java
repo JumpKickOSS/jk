@@ -243,9 +243,10 @@ final class MemberActions {
         String root = mainRoot(Planner.Layout.of(m).mainSources());
         for (ReleaseSources e : m.build().build().multiRelease()) {
             boolean takes = e.include().isEmpty()
-                    || e.include().stream().anyMatch(g -> FileSystems.getDefault()
-                            .getPathMatcher("glob:" + g)
-                            .matches(Path.of(MODULE_INFO)));
+                    || e.include().stream()
+                            .anyMatch(g -> FileSystems.getDefault()
+                                    .getPathMatcher("glob:" + g)
+                                    .matches(Path.of(MODULE_INFO)));
             if (!takes) continue;
             for (String src : e.src()) {
                 if (Path.of(src).normalize().equals(Path.of(root).normalize())) return root + "/" + MODULE_INFO;
@@ -975,12 +976,11 @@ final class MemberActions {
             for (String warning : held(tools, repos)) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";
             // The jars the member's plugins provide, as the javac compile after them gets them.
-            PluginProvided.Lane providedHere =
-                    switch (part) {
-                        case MAIN -> provided.compile();
-                        case TESTS -> provided.testCompile();
-                        case FIXTURES -> PluginProvided.Lane.NONE;
-                    };
+            PluginProvided.Lane providedHere = switch (part) {
+                case MAIN -> provided.compile();
+                case TESTS -> provided.testCompile();
+                case FIXTURES -> PluginProvided.Lane.NONE;
+            };
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = ksp
                     ? Langs.ksp(

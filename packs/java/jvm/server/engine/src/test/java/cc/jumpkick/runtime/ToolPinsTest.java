@@ -336,8 +336,10 @@ class ToolPinsTest {
 
         Lockfile lock = pin(tmp, family(tmp), Lockfile.EMPTY, null);
 
-        assertThat(lock.tools()).anySatisfy(row -> assertThat(row.closure())
-                .containsExactlyInAnyOrder(FAM + ":fam-core:1.1", FAM + ":fam-resolver:1.1", FAM + ":fam-model:1.1"));
+        assertThat(lock.tools())
+                .anySatisfy(row -> assertThat(row.closure())
+                        .containsExactlyInAnyOrder(
+                                FAM + ":fam-core:1.1", FAM + ":fam-resolver:1.1", FAM + ":fam-model:1.1"));
         assertThat(warned).isEmpty();
     }
 
@@ -454,11 +456,12 @@ class ToolPinsTest {
             }
         }
         Lockfile online = pin(tmp, binary(tmp, "1.0"), Lockfile.EMPTY, null);
-        assertThat(online.tools()).singleElement().satisfies(row -> assertThat(
-                        row.sha256().keySet())
-                .contains(here)
-                .containsAll(others.subList(1, others.size()))
-                .doesNotContain(unpublished));
+        assertThat(online.tools())
+                .singleElement()
+                .satisfies(row -> assertThat(row.sha256().keySet())
+                        .contains(here)
+                        .containsAll(others.subList(1, others.size()))
+                        .doesNotContain(unpublished));
         assertThat(leftOut).containsExactly(GEN + ":gen-bin 1.0 (" + unpublished + ")");
 
         // This host's own 1.1 is on this machine; no other platform's is.
@@ -474,8 +477,8 @@ class ToolPinsTest {
                 .asString()
                 .contains("holds no row of " + GEN + ":gen-bin 1.0 (" + unpublished + ")", "this run is offline");
 
-        assertThatThrownBy(
-                        () -> SessionContext.where(offline, () -> pin(tmp, binary(tmp, "1.1"), Lockfile.EMPTY, online)))
+        assertThatThrownBy(() ->
+                        SessionContext.where(offline, () -> pin(tmp, binary(tmp, "1.1"), Lockfile.EMPTY, online)))
                 .hasMessageContaining(GEN + ":gen-bin:1.1")
                 .hasMessageContaining("offline");
     }

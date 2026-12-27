@@ -319,8 +319,9 @@ class RepositoryLoginsTest {
                 .containsExactly(
                         J.obj("realm", "corp", "url", base + "/basic"), J.obj("realm", "gh", "url", base + "/bearer"));
         assertThat(StepRoutes.logins(rows, true))
-                .allSatisfy(o -> assertThat(o).isInstanceOfSatisfying(Map.class, m -> assertThat(m.get("withheld"))
-                        .isEqualTo(true)));
+                .allSatisfy(o -> assertThat(o)
+                        .isInstanceOfSatisfying(
+                                Map.class, m -> assertThat(m.get("withheld")).isEqualTo(true)));
         assertThat(StepRoutes.logins(List.of(), false)).isNull();
         assertThat(StepRoutes.logins(List.of(J.obj("id", "local", "url", "file:///var/tmp/m2/")), false))
                 .isNull();

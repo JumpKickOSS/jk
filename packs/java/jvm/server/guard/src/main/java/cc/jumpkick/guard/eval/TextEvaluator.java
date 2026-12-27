@@ -407,12 +407,11 @@ final class TextEvaluator implements BatchEvaluator {
                 p.allowUsed.put(a, true);
                 continue;
             }
-            String unit =
-                    switch (c.per()) {
-                        case "match" -> h.snippet().replaceAll("\\s+", " ").strip();
-                        case "tree" -> "tree";
-                        default -> h.rel();
-                    };
+            String unit = switch (c.per()) {
+                case "match" -> h.snippet().replaceAll("\\s+", " ").strip();
+                case "tree" -> "tree";
+                default -> h.rel();
+            };
             byUnit.computeIfAbsent(unit, k -> new ArrayList<>()).add(h);
         }
         if (c.per().equals("tree") && byUnit.isEmpty()) byUnit.put("tree", List.of());

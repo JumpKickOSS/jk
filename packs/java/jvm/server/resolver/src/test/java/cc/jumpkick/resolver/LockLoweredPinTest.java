@@ -74,8 +74,9 @@ class LockLoweredPinTest {
     void a_lowered_pin_relocks_every_row_of_its_graph_to_the_pin_as_a_fresh_lock_does(@TempDir Path dir)
             throws Exception {
         Lockfile old = new LockOrchestrator(repos(dir.resolve("old"))).lock(project("controls", HIGH));
-        assertThat(versions(old)).as("the lock being replaced").allSatisfy((name, v) -> assertThat(v)
-                .isEqualTo(HIGH));
+        assertThat(versions(old))
+                .as("the lock being replaced")
+                .allSatisfy((name, v) -> assertThat(v).isEqualTo(HIGH));
 
         JkBuild lowered = project("controls", LOW);
         Lockfile fresh = new LockOrchestrator(repos(dir.resolve("fresh"))).lock(lowered);

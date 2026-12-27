@@ -72,8 +72,9 @@ class DeterministicZipTest {
         assertThat(tokyo)
                 .as("an archive must not depend on the build host's $TZ")
                 .isEqualTo(honolulu);
-        assertThat(entryTimes(tokyo)).hasSize(8).allSatisfy(time -> assertThat(time)
-                .isEqualTo(PINNED_INSTANT));
+        assertThat(entryTimes(tokyo))
+                .hasSize(8)
+                .allSatisfy(time -> assertThat(time).isEqualTo(PINNED_INSTANT));
     }
 
     @Test

@@ -35,13 +35,12 @@ final class Exports {
 
     Map<String, Object> export(Map<String, Object> p) throws Exception {
         String format = J.str(p, "format", "").trim().toLowerCase(Locale.ROOT);
-        String kind =
-                switch (format) {
-                    case "maven", "pom" -> "export-maven";
-                    case "gradle" -> "export-gradle";
-                    case "bom" -> "export-bom";
-                    default -> null;
-                };
+        String kind = switch (format) {
+            case "maven", "pom" -> "export-maven";
+            case "gradle" -> "export-gradle";
+            case "bom" -> "export-bom";
+            default -> null;
+        };
         if (kind == null) {
             if (format.equals("idea")) {
                 throw new Rpc.Failure(Rpc.INVALID_PARAMS, "IntelliJ IDEA's files are jk ide --idea's, not an export");

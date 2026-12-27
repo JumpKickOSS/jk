@@ -79,9 +79,11 @@ class PomSchemaGeneratorImportTest {
                         Map.entry("subjects", Map.of("orders-value", "3", "money", "latest")),
                         Map.entry("repository", "schema-registry"));
         assertThat(result.root().pluginConfig("avro").orElseThrow().values()).doesNotContainKey("src");
-        assertThat(result.machineCredentials()).singleElement().satisfies(c -> assertThat(c.credential())
-                .containsEntry("username", "${env:SR_KEY}")
-                .containsEntry("password", "${env:SR_SECRET}"));
+        assertThat(result.machineCredentials())
+                .singleElement()
+                .satisfies(c -> assertThat(c.credential())
+                        .containsEntry("username", "${env:SR_KEY}")
+                        .containsEntry("password", "${env:SR_SECRET}"));
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .contains(

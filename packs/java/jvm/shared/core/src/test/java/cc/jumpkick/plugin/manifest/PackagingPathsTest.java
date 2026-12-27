@@ -52,12 +52,11 @@ class PackagingPathsTest {
             var packaging =
                     Objects.requireNonNull(PluginDescriptors.parse(manifest(key + " = \"" + good + "\""), "p.toml")
                             .packaging());
-            String read =
-                    switch (key) {
-                        case "native-image-sources" -> packaging.nativeImageSources();
-                        case "app-dir" -> packaging.appDir();
-                        default -> packaging.appJar();
-                    };
+            String read = switch (key) {
+                case "native-image-sources" -> packaging.nativeImageSources();
+                case "app-dir" -> packaging.appDir();
+                default -> packaging.appJar();
+            };
             assertThat(read).isEqualTo(good);
         }
     }

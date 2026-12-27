@@ -268,9 +268,10 @@ class TestJdkTest {
                 .isNull();
         TestJdk.Runs cold = new TestJdk.Runs();
         cold.unread.put("far.jar", "offline");
-        assertThat(cold.diagnostics()).singleElement().satisfies(d -> assertThat(
-                        J.str((Map<String, Object>) d, "message"))
-                .contains("far.jar", "offline"));
+        assertThat(cold.diagnostics())
+                .singleElement()
+                .satisfies(d ->
+                        assertThat(J.str((Map<String, Object>) d, "message")).contains("far.jar", "offline"));
 
         TestJdk.Runs none = new TestJdk.Runs();
         none.ran(members.get("ik"), t17, lucene);

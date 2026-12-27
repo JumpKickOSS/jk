@@ -42,8 +42,9 @@ class ConfigErrorCatchTest {
         assertThat(sites.stream().filter(s -> ALLOWED.stream().noneMatch(s::startsWith)))
                 .as("let UserConfigParseException through ahead of the broad catch, or render the exception's message")
                 .isEmpty();
-        assertThat(ALLOWED).as("an exemption no site needs is deleted").allMatch(f -> sites.stream()
-                .anyMatch(s -> s.startsWith(f)));
+        assertThat(ALLOWED)
+                .as("an exemption no site needs is deleted")
+                .allMatch(f -> sites.stream().anyMatch(s -> s.startsWith(f)));
     }
 
     private static final String READER = """

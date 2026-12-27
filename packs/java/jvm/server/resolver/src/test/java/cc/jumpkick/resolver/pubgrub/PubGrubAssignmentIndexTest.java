@@ -85,8 +85,11 @@ class PubGrubAssignmentIndexTest {
         for (int i = 0; i < links; i++) {
             final int n = i;
             if (i == links - 1) {
-                b.version("p" + n, "1.0", deps -> deps.require("a", VersionSet.atLeast("1.0", true))
-                        .require("b", VersionSet.exact("1.0")));
+                b.version(
+                        "p" + n,
+                        "1.0",
+                        deps -> deps.require("a", VersionSet.atLeast("1.0", true))
+                                .require("b", VersionSet.exact("1.0")));
             } else {
                 b.version("p" + n, "1.0", deps -> deps.require("p" + (n + 1), VersionSet.exact("1.0")));
             }

@@ -190,13 +190,12 @@ public final class Interpolation {
     /** Host OS+arch classifier (protoc style: {@code linux-x86_64}, {@code osx-aarch_64}, …). */
     static String hostOsArch() {
         String arch = ReleasePlatform.arch();
-        String normalized =
-                switch (arch) {
-                    case "aarch64" -> "aarch_64";
-                    case "ppc64le" -> "ppcle_64";
-                    case "s390x" -> "s390_64";
-                    default -> arch;
-                };
+        String normalized = switch (arch) {
+            case "aarch64" -> "aarch_64";
+            case "ppc64le" -> "ppcle_64";
+            case "s390x" -> "s390_64";
+            default -> arch;
+        };
         return hostOs() + "-" + normalized;
     }
 

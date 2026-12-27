@@ -827,8 +827,9 @@ class JkBuildRendererTest {
         String out = JkBuildRenderer.render(model);
 
         assertThat(out).contains("groups = [\"com.acme\", \"com.acme.*\"]");
-        assertThat(JkBuildParser.parse(out).repositories()).singleElement().satisfies(r -> assertThat(r.groups())
-                .containsExactly("com.acme", "com.acme.*"));
+        assertThat(JkBuildParser.parse(out).repositories())
+                .singleElement()
+                .satisfies(r -> assertThat(r.groups()).containsExactly("com.acme", "com.acme.*"));
     }
 
     @Test

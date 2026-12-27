@@ -271,8 +271,9 @@ class GuardJudgeTest {
                 + "\n[guards.no-trailers]\nkind = \"commit\"\npattern = \"X-By\"\ninstead = \"none\"\nwhy = \"w\"\n");
         for (int i = 0; i < 2; i++) {
             Ran ran = judge();
-            assertThat(ran.of("warning")).singleElement().satisfies(m -> assertThat(m)
-                    .contains("not judged"));
+            assertThat(ran.of("warning"))
+                    .singleElement()
+                    .satisfies(m -> assertThat(m).contains("not judged"));
             assertThat(ran.outcome().status()).isEqualTo("succeeded");
         }
     }
@@ -281,8 +282,9 @@ class GuardJudgeTest {
     void aSignatureNoModuleResolvesIsAWarning() throws Exception {
         rules(NO_UUID.replace("randomUUID()\"", "randomUUID()\", \"org.acme.Gone#x()\""));
         Ran ran = judge();
-        assertThat(ran.of("warning")).singleElement().satisfies(m -> assertThat(m)
-                .contains("org.acme.Gone#x()"));
+        assertThat(ran.of("warning"))
+                .singleElement()
+                .satisfies(m -> assertThat(m).contains("org.acme.Gone#x()"));
     }
 
     /** The evidence of a module that has gone is not this run's: its lane's files go with it. */
@@ -332,8 +334,9 @@ class GuardJudgeTest {
                 .satisfies(m -> assertThat(m).contains("zz.lib:liba"));
         env.clear();
         spec.put("release", true);
-        assertThat(judge().of("error")).singleElement().satisfies(m -> assertThat(m)
-                .contains("which jk release refuses"));
+        assertThat(judge().of("error"))
+                .singleElement()
+                .satisfies(m -> assertThat(m).contains("which jk release refuses"));
         spec.put("release", false);
         assertThat(judge().of("error")).isEmpty();
     }

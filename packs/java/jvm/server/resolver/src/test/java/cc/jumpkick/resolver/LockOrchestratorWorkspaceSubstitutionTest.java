@@ -109,9 +109,10 @@ class LockOrchestratorWorkspaceSubstitutionTest {
                 .extracting(Lockfile.Artifact::packageKey)
                 .contains("com.foo:middle:jar:", "com.foo:leaf:jar:")
                 .doesNotContain("com.example:lib:jar:", "com.foo:published-only:jar:");
-        assertThat(notes).anySatisfy(line -> assertThat(line)
-                .startsWith("com.foo:middle 1.0 depends on com.example:lib, which this workspace builds")
-                .contains("the module is used and not locked"));
+        assertThat(notes)
+                .anySatisfy(line -> assertThat(line)
+                        .startsWith("com.foo:middle 1.0 depends on com.example:lib, which this workspace builds")
+                        .contains("the module is used and not locked"));
     }
 
     /**
@@ -134,8 +135,9 @@ class LockOrchestratorWorkspaceSubstitutionTest {
                 .extracting(Lockfile.Artifact::packageKey)
                 .contains("com.foo:middle:jar:", "com.foo:leaf:jar:")
                 .doesNotContain("com.example:lib:jar:", "com.foo:published-only:jar:");
-        assertThat(notes).anySatisfy(line -> assertThat(line)
-                .startsWith("com.foo:middle 1.0 depends on com.example:lib, which this workspace builds"));
+        assertThat(notes)
+                .anySatisfy(line -> assertThat(line)
+                        .startsWith("com.foo:middle 1.0 depends on com.example:lib, which this workspace builds"));
         assertThat(lock.artifacts().stream()
                         .filter(a -> a.packageKey().equals("com.foo:middle:jar:"))
                         .flatMap(a -> a.deps().stream())

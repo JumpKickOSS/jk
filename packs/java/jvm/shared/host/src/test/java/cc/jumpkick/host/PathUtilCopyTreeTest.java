@@ -44,8 +44,12 @@ class PathUtilCopyTreeTest {
         Path text = Files.writeString(from.resolve("notes.txt"), "text");
         Path to = tmp.resolve("to");
 
-        PathUtil.copyTree(tmp.resolve("from"), to, dir -> false, target -> false, file -> file.toString()
-                .endsWith(".jar"));
+        PathUtil.copyTree(
+                tmp.resolve("from"),
+                to,
+                dir -> false,
+                target -> false,
+                file -> file.toString().endsWith(".jar"));
 
         assertThat(Files.isSameFile(jar, to.resolve("lib/dep.jar"))).isTrue();
         assertThat(Files.isSameFile(text, to.resolve("lib/notes.txt"))).isFalse();

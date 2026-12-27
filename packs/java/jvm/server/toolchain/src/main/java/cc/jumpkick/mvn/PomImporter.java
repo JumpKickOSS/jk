@@ -977,9 +977,10 @@ public final class PomImporter {
                 Path.of(PluginFacts.mainSourceDirectory(model)).normalize().toString();
         for (ReleaseSources e : MultiReleasePlugins.map(model, ImportReport.builder())) {
             boolean takes = e.include().isEmpty()
-                    || e.include().stream().anyMatch(g -> FileSystems.getDefault()
-                            .getPathMatcher("glob:" + g)
-                            .matches(Path.of("module-info.java")));
+                    || e.include().stream()
+                            .anyMatch(g -> FileSystems.getDefault()
+                                    .getPathMatcher("glob:" + g)
+                                    .matches(Path.of("module-info.java")));
             if (takes
                     && e.src().stream()
                             .anyMatch(s -> Path.of(s).normalize().toString().equals(root))) return true;
