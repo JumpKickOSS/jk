@@ -411,7 +411,7 @@ public final class ZincJavaCompiler {
     /**
      * Zinc's Java analysis loaded a compiled class's library supertype with this JVM and reflected over
      * members whose signatures name a type this JDK no longer has (a release-11 module extending a class
-     * that returns {@code java.security.acl.Group[]}). javac has no such trouble, since {@code --release}
+     * that returns {@code java.security.acl.Group[]}), one {@link MissingTypes} cannot stand in for. javac has no such trouble, since {@code --release}
      * reads the older API from ct.sym, so the module compiles without the analysis, from here on for this
      * workdir while the classpath stays what it is. javac alone cannot compile Scala sources, so a mixed
      * compile has no fallback.
@@ -480,8 +480,27 @@ public final class ZincJavaCompiler {
         return WORKDIR_LOCKS.hold(workdir.toAbsolutePath().normalize());
     }
 
+    /**
+     * The compile, and once more when its analysis met a type that can be stood in for ({@link
+     * MissingTypes}): the second run stands in for every such type of the module before it is analysed.
+     */
     private static Result compileHeld(
             JavaCompileJob job, @Nullable MixedScala mixed, ProducerAnalysisCache producerAnalyses) {
+        Result result = attempt(job, mixed, producerAnalyses, false);
+        return result != null
+                ? result
+                : Objects.requireNonNull(attempt(job, mixed, producerAnalyses, true), "a second attempt answers");
+    }
+
+    /**
+     * One run of the compile; null when a type its analysis missed can be stood in for, which {@code
+     * completeTypes} asks this run to do, so such a run answers whatever happens.
+     */
+    private static @Nullable Result attempt(
+            JavaCompileJob job,
+            @Nullable MixedScala mixed,
+            ProducerAnalysisCache producerAnalyses,
+            boolean completeTypes) {
         List<Path> sources = job.sources();
         List<Path> classpath = job.classpath();
         Path classOutput = job.classOutput();
@@ -518,6 +537,13 @@ public final class ZincJavaCompiler {
                 if (!cp.contains(lib)) cp.add(lib);
             }
             cp.add(classOutput);
+            // scalac would read the stand-ins as javac must not, so a mixed compile goes without.
+            MissingTypes missingTypes = MissingTypes.in(workdir);
+            if (mixed == null && (completeTypes || missingTypes.any())) {
+                cp.add(missingTypes.directory());
+                javac.hiding(missingTypes);
+            }
+            if (completeTypes) javac.beforeAnalysis(() -> missingTypes.complete(classOutput, classpath));
             VirtualFile[] cpFiles = ZincSetup.virtual(cp, converter);
             phases.mark("virtualise");
             String[] javacOpts =
@@ -571,8 +597,13 @@ public final class ZincJavaCompiler {
             CompileResult compiled;
             try {
                 compiled = zinc.compile(inputs, QuietLogger.INSTANCE);
-            } catch (LinkageError e) {
-                return onLinkageError(e, job, mixed, zinced, javac, sourceFiles, javacOpts, cp, provenance, reporter);
+            } catch (LinkageError | TypeNotPresentException e) {
+                if (mixed == null && !completeTypes && !reporter.hasErrors() && missingTypes.concerns(e)) return null;
+                LinkageError unlinked = e instanceof TypeNotPresentException absent
+                        ? new NoClassDefFoundError(absent.typeName())
+                        : (LinkageError) e;
+                return onLinkageError(
+                        unlinked, job, mixed, zinced, javac, sourceFiles, javacOpts, cp, provenance, reporter);
             }
             phases.mark("zinc-compile");
             if (reporter.hasErrors()) {
@@ -733,7 +764,8 @@ public final class ZincJavaCompiler {
         }
         LinkedHashMap<Path, String> invalid = new LinkedHashMap<>();
         forecastSources(analysis, sources, converter, invalid);
-        forecastLibraries(analysis, classpath, classOutput, converter, invalid);
+        forecastLibraries(
+                analysis, classpath, classOutput, MissingTypes.in(workdir).files(), converter, invalid);
         forecastExternals(analysis, ClasspathAnalyses.of(job, sharedStamper, producerAnalyses), converter, invalid);
 
         if (invalid.isEmpty()) {
@@ -797,19 +829,21 @@ public final class ZincJavaCompiler {
     }
 
     /**
-     * Sources that used a classpath entry (or {@code classOutput}) whose stamp changed since
+     * Sources that used a classpath entry (or {@code classOutput}, or a stand-in) whose stamp changed since
      * {@code analysis}, or which the classpath no longer carries.
      */
     private static void forecastLibraries(
             Analysis analysis,
             @Nullable List<Path> classpath,
             @Nullable Path classOutput,
+            List<Path> standIns,
             FileConverter converter,
             Map<Path, String> invalid) {
         ReadStamps previous = analysis.readStamps();
         ReadStamps current = sharedStamper;
         Relations rel = analysis.relations();
         List<Path> libraries = new ArrayList<>(classpath == null ? List.of() : classpath);
+        libraries.addAll(standIns);
         if (classOutput != null) libraries.add(classOutput);
         HashSet<Path> currentLibs = new HashSet<>();
         for (Path lib : libraries) {

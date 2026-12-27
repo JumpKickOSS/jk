@@ -21,7 +21,8 @@ import xsbti.compile.SingleOutput;
  * worker's own JDK and reflects over their members, so a supertype whose signature names a type
  * that JDK no longer has — a release-11 module extending a class that returns {@code
  * java.security.acl.Group[]} — ends it with a {@link LinkageError} javac never saw, since {@code
- * --release} reads the older API from ct.sym. {@link ZincWorkdir#analysisOff} keeps the decision.
+ * --release} reads the older API from ct.sym. A missing type of any other package is stood in for
+ * instead ({@link MissingTypes}). {@link ZincWorkdir#analysisOff} keeps the decision.
  */
 final class AnalysisOffCompile {
 
