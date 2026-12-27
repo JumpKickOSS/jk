@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -53,15 +55,27 @@ func TestNodeInstallPhases(t *testing.T) {
 
 	r, recs := jsonlRecords(t, e, dir, 0, "build")
 	end, phases, labels := said(recs)
+	files := 0 // npm writes three launchers a command on Windows, and one link elsewhere
+	if err := filepath.WalkDir(modules, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			files++
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if files < 2400 {
+		t.Fatalf("npm laid down %d files", files)
+	}
 	if end["status"] != "succeeded" || !slices.Equal(phases, []string{"run", "save"}) ||
-		!slices.Equal(labels, []string{"run: running npm ci", "save: saving 2401 files to cache"}) {
+		!slices.Equal(labels, []string{"run: running npm ci", fmt.Sprintf("save: saving %d files to cache", files)}) {
 		t.Fatalf("first install: %v, phases %v, labels %v: %s", end, phases, labels, r)
 	}
 	if len(recs) > 60 {
 		t.Errorf("%d records for one install", len(recs))
 	}
 	save := jobj(jlist(end["phases"])[1])
-	if jnum(save["files"]) != 2401 || jnum(save["bytes"]) == 0 {
+	if int(jnum(save["files"])) != files || jnum(save["bytes"]) == 0 {
 		t.Errorf("the save counts %v", save)
 	}
 
@@ -74,7 +88,7 @@ func TestNodeInstallPhases(t *testing.T) {
 	_, recs = jsonlRecords(t, e, dir, 0, "build")
 	end, phases, labels = said(recs)
 	if end["status"] != "cached" || end["restored"] != true || !slices.Equal(phases, []string{"restore"}) ||
-		!slices.Equal(labels, []string{"restore: restoring 2401 files from cache"}) {
+		!slices.Equal(labels, []string{fmt.Sprintf("restore: restoring %d files from cache", files)}) {
 		t.Errorf("restored: %v, phases %v, labels %v", end, phases, labels)
 	}
 	// The step's wall is the restore's, not zero with everything counted as waiting.
@@ -82,7 +96,7 @@ func TestNodeInstallPhases(t *testing.T) {
 		t.Errorf("the restored step took %v ms and waited %v; its restore took %v", end["durationMs"], end["waitMs"], took)
 	}
 	for verb, want := range map[string]string{"results": "its tool did not run", "details": "restore "} {
-		if out := e.jk(dir, verb); out.code != 0 || !strings.Contains(out.stdout, want) || !strings.Contains(out.stdout, "2401 files") {
+		if out := e.jk(dir, verb); out.code != 0 || !strings.Contains(out.stdout, want) || !strings.Contains(out.stdout, fmt.Sprintf("%d files", files)) {
 			t.Errorf("jk %s does not say what the restore was: %s", verb, out)
 		}
 	}
