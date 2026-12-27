@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // setACL gives path a protected DACL: this user full access and sid the access given (inherited
@@ -97,6 +99,10 @@ func TestTrustListsOthersCouldWriteAreRefusedWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	setACL(t, state, "S-1-5-11", modify, false)
+	// The list's access was inherited and went with the directory's: it gets its own.
+	if err := osfile.MakeOwnerOnly(filepath.Join(state, PluginsFileName), false); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := LoadPlugins(state); err == nil || !strings.Contains(err.Error(), "S-1-5-11") || !strings.Contains(err.Error(), state) {
 		t.Errorf("a list in a directory Authenticated Users may write: %v", err)
 	}
