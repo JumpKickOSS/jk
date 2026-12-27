@@ -76,7 +76,7 @@ unit_packages() {
   all=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./...) || return 1
   all=$(printf '%s\n' "$all" | sed "s|^$module/||")
   for p in "${left_out[@]}"; do
-    if ! printf '%s\n' "$all" | grep -qxF "$p"; then
+    if ! grep -qxF "$p" <<<"$all"; then # no pipe: grep ends at the match, and pipefail then takes printf's end for a miss
       echo "remote-windows: left_out names $p, which has no tests for Windows: take it out" >&2
       return 1
     fi
