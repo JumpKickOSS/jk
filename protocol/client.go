@@ -559,10 +559,11 @@ type Rerun struct {
 	// them.
 	Failed []string `json:"failed"`
 	// Tests are the failed tests as jk test's -S and the build tool's tests take them
-	// (<container>#<case>, or a container): the call that runs only them. Empty when a failure
+	// (<container>#<case>, or a container), beside the suites the job chose. Empty when a failure
 	// is not a test's.
 	Tests []string `json:"tests,omitempty"`
-	// Command is that call on the command line ("jk test -S …"); empty with Tests.
+	// Command is the call that runs only them on the command line, the job's choice of suites
+	// included ("jk test -s integration -S …"); empty with Tests.
 	Command string `json:"command,omitempty"`
 }
 

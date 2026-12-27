@@ -18,8 +18,14 @@ func TestForms(t *testing.T) {
 			return f.Find("Shop*", Arg{"visibility", "public"}, Arg{"kind", Bare("type")})
 		}, `find(name="Shop*", visibility="public", kind=type)`, "jk code find 'Shop*' --visibility public --kind type"},
 		{"find of no name", func(f Form) string { return f.Find("", Arg{"kind", Bare("method")}) }, "find(kind=method)", "jk code find '*' --kind method"},
-		{"tests", func(f Form) string { return f.Tests([]string{"a/b#TestX", "c"}) }, `build(kind=test, tests=["a/b#TestX","c"])`, "jk test -S a/b#TestX,c"},
-		{"a test with a space", func(f Form) string { return f.Tests([]string{"x#it works"}) }, `build(kind=test, tests=["x#it works"])`, "jk test -S 'x#it works'"},
+		{"tests", func(f Form) string { return f.Tests([]string{"a/b#TestX", "c"}, Suites{}) }, `build(kind=test, tests=["a/b#TestX","c"])`, "jk test -S a/b#TestX,c"},
+		{"a test with a space", func(f Form) string { return f.Tests([]string{"x#it works"}, Suites{}) }, `build(kind=test, tests=["x#it works"])`, "jk test -S 'x#it works'"},
+		{"tests of a named suite", func(f Form) string { return f.Tests([]string{"x"}, Suites{Named: []string{"integration"}}) },
+			`build(kind=test, tests=["x"], suites=["integration"])`, "jk test -s integration -S x"},
+		{"tests of several suites", func(f Form) string { return f.Tests([]string{"x"}, Suites{Named: []string{"test", "e2e"}}) },
+			`build(kind=test, tests=["x"], suites=["test","e2e"])`, "jk test -s test,e2e -S x"},
+		{"tests of every suite", func(f Form) string { return f.Tests([]string{"x"}, Suites{All: true}) }, "", "jk test -A -S x"},
+		{"tests of the guard's suites", func(f Form) string { return f.Tests([]string{"x"}, Suites{Guard: true}) }, "", "jk test -g -S x"},
 		{"every test", Form.AllTests, "build()", "jk test"},
 		{"await", func(f Form) string { return f.Await(7) }, "build(jid=7)", ""},
 		{"also", func(f Form) string { return f.Also("c1,c2") }, `also="c1,c2"`, "--also c1,c2"},
@@ -79,7 +85,7 @@ func TestCodeForm(t *testing.T) {
 		{Code.Signature("f", []string{"1", "xs: T[]"}), `code(verb="signature", address="f", params=["1", "xs: T[]"])`},
 		{Code.Rename("A.m", "n"), `code(verb="rename", address="A.m", to="n")`},
 		{Code.MoveFile("src/a.ts", "src/b/a.ts"), `code(verb="rename", address="file:src/a.ts", to="src/b/a.ts")`},
-		{Code.Tests([]string{"x"}), `build(kind=test, tests=["x"])`},
+		{Code.Tests([]string{"x"}, Suites{}), `build(kind=test, tests=["x"])`},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%q, want %q", tc.got, tc.want)
