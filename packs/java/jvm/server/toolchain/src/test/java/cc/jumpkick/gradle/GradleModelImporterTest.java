@@ -490,7 +490,8 @@ class GradleModelImporterTest {
                 + "\"artifact\":\"%s\",\"version\":\"1\",\"excludes\":[]}],\"constraints\":[]},";
         String model = THREE_MODULES.replace(
                 "{\"name\":\"intTestImplementation\"",
-                own.formatted("jacksonImplementation", "provided", "feature")
+                own.formatted("suites", "test", "agent")
+                        + own.formatted("jacksonImplementation", "provided", "feature")
                         + own.formatted("shaded", "main", "shaded")
                         + own.formatted("agents", "test", "agent")
                         + "{\"name\":\"intTestImplementation\"");
@@ -501,10 +502,11 @@ class GradleModelImporterTest {
 
         assertThat(deps.of(Scope.PROVIDED)).extracting(Dependency::module).contains("org.own:feature");
         assertThat(deps.of(Scope.MAIN)).extracting(Dependency::module).contains("org.own:shaded");
-        assertThat(deps.of(Scope.TEST)).extracting(Dependency::module).contains("org.own:agent");
+        assertThat(deps.of(Scope.TEST)).extracting(Dependency::module).containsOnlyOnce("org.own:agent");
         assertThat(messages(result.report()))
                 .anyMatch(m -> m.contains("configuration jacksonImplementation is not published with the library"))
                 .anyMatch(m -> m.contains("configuration intTestImplementation has no jk table"))
+                .noneMatch(m -> m.contains("collides"))
                 .noneMatch(m -> m.contains("configuration shaded") || m.contains("configuration agents"));
     }
 

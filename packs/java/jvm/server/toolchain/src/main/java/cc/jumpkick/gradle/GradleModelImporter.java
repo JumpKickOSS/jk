@@ -768,7 +768,9 @@ final class GradleModelImporter {
             case "module" -> mapModule(p, scope, d, deps, local, platformed);
             case "files" -> {
                 // The module's own classes (sourceSets.main.output), which the tests have.
-                if (scope == Scope.TEST && d.files().stream().allMatch(f -> f.startsWith(ownOutput(p)))) return;
+                if (scope == Scope.TEST
+                        && !d.files().isEmpty()
+                        && d.files().stream().allMatch(f -> f.startsWith(ownOutput(p)))) return;
                 local.warning("file dependency " + String.join(", ", d.files()) + " (" + configuration
                         + ") has no coordinate; dropped");
             }
@@ -905,7 +907,9 @@ final class GradleModelImporter {
         }
         List<String> exclusions = exclusions(d);
         if (!exclusions.isEmpty()) dep = dep.withExclusions(exclusions);
-        deps.computeIfAbsent(target, s -> new ArrayList<>()).add(dep);
+        // Two configurations of one scope may declare the same library (a suite's and the tests').
+        List<Dependency> declared = deps.computeIfAbsent(target, s -> new ArrayList<>());
+        if (!declared.contains(dep)) declared.add(dep);
     }
 
     /** Whether the dependency-management plugin manages {@code module} at a version above {@code version}. */
