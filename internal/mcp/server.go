@@ -123,6 +123,10 @@ func NewServer(opt Options) (*Server, error) {
 // Counts is the session table's bound and load.
 func (s *Server) Counts() SessionCounts { return s.sessions.counts() }
 
+// Open reports whether the session labelled label (Session.Label) is open: not ended by its client, nor
+// expired and swept.
+func (s *Server) Open(label string) bool { return s.sessions.holds(label) }
+
 // Close ends every loaded session (their calls are cancelled) and every event
 // stream.
 func (s *Server) Close() {

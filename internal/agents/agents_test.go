@@ -356,6 +356,33 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+// A file jk cannot read (one with comments) that spells nothing of jk's has nothing to take out; one
+// that spells jk's server is still said, for the person to edit.
+func TestRemoveLeavesACommentedFileAlone(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		fails      bool
+	}{
+		{"never jk's", "{\n  // the project's servers\n  \"servers\": {\"other\": {\"command\": \"o\"}}\n}\n", false},
+		{"jk's among them", "{\n  // the project's servers\n  \"servers\": {\"jk\": {\"command\": \"jk\", \"args\": [\"mcp\"]}}\n}\n", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, vscodeMCP, c.text)
+			r, err := Remove(root, Caps{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failed := len(r.errs) > 0; failed != c.fails {
+				t.Errorf("errors %v, want some: %v", r.errs, c.fails)
+			}
+			if read(t, root, vscodeMCP) != c.text {
+				t.Error("the file was changed")
+			}
+		})
+	}
+}
+
 func TestLoadPack(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "section.md", "- a line\r\n")

@@ -460,6 +460,9 @@ func Start(cfg Config) (*Front, error) {
 		return f, nil
 	}
 	f.mcp = ms
+	if f.push != nil {
+		f.push.svc.Overlaps.SetOpen(ms.Open)
+	}
 	srv.Mount("/mcp", ms)
 	f.done.Add(2)
 	go func() {

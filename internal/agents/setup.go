@@ -565,13 +565,13 @@ func Remove(root string, caps Caps, packs []Pack, dirs ...string) (Result, error
 	for _, f := range []struct{ file, table string }{{mcpJSON, "mcpServers"}, {cursorMCP, "mcpServers"}, {vscodeMCP, "servers"}} {
 		r.step(f.file, func() (Change, error) {
 			drop := dropServer(f.table)
-			return mergeJSON(r.w, root, f.file, drop, drop)
+			return unmergeJSON(r.w, root, f.file, drop, drop)
 		})
 	}
-	r.step(claudeSettings, func() (Change, error) { return mergeJSON(r.w, root, claudeSettings, unwire, unwire) })
-	r.step(geminiSettings, func() (Change, error) { return mergeJSON(r.w, root, geminiSettings, geminiUnwire, geminiStrip) })
+	r.step(claudeSettings, func() (Change, error) { return unmergeJSON(r.w, root, claudeSettings, unwire, unwire) })
+	r.step(geminiSettings, func() (Change, error) { return unmergeJSON(r.w, root, geminiSettings, geminiUnwire, geminiStrip) })
 	file := opencodeFile(root)
-	r.step(file, func() (Change, error) { return mergeJSON(r.w, root, file, opencodeUnwire, opencodeUnwire) })
+	r.step(file, func() (Change, error) { return unmergeJSON(r.w, root, file, opencodeUnwire, opencodeUnwire) })
 	for _, f := range []struct{ file, text string }{{cursorRulesF, cursorRules(caps)}, {agyRulesF, agyRules(caps)}} {
 		r.step(f.file, func() (Change, error) { return dropOwned(root, f.file, f.text) })
 	}
@@ -912,6 +912,21 @@ func mergeJSON(w writer, root, rel string, edit, strip func(*object) error) (Cha
 		return "", err
 	}
 	return change, w.write(path, string(out))
+}
+
+// jkSpelled finds what jk's wiring writes into a JSON file, in one jk cannot parse: its server's name (a
+// key, or an enabled server), its hook command, its permission rules.
+var jkSpelled = regexp.MustCompile(`"` + Server + `"|` + regexp.QuoteMeta(HookPrefix) + `|mcp__` + Server + `\b|\(` + Server + ` `)
+
+// unmergeJSON takes jk's entries out of root/rel by edit, as mergeJSON does. A file jk cannot parse (one
+// with comments) that spells nothing of jk's has nothing to take out.
+func unmergeJSON(w writer, root, rel string, edit, strip func(*object) error) (Change, error) {
+	if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))); err == nil && !jkSpelled.Match(b) {
+		if _, err := parseObject(b); err != nil {
+			return Unchanged, nil
+		}
+	}
+	return mergeJSON(w, root, rel, edit, strip)
 }
 
 // owned writes a file that is jk's alone whenever its text differs.

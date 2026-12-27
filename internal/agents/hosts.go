@@ -174,16 +174,16 @@ func installHost(r *Result, root, h string, o Options) {
 // removeHosts takes the newer hosts' entries back out of the project.
 func removeHosts(r *Result, root string, caps Caps, packs []Pack) {
 	r.step(codexConfig, func() (Change, error) { return mergeTOMLServer(r.w, root, codexConfig, true) })
-	r.step(codexHooks, func() (Change, error) { return mergeJSON(r.w, root, codexHooks, dropHooks, dropHooks) })
-	r.step(copilotHooks, func() (Change, error) { return mergeJSON(r.w, root, copilotHooks, copilotUnwire, copilotStrip) })
+	r.step(codexHooks, func() (Change, error) { return unmergeJSON(r.w, root, codexHooks, dropHooks, dropHooks) })
+	r.step(copilotHooks, func() (Change, error) { return unmergeJSON(r.w, root, copilotHooks, copilotUnwire, copilotStrip) })
 	r.step(zedSettings, func() (Change, error) {
 		drop := dropServer("context_servers")
-		return mergeJSON(r.w, root, zedSettings, drop, drop)
+		return unmergeJSON(r.w, root, zedSettings, drop, drop)
 	})
 	for _, f := range []string{kiloMCP, continueMCP, kiroMCP} {
 		r.step(f, func() (Change, error) {
 			drop := dropServer("mcpServers")
-			return mergeJSON(r.w, root, f, drop, drop)
+			return unmergeJSON(r.w, root, f, drop, drop)
 		})
 	}
 	deny := Deny(packs)

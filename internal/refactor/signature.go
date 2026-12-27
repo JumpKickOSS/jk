@@ -1131,11 +1131,9 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 		return nil, blame(unseen[0].t, p.unseenRefusal(p.targets[unseen[0].t].params, unseen))
 	}
 	slices.SortFunc(p.notDone, func(a, b sigSite) int {
-		if c := strings.Compare(a.path, b.path); c != 0 {
-			return c
-		}
-		return a.line - b.line
+		return cmp.Or(strings.Compare(a.path, b.path), a.line-b.line, strings.Compare(a.why, b.why))
 	})
+	p.notDone = slices.Compact(p.notDone) // two uses on a line for one reason are one edit by hand
 	fs := newFiles(root)
 	for i, s := range p.notDone {
 		l, _ := fs.line(s.path, s.line)

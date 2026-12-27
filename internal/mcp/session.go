@@ -254,6 +254,13 @@ func (t *sessions) open(client, project string, rev Revision, env map[string]str
 	return nil, errors.New("could not mint an MCP session id no session holds")
 }
 
+// holds reports whether a session labelled label is open.
+func (t *sessions) holds(label string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.labelTaken(label)
+}
+
 func (t *sessions) labelTaken(label string) bool {
 	for _, s := range t.live {
 		if s.Label() == label {

@@ -343,6 +343,30 @@ Try (without the second): signature(address="Utils.build", params=["1", "opts", 
 	}
 }
 
+// Two uses on a line that need one edit for one reason are listed once.
+func TestSignatureListsAHandEditOnce(t *testing.T) {
+	tr, _ := sigTree(t)
+	src := strings.Replace(sigUseSrc, "const f = Utils.build\n", "const f = [Utils.build, Utils.build]\n", 1)
+	use := tr.frags[1]
+	tr.frags = tr.frags[:1]
+	f := tr.file("src/use.ts", src, graph.Exact)
+	f.Decls = use.Decls
+	f.Refs = append(slices.Clone(use.Refs), graph.Ref{From: sigUse, To: sigBuild, Rel: graph.RelReference, Span: span(src, 8, "build", 1)})
+	for i, r := range f.Refs {
+		if r.Span.Start.Line == 8 && r.Span == span(sigUseSrc, 8, "build", 0) {
+			f.Refs[i].Span = span(src, 8, "build", 0)
+		}
+	}
+	p, err := planSignature(tr.graph(), tr.root, "Utils.build", []string{"1", "alias: string[]", "opts?: { j?: string }"}, noneBuilt, nil, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Not done (1):", "  src/use.ts:8  used as a value: const f = [Utils.build, Utils.build]"}
+	if got := p.notDoneLines("Not done"); !slices.Equal(got, want) {
+		t.Errorf("not done %q, want %q", got, want)
+	}
+}
+
 func TestSignatureProof(t *testing.T) {
 	tr, g := sigTree(t)
 	p, err := planSignature(g, tr.root, "Utils.build", []string{"1", "alias"}, noneBuilt, nil, callform.MCP)
