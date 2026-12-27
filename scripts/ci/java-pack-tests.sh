@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Java pack's own JUnit suites, the default one and `tree` (the house rules that need code):
+# The Java pack's own JUnit suites, the default one, `integration`, `slow` and `tree` (the house rules that need code):
 # every module of the Java tree in packs/java/jvm, built and tested by the released jk that
 # packs/java/build-jk.sha256 pins, in the private build home that packs/java/build-home.sh makes
 # (the one assemble.sh builds with). Exits non-zero when a test fails or the build does, after
@@ -78,9 +78,9 @@ drop_quarantine() {
 }
 drop_quarantine "an earlier run left classes in quarantine"
 
-# The suites a whole run runs: the default one, and `tree`, the tests that scan every module's
-# sources. A run told which tests to run runs only those.
-suites=(default tree)
+# The suites a whole run runs: the default one, `integration` and `slow`, and `tree`, the tests that
+# scan every module's sources. A run told which tests to run runs only those.
+suites=(default integration slow tree)
 for a in "$@"; do [ "$a" = --rerun ] || suites=(default); done
 
 uptime 2>/dev/null || true

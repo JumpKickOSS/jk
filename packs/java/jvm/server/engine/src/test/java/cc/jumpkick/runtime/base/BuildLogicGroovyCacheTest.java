@@ -75,6 +75,8 @@ class BuildLogicGroovyCacheTest {
         Path script = script(dir, "home.groovy", "println \"home ${System.getProperty('user.home')}\"");
         Path home = Files.createDirectories(dir.resolve("home"));
         Map<String, String> env = new HashMap<>(System.getenv());
+        // A user.home in the options of the JVM that runs this suite would win (UserHome.flags).
+        List.of("JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS").forEach(env::remove);
         env.put(UserHome.variable(Os.isWindows()), home.toString());
         String log = BuildLogicGroovyHost.evaluate(
                 script,

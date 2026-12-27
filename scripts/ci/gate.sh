@@ -56,7 +56,7 @@
 #   selfhost   TestSelfHostJavaTree's correctness legs: jk's Java tree built through jkd (network
 #              on), a no-op from the plan cache, a body edit compiling one member, an ABI edit
 #              compiling its dependents
-#   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suites (the default one, and tree,
+#   packtests  scripts/ci/java-pack-tests.sh: the pack's own Java suites (default, integration, slow, and tree,
 #              the house rules that read every module's sources), in the build home; then
 #              packs/java/prove-bootstrap.sh: the pack built by itself is the same bytes, so a
 #              checkout without an assembled pack runs assemble first
