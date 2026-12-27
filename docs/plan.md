@@ -809,7 +809,8 @@ installers uploaded, the GitHub release marked latest; `verify-release` passed (
 clean homes the installer installed it and Java projects built and tested on Linux, macOS arm64 and
 Windows, Go projects on the first two. An installed 0.74.3 updated to it, and its project built once
 its manifest followed the changelog. In a Windows PowerShell 5.1 window the installer refuses ("no
-build for"), as every release's since 0.70.0; PowerShell 7 and Scoop install it. The tap, the bucket
+build for"), as every release's since 0.70.0; the site serves main's corrected `install.ps1` since
+the same day, which installs there. The tap, the bucket
 and jk-examples name it. The pack is built by it (`packs/java/build-jk.sha256`).
 
 **Released: 0.74.3 (2026-12-25).** Tag `v0.74.3` on `c5e47defd`: on Windows nothing jk starts opens a
