@@ -5,6 +5,10 @@ description = "JumpKick's ANTLR preset: [antlr] as one generator entry running t
 jk-plugin-sdk.workspace = true
 jk-generator.workspace = true
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

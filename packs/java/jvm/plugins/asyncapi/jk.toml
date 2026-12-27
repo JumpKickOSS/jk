@@ -12,6 +12,10 @@ jk-avro.workspace = true
 jackson-databind = { group = "com.fasterxml.jackson.core", version = "2.23.1" }
 jackson-dataformat-yaml = { group = "com.fasterxml.jackson.dataformat", version = "2.23.1" }
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

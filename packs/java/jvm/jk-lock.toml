@@ -2,7 +2,7 @@
 form = 2
 
 [inputs]
-java = "sha256:e42e25e0419bea19db32382272dda209eca654c1dc2f101f497cf0eac18a3919"
+java = "sha256:77c1a6ffa1f977379b393a318f6d772e83e23f869806a7a816be5ce34a86365c"
 
 [pack.java]
 platforms = [
@@ -188,10 +188,10 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.github.ben-manes.caffeine:caffeine:jar:"
-version = "3.3.0"
-checksum = "sha256:5d015adc655191c8f9a152c4cc871170a04d28040ed281d0e74ade87d6ae8aff"
+version = "3.3.1"
+checksum = "sha256:1f916d052a3f8c0c10951f343f043f176ff2d3c2f9e380e15f0be673c5e67c48"
 deps = [
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
   "org.jspecify:jspecify:jar:@1.0.1",
 ]
 licenses = ["Apache-2.0"]
@@ -603,8 +603,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_annotation:jar:"
-version = "2.51.0"
-checksum = "sha256:e9a7e46490fa272381a427e91dd266189c6b6b622985821a092d24acad3aa7c9"
+version = "2.54.0"
+checksum = "sha256:15a80abb359a7f331e0795efcb7c18eaf0c4054287bae34468c6e5784ce0ef0b"
 deps = ["com.google.guava:guava:jar:@33.8.0-jre"]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -683,6 +683,19 @@ licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/lint" = ["test"]
+"plugins/publisher" = ["main"]
+"server/pack-host" = ["main"]
+"shared/sigstore" = ["main"]
+
+[[pack.java.artifact]]
+name = "com.google.errorprone:error_prone_annotations:jar:"
+version = "2.54.0"
+checksum = "sha256:9f3877ad183ae1bd881f5fa609e3a912652e93b7b60029aa3b416c28adfa2829"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/antlr" = ["processor"]
 "plugins/asyncapi" = ["processor"]
 "plugins/auditor" = ["processor"]
@@ -699,13 +712,13 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/jooq" = ["processor"]
 "plugins/json-schema" = ["processor"]
 "plugins/kotlin-compiler" = ["processor"]
-"plugins/lint" = ["test", "processor"]
+"plugins/lint" = ["processor"]
 "plugins/localizer" = ["processor"]
 "plugins/micronaut" = ["processor"]
 "plugins/minified" = ["processor"]
 "plugins/openapi" = ["processor"]
 "plugins/protobuf" = ["processor"]
-"plugins/publisher" = ["main", "processor"]
+"plugins/publisher" = ["processor"]
 "plugins/quarkus" = ["processor"]
 "plugins/spring-boot" = ["processor"]
 "plugins/taglib" = ["processor"]
@@ -713,7 +726,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "server/engine" = ["processor"]
 "server/guard" = ["processor"]
 "server/io" = ["processor"]
-"server/pack-host" = ["main"]
 "server/resolver" = ["processor"]
 "server/test-orchestrator" = ["processor"]
 "server/toolchain" = ["processor"]
@@ -724,25 +736,25 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/ide" = ["processor"]
 "shared/jk-api" = ["processor"]
 "shared/plugin-sdk" = ["processor"]
-"shared/sigstore" = ["main", "processor"]
+"shared/sigstore" = ["processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_check_api:jar:"
-version = "2.51.0"
-checksum = "sha256:208d9ae3f9de9b9f2e6e773b27a5c4c363cc62f27d4699bd6fde57be373e0174"
+version = "2.54.0"
+checksum = "sha256:1019b21fc08e7c28011f1870171ae46590b93028fd1e299de2ab310b69491de2"
 deps = [
-  "com.github.ben-manes.caffeine:caffeine:jar:@3.3.0",
+  "com.github.ben-manes.caffeine:caffeine:jar:@3.3.1",
   "com.github.kevinstern:software-and-algorithms:jar:@1.0",
   "com.google.auto.value:auto-value-annotations:jar:@1.11.1",
-  "com.google.errorprone:error_prone_annotation:jar:@2.51.0",
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
+  "com.google.errorprone:error_prone_annotation:jar:@2.54.0",
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
   "io.github.eisop:dataflow-errorprone:jar:@3.41.0-eisop1",
-  "io.github.java-diff-utils:java-diff-utils:jar:@4.17",
+  "io.github.java-diff-utils:java-diff-utils:jar:@4.18",
   "javax.inject:javax.inject:jar:@1",
   "org.jspecify:jspecify:jar:@1.0.1",
-  "org.safere:safere:jar:@1.0.0",
+  "org.safere:safere:jar:@1.1.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -794,22 +806,25 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.errorprone:error_prone_core:jar:"
-version = "2.51.0"
-checksum = "sha256:9a2e2d326fc686c7a0497ab508fde32c298f59cbb78b88e3f26a24fa8e30c31d"
+version = "2.54.0"
+checksum = "sha256:a705da376a52c871eb6421f62071be09dd0fa661aa23f87ff67a8f70a37df7cc"
 deps = [
   "com.google.auto.service:auto-service-annotations:jar:@1.1.1",
   "com.google.auto.value:auto-value-annotations:jar:@1.11.1",
   "com.google.auto:auto-common:jar:@1.2.2",
-  "com.google.errorprone:error_prone_annotation:jar:@2.51.0",
-  "com.google.errorprone:error_prone_annotations:jar:@2.52.0",
-  "com.google.errorprone:error_prone_check_api:jar:@2.51.0",
-  "com.google.googlejavaformat:google-java-format:jar:@1.37.0",
+  "com.google.errorprone:error_prone_annotation:jar:@2.54.0",
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
+  "com.google.errorprone:error_prone_check_api:jar:@2.54.0",
+  "com.google.googlejavaformat:google-java-format:jar:@2.0.0",
   "com.google.guava:guava:jar:@33.8.0-jre",
   "com.google.protobuf:protobuf-java:jar:@4.36.2",
   "io.github.eisop:dataflow-errorprone:jar:@3.41.0-eisop1",
   "javax.inject:javax.inject:jar:@1",
+  "org.commonmark:commonmark-ext-gfm-tables:jar:@0.33.0",
+  "org.commonmark:commonmark:jar:@0.33.0",
   "org.jspecify:jspecify:jar:@1.0.1",
   "org.pcollections:pcollections:jar:@5.0.0",
+  "org.yaml:snakeyaml:jar:@2.7",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -861,12 +876,12 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.google.googlejavaformat:google-java-format:jar:"
-version = "1.37.0"
-checksum = "sha256:49874ad1d6b1006d2f8660482135609eb124888e0046c3dbfefc706a0387c700"
+version = "2.0.0"
+checksum = "sha256:7a03f28f7379dcb32e5fc5a6ded62524c4a31e9616e3b477a2f71d7124c5ccad"
 deps = [
   "com.google.guava:guava:jar:@33.8.0-jre",
-  "org.commonmark:commonmark-ext-gfm-tables:jar:@0.29.0",
-  "org.commonmark:commonmark:jar:@0.29.0",
+  "org.commonmark:commonmark-ext-gfm-tables:jar:@0.33.0",
+  "org.commonmark:commonmark:jar:@0.33.0",
 ]
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
@@ -1017,6 +1032,27 @@ pinned-by = "jk.toml:guava"
 source = "central+https://repo.maven.apache.org/maven2/"
 
 [pack.java.artifact.members]
+"plugins/lint" = ["test", "processor"]
+"plugins/publisher" = ["main", "processor"]
+"server/pack-host" = ["main"]
+"shared/sigstore" = ["main", "processor"]
+
+[[pack.java.artifact]]
+name = "com.google.guava:guava:jar:"
+version = "33.8.0-jre"
+checksum = "sha256:97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161"
+deps = [
+  "com.google.errorprone:error_prone_annotations:jar:@2.54.0",
+  "com.google.guava:failureaccess:jar:@1.0.3",
+  "com.google.guava:listenablefuture:jar:@9999.0-empty-to-avoid-conflict-with-guava",
+  "com.google.j2objc:j2objc-annotations:jar:@3.1",
+  "org.jspecify:jspecify:jar:@1.0.1",
+]
+licenses = ["Apache-2.0"]
+pinned-by = "jk.toml:guava"
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
 "plugins/antlr" = ["processor"]
 "plugins/asyncapi" = ["processor"]
 "plugins/auditor" = ["processor"]
@@ -1033,20 +1069,17 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/jooq" = ["processor"]
 "plugins/json-schema" = ["processor"]
 "plugins/kotlin-compiler" = ["processor"]
-"plugins/lint" = ["test", "processor"]
 "plugins/localizer" = ["processor"]
 "plugins/micronaut" = ["processor"]
 "plugins/minified" = ["processor"]
 "plugins/openapi" = ["processor"]
 "plugins/protobuf" = ["processor"]
-"plugins/publisher" = ["main", "processor"]
 "plugins/spring-boot" = ["processor"]
 "plugins/taglib" = ["processor"]
 "plugins/test-runner" = ["processor"]
 "server/engine" = ["processor"]
 "server/guard" = ["processor"]
 "server/io" = ["processor"]
-"server/pack-host" = ["main"]
 "server/resolver" = ["processor"]
 "server/test-orchestrator" = ["processor"]
 "server/toolchain" = ["processor"]
@@ -1057,7 +1090,6 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "shared/ide" = ["processor"]
 "shared/jk-api" = ["processor"]
 "shared/plugin-sdk" = ["processor"]
-"shared/sigstore" = ["main", "processor"]
 "shared/toolchain-jdk" = ["processor"]
 "shared/wire" = ["processor"]
 
@@ -1519,8 +1551,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "com.uber.nullaway:nullaway:jar:"
-version = "0.14.3"
-checksum = "sha256:440d3217f6a74d3b8dab766b0c63dbfbb87bea36d798879865218249dc3f1604"
+version = "0.14.4"
+checksum = "sha256:98c2efffc689fe6061b62da5390f6bbd53ddd88445b22d46e8946665669044ed"
 deps = [
   "com.google.guava:guava:jar:@33.8.0-jre",
   "org.checkerframework:dataflow-nullaway:jar:@4.3.1",
@@ -1827,8 +1859,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "io.github.java-diff-utils:java-diff-utils:jar:"
-version = "4.17"
-checksum = "sha256:3e3b6e149bf5d091422689ad6fcc22baad503a52b1139a9baf250fb6de633024"
+version = "4.18"
+checksum = "sha256:a20d8f538a1254dde49370cc06466aff7df7e8cbc75d1077e14f5c951d2f8bfa"
 licenses = ["Apache-2.0"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4198,9 +4230,9 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.commonmark:commonmark-ext-gfm-tables:jar:"
-version = "0.29.0"
-checksum = "sha256:f263d284c0795b0ddd6071d4fa969f67d460644c20828e51957ad5aec0d75612"
-deps = ["org.commonmark:commonmark:jar:@0.29.0"]
+version = "0.33.0"
+checksum = "sha256:0c7d4dd4a65e76526f5ab6f8a5ad5c6148f8bd4d9b48b021ea4529088070cb19"
+deps = ["org.commonmark:commonmark:jar:@0.33.0"]
 licenses = ["BSD-2-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -4251,8 +4283,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.commonmark:commonmark:jar:"
-version = "0.29.0"
-checksum = "sha256:4c9b0fa481e36d7176f38e572c134656424cf9601bc190855d0f89478df901c6"
+version = "0.33.0"
+checksum = "sha256:9f92ba931b9318d091f3491291858eb61b518b0b554cb79520cf645d55c3b533"
 licenses = ["BSD-2-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -5606,8 +5638,8 @@ source = "central+https://repo.maven.apache.org/maven2/"
 
 [[pack.java.artifact]]
 name = "org.safere:safere:jar:"
-version = "1.0.0"
-checksum = "sha256:388c5a91ad8648f96d55a6b0e7068d40b38c4fb9e19139026fc2c0168f54dd95"
+version = "1.1.0"
+checksum = "sha256:2e5cdb15a1ada9927b5d520ec99d3f3e52a7f65d1984b7254832216330db6359"
 licenses = ["BSD-3-Clause"]
 source = "central+https://repo.maven.apache.org/maven2/"
 
@@ -6217,6 +6249,58 @@ source = "central+https://repo.maven.apache.org/maven2/"
 "plugins/json-schema" = ["test"]
 
 [[pack.java.artifact]]
+name = "org.yaml:snakeyaml:jar:"
+version = "2.7"
+checksum = "sha256:2e194eba45a67dee19a4e272f4a04b18de8054e9f598b094382f6dae0b0e4b5e"
+licenses = ["Apache-2.0"]
+source = "central+https://repo.maven.apache.org/maven2/"
+
+[pack.java.artifact.members]
+"plugins/antlr" = ["processor"]
+"plugins/asyncapi" = ["processor"]
+"plugins/auditor" = ["processor"]
+"plugins/avro" = ["processor"]
+"plugins/formatter" = ["processor"]
+"plugins/generator" = ["processor"]
+"plugins/grails" = ["processor"]
+"plugins/groovy-compiler" = ["processor"]
+"plugins/hibernate" = ["processor"]
+"plugins/intellij" = ["processor"]
+"plugins/java-compiler" = ["processor"]
+"plugins/javafx" = ["processor"]
+"plugins/jaxb" = ["processor"]
+"plugins/jooq" = ["processor"]
+"plugins/json-schema" = ["processor"]
+"plugins/kotlin-compiler" = ["processor"]
+"plugins/lint" = ["processor"]
+"plugins/localizer" = ["processor"]
+"plugins/micronaut" = ["processor"]
+"plugins/minified" = ["processor"]
+"plugins/openapi" = ["processor"]
+"plugins/protobuf" = ["processor"]
+"plugins/publisher" = ["processor"]
+"plugins/quarkus" = ["processor"]
+"plugins/spring-boot" = ["processor"]
+"plugins/taglib" = ["processor"]
+"plugins/test-runner" = ["processor"]
+"server/engine" = ["processor"]
+"server/guard" = ["processor"]
+"server/io" = ["processor"]
+"server/resolver" = ["processor"]
+"server/test-orchestrator" = ["processor"]
+"server/toolchain" = ["processor"]
+"shared/client-io" = ["processor"]
+"shared/core" = ["processor"]
+"shared/guard-api" = ["processor"]
+"shared/host" = ["processor"]
+"shared/ide" = ["processor"]
+"shared/jk-api" = ["processor"]
+"shared/plugin-sdk" = ["processor"]
+"shared/sigstore" = ["processor"]
+"shared/toolchain-jdk" = ["processor"]
+"shared/wire" = ["processor"]
+
+[[pack.java.artifact]]
 name = "tools.jackson.core:jackson-core:jar:"
 version = "3.3.1"
 checksum = "sha256:8a5fb3771f8ead7123bde52b5cf8d704e2e528547f0a67a1cf12b459971226eb"
@@ -6247,133 +6331,133 @@ source = "central+https://repo.maven.apache.org/maven2/"
 [pack.java.members]
 
 [pack.java.members."plugins/antlr"]
-digest = "sha256:7cd8e00881c730cbdb25ec34465e382a7b162a0c143f89368acc3c73c2167acc"
+digest = "sha256:ff0fd2d7b64db3a1132cc65d4ab81404ac364fa26adeec732d588c5377d3184e"
 
 [pack.java.members."plugins/asyncapi"]
-digest = "sha256:10346e6fc5ccced62f048cb8bc18d70f6d7f0bbd066b0911bc75175de32e1719"
+digest = "sha256:1461d0c82d313a64fab984c9f6514a2d0a9244bc6cd547fbf906e6f83febfd39"
 
 [pack.java.members."plugins/auditor"]
-digest = "sha256:fd304f05b3984d41bd7f3721e088ee2db955a98de00b274240c5cdcf1806ba5f"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."plugins/avro"]
-digest = "sha256:20e07a7f6ae811d4c231cae2ffb3c63a6e5a0b91cc7076e685f5eb641e6c9c3b"
+digest = "sha256:6fb04c168591a980f3421f54409fc199785c1680b1e5b1e17f8680cfb2dd69af"
 
 [pack.java.members."plugins/formatter"]
-digest = "sha256:67538c6f5cce6a3bede11b6bf2188789e5c5d23f1e1cff1d3a450bd71427e1b1"
+digest = "sha256:3687401d3c57b0d0aeb7f532e8e334e0c4729957d88419ee831e4c3bf28fa04f"
 
 [pack.java.members."plugins/generator"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/grails"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/groovy-compiler"]
-digest = "sha256:60f98a78eed006e1cb702be40afe8c598455bb57b42119a2adb8cf910dc5b7c5"
+digest = "sha256:ca81b20dd04dd04d429689bf443523a2b20cda0d5ac475012f7555ce70ffa4bb"
 
 [pack.java.members."plugins/hibernate"]
-digest = "sha256:354e63dd6fa89f238510f0254a80ea855ef8005d411e70c3a6829fcb144cbb3f"
+digest = "sha256:5cd8897f3c237a7965a605c674c18df96b42fe46ee7d5ed947bdf9f699523824"
 
 [pack.java.members."plugins/intellij"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/java-compiler"]
-digest = "sha256:633e6e5d97e16256f799201dd9b92368c8ee52cee3d4cdb2b2dd2355ba1253a5"
+digest = "sha256:6618c848f711fcfd33076076c60d3d1f578e288a3c6c905542aa80ba9d69256d"
 
 [pack.java.members."plugins/javafx"]
-digest = "sha256:2c68c5eb5e060ae3d3e123c65e439aee0b9233fcd9060ab9f90fdb33d88dab27"
+digest = "sha256:2ee9e2b8614b0e862f642a5f40c5c294039ad10a3c407b0f3998e97d73fcf0b4"
 
 [pack.java.members."plugins/jaxb"]
-digest = "sha256:edefb1a8d095e1959573add6a2ad433753bdada297664455254b1af969586848"
+digest = "sha256:9d62d6079e50e06129e9b102c7097331b4ce1bc9a24013fd4d07bbb1d835af8e"
 
 [pack.java.members."plugins/jooq"]
-digest = "sha256:7bb644761e436352dbb174d5c8dbda10158a3f0dc2f83b3d882dfe99f1f4b77a"
+digest = "sha256:44f6d4907292403fd845c77aa2e7ad724c4990a29eb249c40e44a9dfb0e79f18"
 
 [pack.java.members."plugins/json-schema"]
-digest = "sha256:c32ca202cb3661f84534d48bd87a1c1b5759658620feffea34d0e4dbf286ffb2"
+digest = "sha256:80bad0dd725a5800ab42625ac42e083ef517653072e93d04644ac1656b299cc9"
 
 [pack.java.members."plugins/kotlin-compiler"]
-digest = "sha256:4f1a8dd7716f35f4c6cdb4bc5e2cd9445d3438064c721ddfc19dc1c5ce8b1e97"
+digest = "sha256:21ad3bd1dcbaef0956f8dd08ea9a7ce9b63141361eb7be9bc7dd7fb6f13fb3f0"
 
 [pack.java.members."plugins/lint"]
-digest = "sha256:84a17dfcda4e920aa12b935614454e1f1b21b584c7de5565db83c37b4f2285d9"
+digest = "sha256:a76444ade7bc2d05bf2f88c1f87db61404b24363e1a4369278fcc6098646edd0"
 
 [pack.java.members."plugins/localizer"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/micronaut"]
-digest = "sha256:2c68c5eb5e060ae3d3e123c65e439aee0b9233fcd9060ab9f90fdb33d88dab27"
+digest = "sha256:2ee9e2b8614b0e862f642a5f40c5c294039ad10a3c407b0f3998e97d73fcf0b4"
 
 [pack.java.members."plugins/minified"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/openapi"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/protobuf"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/publisher"]
-digest = "sha256:0b412dfad75559458333cd1c8f4d99ec9ac40456687597de569ef3af32123656"
+digest = "sha256:207aa679fd7082f9b4d47280dda34c99e36e1348b991a37c9d1b5ff85d376ae4"
 
 [pack.java.members."plugins/quarkus"]
-digest = "sha256:fd74e78e609f4de13e63ed1725cf42bbcc725eb87f954dd2642a8eaec9cb3ab9"
+digest = "sha256:8db105e114b2552c485156ab27547a77fbd65bb61a057039b412bee0430d1e4b"
 
 [pack.java.members."plugins/spring-boot"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/taglib"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."plugins/test-runner"]
-digest = "sha256:7389520b66dbb24a2e92d714edf315afcf37ff841307b1d68010f874b03ea7ee"
+digest = "sha256:3f1d9256c054d2df90a6aebc3341bcdc5f2a6851299c4337b9ee1e4b6d0848f4"
 
 [pack.java.members."server/engine"]
-digest = "sha256:67ebf5c3e9c4c6dbcd2d14f5664e15b3bc594131408838358975f7f1eccc070b"
+digest = "sha256:0a2257ee109ee4c09fe2f420895cb1623e5ca8096625496ff13b91af292c4d02"
 
 [pack.java.members."server/guard"]
-digest = "sha256:cc8033f99a39d5a06d3d3ddb8d0954348dc14654780320a8d8166b426ac2fe46"
+digest = "sha256:3679f9353474ff588f2e8a81236430c6606140391f011f674c1f3608030c8b3b"
 
 [pack.java.members."server/io"]
-digest = "sha256:fd304f05b3984d41bd7f3721e088ee2db955a98de00b274240c5cdcf1806ba5f"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."server/pack-host"]
 digest = "sha256:644e4215a6dab19794a70bd4d947aedd8491799d899ce9698d324a13b1f14b08"
 
 [pack.java.members."server/resolver"]
-digest = "sha256:eb063d68efa32ead9a677c24fc3ce6b5a4293a522f9db895cbfa7c5386aeada1"
+digest = "sha256:e9e3a63dee47e25471978fc14755e5de0fcab49ce0ad7df46171e58b4a50d833"
 
 [pack.java.members."server/test-orchestrator"]
-digest = "sha256:fd304f05b3984d41bd7f3721e088ee2db955a98de00b274240c5cdcf1806ba5f"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."server/toolchain"]
-digest = "sha256:51641a6c792fb78a53c5241393dead52111ccdee33ed5e78b7809c87fe754a4b"
+digest = "sha256:f7df07d446e19cb3a535be6e8d84faad00fc317fcd2f6bd14a46224653a204da"
 
 [pack.java.members."shared/client-io"]
-digest = "sha256:60a07e83b687933ae66326e7cffac9d70f6cc10d7fcd4882d7244d07e622306b"
+digest = "sha256:eadd8a9d84cbbf0816b74f45305b184549546e4d61770d1a340897409cea96d3"
 
 [pack.java.members."shared/core"]
-digest = "sha256:1e6ec2abea7a514fd6c005427134be98d2146939613567efadb5485e6eb67a47"
+digest = "sha256:4581be6421a8f3afe363e95c172e8078c2006f632e719d322b85da52dd546568"
 
 [pack.java.members."shared/guard-api"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/host"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/ide"]
-digest = "sha256:fd304f05b3984d41bd7f3721e088ee2db955a98de00b274240c5cdcf1806ba5f"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."shared/jk-api"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"
 
 [pack.java.members."shared/plugin-sdk"]
-digest = "sha256:2f4c69fb96a46a146ee516ab3be2224096c0f930b6e4f4dc9c5cbe6ba4891b3b"
+digest = "sha256:2fafacd594dbc2f46261df31c5523611dad7729bceb79e3c68f739d3281fbb29"
 
 [pack.java.members."shared/sigstore"]
-digest = "sha256:758cee0e57b7b446d2204b7317afc2f091fee559d48506be8bf19f467a156230"
+digest = "sha256:0feebf7bc9dd6a32edffe8d661a7192543b4295d2c9e4e165ed10a86746b149c"
 
 [pack.java.members."shared/toolchain-jdk"]
-digest = "sha256:fd304f05b3984d41bd7f3721e088ee2db955a98de00b274240c5cdcf1806ba5f"
+digest = "sha256:e9f86d344de07d631ae445ba4ef4683e90ff27d8021bd5e297d744626f8b9708"
 
 [pack.java.members."shared/wire"]
-digest = "sha256:47c9548e838d5f1a85ca9bb950349e35472328f67ba1ac036fbabbf85112bf3c"
+digest = "sha256:37cc11ffa388eddc4d9f145a13654cace682f87f5fa24affaa8adfaba48f3e01"

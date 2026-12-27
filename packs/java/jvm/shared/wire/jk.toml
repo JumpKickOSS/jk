@@ -5,6 +5,10 @@ description = "Client–engine wire protocol and build DTOs"
 jk-model.workspace = true
 jk-host.workspace = true
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

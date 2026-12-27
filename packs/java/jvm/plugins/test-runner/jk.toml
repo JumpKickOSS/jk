@@ -13,6 +13,10 @@ jk-plugin-sdk.workspace = true
 junit-platform-engine = "6.1.3"
 junit-platform-launcher = "6.1.3"
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

@@ -14,6 +14,10 @@ quarkus-bootstrap-core = "4.0.2.1"
 quarkus-bootstrap-maven-resolver = "4.0.2.1"
 quarkus-bootstrap-app-model = "4.0.2.1"
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

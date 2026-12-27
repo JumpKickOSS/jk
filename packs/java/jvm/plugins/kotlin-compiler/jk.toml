@@ -8,6 +8,10 @@ jk-plugin-sdk.workspace = true
 kotlin-build-tools-api = "2.5.0"
 kotlin-stdlib = "2.5.0"
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

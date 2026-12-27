@@ -13,6 +13,10 @@ maven-model-builder = { group = "org.apache.maven", version = "3.10.3" }
 # is Xpp3Dom, and plexus-xml is where it lives now.
 plexus-xml = { group = "org.codehaus.plexus", version = "4.2.2" }
 
+[java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
+
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
 # NullAway checks what is marked, the tests too, at error severity.
 [java.nullness]

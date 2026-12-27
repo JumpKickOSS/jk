@@ -183,3 +183,9 @@ env = { JK_TEST_GPG_AGENT = "1" }
 [test.suites.bench]
 tags = ["bench"]
 explicit = true
+
+# The checkers of [java.nullness], which every checked member names: the newest, whatever versions the
+# table of the jk that builds this tree brings, so the pack locks the same files as that release.
+[workspace.java.dependencies]
+error_prone_core = { group = "com.google.errorprone", version = "2.54.0" }
+nullaway = { group = "com.uber.nullaway", version = "0.14.4" }

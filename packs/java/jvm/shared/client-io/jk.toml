@@ -8,6 +8,8 @@ jk-core.workspace = true
 lombok = "1.18.48"
 
 [java.processor-dependencies]
+error_prone_core.workspace = true
+nullaway.workspace = true
 lombok = "1.18.48"
 
 # Nullness is enforced here: every package is @NullMarked (JSpecify), which `explicit` requires, and
