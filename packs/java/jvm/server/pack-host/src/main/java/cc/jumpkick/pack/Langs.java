@@ -486,7 +486,7 @@ final class Langs {
                         "worker",
                         J.obj(
                                 "pool",
-                                POOL,
+                                CompilePools.langs(release),
                                 "spec",
                                 J.obj(
                                         "op",
@@ -696,7 +696,7 @@ final class Langs {
                         "worker",
                         J.obj(
                                 "pool",
-                                POOL,
+                                CompilePools.langs(release),
                                 "spec",
                                 J.obj(
                                         "op",
@@ -722,12 +722,12 @@ final class Langs {
     }
 
     /**
-     * Turns a member's javac compile into a joint Java and Scala compile on {@link #POOL}: the
+     * Turns a member's javac compile into a joint Java and Scala compile of {@code level}: the
      * Scala sources join the compile's sources, the Scala compiler closure and library its spec, and
      * the graph facts (a javac listener) are not collected for it.
      */
     static void scalaCompile(
-            Map<String, Object> compile, Members.Member m, Part part, Tool scala, Planner.Picked picked) {
+            Map<String, Object> compile, Members.Member m, Part part, int level, Tool scala, Planner.Picked picked) {
         read(scala, picked);
         @SuppressWarnings("unchecked")
         List<Object> ins = (List<Object>) compile.get("inputs");
@@ -739,7 +739,7 @@ final class Langs {
         List<Object> reports = (List<Object>) compile.get("reports");
         reports.removeIf(o -> o instanceof Map<?, ?> d && "graph".equals(d.get("output")));
         Map<String, Object> worker = J.map(J.map(compile, "run"), "worker");
-        worker.put("pool", POOL);
+        worker.put("pool", CompilePools.langs(level));
         J.map(worker, "spec")
                 .put(
                         "scala",

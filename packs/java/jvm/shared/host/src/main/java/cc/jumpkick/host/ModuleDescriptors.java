@@ -33,26 +33,11 @@ public final class ModuleDescriptors {
 
     private static final String VERSIONS = "META-INF/versions/";
 
-    /** Class-file major version of Java 1 is 45; feature N is 44 + N. */
-    private static final int MAJOR_OFFSET = 44;
-
     private ModuleDescriptors() {}
 
     /** Parses a {@code module-info.class}, tolerating a class-file version newer than this JDK's. */
     public static ModuleDescriptor read(byte[] classFile) {
-        byte[] bytes = classFile;
-        int max = Runtime.version().feature() + MAJOR_OFFSET;
-        if (bytes.length >= 8) {
-            int major = ((bytes[6] & 0xff) << 8) | (bytes[7] & 0xff);
-            if (major > max) {
-                bytes = bytes.clone();
-                bytes[4] = 0; // minor: a preview minor (0xffff) belongs to the newer release
-                bytes[5] = 0;
-                bytes[6] = (byte) (max >>> 8);
-                bytes[7] = (byte) max;
-            }
-        }
-        return ModuleDescriptor.read(ByteBuffer.wrap(bytes));
+        return ModuleDescriptor.read(ByteBuffer.wrap(ClassFileVersions.readable(classFile)));
     }
 
     /** The descriptor a classes tree holds, or null when it holds none or it cannot be read. */

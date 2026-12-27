@@ -66,6 +66,9 @@ final class MemberActions {
     final Resolutions.Resolved r;
     final String toolchain;
     final Planner.Jdk jdk;
+    /** The JDK of the compiles above this host's level ({@link CompilePools}): the member's, or a newer one. */
+    private final Planner.Jdk newest;
+
     final Planner.Jdk testJdk;
     final Planner.Want want;
     final @Nullable Profile profile;
@@ -111,6 +114,7 @@ final class MemberActions {
             Resolutions.Resolved r,
             String toolchain,
             Planner.Jdk jdk,
+            Planner.Jdk newest,
             Planner.Jdk testJdk,
             Planner.Want want,
             @Nullable Profile profile) {
@@ -119,6 +123,7 @@ final class MemberActions {
         this.r = r;
         this.toolchain = toolchain;
         this.jdk = jdk;
+        this.newest = newest;
         this.testJdk = testJdk;
         this.want = want;
         this.profile = profile;
@@ -131,6 +136,16 @@ final class MemberActions {
         this.compileFixtures = prefix + "java:compile-fixtures";
         this.compileTest = prefix + "java:compile-test";
         this.diags = seams.diags();
+    }
+
+    /** The JDK a compile of {@code level} reads and, above this host's level, runs on. */
+    private Planner.Jdk jdk(int level) {
+        return CompilePools.above(level) ? newest : jdk;
+    }
+
+    /** The toolchain a compile of {@code level} names. */
+    private String toolchain(int level) {
+        return CompilePools.above(level) ? newest.toolchain() : toolchain;
     }
 
     /** The javac arguments of the main and the test compiles, and whether build plugins are on. */
@@ -353,7 +368,7 @@ final class MemberActions {
                         processed(PROCESSED),
                         GraphFacts.output("compile-graph.jsonl")),
                 "toolchain",
-                toolchain,
+                toolchain(CompilePools.newestMain(m)),
                 "key",
                 Planner.key(
                         code,
@@ -374,7 +389,7 @@ final class MemberActions {
                         "worker",
                         J.obj(
                                 "pool",
-                                PackWorkerMain.POOL_JAVAC,
+                                CompilePools.javac(CompilePools.newestMain(m)),
                                 "spec",
                                 mainRes.into(J.obj(
                                         "op",
@@ -399,7 +414,8 @@ final class MemberActions {
                 J.obj("weight", Weights.compileMain(m)),
                 "state",
                 true);
-        if (scalaMain != null) Langs.scalaCompile(compileAction, m, Part.MAIN, scalaMain, seams.picked());
+        if (scalaMain != null)
+            Langs.scalaCompile(compileAction, m, Part.MAIN, CompilePools.newestMain(m), scalaMain, seams.picked());
         out.add(compileAction);
         return packaging;
     }
@@ -575,7 +591,7 @@ final class MemberActions {
                         J.obj("name", "diagnostics", "path", "compile-fixtures-diagnostics.jsonl", "kind", "file"),
                         GraphFacts.output("compile-fixtures-graph.jsonl")),
                 "toolchain",
-                toolchain,
+                toolchain(release),
                 "key",
                 Planner.key(
                         code,
@@ -592,7 +608,7 @@ final class MemberActions {
                         "worker",
                         J.obj(
                                 "pool",
-                                PackWorkerMain.POOL_JAVAC,
+                                CompilePools.javac(release),
                                 "spec",
                                 resources.into(J.obj(
                                         "op",
@@ -607,7 +623,7 @@ final class MemberActions {
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",
                 true);
-        if (scala != null) Langs.scalaCompile(action, m, Part.FIXTURES, scala, seams.picked());
+        if (scala != null) Langs.scalaCompile(action, m, Part.FIXTURES, release, scala, seams.picked());
         out.add(action);
     }
 
@@ -656,7 +672,7 @@ final class MemberActions {
                         processed(PROCESSED_TESTS),
                         GraphFacts.output("compile-test-graph.jsonl")),
                 "toolchain",
-                toolchain,
+                toolchain(testRelease),
                 "key",
                 Planner.key(
                         code,
@@ -675,7 +691,7 @@ final class MemberActions {
                         "worker",
                         J.obj(
                                 "pool",
-                                PackWorkerMain.POOL_JAVAC,
+                                CompilePools.javac(testRelease),
                                 "spec",
                                 testRes.into(J.obj(
                                         "op",
@@ -698,7 +714,8 @@ final class MemberActions {
                 J.obj("weight", Weights.compileTest(CaseLaunches.testSources(m))),
                 "state",
                 true);
-        if (scalaTest != null) Langs.scalaCompile(compileTestAction, m, Part.TESTS, scalaTest, seams.picked());
+        if (scalaTest != null)
+            Langs.scalaCompile(compileTestAction, m, Part.TESTS, testRelease, scalaTest, seams.picked());
         out.add(compileTestAction);
     }
 
@@ -991,8 +1008,8 @@ final class MemberActions {
                             part,
                             prefix + "java:ksp" + part.after(),
                             code,
-                            toolchain,
-                            jdk,
+                            toolchain(release),
+                            jdk(release),
                             release,
                             javacInputs,
                             providedHere,
@@ -1007,8 +1024,8 @@ final class MemberActions {
                     part,
                     prefix + "java:compile-" + part.before() + lang,
                     code,
-                    toolchain,
-                    jdk,
+                    toolchain(release),
+                    jdk(release),
                     release,
                     javacInputs,
                     providedHere,

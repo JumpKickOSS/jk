@@ -676,6 +676,8 @@ public final class PackHostMain {
                     "warm",
                     "idleMs",
                     600_000));
+            workers.add(onMemberJdk(workers.get(0), CompilePools.JAVAC_MEMBER, "JK_PACK_JAVAC_JVM_ARGS"));
+            workers.add(onMemberJdk(workers.get(1), CompilePools.LANGS_MEMBER, "JK_PACK_LANGS_JVM_ARGS"));
             if (oneHost || oneTools) {
                 // One tools process: the test pool names the compiler's process and launches it
                 // alike, so jkd drives the suites on threads of the JVM that compiles them.
@@ -692,6 +694,22 @@ public final class PackHostMain {
                 workers.add(junitPool());
             }
             return workers;
+        }
+
+        /**
+         * {@code worker}'s program as pool {@code pool}, launched on the JDK its action names instead
+         * of the pack's own: what compiles a level newer than the pack's JDK ({@link CompilePools}).
+         */
+        private static Map<String, Object> onMemberJdk(Object worker, String pool, String argsVar) {
+            Map<String, Object> own = J.obj();
+            own.putAll(Rpc.asMap(worker));
+            own.put("pool", pool);
+            own.remove("toolchainRequest");
+            Map<String, Object> memory = J.obj();
+            memory.putAll(J.map(own, "memory"));
+            memory.put("outOfMemory", outOfMemory(argsVar));
+            own.put("memory", memory);
+            return own;
         }
 
         /**

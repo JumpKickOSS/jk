@@ -42,7 +42,7 @@ func TestJavaPoolsFollowTheRuntimeHostRules(t *testing.T) {
 			t.Errorf("pool %s runs one action per JVM but is sized by slots", w.Pool)
 		}
 	}
-	for _, want := range []string{"javac", "langs", "junit"} {
+	for _, want := range []string{"javac", "langs", "junit", "javac-member", "langs-member"} {
 		if !seen[want] {
 			t.Errorf("no %s pool in the descriptor: %v", want, seen)
 		}
@@ -103,5 +103,35 @@ func TestJavaHostLaunchIsTheCompilers(t *testing.T) {
 	}
 	if f.Host.Name != "jk-java" {
 		t.Errorf("the host process is called %q, want jk-java", f.Host.Name)
+	}
+}
+
+// TestJavaMemberPoolsAreTheCompilersOnTheMembersJDK: a level above the host's JDK compiles in the
+// same program as every other, on the action's own toolchain. The pool therefore asks for none and
+// is a process of its own (the host cannot serve another JDK's compiler), and differs in nothing else.
+func TestJavaMemberPoolsAreTheCompilersOnTheMembersJDK(t *testing.T) {
+	b, err := os.ReadFile("describe.json")
+	if err != nil {
+		t.Skip("no describe.json: run packs/java/assemble.sh")
+	}
+	var d protocol.Descriptor
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	pools := map[string]protocol.WorkerLaunch{}
+	for _, w := range d.Workers {
+		pools[w.Pool] = w
+	}
+	for _, pool := range []string{"javac", "langs"} {
+		host, member := pools[pool], pools[pool+"-member"]
+		if host.ToolchainRequest == "" {
+			t.Errorf("pool %s names no toolchain of its own: every member's JDK would start one", pool)
+		}
+		if member.ToolchainRequest != "" || member.ServedBy != "" || member.Process != "" {
+			t.Errorf("pool %s-member does not run on the action's toolchain in its own process: %+v", pool, member)
+		}
+		if !reflect.DeepEqual(host.Argv, member.Argv) || !reflect.DeepEqual(host.Env, member.Env) {
+			t.Errorf("pool %s-member is not launched as %s:\n %v\n %v", pool, pool, member.Argv, host.Argv)
+		}
 	}
 }

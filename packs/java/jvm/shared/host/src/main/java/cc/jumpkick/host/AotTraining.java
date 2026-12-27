@@ -30,6 +30,9 @@ public final class AotTraining {
     /** Never stop an application before it has had a chance to get going. */
     static final long MIN_RUN_MILLIS = 3_000;
 
+    /** On the assembling run: the cache holds loaded classes, not linked ones. */
+    static final String NO_LINKING = "-XX:-AOTClassLinking";
+
     private AotTraining() {}
 
     /**
@@ -145,9 +148,40 @@ public final class AotTraining {
                     + tail(recorded.text()));
         }
 
+        String refusal = assemble(launcher, javaOpts, runArgs, cache, config, createFlags, timeout, log);
+        if (refusal != null) {
+            // BellSoft's JDK 26 refuses every cache of linked classes, its own included ("[aot]
+            // InternalError: (no message)"), and takes one of loaded classes: slower to start than
+            // linked ones, faster than none.
+            log.accept("the JVM refused the cache (" + refusal + "); assembling it without linked classes");
+            List<String> unlinked = new ArrayList<>(createFlags);
+            unlinked.add(NO_LINKING);
+            refusal = assemble(launcher, javaOpts, runArgs, cache, config, unlinked, timeout, log);
+        }
+        Files.deleteIfExists(config.file());
+        if (refusal != null) {
+            throw new IOException("the AOT cache was trained but the JVM refused it:\n  " + refusal);
+        }
+    }
+
+    /**
+     * Assembles the recording at {@code config} into {@code cache} and runs the application with it;
+     * the JVM's words when it refused the cache, null when it mapped it.
+     */
+    private static @Nullable String assemble(
+            Launcher launcher,
+            List<String> javaOpts,
+            List<String> runArgs,
+            Target cache,
+            Target config,
+            List<String> createFlags,
+            Duration timeout,
+            Consumer<String> log)
+            throws IOException, InterruptedException {
         List<String> create = new ArrayList<>(createFlags);
         create.addAll(
                 List.of("-XX:AOTMode=create", "-XX:AOTConfiguration=" + config.arg(), "-XX:AOTCache=" + cache.arg()));
+        Files.deleteIfExists(cache.file());
         Cmd assemble = command(launcher, "jk-aot-create-", javaOpts, runArgs, create.toArray(String[]::new));
         Run assembled = run(launcher, assemble, timeout, log);
         if (assembled.diedOnItsOwn() || sizeOrZero(cache.file()) == 0) {
@@ -155,7 +189,6 @@ public final class AotTraining {
                     + "  command: " + assemble.line() + "\n"
                     + tail(assembled.text()));
         }
-        Files.deleteIfExists(config.file());
 
         // Prove it loads. A rejected cache is silent at default log level, so an unverified one is
         // indistinguishable from a working one; -XX:AOTMode=on makes a JVM that cannot map it
@@ -163,14 +196,12 @@ public final class AotTraining {
         Cmd verify = command(launcher, "jk-aot-verify-", javaOpts, runArgs, verifyFlags(cache));
         Run verified = run(launcher, verify, timeout, log);
         String refusal = AotCacheFiles.refusal(verified.text());
-        if (refusal != null) {
-            throw new IOException("the AOT cache was trained but the JVM refused it:\n  " + refusal);
-        }
-        if (verified.diedOnItsOwn()) {
+        if (refusal == null && verified.diedOnItsOwn()) {
             throw new IOException("the application does not start with the cache (exit " + verified.exit() + ").\n"
                     + "  command: " + verify.line() + "\n"
                     + tail(verified.text()));
         }
+        return refusal;
     }
 
     /** The proving run's flags: the cache, insisted on, with the JVM's account of mapping it. */

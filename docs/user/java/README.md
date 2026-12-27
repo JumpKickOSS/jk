@@ -159,6 +159,13 @@ offline (`--offline`, `JK_OFFLINE`) or with `toolchain-download = false` (`[conf
 command to run. `jk toolchain install jdk <N>` works with no JDK present: 25 straight from the
 pinned list, another line after the host's own JDK. It installs what the request names, whatever
 newer JDK is there; `ensure` and `home` take any JDK that satisfies it, as a build does.
+
+A member whose `[java] version` is newer than the host's JDK (26 or 27 beside a JDK 25) compiles in a
+second JVM on its own JDK, found or downloaded as its tests' is; a project the host's JDK knows
+starts none. With a JDK 27 alone everything runs on it and nothing is downloaded; with no JDK at all a
+Java 27 project downloads two, 25 for the host and 27. A version no JDK has fails with one line that
+names it.
+
 `JK_PACK_HOST_JDK_URL`, in the shell that runs jk, points the download at a mirror holding the same
 files. Alpine and other musl systems get Temurin's musl build. Windows on arm64 has no pinned build
 (Temurin ships none): install a JDK 25 and set `JAVA_HOME`. A `JAVA_HOME` without `javac` (a runtime, not a
