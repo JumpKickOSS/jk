@@ -799,6 +799,19 @@ lock to what 0.60.0 read, and every bench arm that ran a Java-only jk are gone.
 `prove-bootstrap.sh` builds the pack again with the pack just built and compares the two byte for
 byte.
 
+**Released: 0.75.0 (2026-12-27).** Tag `v0.75.0` on `279b79069`. Full CI on the commit (run
+52067978029) was green on the three systems; the release workflow's build (52067980512) and
+`rehearse.sh` were rehearsed on it, `govulncheck` found nothing in the six executables, and 47 of
+jk-examples' scenarios passed with that build (Android is refused; the benches and ports/netty were
+not run). The merge gate, performance included, had passed on `beb16e65b`, five commits before, but
+for one test's stand-in plugin. The release run 52071142286, the site, the plugin SDK and the
+installers uploaded, the GitHub release marked latest; `verify-release` passed (52136391219). From
+clean homes the installer installed it and Java projects built and tested on Linux, macOS arm64 and
+Windows, Go projects on the first two. An installed 0.74.3 updated to it, and its project built once
+its manifest followed the changelog. In a Windows PowerShell 5.1 window the installer refuses ("no
+build for"), as every release's since 0.70.0; PowerShell 7 and Scoop install it. The tap, the bucket
+and jk-examples name it. The pack is built by it (`packs/java/build-jk.sha256`).
+
 **Released: 0.74.3 (2026-12-25).** Tag `v0.74.3` on `c5e47defd`: on Windows nothing jk starts opens a
 console window. The merge gate passed whole, performance included; full CI on the commit (run
 51859127431) was green on the three systems, with the Java window test on Windows; the release
@@ -806,8 +819,7 @@ workflow's build (51859130064) and `rehearse.sh` were rehearsed on it. The relea
 the site, the plugin SDK and the installers uploaded, the GitHub release marked latest;
 `verify-release` passed (51865243886). From clean homes the installer installed it and Go and Java
 projects built and tested on Linux, macOS arm64 and Windows, where a Go test that fails in a console
-window passed. An installed 0.74.2 updated to it. The tap, the bucket and jk-examples name it. The
-pack is built by it (`packs/java/build-jk.sha256`).
+window passed. An installed 0.74.2 updated to it. The tap, the bucket and jk-examples name it.
 
 **Deleted: 0.70.2 to 0.74.2 (2026-12-25),** by the owner's decision: their GitHub releases, site
 directories and plugin SDK versions; the tags remain. The release index withdraws 0.74.1 and 0.74.2,
