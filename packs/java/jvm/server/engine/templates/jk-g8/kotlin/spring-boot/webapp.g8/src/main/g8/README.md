@@ -30,8 +30,8 @@ jk run -m app     # http://localhost:8080
 ```
 
 The app's tests check `/api/hello`, a `/api` miss, and — when the bundle is present — that a client
-route returns the shell. `jk image -m app` builds an OCI image on a JRE base with an AOT cache trained
-at build time (`[java.image]` in `app/jk.toml`).
+route returns the shell. `jk image -m app` builds an OCI image on a JRE base; `aot-cache = true` (`[java.image]` in
+`app/jk.toml`) adds a startup cache for a faster start, which off Linux needs a container engine.
 
 ## Develop
 

@@ -36,6 +36,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Windows: Java projects work in a folder named with accents and other letters of the system's
   encoding.** Tests failed with "could not find or load main class", and with a jk home there no test
   ran. For a letter the encoding lacks, which `java` itself cannot read, jk names the path and the letter.
+- **`jk image` of a new project needs no container engine on macOS and Windows.** Its `jk.toml` asked for
+  a startup cache, which only Linux trains without one. The templates now say `aot-cache = false`; a project
+  made earlier sets that itself, or keeps `true` where an engine is installed.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.
