@@ -16962,8 +16962,8 @@ npm's own full cache, no network, beside jk's first install of the same lock int
 no-op, and its restore into another checkout. Two shapes: *front*, 18,175 files and 235 MiB; *icons*,
 42,863 files and 263 MiB. The order turns by one each round.
 
-**Defender's real-time protection is on, and this machine leaves out processes named `jk.exe` and
-`node.exe`.** Most machines leave out neither, and there every new file costs about 2 ms, in one queue,
+**Defender's real-time protection is on, and this machine leaves out processes named `jk.exe` and,
+until 17:36:26 EST that day, `node.exe`.** Series after that time say so. Most machines leave out neither, and there every new file costs about 2 ms, in one queue,
 whoever writes it. Rows called *scanned* ran the same jk under another file name.
 
 ## Where a small file's cost goes
@@ -17016,6 +17016,56 @@ rounds 1, 2 and 5, so rounds 3 and 4 are the ones to read:
 | writing it a blob per file (before) | 83.2, 123.5, 55.0, 56.0, 119.6 | 55.5 |
 | laying the tree at its place | 81.1, 77.6, 50.5, 51.1, 65.0 | 50.8 |
 
+It ran at 18:24 to 18:47 EST, both programs under names no exclusion ever covered. Whole commands of a scanned
+jk, three rounds before it (npm's node left out in the first only): first install 51.2, 42.7, 43.4 s with
+four lanes against 93.7, 82.4, 84.6 s with a blob per file; restore 52.6, 50.6, 48.7 against 58.1, 52.2, 54.3 s.
+
 Reading npm's files is cheap there: the scanner has seen them. What stays is its reading of 235 MiB of
 bundles as they are written. Laying the tree is slower than npm's own install, whatever jk does with
 lanes, folders or renames.
+
+## The new store against the old, five pairs
+
+Both trees, 18:50 to 19:39 EST. **At 17:36:26 that day `node.exe` had stopped being left out of the
+scanner on this host; `jk.exe` still was.** So npm is slow here, jk's own part is as in the runs
+before, and jk's restore against npm is not a fair comparison. Pair order: npm new old, new old npm,
+old npm new, npm new old, new old npm. Another project's tests ran in the host's Linux VM during the front
+series, 0.1 cores on average; one brief overlap in the icons series.
+
+| front, 18,175 files | median | pairs 1 to 5 |
+|---|---|---|
+| `npm ci` | 35.3 s | 33.32, 36.35, 36.88, 35.27, 35.12 |
+| jk's first install, new store | 36.0 s | 35.80, 37.28, 37.11, 36.02, 33.72 |
+| jk's first install, old store | 56.2 s | 54.46, 57.70, 56.15, 55.23, 57.27 |
+| **what jk adds to the npm it ran, new store** | **1.17 s** | 0.97 to 1.21 |
+| the same, old store | 19.6 s | 19.3 to 23.2 |
+| restore, new store / old | 4.2 / 6.6 s | 4.23, 4.40, 4.19, 3.58, 3.57 / 6.26, 6.58, 6.96, 6.33, 6.81 |
+| no-op, new store / old | 0.08 / 0.89 s | 0.08, 0.08, 0.08, 0.07, 0.06 / 0.89, 0.89, 0.95, 0.66, 0.70 |
+| jkd's peak after both, new / old | 64 / 77 MiB | 65, 65, 61, 64, 60 / 79, 77, 75, 76, 80 |
+| the store, new | 236.2 MiB in 420 files | |
+
+| icons, 42,863 files | median | pairs 1 to 5 |
+|---|---|---|
+| `npm ci` | 58.4 s | 55.06, 60.17, 55.66, 63.99, 58.44 |
+| jk's first install, new store | 62.6 s | 62.07, 62.14, 65.73, 67.31, 62.63 |
+| jk's first install, old store | 101.4 s | 85.61, 106.61, 101.41, 108.20, 100.73 |
+| **what jk adds to the npm it ran, new store** | **1.69 s** | 1.50 to 1.79 |
+| the same, old store | 40.5 s | 30.3 to 44.5 |
+| restore, new store / old | 10.4 / 15.4 s | 13.37, 10.39, 10.14, 10.41, 9.99 / 15.64, 14.78, 16.19, 15.34, 15.43 |
+| no-op, new store / old | 0.06 / 1.20 s | 0.07, 0.06, 0.06, 0.05, 0.06 / 1.20, 1.01, 1.39, 1.21, 1.18 |
+| jkd's peak after both, new / old | 78 / 124 MiB | 78, 78, 79, 78, 78 / 116, 124, 124, 116, 126 |
+| the store, new | 265.0 MiB in 522 files | |
+
+The target set before the change was 1.5 s and 3 s beside npm; it is met in every pair where jk is not
+scanned. Scanned, it is not: see "With no exclusion at all" above.
+
+**With both programs left out**, earlier that day (front, five rounds; tests of others beside rounds 3 to 5):
+
+| | median | rounds 1 to 5 |
+|---|---|---|
+| `npm ci` | 7.4 s | 7.50, 7.27, 7.37, 7.26, 14.58 |
+| jk's first install, new store | 8.6 s | 8.57, 8.90, 8.51, 8.44, 13.53 |
+| jk's first install, old store | 31.8 s | 31.76, 30.49, 29.83, 35.01, 35.16 |
+| restore, new store / old | 3.4 / 6.2 s | 3.40, 3.71, 3.36, 3.41, 4.05 / 5.42, 5.80, 6.20, 6.76, 6.49 |
+
+There a restore takes half of npm's time.

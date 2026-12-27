@@ -380,6 +380,11 @@ and an offset for every file, so that a save writes only the bytes an earlier tr
 is 2.5 times the size, which takes back what it saves, and a small tree after a large one keeps the
 large one's runs: 53 MiB of dead bytes; `e2e/BENCH.md`, "What a first web install costs").
 
+On NTFS jk adds 1.2 s to `npm ci` of 18,175 files and 1.7 s of 42,863 (19.6 and 40.5 s with a blob a file), and
+a restore takes half of npm's time where the scanner leaves both out. Where it does not, every new
+file costs about 2 ms whoever writes it: the save adds some 12 s, and a restore (51 s) is slower than
+npm from its own cache (34 s). Lanes, folders, handles and renames change nothing there.
+
 On the TypeScript package below, a fresh checkout's whole `jk build` (install and `lib/` restored,
 tests cached) takes 0.051–0.058 s against npm's own `npm ci` with its warm cache at 0.41–0.44 s
 (five alternated rounds; before, jk ran `npm ci` there: 0.43–0.47 s). The cold build pays for
