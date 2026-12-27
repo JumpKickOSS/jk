@@ -155,9 +155,9 @@ func containerHint(suites []string, form callform.Form) string {
 	if len(named) > 1 {
 		what = "test containers"
 	}
-	call := form.Tests(named)
+	call := form.Tests(named, callform.Suites{})
 	if form == callform.MCP {
-		call += " (CLI: " + callform.CLI.Tests(named) + ")"
+		call += " (CLI: " + callform.CLI.Tests(named, callform.Suites{}) + ")"
 	}
 	return fmt.Sprintf("; %s %s, which tests selects: %s",
 		strings.Join(named, ", "), map[bool]string{true: "reads as " + what, false: "read as " + what}[len(named) == 1], call)

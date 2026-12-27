@@ -566,11 +566,11 @@
           "items": {
             "type": "string"
           },
-          "description": "The failed tests as jk test's -S and the build tool's tests take them (<container>#<case>, or a container); empty when a failure is not a test's."
+          "description": "The failed tests as jk test's -S and the build tool's tests take them (<container>#<case>, or a container), beside the suites the job chose; empty when a failure is not a test's."
         },
         "command": {
           "type": "string",
-          "description": "The call that runs only the failed tests, on the command line; absent with tests."
+          "description": "The call that runs only the failed tests, on the command line, the job's choice of suites included; absent with tests."
         }
       },
       "required": [

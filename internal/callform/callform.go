@@ -96,12 +96,38 @@ func (f Form) Find(glob string, filters ...Arg) string {
 	return "find(" + strings.Join(args, ", ") + ")"
 }
 
-// Tests runs the tests named (test ids as the build tool takes them: container#case).
-func (f Form) Tests(ids []string) string {
+// Suites are the test suites a call runs, as jk test's -s, -A and -g choose them; the zero value
+// is the default suite.
+type Suites struct {
+	Named      []string
+	All, Guard bool
+}
+
+// Tests runs the tests named (test ids as the build tool takes them: container#case), which are
+// looked for in the suites in alone. "" where the channel cannot choose those suites: the build
+// tool takes them by name only.
+func (f Form) Tests(ids []string, in Suites) string {
 	if f == CLI {
-		return "jk test -S " + Word(strings.Join(ids, ","))
+		call := "jk test"
+		if in.Guard {
+			call += " -g"
+		}
+		if in.All {
+			call += " -A"
+		}
+		if len(in.Named) > 0 {
+			call += " -s " + Word(strings.Join(in.Named, ","))
+		}
+		return call + " -S " + Word(strings.Join(ids, ","))
 	}
-	return "build(kind=test, tests=" + mcpValue(ids) + ")"
+	if in.All || in.Guard {
+		return ""
+	}
+	call := "build(kind=test, tests=" + mcpValue(ids)
+	if len(in.Named) > 0 {
+		call += ", suites=" + mcpValue(in.Named)
+	}
+	return call + ")"
 }
 
 // AllTests builds and runs the tests: every one whose inputs changed, the others replayed.

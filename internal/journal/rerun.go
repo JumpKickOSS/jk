@@ -60,7 +60,7 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 	}
 	if sel := rerunTests(rec, tr, failed); len(sel) > 0 {
 		out.Tests = sel
-		out.Command = callform.CLI.Tests(sel)
+		out.Command = callform.CLI.Tests(sel, rerunSuites(rec))
 		return out
 	}
 	if out.Members < 2 {
@@ -180,13 +180,25 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 	return out
 }
 
-// rerunCall is the rerun's call in form: build(kind=test, tests=[…]) or jk test -S …; "" when
-// there is none.
-func rerunCall(r *protocol.Rerun, form callform.Form) string {
+// rerunSuites are the suites the rerun of rec looks for its tests in: the ones rec's request chose.
+// A selection finds a test only in the suites its run is of, and the journal knows a run's suites,
+// not which of them a case belongs to; as every failed case ran in the run's, the same choice finds
+// each again.
+func rerunSuites(rec *Record) callform.Suites {
+	if rec.Request == nil || rec.Request.Tests == nil {
+		return callform.Suites{}
+	}
+	t := rec.Request.Tests
+	return callform.Suites{Named: t.Suites, All: t.AllSuites, Guard: t.Guard}
+}
+
+// rerunCall is the call in form of r, rec's rerun: build(kind=test, tests=[…]) or jk test -S …, with
+// the suites rec chose; "" when there is none, or form cannot say those suites.
+func rerunCall(rec *Record, r *protocol.Rerun, form callform.Form) string {
 	if len(r.Tests) == 0 {
 		return ""
 	}
-	return form.Tests(r.Tests)
+	return form.Tests(r.Tests, rerunSuites(rec))
 }
 
 // rerunSentence says the rerun in words around call (the channel's form of it, "" for none),

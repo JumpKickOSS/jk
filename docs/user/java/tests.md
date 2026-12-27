@@ -25,6 +25,10 @@ subpackages' (`com.acme.*` takes those too: `*` stands for any run of characters
 and a bare name (`FooTest`) is that simple name in any package. A source file is not a Java
 selector.
 
+A selection looks only in the suites the run is of: the default one, or those `-s`, `-A` or `-g`
+choose. The call a red run gives to rerun its failed tests names that run's suites
+(`jk test -s integration -S …`).
+
 Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
 `publish`. With `-S` on those verbs the test sources are not compiled, so a change that breaks
 test code shows at the next `jk test` or plain `jk build`.

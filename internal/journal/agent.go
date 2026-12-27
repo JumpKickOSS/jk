@@ -111,7 +111,7 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 		sb.WriteString(v.body(agentOptions{next: nextAll, limit: AgentMaxProblems, form: form}))
 		sb.WriteString(v.notRunLines())
 		if r := Rerun(rec, tr); r != nil {
-			sb.WriteString("NEXT " + rerunSentence(r, rerunCall(r, form), func(s string) string { return s }) + "\n")
+			sb.WriteString("NEXT " + rerunSentence(r, rerunCall(rec, r, form), func(s string) string { return s }) + "\n")
 		}
 	}
 	return sb.String()

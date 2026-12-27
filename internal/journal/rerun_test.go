@@ -27,6 +27,12 @@ func five(verb string, failed ...string) *Record {
 	return r
 }
 
+// inSuites is r asked for with the test selection t.
+func inSuites(r *Record, t protocol.TestSelection) *Record {
+	r.Request = &protocol.BuildRequest{Tests: &t}
+	return r
+}
+
 func failedCase(member string, container []string, cs string) CaseRecord {
 	return CaseRecord{Member: member, Step: "go:test", Result: protocol.TestResult{
 		Test: protocol.TestID{Container: container, Case: cs}, Outcome: protocol.TestFailed, Message: "wrong"}}
@@ -170,6 +176,27 @@ func TestRerun(t *testing.T) {
 		}(), tr: failedCases(selected(failedCase("beta", []string{"@w/beta", "retry"}, "doubles"), "beta/test/retry.test.ts", "doubles")),
 			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"beta/test/retry.test.ts#doubles"},
 				Command: "jk test -S beta/test/retry.test.ts#doubles"}},
+		// A selection finds a test only in the suites its run is of: the rerun chooses the run's.
+		{name: "a named suite's failed test", rec: inSuites(five("test", "beta"), protocol.TestSelection{Suites: []string{"integration"}}),
+			tr: failedCases(failedCase("beta", []string{"com.acme.CartIT"}, "totals")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"com.acme.CartIT#totals"},
+				Command: "jk test -s integration -S com.acme.CartIT#totals"}},
+		{name: "failures in the default suite and a named one", rec: inSuites(five("test", "beta", "gamma"), protocol.TestSelection{Suites: []string{"test", "integration"}}),
+			tr: failedCases(failedCase("beta", []string{"com.acme.CartIT"}, "totals"), failedCase("gamma", []string{"com.acme.TaxTest"}, "rounds")),
+			want: &protocol.Rerun{Members: 5, Passed: 3, Failed: []string{"beta", "gamma"}, Tests: []string{"com.acme.CartIT#totals", "com.acme.TaxTest#rounds"},
+				Command: "jk test -s test,integration -S com.acme.CartIT#totals,com.acme.TaxTest#rounds"}},
+		{name: "every suite", rec: inSuites(five("test", "beta"), protocol.TestSelection{AllSuites: true}),
+			tr: failedCases(failedCase("beta", []string{"com.acme.CartIT"}, "totals")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"com.acme.CartIT#totals"},
+				Command: "jk test -A -S com.acme.CartIT#totals"}},
+		{name: "the guard's suites", rec: inSuites(five("test", "beta"), protocol.TestSelection{Guard: true}),
+			tr: failedCases(failedCase("beta", []string{"com.acme.CartIT"}, "totals")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"com.acme.CartIT#totals"},
+				Command: "jk test -g -S com.acme.CartIT#totals"}},
+		{name: "a selection that chose no suite", rec: inSuites(five("test", "beta"), protocol.TestSelection{Containers: []string{"com.acme.CartTest"}}),
+			tr: failedCases(failedCase("beta", []string{"com.acme.CartTest"}, "totals")),
+			want: &protocol.Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"com.acme.CartTest#totals"},
+				Command: "jk test -S com.acme.CartTest#totals"}},
 		{name: "a run-level failure blames no member", rec: func() *Record {
 			r := five("build")
 			r.Error = &protocol.ErrorObject{Message: "jk.toml: unknown key"}
@@ -236,13 +263,44 @@ func TestRerunWords(t *testing.T) {
 			// Read in a shell, the call is the results file's: jk's command line.
 			cli, want := AgentVerdict(tc.rec, tc.tr, callform.CLI), v
 			if r := Rerun(tc.rec, tc.tr); r != nil && r.Command != "" {
-				want = strings.Replace(v, rerunCall(r, callform.MCP), r.Command, 1)
+				want = strings.Replace(v, rerunCall(tc.rec, r, callform.MCP), r.Command, 1)
 			}
 			if cli != want || strings.Contains(cli, "build(") {
 				t.Errorf("CLI form:\n%s\nwant:\n%s", cli, want)
 			}
 			if tc.file != "" && !strings.Contains(md, tc.file) {
 				t.Errorf("results file lacks %q:\n%s", tc.file, md)
+			}
+		})
+	}
+}
+
+// The call names the suites the run chose in each channel's form; the build tool takes suites by
+// name only, so for a run of every suite its verdict names no call rather than one that finds
+// nothing, while the command line has one.
+func TestRerunWordsSuites(t *testing.T) {
+	t.Parallel()
+	tr := failedCases(failedCase("beta", []string{"com.acme.CartIT"}, "totals"))
+	for _, tc := range []struct {
+		name     string
+		sel      protocol.TestSelection
+		mcp, cli string
+	}{
+		{"a named suite", protocol.TestSelection{Suites: []string{"integration"}},
+			`Rerun only the failed tests: build(kind=test, tests=["com.acme.CartIT#totals"], suites=["integration"]); once`,
+			"Rerun only the failed tests: jk test -s integration -S com.acme.CartIT#totals; once"},
+		{"every suite", protocol.TestSelection{AllSuites: true}, "failed: beta. After the fix, run the same call again",
+			"Rerun only the failed tests: jk test -A -S com.acme.CartIT#totals; once"},
+		{"the guard's suites", protocol.TestSelection{Guard: true}, "failed: beta. After the fix, run the same call again",
+			"Rerun only the failed tests: jk test -g -S com.acme.CartIT#totals; once"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := inSuites(five("test", "beta"), tc.sel)
+			if v := AgentVerdict(rec, tr, callform.MCP); !strings.Contains(v, tc.mcp) {
+				t.Errorf("MCP verdict lacks %q:\n%s", tc.mcp, v)
+			}
+			if v := AgentVerdict(rec, tr, callform.CLI); !strings.Contains(v, tc.cli) {
+				t.Errorf("CLI verdict lacks %q:\n%s", tc.cli, v)
 			}
 		})
 	}

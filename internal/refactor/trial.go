@@ -528,7 +528,7 @@ func cutLead(form callform.Form, ts tested, deadline time.Duration) string {
 	what, call := "the tests of "+ts.label, form.AllTests()
 	switch {
 	case ts.sel.containers != nil:
-		what, call = ts.label, form.Tests(ts.sel.containers)
+		what, call = ts.label, form.Tests(ts.sel.containers, callform.Suites{})
 	case ts.sel.whole != "":
 		what = fmt.Sprintf("every test of %s (as %s)", ts.label, ts.sel.whole)
 	}
