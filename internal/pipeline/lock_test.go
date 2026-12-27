@@ -213,6 +213,23 @@ func TestLockStatePartialPlanIsNotFrozen(t *testing.T) {
 	}
 }
 
+// The section of a pack that builds no member any more goes with the next jk lock, whatever packs
+// are left to answer; no other job touches it.
+func TestLockDropsThePackOfNoMember(t *testing.T) {
+	x, gone := json.RawMessage(`{"a":1}`), json.RawMessage(`{"b":1}`)
+	for _, lock := range []bool{true, false} {
+		ls := &lockState{replace: lock, inputs: map[string]string{"core": "c", "x": "in"},
+			lock: &workspace.Lock{Packs: map[string]json.RawMessage{"x": x, "gone": gone}, Inputs: map[string]string{"x": "in", "gone": "old"}}}
+		l, moved := ls.sections(&pack.Plan{Locks: map[string]json.RawMessage{"x": x}})
+		if _, held := l.Packs["gone"]; held == lock || moved != lock || l.Inputs["gone"] == "" != lock || len(l.Packs["x"]) == 0 {
+			t.Errorf("jk lock %v: packs %s inputs %v moved %v", lock, l.Packs, l.Inputs, moved)
+		}
+		if len(ls.lock.Packs) != 2 {
+			t.Error("the lock as read changed")
+		}
+	}
+}
+
 // TestSourcePins: a build writes its git pins over the lock's and keeps the others (a member it
 // did not plan may name them); jk lock of every member writes its own pins alone.
 func TestSourcePins(t *testing.T) {

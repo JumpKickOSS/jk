@@ -4,6 +4,8 @@ package cc.jumpkick.pack;
 import cc.jumpkick.host.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 
 /**
@@ -34,6 +36,21 @@ record LockAsk(String mode, boolean offline, List<String> update, boolean builds
     /** This, of a member whose mode is {@code own}: one an update leaves as it is asks as a lock does. */
     LockAsk in(String own) {
         return own.equals(mode) ? this : new LockAsk(own, offline, update, builds, force, begun);
+    }
+
+    /**
+     * Those of {@code held}, the members a lock section has rows of, that left {@code workspace} (every
+     * member jkd lists, none when it did not say). A project built from source is listed only when a
+     * member of {@code asked} includes it, so its members left only where the whole workspace was asked.
+     */
+    static Set<String> gone(Set<String> held, List<String> asked, List<String> workspace) {
+        Set<String> gone = new TreeSet<>();
+        if (workspace.isEmpty()) return gone;
+        boolean whole = asked.containsAll(workspace);
+        for (String id : held) {
+            if (!workspace.contains(id) && !asked.contains(id) && (whole || !id.startsWith("@"))) gone.add(id);
+        }
+        return gone;
     }
 
     LockAsk whileOffline() {

@@ -129,6 +129,7 @@ under `## Unreleased`, which the commit that sets the version renames.
 - `jk update` moves a version where it is written: a shared version in the root's `jk.toml`, a
   framework's in its table (`jk update grails`). `jk add` refuses a version the workspace shares.
 - `jk lock -F` asks every repository again. A lock covers every platform's build tools.
+- `jk lock` drops what the lock holds of a module that was removed or renamed.
 - POMs mean what Maven takes them to mean: profiles, BOM order and exclusions.
 - `s3://` and `gs://` repositories take their own region, endpoint and keys. Mirrors get their logins.
 - A repository that limits requests is left alone after a restart of the daemon too.
