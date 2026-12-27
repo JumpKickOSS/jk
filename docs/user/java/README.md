@@ -80,7 +80,7 @@ on a JDK outside it Maven would read another build. Delete the line to lift it.
 | `jk build` (`-S` skips tests) | Compile, test and package the workspace or `-m` members (no lint); with `-S` the test sources are not compiled, so a change that breaks test code shows at the next `jk test` or plain `jk build` |
 | `jk test` | Build and run the tests ([tests.md](tests.md)); `-g` then runs the guard lanes, lint among them |
 | `jk run` | Build, then start `[java.application] main` on the member's JDK |
-| `jk format [--check]` | Format Java and Kotlin (ktfmt) with jk's formatter; `--style` picks a style |
+| `jk format [--check]` | Format Java and Kotlin (ktfmt) with jk's formatter; `--style` picks a style. A file keeps its line endings, LF or CRLF, and they are never a finding; one that mixes them gets the ending most of its lines have |
 | `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes, and the lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt); `run-on = "build"` in that table lints in every build too ([below](#lint-runs-under-jk-guard-not-jk-build)) |
 | `jk audit`, `jk deny` | The locked dependencies against advisories (OSV), and against the licence and source policy in `[java.deny]` |
 | `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |

@@ -688,6 +688,11 @@ public final class CodeFormatter implements Plugin {
                 return new FileResult(
                         ref.file(), "error", "not UTF-8; left as it is: convert it to UTF-8 to have it formatted");
             }
+            boolean crlf = endsLinesInCrlf(source);
+            if (source.contains("\r\n")) {
+                source = source.replace("\r\n", "\n");
+                input = source.getBytes(StandardCharsets.UTF_8);
+            }
             if (index != null && ref.kind() == Kind.JAVA) {
                 FqcnShortener.Result r = FqcnShortener.shorten(source, index.get(), syntax(ref.kind()));
                 if (r.changed()) input = r.source().getBytes(StandardCharsets.UTF_8);
@@ -698,6 +703,7 @@ public final class CodeFormatter implements Plugin {
                 return new FileResult(ref.file(), "error", "formatter did not converge");
             }
             byte[] formatted = state.isClean() ? input : canonical(state);
+            if (crlf) formatted = text(formatted).replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8);
             if (Arrays.equals(formatted, original)) {
                 return new FileResult(ref.file(), "clean", null, null, stampKey);
             }
@@ -707,6 +713,23 @@ public final class CodeFormatter implements Plugin {
         } catch (Exception e) {
             return new FileResult(ref.file(), "error", e.getMessage());
         }
+    }
+
+    /**
+     * Whether {@code source} ends its lines in CRLF. The formatters see and write LF; the file gets
+     * its own ending back, so a checkout whose git writes CRLF ({@code core.autocrlf}) has the
+     * verdict of one with LF. A file with both gets the one most of its lines have, LF when they are
+     * as many: such a file is rewritten, on every system alike, since git leaves its bytes as they
+     * were committed.
+     */
+    private static boolean endsLinesInCrlf(String source) {
+        int lf = 0;
+        int crlf = 0;
+        for (int i = source.indexOf('\n'); i >= 0; i = source.indexOf('\n', i + 1)) {
+            if (i > 0 && source.charAt(i - 1) == '\r') crlf++;
+            else lf++;
+        }
+        return crlf > lf;
     }
 
     private static byte[] canonical(DirtyState state) throws IOException {
