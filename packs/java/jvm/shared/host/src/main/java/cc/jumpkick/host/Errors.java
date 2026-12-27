@@ -48,8 +48,11 @@ public final class Errors {
         if (t == null) return "unknown error";
         String m = t.getMessage();
         if (m == null || m.isBlank()) return t.toString();
-        // A file-system exception's message is only the path; the type is what says what happened.
-        return t instanceof FileSystemException ? t.getClass().getSimpleName() + ": " + m : m;
+        // A file-system exception's message is only the path where it has no reason; the type then
+        // says what happened.
+        return t instanceof FileSystemException f && f.getReason() == null
+                ? t.getClass().getSimpleName() + ": " + m
+                : m;
     }
 
     /**

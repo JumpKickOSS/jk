@@ -23,10 +23,11 @@ func TestNoteKinds(t *testing.T) {
 		text     string
 		wantKind string
 	}{
-		{"jk lock wrote the lock", lockNote("lock", true), "wrote jk-lock.toml", protocol.NoteResult},
-		{"jk lock found it current", lockNote("lock", false), "jk-lock.toml is up to date", protocol.NoteResult},
-		{"a build wrote the lock", lockNote("build", true), "wrote jk-lock.toml", ""},
-		{"a test wrote the lock", lockNote("test", true), "wrote jk-lock.toml", ""},
+		{"jk lock wrote the lock", lockNote("lock", true, true), "wrote jk-lock.toml", protocol.NoteResult},
+		{"jk lock found it current", lockNote("lock", false, true), "jk-lock.toml is up to date", protocol.NoteResult},
+		{"jk lock with nothing to lock", lockNote("lock", false, false), "nothing for jk-lock.toml", protocol.NoteResult},
+		{"a build wrote the lock", lockNote("build", true, true), "wrote jk-lock.toml", ""},
+		{"a test wrote the lock", lockNote("test", true, true), "wrote jk-lock.toml", ""},
 	}
 	traffic := []protocol.HostTraffic{
 		{Host: "repo.example", Requests: 4, RateLimited: 2, Refused: 1, WaitedMs: 1200, CoolingUntil: 1767225600000},

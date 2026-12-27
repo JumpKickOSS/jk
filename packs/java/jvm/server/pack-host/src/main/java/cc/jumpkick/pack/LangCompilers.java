@@ -272,6 +272,7 @@ final class LangCompilers {
                         : locus.file();
                 line = locus.line();
                 col = locus.col();
+                msg = CompilerLocus.unlocated(msg);
             }
         }
         Map<String, Object> loc = file == null || file.isBlank()

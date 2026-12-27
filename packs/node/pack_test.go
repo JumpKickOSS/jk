@@ -432,6 +432,38 @@ func TestPlanActionShapes(t *testing.T) {
 	}
 }
 
+// jk run starts a server a framework names and no other script: a project whose start script is its
+// server is told so, with the command that runs it; one whose framework names a server is not.
+func TestRunSaysThatAStartScriptIsNotRun(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		pkg  string
+		also map[string]string
+		want bool
+	}{
+		{"a build and a start script", `{"scripts":{"build":"tsc","start":"node dist/main.js"}}`, nil, true},
+		{"a start script alone", `{"scripts":{"start":"node main.js"}}`, nil, true},
+		{"no start script", `{"scripts":{"build":"tsc"}}`, nil, false},
+		{"Next.js's server", `{"scripts":{"build":"next build","start":"next start"}}`, map[string]string{"next.config.ts": `output: "standalone"`}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{"package.json": c.pkg, "package-lock.json": "{}"}
+			maps.Copy(files, c.also)
+			write(t, dir, files)
+			var said []string
+			for _, d := range readAndPlan(t, dir, "", "run", nil, nil).Diagnostics {
+				if d.Severity == protocol.SeverityWarning && d.Code == "node:run" {
+					said = append(said, d.Message)
+				}
+			}
+			if c.want != (len(said) == 1 && strings.Contains(said[0], "run `npm run start`")) || !c.want && len(said) > 0 {
+				t.Errorf("warnings %q, want one: %v", said, c.want)
+			}
+		})
+	}
+}
+
 // A member's scripts run in its directory and may write it (svelte-kit sync writes .svelte-kit
 // from the build script and from the test script): every script action of one member holds one
 // lock named for that directory, so none of them runs beside another, in one job or in two; jk's

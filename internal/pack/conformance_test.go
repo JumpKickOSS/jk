@@ -191,6 +191,27 @@ func TestReplayPackDescribePlan(t *testing.T) {
 	}
 }
 
+// What a worker answers for work that failed is told in its own words: no wire code, call or worker
+// name stands before a file it could not write.
+func TestAFailedExecutionIsToldInTheWorkersWords(t *testing.T) {
+	const said = `C:\ws\target\app.jar: The process cannot access the file because it is being used by another process`
+	msg, _ := json.Marshal(said)
+	lines := append(transcript(t, "worker-execute")[:2:2],
+		tline{From: "jkd", Msg: json.RawMessage(`{"jsonrpc":"2.0","id":2,"method":"worker/execute","params":{"exec":"e2","action":"app:java:jar","kind":"","member":"","inputs":null,"outputs":null}}`),
+			Vary: []string{"/params"}},
+		tline{From: "worker", Msg: json.RawMessage(`{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":` + string(msg) + `}}`)})
+	ctx, cancel := context.WithTimeout(context.Background(), hungAfter)
+	defer cancel()
+	w, err := dialWorker(ctx, peerSpec{label: "worker java/tools", serve: script(t, lines, "worker", nil)},
+		protocol.WorkerHelloParams{JkdVersion: "9.9.9", Pool: "javac", MemoryBudgetBytes: 805306368, Concurrency: 4, Offline: true}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.execute(ctx, protocol.ExecuteParams{Action: "app:java:jar"}, nil, nil, nil, callJob{}); err == nil || err.Error() != said {
+		t.Errorf("error %v, want %s", err, said)
+	}
+}
+
 func TestReplayWorkerExecute(t *testing.T) {
 	lines := transcript(t, "worker-execute")
 	read := make(chan int, len(lines))

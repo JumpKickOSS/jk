@@ -4,6 +4,7 @@ package cc.jumpkick.diagnostic;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import org.junit.jupiter.api.Test;
@@ -103,6 +104,15 @@ class CompilerLocusTest {
     void a_plain_path_is_its_own_file_name() {
         assertThat(CompilerLocus.fileName("/ws/Foo.java")).isEqualTo("/ws/Foo.java");
         assertThat(CompilerLocus.fileName("src/Foo.kt")).isEqualTo("src/Foo.kt");
+    }
+
+    @Test
+    void a_kotlin_message_is_told_without_the_uri_it_leads_with() {
+        assertThat(CompilerLocus.unlocated("file:///C:/w/Main.kt:8:26 Unresolved reference 'hello'.\nval x = hello"))
+                .isEqualTo("Unresolved reference 'hello'.\nval x = hello");
+        for (String other : List.of("/w/App.scala:5:10: error: Not found: foo", "file:///w/notes.txt is missing")) {
+            assertThat(CompilerLocus.unlocated(other)).isEqualTo(other);
+        }
     }
 
     /** {@link CompilerLocus#parse}, failing the test when the text is not a compiler diagnostic. */

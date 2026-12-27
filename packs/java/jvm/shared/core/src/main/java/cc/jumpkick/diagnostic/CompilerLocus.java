@@ -69,6 +69,18 @@ public record CompilerLocus(String file, int line, int col) {
     }
 
     /**
+     * {@code raw} without the location its first line leads with as a {@code file:} URI, the shape of
+     * kotlinc's Build Tools logger: what is shown beside the location it was {@link #parse}d to. Any
+     * other text is returned as written.
+     */
+    public static String unlocated(String raw) {
+        if (!raw.startsWith("file:")) return raw;
+        int end = raw.indexOf('\n');
+        Matcher m = HEADER.matcher(end < 0 ? raw : raw.substring(0, end));
+        return m.matches() ? m.group("rest") + (end < 0 ? "" : raw.substring(end)) : raw;
+    }
+
+    /**
      * The filesystem path a header's {@code file} group names: a {@code file:} URI becomes its
      * path ({@code file:///w/Foo.kt} is {@code /w/Foo.kt}); any other text is returned as written.
      */
