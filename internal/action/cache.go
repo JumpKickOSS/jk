@@ -210,10 +210,11 @@ func (c *Cache) restorable(ctx context.Context, key Key, want Want) (*Record, bo
 func (c *Cache) lookupLocal(key Key, want Want) (*Record, error) {
 	latest := c.local.RecordPath(key)
 	r, err := c.readLocal(latest, key)
-	if err != nil || r == nil {
+	if err != nil {
 		return nil, err
 	}
-	if want.accepts(r) {
+	// No latest record, or a torn one, says nothing of the variants beside it.
+	if r != nil && want.accepts(r) {
 		c.markRead(latest)
 		return r, nil
 	}
@@ -956,10 +957,11 @@ func (c *Cache) layDown(d cas.Digest, target string, exec bool) error {
 	}
 	if fi, err := os.Lstat(target); err == nil && fi.Mode().IsRegular() && fi.Size() == info.Size {
 		if got, _, err := cas.SumFile(target); err == nil && got == d {
-			if exec && runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0 {
-				return os.Chmod(target, fi.Mode().Perm()|0o111)
+			// The wrong executable bit is laid down anew, never changed in place: the target may be a
+			// hard link of the stored blob, whose mode it would change.
+			if runtime.GOOS == "windows" || fi.Mode().Perm()&0o111 != 0 == exec {
+				return nil
 			}
-			return nil
 		}
 	}
 	_, err := store.Materialize(d, target, cas.MaterializeOptions{Mode: c.mode, Executable: exec, Verify: true})

@@ -245,7 +245,8 @@ func TestTheExecutableBitRidesTheRecord(t *testing.T) {
 		t.Fatalf("exec %v", r.Exec)
 	}
 	dst := filepath.Join(f.dir, "dst")
-	f.tree(dst, map[string]string{"bin/tool": "#!/bin/sh"}) // identical but lost its bit
+	f.tree(dst, map[string]string{"bin/tool": "#!/bin/sh", "lib/data": "d"}) // identical, the bit on the wrong one
+	os.Chmod(filepath.Join(dst, "lib/data"), 0o755)
 	restoreInto(ctx, f.cache, r, dst)
 	fi, _ := os.Stat(filepath.Join(dst, "bin/tool"))
 	if fi.Mode().Perm()&0o111 == 0 {
@@ -590,6 +591,16 @@ func TestToolchainVariants(t *testing.T) {
 	r, _ = f.cache.Lookup(ctx, spec.Key, Want{Accept: madeBy(jdk25)})
 	if r == nil || r.Toolchains[0] != jdk25 {
 		t.Fatal("a variant was not found by scanning")
+	}
+	// The latest record gone (a prune takes each by its own age) or torn: the variants still answer.
+	at := f.cache.Local().RecordPath(spec.Key)
+	for _, lose := range []func() error{func() error { return os.WriteFile(at, []byte("torn"), 0o600) }, func() error { return os.Remove(at) }} {
+		if err := lose(); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if r, _ := f.cache.Lookup(ctx, spec.Key, Want{Accept: madeBy(jdk25), Toolchains: []Toolchain{jdk25}}); r == nil {
+			t.Fatal("a variant was not found without the latest record")
+		}
 	}
 	other := Toolchain{"jdk", "other/1"}
 	if r, _ := f.cache.Lookup(ctx, spec.Key, Want{Accept: madeBy(other), Toolchains: []Toolchain{other}}); r != nil {
