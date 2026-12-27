@@ -42,7 +42,7 @@
 # Every home is private (HOME too); gh is a stub, so nothing reaches GitHub; nothing is uploaded
 # anywhere; the Java builds fetch their few packages from Maven Central into their private stores.
 #
-#   scripts/release/rehearse.sh SCRATCH [JAVA_REPO]
+#   scripts/release/rehearse.sh SCRATCH [WEBSITE]
 #
 #   JK_REHEARSE_PREVIOUS        the previous release's tag (default: the newest v<x.y.z>)
 #   JK_REHEARSE_PREVIOUS_FROM   site (default) or source
@@ -57,7 +57,7 @@
 #                               assembles the Java pack in a clone (then it must be named)
 #
 # Unless the clone assembles it, the Java pack must be assembled (packs/java/assemble.sh), which
-# also builds the SDK modules; JAVA_REPO, a checkout of JumpKickOSS/jk-java, adds the hosting.sh
+# also builds the SDK modules; WEBSITE, a checkout of JumpKickOSS/website, adds the hosting.sh
 # step. JAVA_HOME names a JDK 25 or later for the Java steps. Needs python3, curl, ssh-keygen, go, network for
 # the previous release's files and Maven Central; pwsh for install.ps1 (DOTNET_ROOT for a
 # dotnet-tool pwsh). What cannot be proved here: docs/design/release.md, "What only the real
@@ -73,8 +73,8 @@ set -euo pipefail
 # The checks read what a person sees: a coding agent's CLI that runs this script (CLAUDECODE and
 # the like, output.SpawnedVars) must not turn on jk's agent mode, whose report replaces the notes.
 export JK_AGENT=0
-S="${1:?usage: rehearse.sh SCRATCH [JAVA_REPO]}"
-JAVA_REPO="${2:-}"
+S="${1:?usage: rehearse.sh SCRATCH [WEBSITE]}"
+WEBSITE="${2:-}"
 WT="$(cd "$(dirname "$0")/../.." && pwd)"
 case "$S" in /var/tmp/?*) ;; *) echo "rehearse.sh: $S: use a scratch directory under /var/tmp" >&2; exit 2 ;; esac
 if [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
@@ -468,10 +468,10 @@ assert js["autoupdate"]["hash"]["url"] == "$baseurl/SHA256SUMS"
 print("tap formula: install.sh, bucket manifest: install.ps1; each digest the signed SHA256SUMS's")
 PY
 
-if [ -n "$JAVA_REPO" ]; then
+if [ -n "$WEBSITE" ]; then
   step "hosting.sh: the site staged with these installers"
-  scripts/release/hosting.sh "$S/hosting" "$JAVA_REPO" | tail -2
-  cmp "$S/hosting/hosting/public/install.sh" install.sh && cmp "$S/hosting/hosting/public/install.ps1" install.ps1 && ok "staged installers are the clone's"
+  scripts/release/hosting.sh "$S/hosting" "$WEBSITE" | tail -2
+  cmp "$S/hosting/public/install.sh" install.sh && cmp "$S/hosting/public/install.ps1" install.ps1 && ok "staged installers are the clone's"
 fi
 cp install.sh install.ps1 "$S/www/"
 

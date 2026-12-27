@@ -4,23 +4,21 @@
 # upload-site.sh has made the release live, so the new installers never meet a pointer they
 # cannot verify.
 #
-# The site's other files (the home page, its media, firebase.json with the /releases redirect to
-# the bucket) are the Java-only jk's, read from its repository with git archive, which writes
-# nothing there. Only /install.sh and /install.ps1 change; a Firebase deploy replaces the whole
-# site, so everything else is deployed again as it was.
+# The site's other files (the home page, its media, firebase.json with the redirects to the bucket)
+# are JumpKickOSS/website's, read from a checkout of it with git archive, which writes nothing
+# there. A Firebase deploy replaces the whole site, so both are always deployed together.
 #
-#   scripts/release/hosting.sh STAGE JAVA_REPO [REF] [--deploy]
+#   scripts/release/hosting.sh STAGE WEBSITE [REF] [--deploy]
 #
 #   STAGE       an empty directory to lay the site out in
-#   JAVA_REPO   a checkout of JumpKickOSS/jk-java (~/src/oss/jk-java)
-#   REF         the commit there to take the site from (default HEAD; hosting/ differs from
-#               v0.60.0 only in the installers this replaces)
-#   FIREBASE_PROJECT  default jkbuild (jk-java's .firebaserc)
+#   WEBSITE     a checkout of JumpKickOSS/website
+#   REF         the commit there to take the site from (default HEAD)
+#   FIREBASE_PROJECT  default jkbuild (the website's .firebaserc)
 #   JK_RELEASES_URL   the site the installers read (default https://jumpkick.build/releases)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-stage="${1:?usage: hosting.sh STAGE JAVA_REPO [REF] [--deploy]}"
-java="${2:?usage: hosting.sh STAGE JAVA_REPO [REF] [--deploy]}"
+stage="${1:?usage: hosting.sh STAGE WEBSITE [REF] [--deploy]}"
+website="${2:?usage: hosting.sh STAGE WEBSITE [REF] [--deploy]}"
 ref=HEAD
 deploy=0
 for a in "${@:3}"; do
@@ -36,12 +34,13 @@ keys="$(scripts/release/keys.sh --builtin)" || die "the installers disagree on t
 [ -n "$keys" ] || die "install.sh builds in no release key: commit the public key first"
 mkdir -p "$stage"
 [ -z "$(ls -A "$stage")" ] || die "$stage is not empty"
-git -C "$java" archive "$ref" firebase.json .firebaserc hosting/public | tar -x -C "$stage"
-grep -q '"source": "/releases/:path\*"' "$stage/firebase.json" || die "$java's firebase.json at $ref has no /releases redirect"
-cp install.sh "$stage/hosting/public/install.sh"
-cp install.ps1 "$stage/hosting/public/install.ps1"
-chmod 755 "$stage/hosting/public/install.sh"
-echo "hosting.sh: $stage: jk-java's site at $ref with this repository's install.sh and install.ps1 ($(git rev-parse --short HEAD))"
+git -C "$website" archive "$ref" firebase.json .firebaserc public | tar -x -C "$stage"
+if [ -e "$stage/public/install.sh" ] || [ -e "$stage/public/install.ps1" ]; then die "$website holds an installer of its own: this repository's are the only ones"; fi
+grep -q '"source": "/releases/:path\*"' "$stage/firebase.json" || die "$website's firebase.json at $ref has no /releases redirect"
+cp install.sh "$stage/public/install.sh"
+cp install.ps1 "$stage/public/install.ps1"
+chmod 755 "$stage/public/install.sh"
+echo "hosting.sh: $stage: the website at $ref with this repository's install.sh and install.ps1 ($(git rev-parse --short HEAD))"
 
 if [ "$deploy" != 1 ]; then
   echo "hosting.sh: staged, not deployed: run this again with an empty directory and --deploy"

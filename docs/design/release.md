@@ -208,7 +208,7 @@ The release workflow runs the scripts in `scripts/release`:
 - `publish.sh VERSION SITE`
 - `verify.sh [VERSION]`
 - `notes.sh VERSION` (the `CHANGELOG.md` section), and for the orchestrator `upload-site.sh VERSION DIR`,
-  `upload-repo.sh VERSION REPO_DIR`, `hosting.sh STAGE JAVA_REPO [--deploy]`,
+  `upload-repo.sh VERSION REPO_DIR`, `hosting.sh STAGE WEBSITE [--deploy]`,
   `channels.sh VERSION DIR OUT` (the tap's and the bucket's files, below) and
   `rehearse.sh SCRATCH [JAVA_REPO]` (the whole flow against a local site, before the tag)
 
@@ -966,7 +966,7 @@ stand-in signature. A real Artifact Signing run has not happened.
 
 ## The site at jumpkick.build
 
-`jumpkick.build` is Firebase Hosting (project `jkbuild`). Its `firebase.json` (in jk-java) redirects
+`jumpkick.build` is Firebase Hosting (project `jkbuild`). Its `firebase.json` (in JumpKickOSS/website) redirects
 `/releases` and `/releases/:path*` with a 302 to `https://storage.googleapis.com/jumpkick/releases/…`,
 so the release site is the bucket `gs://jumpkick`, folder `releases/`, and Hosting serves only the
 home page and the two installers. The clients, `install.sh` (curl `-L`) and `install.ps1` follow the
@@ -982,12 +982,12 @@ What goes where for 0.70.0:
 
 `scripts/release/upload-site.sh` writes the bucket (as `CLOUDSDK_CORE_ACCOUNT`, the owner's account),
 and moves the pointer only after `jk-dist verify` over HTTPS finds every file of the version served as
-signed. `scripts/release/hosting.sh` stages jk-java's `hosting/public` and `firebase.json` (by
+signed. `scripts/release/hosting.sh` stages JumpKickOSS/website's `public` and `firebase.json` (by
 `git archive`, writing nothing there) with this repository's installers, and with `--deploy` runs
 `firebase deploy --only hosting --project jkbuild` once the served `LATEST` verifies with the
 built-in key. The Firebase CLI is the one `scripts/release/hosting/package-lock.json` locks, with
-everything it brings, by digest: `npm ci --ignore-scripts`, never `npx --yes`. A Firebase deploy replaces the whole site, so the home page is deployed again
-as jk-java has it.
+everything it brings, by digest: `npm ci --ignore-scripts`, never `npx --yes`. A Firebase deploy replaces the whole site, so the home page is deployed
+again with them; a website checkout that holds an installer of its own is refused.
 
 **What the old layout leaves behind** (nothing is deleted):
 - `releases/latest/LATEST` is replaced: it held the Java jk's pointer with an RSA signature inside
@@ -1141,7 +1141,7 @@ without being read.
 
 1. **O**: merge this branch to `main`; CI (`ci.yml`) green on the merge.
 2. **O**: the rehearsal, `flock /var/tmp/jkd-heavy.lock env JK_PACK_BUILD_HOME=/var/tmp/<dir>
-   scripts/release/rehearse.sh /var/tmp/release-rehearsal <jk-java checkout>` (prints
+   scripts/release/rehearse.sh /var/tmp/release-rehearsal <website checkout>` (prints
    `REHEARSAL PASSED`; removes nothing outside its scratch), and the release workflow's checks and
    build jobs rehearsed on the commit ("Rehearsing the release workflow"). When the tree already says the
    release's version (the version commit), the candidate is the tree's and the rehearsal takes the
@@ -1228,8 +1228,8 @@ without being read.
     it does not list or that differs, copies the version directories (never overwriting), replaces
     each `maven-metadata.xml`, and fetches every file back; it ends `serves the plugin SDK $V,
     every file as the release signed it`.
-12. **O**, a machine with the maintainer's Firebase login and a checkout of jk-java:
-    `scripts/release/hosting.sh /var/tmp/jk-hosting <jk-java checkout> --deploy` (it refuses unless
+12. **O**, a machine with the maintainer's Firebase login and a checkout of JumpKickOSS/website:
+    `scripts/release/hosting.sh /var/tmp/jk-hosting <website checkout> --deploy` (it refuses unless
     the served `LATEST` verifies with the built-in key). Verify: `curl -fsSL https://jumpkick.build/install.sh | grep -c BUILTIN_KEYS=`
     prints 1, and the file is this tag's `install.sh` (`cmp`).
 13. **O**: `gh release edit v$V --repo JumpKickOSS/jk --draft=false --latest`, then
@@ -1488,5 +1488,4 @@ Not done:
 - the earlier client's `setup-terminal`, `setup-wsl`, `setup-windows` and `desktop`;
 - notarization of the macOS binaries (Gatekeeper quarantines a binary downloaded by a browser, but
   not one fetched by `curl` or `brew`; decided: not now);
-- the SDK on Maven Central (jumpkick.build/repo only);
-- the site's home page still lives in jk-java's `hosting/public`.
+- the SDK on Maven Central (jumpkick.build/repo only).
