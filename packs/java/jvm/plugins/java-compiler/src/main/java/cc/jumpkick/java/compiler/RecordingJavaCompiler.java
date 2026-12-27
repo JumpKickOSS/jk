@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.java.compiler;
 
+import cc.jumpkick.host.Classpaths;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,6 +31,12 @@ final class RecordingJavaCompiler implements JavaCompiler {
     /** The module's {@code module-info.java}, handed to javac with every subset; null when it has none. */
     private @Nullable VirtualFile descriptor;
 
+    /** What stands in for types the libraries name and nobody has, seen by the analysis and not by javac. */
+    private @Nullable MissingTypes missing;
+
+    /** What to do with the classes javac wrote, before the analysis reads them. */
+    private @Nullable Runnable beforeAnalysis;
+
     RecordingJavaCompiler(JavaCompiler delegate, FileConverter converter) {
         this.delegate = delegate;
         this.converter = converter;
@@ -44,6 +51,16 @@ final class RecordingJavaCompiler implements JavaCompiler {
      */
     void alwaysCompiling(@Nullable VirtualFile descriptor) {
         this.descriptor = descriptor;
+    }
+
+    /** Take the stand-ins of {@code types} off the classpath Zinc hands javac, which would compile against them. */
+    void hiding(MissingTypes types) {
+        this.missing = types;
+    }
+
+    /** Run {@code step} after each javac run that succeeded. */
+    void beforeAnalysis(Runnable step) {
+        this.beforeAnalysis = step;
     }
 
     List<Path> compiledSources() {
@@ -63,7 +80,22 @@ final class RecordingJavaCompiler implements JavaCompiler {
             Path path = converter.toPath(vf);
             if (seen.add(path)) compiledSources.add(path);
         }
-        return delegate.run(handed, options, output, incToolOptions, reporter, log);
+        boolean ok = delegate.run(handed, withoutStandIns(options), output, incToolOptions, reporter, log);
+        if (ok && beforeAnalysis != null) beforeAnalysis.run();
+        return ok;
+    }
+
+    private String[] withoutStandIns(String[] options) {
+        if (missing == null) return options;
+        Path standIns = missing.directory().toAbsolutePath().normalize();
+        String[] out = options.clone();
+        for (int i = 1; i < out.length; i++) {
+            if (!out[i - 1].equals("-classpath") && !out[i - 1].equals("-cp")) continue;
+            out[i] = Classpaths.join(Classpaths.split(out[i]).stream()
+                    .filter(entry -> !entry.toAbsolutePath().normalize().equals(standIns))
+                    .toList());
+        }
+        return out;
     }
 
     private VirtualFile[] withDescriptor(VirtualFile[] sources) {

@@ -40,7 +40,7 @@ class JkBuildParserNullnessTest {
 
         assertThat(coordinates(b, Scope.MAIN)).containsExactly("org.jspecify:jspecify=1.0.1");
         assertThat(coordinates(b, Scope.PROCESSOR))
-                .containsExactly("com.google.errorprone:error_prone_core=2.51.0", "com.uber.nullaway:nullaway=0.14.3");
+                .containsExactly("com.google.errorprone:error_prone_core=2.54.0", "com.uber.nullaway:nullaway=0.14.4");
         assertThat(b.dependencies().of(Scope.PROCESSOR))
                 .allSatisfy(d -> assertThat(d.impliedBy()).isEqualTo("nullness"));
     }
@@ -62,7 +62,7 @@ class JkBuildParserNullnessTest {
                 .as("JSpecify is declared in another scope")
                 .isEmpty();
         assertThat(coordinates(b, Scope.PROCESSOR))
-                .containsExactly("com.uber.nullaway:nullaway=0.14.0", "com.google.errorprone:error_prone_core=2.51.0");
+                .containsExactly("com.uber.nullaway:nullaway=0.14.0", "com.google.errorprone:error_prone_core=2.54.0");
     }
 
     @Test
@@ -79,7 +79,7 @@ class JkBuildParserNullnessTest {
                 .isEmpty();
         assertThat(coordinates(JkBuildParser.parse(own + "tests = true\n"), Scope.TEST_PROCESSOR))
                 .as("compile-test runs Error Prone, so its own path carries it")
-                .containsExactly("com.google.errorprone:error_prone_core=2.51.0", "com.uber.nullaway:nullaway=0.14.3");
+                .containsExactly("com.google.errorprone:error_prone_core=2.54.0", "com.uber.nullaway:nullaway=0.14.4");
     }
 
     @Test

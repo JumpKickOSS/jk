@@ -68,7 +68,7 @@ func (s templateSeed) missRow(id string, pkgs []string) string {
 var (
 	// "package maven:org.jetbrains.kotlin:kotlin-stdlib: ..." (a step fetching a package it lacks)
 	missPackage = regexp.MustCompile(`package maven:([\w.\-]+:[\w.\-]+)`)
-	// "No versions of com.google.errorprone:error_prone_core match 2.51.0"
+	// "No versions of com.google.errorprone:error_prone_core match 2.54.0"
 	missVersion = regexp.MustCompile(`No versions of ([\w.\-]+:[\w.\-]+) match ([\w.\-]+)`)
 	// "org.scala-lang:scala3-compiler_3 3.10.0 is listed but cannot be downloaded"
 	missListed = regexp.MustCompile(`([\w.\-]+:[\w.\-]+) ([\w.\-]+) is listed but cannot be downloaded`)
