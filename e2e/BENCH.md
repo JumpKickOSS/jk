@@ -17069,3 +17069,18 @@ scanned. Scanned, it is not: see "With no exclusion at all" above.
 | restore, new store / old | 3.4 / 6.2 s | 3.40, 3.71, 3.36, 3.41, 4.05 / 5.42, 5.80, 6.20, 6.76, 6.49 |
 
 There a restore takes half of npm's time.
+
+## On Linux
+
+The workstation, btrfs, Node 24.15, npm 11.13, 19:42 to 19:44 EST, three pairs in the first three orders above;
+load 2 at the start and 6 at the most, of 24 processors, the series' own work with it.
+
+| | front | icons |
+|---|---|---|
+| `npm ci` | 1.98, 1.96, 1.89 s | 2.92, 2.94, 2.98 s |
+| **what jk adds to the npm it ran, new store** | **0.21 s** (0.20 to 0.26) | **0.36 s** (0.34 to 0.36) |
+| the same, old store | 1.21 s (1.15 to 1.56) | 2.21 s (2.10 to 2.25) |
+| restore, new store | 0.57, 0.67, 0.30 s | 1.02, 1.02, 0.69 s |
+| restore, old store | 0.51, 2.96, 1.32 s | 1.35, 1.16, 1.27 s |
+| no-op, new store / old | 0.01 / 0.07 s | 0.01 / 0.13 s |
+| jkd's peak after both, new / old (medians) | 70 / 82 MiB | 86 / 128 MiB |
