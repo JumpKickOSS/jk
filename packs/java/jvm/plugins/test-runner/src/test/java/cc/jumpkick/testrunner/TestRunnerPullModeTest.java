@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,24 +21,28 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class TestRunnerPullModeTest {
 
+    private final AtomicInteger nudges = new AtomicInteger();
+
     @Test
     void done_ends_the_session_with_exit_zero(@TempDir Path dir) throws Exception {
         List<EventType> events = new ArrayList<>();
-        int exit = TestRunner.runPullMode(args(dir), recording(events), reader("DONE\n"));
+        int exit = TestRunner.runPullMode(args(dir), recording(events), reader("DONE\n"), nudges::incrementAndGet);
         assertThat(exit).isZero();
         assertThat(events).containsExactly(EventType.READY);
+        assertThat(nudges).as("the parent is told to read what it is asked").hasValue(1);
     }
 
     @Test
     void input_that_ends_without_done_is_a_vanished_driver(@TempDir Path dir) throws Exception {
-        int exit = TestRunner.runPullMode(args(dir), recording(new ArrayList<>()), reader(""));
+        int exit = TestRunner.runPullMode(args(dir), recording(new ArrayList<>()), reader(""), nudges::incrementAndGet);
         assertThat(exit).isEqualTo(1);
     }
 
     @Test
     void unknown_commands_are_skipped_not_fatal(@TempDir Path dir) throws Exception {
         List<EventType> events = new ArrayList<>();
-        int exit = TestRunner.runPullMode(args(dir), recording(events), reader("PING\nDONE\n"));
+        int exit =
+                TestRunner.runPullMode(args(dir), recording(events), reader("PING\nDONE\n"), nudges::incrementAndGet);
         assertThat(exit).isZero();
         assertThat(events).containsExactly(EventType.READY);
     }
@@ -61,8 +66,8 @@ class TestRunnerPullModeTest {
                 throw heap;
             }
         };
-        Throwable thrown =
-                catchThrowable(() -> TestRunner.runPullMode(args(dir), recording(new ArrayList<>()), channel));
+        Throwable thrown = catchThrowable(() ->
+                TestRunner.runPullMode(args(dir), recording(new ArrayList<>()), channel, nudges::incrementAndGet));
         assertThat(thrown).isSameAs(heap);
     }
 
@@ -70,15 +75,17 @@ class TestRunnerPullModeTest {
     @Test
     void the_command_line_names_the_channel_but_never_its_token(@TempDir Path dir) {
         assertThat(args(dir).commands()).isEqualTo("127.0.0.1:1");
-        assertThatThrownBy(() -> TestRunner.Args.parse(
-                        new String[] {"--pull", "--scan-classpath=" + dir, "--commands=127.0.0.1:1", "--token=secret"}))
+        assertThatThrownBy(() -> TestRunner.Args.parse(new String[] {
+                    "--pull", "--scan-classpath=" + dir, "--results=r", "--commands=127.0.0.1:1", "--token=secret"
+                }))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("unknown arg: --token=");
     }
 
     private static TestRunner.Args args(Path dir) {
         return TestRunner.Args.parse(
-                new String[] {"--pull", "--worker=7", "--scan-classpath=" + dir, "--commands=127.0.0.1:1"});
+                new String[] {"--pull", "--worker=7", "--scan-classpath=" + dir, "--results=r", "--commands=127.0.0.1:1"
+                });
     }
 
     private static BufferedReader reader(String stdin) {
@@ -91,9 +98,6 @@ class TestRunnerPullModeTest {
             public void write(EventType type, Map<String, Object> payload) {
                 into.add(type);
             }
-
-            @Override
-            public void flush() {}
 
             @Override
             public void close() {}

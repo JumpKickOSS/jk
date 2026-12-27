@@ -294,9 +294,6 @@ class DiscoveryFailuresTest {
         }
 
         @Override
-        public void flush() {}
-
-        @Override
         public void close() {}
 
         List<String> discovered() {

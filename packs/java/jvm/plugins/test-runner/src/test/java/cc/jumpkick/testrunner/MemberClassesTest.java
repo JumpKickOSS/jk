@@ -72,10 +72,11 @@ class MemberClassesTest {
 
     @Test
     void the_runner_reads_nested_classes_from_its_arguments() {
-        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--nested-classes"})
+        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--results=r", "--nested-classes"})
                         .nestedClasses())
                 .isTrue();
-        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x"}).nestedClasses())
+        assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--results=r"})
+                        .nestedClasses())
                 .isFalse();
     }
 

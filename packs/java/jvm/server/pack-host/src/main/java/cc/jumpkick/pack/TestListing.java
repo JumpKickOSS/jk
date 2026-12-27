@@ -2,7 +2,6 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.host.ChildEnv;
-import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.run.JkThreads;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -26,19 +25,20 @@ import org.jspecify.annotations.Nullable;
  * suite()}, the engines), so the JVM is watched as one that runs tests is ({@link TestWatch}): it
  * ends with the job, and is ended when it hangs.
  *
- * @param classes the classes, null when the JVM failed, or ended before its runner returned
+ * @param classes the classes, null when the JVM failed, or ended before its runner returned,
+ *     or not all it listed was read
  * @param hung what was stopped and why when the JVM hung, else null
  * @param threads the hung JVM's threads
  */
 record TestListing(@Nullable List<String> classes, @Nullable String hung, String threads) {
 
     /**
-     * Run {@code jvm} (of the JDK at {@code javaHome}) and read its listing; {@code started} is told
+     * Run {@code jvm}, its results in the file {@code results} (of the JDK at {@code javaHome}) and read its listing; {@code started} is told
      * the process, and {@code event} its own reading of the most it held and what the runner warns of.
      */
     static TestListing of(
             ProcessBuilder jvm,
-            String prefix,
+            Path results,
             TestWatch watch,
             Path javaHome,
             BooleanSupplier cancelled,
@@ -46,49 +46,46 @@ record TestListing(@Nullable List<String> classes, @Nullable String hung, String
             BiConsumer<Long, Map<String, Object>> event)
             throws IOException, InterruptedException {
         List<String> classes = Collections.synchronizedList(new ArrayList<>());
-        Process proc = ChildEnv.start(jvm);
-        started.accept(proc);
-        proc.getOutputStream().close();
-        Future<?> err = JkThreads.platform().submit(() -> lines(proc.getErrorStream(), watch, line -> {}));
-        Future<?> out = JkThreads.platform()
-                .submit(() -> lines(proc.getInputStream(), watch, line -> {
-                    if (!line.startsWith(prefix)) return;
-                    Map<String, Object> e;
-                    try {
-                        e = Rpc.asMap(MiniJson.parse(line.substring(prefix.length())));
-                    } catch (RuntimeException notAnEvent) {
-                        return;
+        try (ResultsTail tail = new ResultsTail(results)) {
+            tail.attach(jvm);
+            Process proc = ChildEnv.start(jvm);
+            started.accept(proc);
+            proc.getOutputStream().close();
+            tail.start(e -> {
+                watch.line();
+                switch (J.str(e, "event", "")) {
+                    case "discovered" -> {
+                        String c = J.str(e, "class");
+                        if (c != null && !c.isBlank()) classes.add(c);
                     }
-                    switch (J.str(e, "event", "")) {
-                        case "discovered" -> {
-                            String c = J.str(e, "class");
-                            if (c != null && !c.isBlank()) classes.add(c);
-                        }
-                        case "peak", "warning" -> event.accept(proc.pid(), e);
-                        case "returned" -> watch.returned((int) J.num(e, "exit", 0));
-                        default -> {}
-                    }
-                }));
-        int exit = watch.await(proc, javaHome, cancelled);
-        OutputDrain.toTheEnd(
-                out, () -> watch.hasReturned() || watch.acted() != TestWatch.Acted.NONE || cancelled.getAsBoolean());
-        // What the listing prints on its stderr is not kept.
-        OutputDrain.toTheEnd(err, () -> true);
-        String threads = watch.dump == null ? "" : watch.dump;
-        if (watch.acted() == TestWatch.Acted.CUT && !watch.hasReturned()) {
-            String hung = "test JVM " + proc.pid() + ", listing the suite's test classes, " + watch.silence();
-            return new TestListing(null, hung, threads);
+                    case "peak", "warning" -> event.accept(proc.pid(), e);
+                    case "returned" -> watch.returned((int) J.num(e, "exit", 0), J.num(e, "events", 0));
+                    default -> {}
+                }
+            });
+            // What the listing prints is not kept: it says only that the JVM lives.
+            Future<?> err = JkThreads.platform().submit(() -> lines(proc.getErrorStream(), watch));
+            Future<?> out = JkThreads.platform().submit(() -> lines(proc.getInputStream(), watch));
+            int exit = watch.await(proc, javaHome, cancelled);
+            tail.end();
+            OutputDrain.toTheEnd(out, () -> true);
+            OutputDrain.toTheEnd(err, () -> true);
+            String threads = watch.dump == null ? "" : watch.dump;
+            if (watch.acted() == TestWatch.Acted.CUT && !watch.hasReturned()) {
+                String hung = "test JVM " + proc.pid() + ", listing the suite's test classes, " + watch.silence();
+                return new TestListing(null, hung, threads);
+            }
+            // Ended after its runner returned: what it listed stands.
+            if (watch.acted() != TestWatch.Acted.NONE) exit = watch.returnedExit();
+            boolean whole = exit == 0 && watch.hasReturned() && tail.missing(watch.returnedEvents()) == null;
+            return new TestListing(whole ? List.copyOf(classes) : null, null, threads);
         }
-        // Ended after its runner returned: what it listed stands.
-        if (watch.acted() != TestWatch.Acted.NONE) exit = watch.returnedExit();
-        return new TestListing(exit == 0 && watch.hasReturned() ? List.copyOf(classes) : null, null, threads);
     }
 
-    private static void lines(InputStream in, TestWatch watch, Consumer<String> each) {
+    private static void lines(InputStream in, TestWatch watch) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             for (String line; (line = r.readLine()) != null; ) {
                 if (!JvmLogLine.is(line)) watch.line();
-                each.accept(line);
             }
         } catch (IOException e) {
             // the process ended

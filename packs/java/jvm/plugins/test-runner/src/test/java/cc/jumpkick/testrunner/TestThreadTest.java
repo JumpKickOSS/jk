@@ -166,9 +166,6 @@ class TestThreadTest {
         public void write(EventType type, Map<String, Object> payload) {}
 
         @Override
-        public void flush() {}
-
-        @Override
         public void close() {}
     }
 }

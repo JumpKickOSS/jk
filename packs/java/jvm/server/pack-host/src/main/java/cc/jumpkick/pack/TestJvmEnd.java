@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Os;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * How one test JVM's end reads as far as memory goes: from its heap mark and its own lines (the
- * ones outside the runner's protocol, stdout and stderr), fed as they arrive ({@link #line}).
+ * How one test JVM's end reads as far as memory goes: from its heap mark and its own lines
+ * (stdout and stderr), fed as they arrive ({@link #line}).
  *
  * <p>HotSpot runs {@code -XX:OnOutOfMemoryError} (the heap mark, {@code SuiteHeapRun}) the first
  * time the VM itself fails an allocation, never for an error a test constructs, and prints first,
@@ -67,7 +68,7 @@ final class TestJvmEnd {
     /** What the JVM said it died of when that was no lack of memory ({@link #deathLine}); null when it said nothing. */
     private @Nullable String deathLine;
 
-    /** One line the JVM printed outside the protocol (stdout or stderr: the pumps call this at once). */
+    /** One line the JVM printed (stdout or stderr: the pumps call this at once). */
     synchronized void line(String line) {
         if (reported == null && line.startsWith(REPORTED)) {
             reported = line.substring(REPORTED.length()).strip();
@@ -96,6 +97,19 @@ final class TestJvmEnd {
     /** {@link #deathLine} as the end of a sentence; "" when the JVM said nothing of its end. */
     synchronized String cause() {
         return deathLine == null ? "" : ": " + deathLine;
+    }
+
+    /**
+     * What the JVM, exited {@code exit} by itself, ended of, as the end of a sentence: what it said it
+     * died of, or the signal its status names; "" when nothing says (a call to exit says nothing).
+     */
+    synchronized String words(int exit) {
+        if (exit == 0) return "";
+        if (deathLine != null) return cause();
+        if (kind(false) != Kind.NONE) return before();
+        return exit > 128 && exit < 160 && !Os.isWindows()
+                ? ": signal " + (exit - 128) + " ended it, and the tests after it never ran"
+                : "";
     }
 
     /**

@@ -27,14 +27,13 @@ class PluginMainSelectTest {
 
     /**
      * Drop engine-supplied selectors too. Under {@code jk test}/{@code jk build} the forked test
-     * JVM may carry {@code -Djk.plugin.prefix}/{@code .class} from the worker launcher; those
+     * JVM may carry {@code -Djk.plugin.prefix} from the worker launcher; it
      * would make {@link PluginMain#select} filter against this test's Fake list and return null.
      */
     @BeforeEach
     @AfterEach
     void clearProps() {
         System.clearProperty("jk.plugin.prefix");
-        System.clearProperty("jk.plugin.class");
     }
 
     @Test
@@ -59,13 +58,5 @@ class PluginMainSelectTest {
     @Test
     void two_plugins_without_selector_still_refuse() {
         assertNull(PluginMain.select(List.of(grails, boot)));
-    }
-
-    @Test
-    void class_property_wins_over_prefix() {
-        System.setProperty("jk.plugin.class", boot.getClass().getName());
-        System.setProperty("jk.plugin.prefix", "##JKGR:");
-        // Both Fakes share a class — class selection returns the first match.
-        assertEquals(grails, PluginMain.select(List.of(grails, boot)));
     }
 }

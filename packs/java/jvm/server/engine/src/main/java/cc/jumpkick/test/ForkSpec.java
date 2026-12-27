@@ -80,13 +80,6 @@ public record ForkSpec(
                 false);
     }
 
-    /**
-     * The plugin the test JVM's plugin host runs. The module under test rides the runner's
-     * classpath, so a module that is itself a plugin would otherwise show the host two {@code
-     * Plugin} services.
-     */
-    static final String RUNNER_PLUGIN_CLASS = "cc.jumpkick.testrunner.TestRunner";
-
     public ForkSpec {
         idleTimeoutMs = Math.max(0, idleTimeoutMs);
         serialTags = List.copyOf(serialTags);
@@ -106,7 +99,7 @@ public record ForkSpec(
     /** The flags after the module's own JVM arguments. */
     public List<String> trailing() {
         // The nested engines and compiler workers under a suite must not record caches.
-        return List.of("-Djk.plugin.class=" + RUNNER_PLUGIN_CLASS, "-Djk.worker.aot=off");
+        return List.of("-Djk.worker.aot=off");
     }
 
     /** The {@code --class} patterns as one class-name regex for the runner; null for every class. */

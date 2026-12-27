@@ -132,6 +132,36 @@ func TestQuarantinedFailuresDoNotFail(t *testing.T) {
 	}
 }
 
+// A test whose result was lost fails the run whatever the quarantine holds, and its passing the next
+// time under the same key is no pass on a re-run: nothing says it had failed.
+func TestLostResultIsNeitherFlakyNorQuarantined(t *testing.T) {
+	flag := filepath.Join(t.TempDir(), "lost-now")
+	w := newWS(t, []string{"toy"}, withEnv("JK_TOY_FLAKY="+flag))
+	lib := w.member("lib", "toy", `{"tests":"pass Steady/a\nlost Shaky/b"}`, map[string]string{"src/a.txt": "x\n"})
+	if err := os.WriteFile(flag, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	held := func(_, container string) bool { return container == "Shaky" }
+	r, x := w.runX(w.plan(lib), RunOptions{Quarantined: held})
+	if r.Success || len(x.QuarantinedFailed()) != 0 {
+		t.Fatalf("a lost result in quarantine: %v, quarantined %v", statuses(r), x.QuarantinedFailed())
+	}
+	_ = os.Remove(flag)
+	w.reset()
+	r, x = w.runX(w.plan(lib), RunOptions{Quarantined: held})
+	if !r.Success {
+		t.Fatalf("second run: %v", statuses(r))
+	}
+	if len(x.Reruns()) != 0 || slices.Contains(w.diagnosticCodes(), CodePassedOnRerun) {
+		t.Fatalf("called a pass on a re-run: %v, codes %v", x.Reruns(), w.diagnosticCodes())
+	}
+	for _, c := range w.containers() {
+		if c.PassedOnRerun {
+			t.Errorf("%v is marked passedOnRerun", c.Container)
+		}
+	}
+}
+
 func (w *ws) cases() []protocol.TestResult {
 	w.mu.Lock()
 	defer w.mu.Unlock()

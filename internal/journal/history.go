@@ -470,6 +470,8 @@ func (j *Journal) Flaky(workspace string, q FlakyQuery) ([]FlakyTest, error) {
 	return out, nil
 }
 
+// flakiness counts a test's passes on a re-run and its changes between pass and fail. A run it was
+// aborted in says neither, as one it was skipped in.
 func flakiness(marks string) (reruns, flips int) {
 	var last byte
 	for i := 0; i < len(marks); i++ {
@@ -481,7 +483,7 @@ func flakiness(marks string) (reruns, flips int) {
 			v = 'P'
 		case MarkPassed:
 			v = 'P'
-		case MarkFailed, MarkAborted:
+		case MarkFailed:
 			v = 'F'
 		default:
 			continue

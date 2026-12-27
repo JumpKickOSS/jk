@@ -1021,7 +1021,6 @@ final class LauncherPath {
             try {
                 if (workerId > 0) payload.put("worker", workerId);
                 out.write(type, payload);
-                out.flush();
             } catch (Exception e) {
                 System.err.println("jk-test-runner: emit failed: " + e.getMessage());
             }

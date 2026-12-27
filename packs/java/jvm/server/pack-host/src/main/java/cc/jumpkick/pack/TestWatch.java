@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One test JVM's hang watch: the runner prints a line when each test starts and
- * finishes, so a JVM that prints nothing for the window is taken for hung. HotSpot's own logging is
+ * One test JVM's hang watch: the runner writes an event when each test starts and
+ * finishes, so a JVM that writes none and prints nothing for the window is taken for hung. HotSpot's own logging is
  * not counted ({@link JvmLogLine}): a JVM out of Metaspace whose tests stopped has JFR print a
  * warning every second, and was never taken for hung. What it was running is
  * known here (the tests started and not finished), and the JVM's threads are dumped before it is
@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
  * JVM silent in its shutdown after it (a suite's shutdown hook) is not hung. It has {@link
  * #EXIT_MS} to exit, and past that is ended ({@link Due#LINGERED}) with its results as they stand.
  * Whether the JVM was cut is decided under the watch's lock against that event: a cut decided
- * while the event was on its way (in the pipe, or written while the threads were dumped) is void.
+ * while the event was on its way (written and not read yet, or written while the threads were dumped) is void.
  */
 final class TestWatch {
 
@@ -91,7 +91,7 @@ final class TestWatch {
     }
 
     /** A test started and not finished: what the report names. */
-    record Running(String uniqueId, @Nullable String display, long startNanos) {}
+    record Running(String uniqueId, @Nullable String display, long startNanos, int times) {}
 
     final long budgetMs;
     private final long bootMs;
@@ -108,6 +108,8 @@ final class TestWatch {
     private long returnedAt;
     /** The status the runner returns. Guarded by this. */
     private int returnedExit;
+    /** How many events the runner said came before its return. Guarded by this. */
+    private long returnedEvents;
     /** What the watch did. Guarded by this. */
     private Acted acted = Acted.NONE;
     /** The JVM's threads as the watch took them before it killed it; null when it did not. */
@@ -186,7 +188,7 @@ final class TestWatch {
                 + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
     }
 
-    /** The JVM printed a line. */
+    /** The JVM printed a line, or its runner wrote an event. */
     void line() {
         lastLine = Clock.SYSTEM.nanos();
     }
@@ -200,12 +202,17 @@ final class TestWatch {
     /** A test (not a container) started. */
     void started(String uniqueId, @Nullable String display) {
         begun();
-        running.put(uniqueId, new Running(uniqueId, display, Clock.SYSTEM.nanos()));
+        running.merge(
+                uniqueId,
+                new Running(uniqueId, display, Clock.SYSTEM.nanos(), 1),
+                (r, again) -> new Running(uniqueId, r.display(), r.startNanos(), r.times() + 1));
     }
 
-    /** A test or container finished or was skipped. */
+    /** A test or container finished or was skipped: one start of it is answered. */
     void ended(String uniqueId) {
-        running.remove(uniqueId);
+        running.computeIfPresent(
+                uniqueId,
+                (id, r) -> r.times() == 1 ? null : new Running(id, r.display(), r.startNanos(), r.times() - 1));
     }
 
     /** A test or container the JVM ran failed. */
@@ -218,9 +225,13 @@ final class TestWatch {
         return failed;
     }
 
-    /** The runner returns {@code exit}: its result is whole, and the window of silence is over. */
-    synchronized void returned(int exit) {
+    /**
+     * The runner returns {@code exit}, {@code events} events before this one: its result is whole,
+     * and the window of silence is over.
+     */
+    synchronized void returned(int exit, long events) {
         if (returnedAt != 0) return;
+        returnedEvents = events;
         returnedAt = Math.max(1, Clock.SYSTEM.nanos());
         returnedExit = exit;
     }
@@ -233,6 +244,11 @@ final class TestWatch {
     /** The status the runner said it returns; meaningful once {@link #hasReturned}. */
     synchronized int returnedExit() {
         return returnedExit;
+    }
+
+    /** How many events the runner said it wrote before its return; meaningful once {@link #hasReturned}. */
+    synchronized long returnedEvents() {
+        return returnedEvents;
     }
 
     /** What the watch did to the JVM. */
@@ -282,6 +298,13 @@ final class TestWatch {
         List<Running> out = new ArrayList<>(running.values());
         out.sort(Comparator.comparingLong(Running::startNanos));
         return out;
+    }
+
+    /** The tests running now as part of a sentence, ", in a(), b()"; "" for none. */
+    String within() {
+        List<String> names = new ArrayList<>();
+        for (Running t : running()) names.add(t.display() == null ? t.uniqueId() : t.display());
+        return names.isEmpty() ? "" : ", in " + String.join(", ", names);
     }
 
     /** The window in words: "10 minutes", "3 s". */
@@ -411,17 +434,38 @@ final class TestWatch {
     }
 
     /**
-     * The report of this JVM, exited 0 by itself before its runner returned: the tests it was
-     * running did not finish, and no later one ran.
+     * The report of this JVM, exited {@code exit} by itself before its runner returned: the tests it
+     * was running did not finish, and no later one ran. {@code death} is what it said it died of, the
+     * end of a sentence ("" when it said nothing: something ended it).
      */
-    Report exitedEarly(BiFunction<String, String, @Nullable Map<String, Object>> testId) {
+    Report exitedEarly(int exit, String death, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
         return report(
                 "",
                 null,
                 testId,
                 null,
-                "exited 0 before the suite finished: a test, or code it calls, ended the JVM (System.exit or"
-                        + " Runtime.halt), and the tests after it never ran; run what exits in a process of its own");
+                "exited " + exit + " before the suite finished"
+                        + (death.isEmpty()
+                                ? ": a test, or code it calls, ended the JVM (System.exit or Runtime.halt), and the"
+                                        + " tests after it never ran; run what exits in a process of its own"
+                                : death));
+    }
+
+    /**
+     * The report of this JVM, its runner returned and its results read to the end, when they do not
+     * add up: each test that started as often as it did not end, and what {@code missing} says was
+     * not read ({@link ResultsTail#missing}). Null when they do. The cases are {@code aborted}: what
+     * they did is not known, so none of them passed, and none failed.
+     */
+    @Nullable
+    Report lost(@Nullable String missing, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
+        if (running.isEmpty() && missing == null) return null;
+        String why = "lost results: a test that started never reported its end"
+                + ", so whether it passed is not known and the run fails";
+        if (missing != null) why = "lost results: " + missing + ", so the run fails";
+        Report r = report("", null, testId, null, why);
+        for (Map<String, Object> c : r.cases()) c.put("outcome", "aborted");
+        return r;
     }
 
     private Report report(

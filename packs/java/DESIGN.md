@@ -89,7 +89,7 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 | Classpaths per scope | `ClasspathResolver.moduleRows(lock, COMPILE_MAIN / COMPILE_TEST / TEST / PROCESSOR_PATH, …)`: lock rows, which become package files jkd fetches |
 | Compile | `ZincJavaCompiler.compileJava(JavaCompileJob)` (`plugins/java-compiler`), in the `javac` worker; `ClasspathProcessors.discover` for processor discovery |
 | Interface digest | `ClasspathAbi.token(classesDir)` (`server/engine`): the JVM ABI of every class |
-| Tests | `plugins/test-runner` (`PluginMain` + `TestRunner`, `--scan-classpath`), in a forked test JVM; its `##JKT:` lines are translated |
+| Tests | `plugins/test-runner` (`TestRunner`, `--scan-classpath`), in a forked test JVM; the events it writes to a file of the run's scratch (`--results`), which no test can reach through its output streams, are read as they come (`ResultsTail`) and must add up to the count it ends with |
 | Jar | `JarPackager` / `JarRequest` (`server/engine`): sorted entries, pinned timestamps |
 | JDK toolchain as data | `JdkVendor` (aliases, preference), the discovery roots of `shared/toolchain-jdk`'s probes |
 | JDK catalog | `JdkCatalogClient` (the JetBrains feed, its cache and mirror settings), translated by `JdkCatalogs` into jkd's catalog entries (`toolchain/catalog`) |

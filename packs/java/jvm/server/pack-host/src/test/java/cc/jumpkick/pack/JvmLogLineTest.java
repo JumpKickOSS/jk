@@ -18,8 +18,7 @@ class JvmLogLineTest {
                 "[0.412s][info][gc] GC(3) Pause Full (System.gc()) 4M->1M(16M) 3.210ms|true",
                 "[0.006s][info   ][gc,init] Version: 25.0.4.1+1-LTS|true",
                 "[1234ms][error][os,thread] Failed to start thread|true",
-                // A test's own lines, the runner's and HotSpot's unlogged reports are not.
-                "##JKT:{\"event\":\"started\"}|false",
+                // A test's own lines and HotSpot's unlogged reports are not.
                 "# java.lang.OutOfMemoryError: Metaspace|false",
                 "Exception in thread \"jk-test-runner\" java.lang.BootstrapMethodError: x|false",
                 "[main] INFO com.example.App - started|false",

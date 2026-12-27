@@ -7,7 +7,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a suite's test JVMs said last outside the protocol, for a run that ended with no result to
+ * What a suite's test JVMs said last, for a run that ended with no result to
  * show: the first error one of them said it died of ({@link TestJvmEnd#deathLine}), else the last
  * {@value #KEPT} lines. An error's trace fills those with frames that name nothing.
  */

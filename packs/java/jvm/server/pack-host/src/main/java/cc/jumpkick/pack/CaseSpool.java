@@ -47,6 +47,8 @@ final class CaseSpool implements Closeable {
     private static final byte PASSED = 0;
     private static final byte FAILED = 1;
     private static final byte SKIPPED = 2;
+    /** Its result was lost: it counts as failed does, and nothing it does later is a pass on a rerun. */
+    private static final byte ABORTED = 3;
 
     /** One reported case: its line is the spool's line at the same index. */
     private static final class Row {
@@ -67,6 +69,11 @@ final class CaseSpool implements Closeable {
             this.ms = ms;
             this.at = at;
             this.len = len;
+        }
+
+        /** Whether it keeps its class from passing. */
+        boolean red() {
+            return outcome == FAILED || outcome == ABORTED;
         }
     }
 
@@ -125,6 +132,7 @@ final class CaseSpool implements Closeable {
         byte outcome = switch (String.valueOf(c.get("outcome"))) {
             case "failed" -> FAILED;
             case "skipped" -> SKIPPED;
+            case "aborted" -> ABORTED;
             default -> PASSED;
         };
         if (retryMark < 0 && outcome == FAILED) failedKeys.add(key(path, c));
@@ -142,10 +150,10 @@ final class CaseSpool implements Closeable {
         written += line.length;
         rows.add(row);
         live++;
-        if (outcome == FAILED) failed++;
+        if (row.red()) failed++;
         if (publishable() && !shared.isEmpty()) {
             String top = String.valueOf(shared.getFirst());
-            if (outcome == FAILED || published.contains(top)) {
+            if (row.red() || published.contains(top)) {
                 hold(top);
             } else if (!held.contains(top)) {
                 pending.computeIfAbsent(top, k -> new ArrayList<>()).add(row);
@@ -215,7 +223,7 @@ final class CaseSpool implements Closeable {
         published.add(top);
     }
 
-    /** The failed cases still counted. */
+    /** The cases still counted that failed or whose result was lost. */
     synchronized long failed() {
         return failed;
     }
@@ -239,7 +247,7 @@ final class CaseSpool implements Closeable {
     synchronized Set<String> failedClasses() {
         Set<String> out = new HashSet<>();
         for (Row r : rows) {
-            if (!r.dropped && r.outcome == FAILED && !r.path.isEmpty()) out.add(String.valueOf(r.path.getFirst()));
+            if (!r.dropped && r.red() && !r.path.isEmpty()) out.add(String.valueOf(r.path.getFirst()));
         }
         return out;
     }
@@ -268,8 +276,7 @@ final class CaseSpool implements Closeable {
         Set<String> out = new HashSet<>();
         for (int i = mark; i < rows.size(); i++) {
             Row r = rows.get(i);
-            if (!r.dropped && !r.path.isEmpty() && (!failedOnly || r.outcome == FAILED))
-                out.add(String.valueOf(r.path.getFirst()));
+            if (!r.dropped && !r.path.isEmpty() && (!failedOnly || r.red())) out.add(String.valueOf(r.path.getFirst()));
         }
         return out;
     }
@@ -313,7 +320,7 @@ final class CaseSpool implements Closeable {
         }
         r.dropped = true;
         live--;
-        if (r.outcome == FAILED) failed--;
+        if (r.red()) failed--;
     }
 
     /**
@@ -352,7 +359,7 @@ final class CaseSpool implements Closeable {
             for (int i = 1; i <= r.path.size(); i++) {
                 long[] n = containers.computeIfAbsent(r.path.subList(0, i), k -> new long[4]);
                 n[0]++;
-                if (r.outcome == FAILED) n[1]++;
+                if (r.red()) n[1]++;
                 if (r.outcome == SKIPPED) n[2]++;
                 n[3] += r.ms;
             }

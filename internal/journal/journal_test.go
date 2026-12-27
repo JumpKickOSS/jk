@@ -645,6 +645,29 @@ func TestFlakyAndSlowestTests(t *testing.T) {
 	}
 }
 
+// A run that lost a test's result says nothing of its flakiness, nor does its passing on a later
+// attempt.
+func TestAnAbortedTestIsNotFlaky(t *testing.T) {
+	t.Parallel()
+	j, clk, tmp := openTest(t, Options{})
+	meta := testMeta(tmp)
+	for i, cs := range [][]protocol.TestResult{
+		{tc("pkg", "TestLost", protocol.TestPassed, 10)},
+		{tc("pkg", "TestLost", protocol.TestAborted, 10)},
+		{tc("pkg", "TestLost", protocol.TestAborted, 10), tc("pkg", "TestLost", protocol.TestPassed, 10)},
+	} {
+		clk.Set(base + int64(i)*1000)
+		runJob(t, j, nil, meta, streamSpec{job: int64(i), member: ".", order: []string{"test"}, cases: cs, status: protocol.JobSucceeded})
+	}
+	fl, err := j.Flaky(meta.Workspace, FlakyQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fl) != 0 {
+		t.Errorf("flaky: %+v", fl)
+	}
+}
+
 func TestStepRunsForTheEtaModel(t *testing.T) {
 	t.Parallel()
 	j, clk, tmp := openTest(t, Options{StepHistoryRuns: 3})

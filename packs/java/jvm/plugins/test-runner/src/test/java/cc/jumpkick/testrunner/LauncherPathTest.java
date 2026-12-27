@@ -771,9 +771,6 @@ class LauncherPathTest {
         }
 
         @Override
-        public void flush() {}
-
-        @Override
         public void close() {}
 
         List<Map<String, Object>> warnings() {

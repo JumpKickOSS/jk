@@ -132,25 +132,11 @@ public final class PluginMain {
 
     /**
      * Pick the plugin to run. A worker jar bundles exactly one {@link Plugin}, so the common case is
-     * unambiguous. But the test runner is launched with the module-under-test on its classpath so it
-     * can discover that module's tests — and when that module is itself a plugin (e.g. {@code jk
-     * test} on jk's own {@code kotlin-compiler}), {@link ServiceLoader} finds two: the runner and the
-     * module's own plugin. The launcher resolves this explicitly by naming the intended plugin in the
-     * {@code jk.plugin.class} system property; we honor it when set. Absent the property, exactly one
-     * plugin is required. Returns {@code null} (after a diagnostic) when no selection can be made —
-     * code-source matching is deliberately avoided: when the module-under-test depends on {@code
-     * plugin-api}, this class loads from the plain plugin-api jar, whose code source bundles no
-     * plugin at all.
+     * unambiguous; the launcher names the one it means in {@code jk.plugin.prefix}, which is honoured
+     * when set. Absent the property, exactly one plugin is required. Returns {@code null} (after a
+     * diagnostic) when no selection can be made.
      */
     static @Nullable Plugin select(List<Plugin> plugins) {
-        @Nullable String wanted = System.getProperty("jk.plugin.class");
-        if (wanted != null && !wanted.isBlank()) {
-            for (Plugin p : plugins) {
-                if (wanted.equals(p.getClass().getName())) return p;
-            }
-            Log.error("jk-plugin-host: requested plugin " + wanted + " not found among " + classNames(plugins));
-            return null;
-        }
         // A worker lib dir may carry a sibling plugin jar as a plain dependency (grails ships the
         // spring-boot plugin for its Boot packaging), so ServiceLoader can see both. The engine
         // names the intended plugin by its protocol prefix — stable on both sides of the fork.
@@ -167,7 +153,7 @@ public final class PluginMain {
                 + plugins.size()
                 + " "
                 + classNames(plugins)
-                + " — set -Djk.plugin.class to choose");
+                + " — set -Djk.plugin.prefix to choose");
         return null;
     }
 

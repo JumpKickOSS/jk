@@ -4,9 +4,12 @@ package cc.jumpkick.engine.plugin;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.plugin.process.CommandChannel;
+import cc.jumpkick.run.JkThreads;
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.net.Inet6Address;
@@ -19,6 +22,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -123,6 +127,27 @@ public final class WorkerCommands implements PluginProcess.Conversation, AutoClo
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /**
+     * Hand every line the worker sends to {@code each}, on a thread of its own, from the worker's
+     * connection to the channel's end.
+     */
+    public void listen(Consumer<String> each) {
+        JkThreads.platform().execute(() -> {
+            try {
+                while (!connect(CONNECT_WAIT)) {
+                    // the worker is still starting; a closed channel ends the wait
+                }
+                Socket s = socket;
+                if (s == null) return;
+                BufferedReader in =
+                        new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+                for (String line; (line = in.readLine()) != null; ) each.accept(line);
+            } catch (IOException closed) {
+                // the channel's end: the worker is gone, or was closed on
+            }
+        });
     }
 
     /**

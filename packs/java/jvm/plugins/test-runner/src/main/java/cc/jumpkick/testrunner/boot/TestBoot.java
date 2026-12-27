@@ -99,9 +99,10 @@ public final class TestBoot {
      * are jk's even where the tests' class path holds a copy. Its path holds jk's runner and only
      * the platform jars nothing of the tests' reaches, so no class the tests share is defined twice.
      * A service jk's runner jar (the path's first entry) registers is looked up on its path alone:
-     * the runner's plugin lookup never meets the providers a member that depends on jk's plugins
-     * registers on the tests' class path. Every other lookup (the engines, the tests' classes)
-     * reaches the tests' class path as before. The test JVM reads this class from the boot
+     * this tree's runner registers none, but the pinned release that tests this tree does, and
+     * starts through this class where a member's tests have it on their class path; it goes once the
+     * pin is a release whose runner has a main of its own. Every other lookup (the engines, the
+     * tests' classes) reaches the tests' class path as before. The test JVM reads this class from the boot
      * directory beside {@link TestBoot}.
      */
     public static final class RunnerLoader extends URLClassLoader {

@@ -333,7 +333,8 @@ func (a *accumulator) testCase(ev *protocol.TestCase) {
 	k := member + "\x00" + testKey(res.Test)
 	if i, ok := a.caseIndex[k]; ok {
 		prev := &a.cases[i]
-		failedBefore := prev.Result.Outcome == protocol.TestFailed || prev.Result.Outcome == protocol.TestAborted || prev.Rerun
+		// One that aborted had no result to be flaky against.
+		failedBefore := prev.Result.Outcome == protocol.TestFailed || prev.Rerun
 		prev.Result = res
 		prev.Step = ev.Step
 		prev.Rerun = failedBefore && res.Outcome == protocol.TestPassed

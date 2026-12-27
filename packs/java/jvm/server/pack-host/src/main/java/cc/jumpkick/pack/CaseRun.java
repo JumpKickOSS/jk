@@ -12,8 +12,6 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
-import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.plugin.process.PluginMain;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.base.TestEnv;
 import cc.jumpkick.test.SandboxJvmFlags;
@@ -50,15 +48,12 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One test execution: jk's test runner ({@code plugins/test-runner}, entry {@link PluginMain})
- * in a JVM of its own on the module's test runtime classpath, its {@code ##JKT:} event lines
+ * One test execution: jk's test runner ({@link TestRunner}) in a JVM of its own on the module's
+ * test runtime classpath, the events it writes to a file of their own ({@link ResultsTail})
  * translated into the neutral test model and written to the action's results report, which the
  * host's test/collect hands to jkd (so a cache hit replays them).
  */
 final class CaseRun {
-
-    /** The runner's own protocol prefix, as its plugin manifest declares it. */
-    private static final String PREFIX = new TestRunner().manifest().protocolPrefix();
 
     /**
      * The test action's input role of the packages only the test platform jk adds reaches
@@ -273,7 +268,7 @@ final class CaseRun {
             // for more or fit in what the suite already held.
             if (climbedTo > 0) x.childCeiling.set(want * TestJvms.perJvm(climbedTo));
         }
-        if (split) exit = apart.rerun(exit, jvms, anyHung || unrun, again);
+        if (split) exit = apart.rerun(exit, jvms, anyHung || unrun || lost, again);
         long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
         String uncacheable = settleReads(reads, cp, javaHome, results, scratch, env.keySet());
@@ -292,6 +287,7 @@ final class CaseRun {
             return new PackWorkerMain.Outcome("failed", 1, List.of(), 0);
         }
         if (exit == 0 && failed == 0) return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, uncacheable);
+        if (early != null) diagnostic("error", "java:test-exit", early);
         if (failed == 0) {
             String why = errors.isEmpty() ? "the test JVM exited " + exit + tail.said() : errors.get(0);
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", why)));
@@ -422,11 +418,9 @@ final class CaseRun {
             // jk test -T and -U (Coverage): jk's JaCoCo agent, and the debugger's JDWP agent, on
             // every JVM that runs tests, never the discovery one, as jk's launcher has them.
             if (worker >= 0) for (String a : Coverage.jvmFlags(spec)) w.write(quote(a) + "\n");
-            List<String> trailing = J.strs(spec, "trailingJvmArgs");
-            if (trailing.isEmpty()) trailing = List.of("-Djk.plugin.class=" + TestRunner.class.getName());
-            for (String a : trailing) w.write(quote(a) + "\n");
+            for (String a : J.strs(spec, "trailingJvmArgs")) w.write(quote(a) + "\n");
             w.write(quote("-D" + TestBoot.PATH + "=" + String.join(Classpaths.SEPARATOR, runnerPath)) + "\n");
-            w.write(quote("-D" + TestBoot.MAIN + "=" + PluginMain.class.getName()) + "\n");
+            w.write(quote("-D" + TestBoot.MAIN + "=" + TestRunner.class.getName()) + "\n");
             for (String a : TestModules.launchArgs(new ArrayList<>(cp))) w.write(quote(a) + "\n");
             w.write(TestBoot.class.getName() + "\n");
             for (String a : runnerArgs) w.write(quote(a) + "\n");
@@ -454,7 +448,7 @@ final class CaseRun {
                 .directory(x.cwd().toFile());
         ChildEnv.replace(pb, env);
         TestWatch watch = new TestWatch(TestWatch.listingMs(J.num(spec, "idleTimeoutMs", 0)), bootMs);
-        return TestListing.of(pb, PREFIX, watch, javaHome, () -> call.cancelled, this::watch, (pid, e) -> {
+        return TestListing.of(pb, resultsOf(argfile), watch, javaHome, () -> call.cancelled, this::watch, (pid, e) -> {
             if ("warning".equals(J.str(e, "event", ""))) warnings.event(e);
             else reportPeak(pid, e);
         });
@@ -473,28 +467,53 @@ final class CaseRun {
         TestWatch watch = new TestWatch(TestWatch.budgetMs(J.num(spec, "idleTimeoutMs", 0), pull != null), bootMs);
         if (pull != null) pull.watch = watch;
         TestJvmEnd end = pull != null ? pull.end : (oneShot = new TestJvmEnd());
-        Process proc = ChildEnv.start(pb);
         TestJvmGate.started(this);
-        watch(proc);
-        // The test JVM's stdin is at end-of-input, as under jk's launcher: a test, or a program it
-        // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
-        proc.getOutputStream().close();
-        long pid = proc.pid();
-        Future<?> errPump =
-                JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", false, null, watch, pid, end));
-        Future<?> outPump =
-                JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", true, pull, watch, pid, end));
-        try {
+        try (ResultsTail results = new ResultsTail(resultsOf(argfile))) {
+            results.attach(pb);
+            Process proc = ChildEnv.start(pb);
+            watch(proc);
+            // The test JVM's stdin is at end-of-input, as under jk's launcher: a test, or a program it
+            // hands its stdin to (a REPL, a prompt), ends instead of waiting for input.
+            proc.getOutputStream().close();
+            long pid = proc.pid();
+            results.start(e -> event(e, pull, watch, pid));
+            // Its next class is asked for among its results: read them at once.
+            if (pull != null) pull.commands.listen(ready -> results.look());
+            Future<?> errPump = JkThreads.platform().submit(() -> pump(proc.getErrorStream(), "stderr", watch, end));
+            Future<?> outPump = JkThreads.platform().submit(() -> pump(proc.getInputStream(), "stdout", watch, end));
             int exit = watch.await(proc, javaHome, () -> call.cancelled);
+            results.end();
             BooleanSupplier last = () -> watch.hasReturned() || watch.acted() != TestWatch.Acted.NONE || call.cancelled;
             boolean whole = OutputDrain.toTheEnd(outPump, last);
-            // Its results are all on stdout: nothing more is waited for on stderr than its tail.
+            // Nothing more is waited for on stderr than its tail.
             if (!(OutputDrain.toTheEnd(errPump, () -> true) && whole)) cut = true;
             if (pull != null) pull.commands.close();
-            return settleWatch(pid, watch, pull, exit);
+            return settleResults(pid, watch, results, settleWatch(pid, watch, pull, end, exit));
         } finally {
             TestJvmGate.ended(this);
         }
+    }
+
+    /** The file a test JVM started from {@code argfile} writes its results to. */
+    private static Path resultsOf(Path argfile) {
+        return argfile.resolveSibling(argfile.getFileName() + ".results");
+    }
+
+    /**
+     * The status of a test JVM that counts {@code exit}, its results read to the end: 1 for one that
+     * passed though they do not add up ({@link TestWatch#lost}): a run with a lost result is red.
+     */
+    private int settleResults(long pid, TestWatch watch, ResultsTail results, int exit) {
+        if (!watch.hasReturned() || call.cancelled) return exit;
+        TestWatch.Report r = watch.lost(results.missing(watch.returnedEvents()), CaseRun::testId);
+        if (r == null) return exit;
+        lost = true;
+        r.cases().forEach(spool()::add);
+        diagnostic(
+                "error",
+                "java:test-results-lost",
+                "test JVM " + pid + " running " + String.join(", ", r.named()) + " " + r.why());
+        return exit == 0 ? 1 : exit;
     }
 
     /** Test JVM {@code pid}'s own reading of the most it held, as it ended (its {@code peak} event). */
@@ -549,6 +568,12 @@ final class CaseRun {
 
     /** A split run left classes it never ran (every JVM ended first): no rerun answers that. */
     private volatile boolean unrun;
+
+    /** A test JVM's results did not add up ({@link #settleResults}): no rerun answers that either. */
+    private volatile boolean lost;
+
+    /** What a suite's one JVM that ended before its runner returned is said to have done; else null. */
+    private volatile @Nullable String early;
 
     /** While set, the test JVMs' output is dropped: a rerun apart's ({@link SplitRerun}). */
     private final AtomicBoolean quiet = new AtomicBoolean();
@@ -684,6 +709,7 @@ final class CaseRun {
             synchronized (errors) {
                 errors.clear();
             }
+            early = null;
             SuiteHeapRun.forget(marks(scratch, 0));
             if (!split) {
                 // Only what the JVM that ran out did not finish green runs again.
@@ -872,7 +898,8 @@ final class CaseRun {
                     "outcome",
                     "failed",
                     "message",
-                    "the test JVM running " + held + " exited " + e + " before it finished" + p.end.cause()));
+                    "the test JVM running " + held + " exited " + e + " before it finished"
+                            + (w == null ? "" : w.within()) + p.end.cause()));
         }
         return e == 0 ? 1 : e;
     }
@@ -883,18 +910,19 @@ final class CaseRun {
      * because it did not exit (or killed as its last result was still on its way), counts the
      * status its runner returned: its results stand, and a passed run stays green, with a warning
      * that it was ended. One that was cut before its runner returned is reported hung ({@link
-     * #hung}). A suite's one JVM that exited 0 by itself before its runner returned ran a part of
-     * it and fails the run ({@link TestWatch#exitedEarly}); a pull JVM's class is failed by {@link
-     * #settleJvm}.
+     * #hung}). A suite's one JVM that exited by itself before its runner returned ran a part of
+     * it and fails the run ({@link TestWatch#exitedEarly}), whatever its status; one that reported
+     * nothing says why itself. A pull JVM's class is failed by {@link #settleJvm}.
      */
-    private int settleWatch(long pid, TestWatch watch, @Nullable Pull pull, int exit) {
+    private int settleWatch(long pid, TestWatch watch, @Nullable Pull pull, TestJvmEnd end, int exit) {
         TestWatch.Acted acted = watch.acted();
         if (acted == TestWatch.Acted.NONE) {
-            if (exit != 0 || pull != null || call.cancelled || watch.hasReturned()) return exit;
-            TestWatch.Report r = watch.exitedEarly(CaseRun::testId);
+            if (pull != null || call.cancelled || watch.hasReturned()) return exit;
+            if (exit != 0 && watch.running().isEmpty() && spool().isEmpty()) return exit;
+            TestWatch.Report r = watch.exitedEarly(exit, end.words(exit), CaseRun::testId);
             r.cases().forEach(spool()::add);
-            diagnostic("error", "java:test-exit", "test JVM " + pid + " " + r.why());
-            return 1;
+            early = "test JVM " + pid + " " + r.why();
+            return exit == 0 ? 1 : exit;
         }
         String dump = watch.dump == null ? "" : watch.dump;
         if (!watch.hasReturned()) {
@@ -996,38 +1024,23 @@ final class CaseRun {
         return out;
     }
 
-    private void pump(
-            InputStream in,
-            String stream,
-            boolean protocol,
-            @Nullable Pull pull,
-            @Nullable TestWatch watch,
-            long pid,
-            TestJvmEnd end) {
+    private void pump(InputStream in, String stream, TestWatch watch, TestJvmEnd end) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
-                if (watch != null && !JvmLogLine.is(line)) watch.line();
-                if (protocol && line.startsWith(PREFIX)) {
-                    event(line.substring(PREFIX.length()), pull, watch, pid);
-                } else {
-                    end.line(line);
-                    tail.add(line);
-                    if (!quiet.get()) x.event("output", J.obj("stream", stream, "line", line));
-                }
+                if (!JvmLogLine.is(line)) watch.line();
+                end.line(line);
+                tail.add(line);
+                if (!quiet.get()) x.event("output", J.obj("stream", stream, "line", line));
             }
         } catch (IOException e) {
             // the process ended
         }
     }
 
-    private void event(String json, @Nullable Pull pull, @Nullable TestWatch watch, long pid) {
-        Map<String, Object> e;
-        try {
-            e = Rpc.asMap(MiniJson.parse(json));
-        } catch (RuntimeException ex) {
-            return;
-        }
+    /** One event of test JVM {@code pid}'s results. */
+    private void event(Map<String, Object> e, @Nullable Pull pull, TestWatch watch, long pid) {
+        watch.line();
         String kind = J.str(e, "event", "");
         if (kind.equals("peak")) {
             reportPeak(pid, e);
@@ -1039,15 +1052,13 @@ final class CaseRun {
             return;
         }
         if (kind.equals("returned")) {
-            if (watch != null) watch.returned((int) J.num(e, "exit", 0));
+            watch.returned((int) J.num(e, "exit", 0), J.num(e, "events", 0));
             return;
         }
-        if (watch != null) {
-            if (kind.equals("started") && type.contains("TEST"))
-                watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
-            else if (kind.equals("started")) watch.begun();
-            else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
-        }
+        if (kind.equals("started") && type.contains("TEST"))
+            watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
+        else if (kind.equals("started")) watch.begun();
+        else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
         if (kind.equals("finished") && !type.contains("TEST"))
             recordWall(J.str(e, "uniqueId", ""), J.num(e, "duration_ms", 0));
         if (kind.equals("warning")) {
@@ -1078,7 +1089,7 @@ final class CaseRun {
                     case "ABORTED" -> "skipped";
                     default -> "failed";
                 };
-        if (watch != null && outcome.equals("failed")) watch.failed();
+        if (outcome.equals("failed")) watch.failed();
         Map<String, Object> thrown = J.map(e, "throwable");
         String message = kind.equals("skipped") ? J.str(e, "reason") : J.str(thrown, "message");
         long ms = J.num(e, "duration_ms", 0);

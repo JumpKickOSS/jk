@@ -5,9 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import cc.jumpkick.plugin.ProtocolWriter;
 import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -65,12 +63,12 @@ class JsonOutTest {
      * two-word constant on purpose: the underscore is the part a naive conversion drops.
      */
     @Test
-    void the_event_writer_emits_the_wire_name_not_the_java_constant() {
+    void the_event_writer_emits_the_wire_name_not_the_java_constant() throws Exception {
         var buffer = new ByteArrayOutputStream();
-        new JsonEventWriter(new ProtocolWriter(new PrintStream(buffer, true, StandardCharsets.UTF_8), "##JKT:"))
-                .write(EventType.PLAN_FINISHED, Map.of("id", "x"));
+        new JsonEventWriter(buffer).write(EventType.PLAN_FINISHED, Map.of("id", "x"));
 
-        String line = buffer.toString(StandardCharsets.UTF_8).strip();
+        String line = buffer.toString(StandardCharsets.UTF_8);
+        assertEquals("{\"event\":\"plan_finished\",\"id\":\"x\"}\n", line);
         assertTrue(line.contains("\"event\":\"plan_finished\""), line);
         assertFalse(line.contains("PLAN_FINISHED"), line);
     }

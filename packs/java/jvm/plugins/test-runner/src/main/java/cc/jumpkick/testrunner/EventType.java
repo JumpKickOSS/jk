@@ -4,9 +4,7 @@ package cc.jumpkick.testrunner;
 import java.util.Locale;
 
 /**
- * Stable event names used in the jk-test wire protocol. The string form (lowercase enum name) is
- * what travels on the wire — kept short to keep the payload tight, and stable across encodings so
- * the JSON-today / CBOR-tomorrow switch is purely an encoding change.
+ * The event names of the test runner's results, lowercase on the wire ({@link JsonEventWriter}).
  */
 public enum EventType {
 
@@ -41,7 +39,8 @@ public enum EventType {
     DISCOVERY_TOTAL,
 
     /**
-     * Pull-mode signal: this worker finished its current class and is ready for another. Parent
+     * Pull-mode signal: this worker finished its current class and is ready for another. The worker
+     * then says so on its command socket too, so the parent reads the results at once. Parent
      * replies on the worker's command socket with a {@code RUN <fqcn>} line or {@code DONE} to terminate. The
      * {@code w} field on every event already identifies which worker it is.
      */
@@ -71,7 +70,8 @@ public enum EventType {
     /**
      * Emitted after every other event, as the runner returns: its result is whole, and what the JVM
      * does from here is its shutdown (the shutdown hooks a suite registered). Payload: {@code
-     * {"exit": <int>}}, the status the runner returns.
+     * {"exit": <int>, "events": <long>}}: the status the runner returns, and how many events came
+     * before this one, which the parent counts against those it read.
      */
     RETURNED;
 
