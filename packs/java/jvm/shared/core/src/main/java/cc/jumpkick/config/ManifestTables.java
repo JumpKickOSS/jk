@@ -290,7 +290,7 @@ public final class ManifestTables {
         return out;
     }
 
-    static final List<String> BUILD_INFO_KEYS = List.of("file", "time");
+    static final List<String> BUILD_INFO_KEYS = List.of("file");
 
     /**
      * {@code [java.build-info]} — the git build-info resources the jar carries; see {@link
@@ -299,7 +299,7 @@ public final class ManifestTables {
     static Optional<BuildBlock.BuildInfo> parseBuildInfo(TomlTable java) {
         if (java.contains(TaskNames.BUILD_INFO) && !java.isTable(TaskNames.BUILD_INFO)) {
             throw new JkBuildParseException(
-                    "`java.build-info` must be a table; use [java.build-info] with optional file and time");
+                    "`java.build-info` must be a table; use [java.build-info] with an optional file");
         }
         TomlTable table = java.getTable(TaskNames.BUILD_INFO);
         if (table == null) return Optional.empty();
@@ -309,14 +309,7 @@ public final class ManifestTables {
             throw new JkBuildParseException(
                     "[java.build-info] file must be a relative path in the jar, e.g. git.properties");
         }
-        String time = optionalString(table, "time", "java.build-info.time");
-        boolean buildTime = switch (time == null ? "commit" : time.trim().toLowerCase(Locale.ROOT)) {
-            case "commit" -> false;
-            case "build" -> true;
-            default -> throw new JkBuildParseException("[java.build-info] time must be \"commit\" or \"build\"");
-        };
-        return Optional.of(
-                new BuildBlock.BuildInfo(file == null ? BuildBlock.BuildInfo.DEFAULT_FILE : file, buildTime));
+        return Optional.of(new BuildBlock.BuildInfo(file == null ? BuildBlock.BuildInfo.DEFAULT_FILE : file));
     }
 
     /** The {@code [java.war]} table. */

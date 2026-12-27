@@ -25,6 +25,8 @@ import java.util.Map;
  * @param rootFiles module-root files copied to the root of the classes
  * @param fromClasses compiled files copied below the classes under other names ({@code [java.resources]
  *     from-classes}; the main classes only)
+ * @param written the text of files the plan spells itself, by their path below the classes ({@link
+ *     BuildInfoFiles}; the main classes only)
  */
 record Resources(
         List<String> roots,
@@ -32,9 +34,10 @@ record Resources(
         List<String> rootFiles,
         Map<String, String> values,
         List<String> delimiters,
-        List<BuildBlock.ClassResource> fromClasses) {
+        List<BuildBlock.ClassResource> fromClasses,
+        Map<String, String> written) {
 
-    static Resources main(Members.Member m, Planner.Layout l) {
+    static Resources main(Members.Member m, Planner.Layout l, Map<String, String> written) {
         BuildBlock.Resources r = m.build().build().resources();
         // A plugin's manifest at the module root; jk's jar carries it at its root.
         List<String> rootFiles = Files.isRegularFile(m.dir().resolve(ManifestNames.PLUGIN_MANIFEST))
@@ -47,17 +50,18 @@ record Resources(
             dirs = new ArrayList<>(dirs);
             dirs.addAll(plugged);
         }
-        return of(m, l.mainResources(), dirs, r.filtered(), rootFiles, r.fromClasses());
+        return of(m, l.mainResources(), dirs, r.filtered(), rootFiles, r.fromClasses(), written);
     }
 
     static Resources test(Members.Member m, Planner.Layout l) {
         BuildBlock.Resources r = m.build().build().resources();
-        return of(m, l.testResources(), r.testDirs(), r.testFiltered(), List.of(), List.of());
+        return of(m, l.testResources(), r.testDirs(), r.testFiltered(), List.of(), List.of(), Map.of());
     }
 
     /** The test fixtures' resources, copied as they are. */
     static Resources fixtures(FixtureRoots roots) {
-        return new Resources(List.of(roots.resources()), List.of(), List.of(), Map.of(), List.of(), List.of());
+        return new Resources(
+                List.of(roots.resources()), List.of(), List.of(), Map.of(), List.of(), List.of(), Map.of());
     }
 
     private static Resources of(
@@ -66,7 +70,8 @@ record Resources(
             List<String> dirs,
             List<String> filtered,
             List<String> rootFiles,
-            List<BuildBlock.ClassResource> fromClasses) {
+            List<BuildBlock.ClassResource> fromClasses,
+            Map<String, String> written) {
         List<String> roots = new ArrayList<>();
         if (!filtered.contains(layoutRoot)) roots.add(layoutRoot);
         for (String d : dirs) if (!filtered.contains(d) && !roots.contains(d)) roots.add(clean(d));
@@ -82,7 +87,8 @@ record Resources(
                 rootFiles,
                 values,
                 f.isEmpty() ? List.of() : m.build().build().resources().delimiters(),
-                fromClasses);
+                fromClasses,
+                written);
     }
 
     private static String clean(String rel) {
@@ -106,6 +112,7 @@ record Resources(
         }
         if (!rootFiles.isEmpty()) spec.put("rootFiles", new ArrayList<Object>(rootFiles));
         if (!fromClasses.isEmpty()) spec.put("classResources", classResources());
+        if (!written.isEmpty()) spec.put("writtenFiles", new LinkedHashMap<String, Object>(written));
         return spec;
     }
 
@@ -123,7 +130,9 @@ record Resources(
                 "delimiters",
                 new ArrayList<Object>(delimiters),
                 "fromClasses",
-                fromClasses.isEmpty() ? null : classResources()));
+                fromClasses.isEmpty() ? null : classResources(),
+                "written",
+                written.isEmpty() ? null : new LinkedHashMap<String, Object>(written)));
     }
 
     private List<Object> classResources() {

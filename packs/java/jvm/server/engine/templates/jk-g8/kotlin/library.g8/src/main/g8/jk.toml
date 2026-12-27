@@ -23,7 +23,7 @@ $endif$
 [java.test-dependencies]
 junit-jupiter = "6.1.3"
 
-# `git.properties` in the jar: the commit, branch and dirty flag the library was built from.
+# `git.properties` in the jar: the commit, branch and version the library was built from.
 [java.build-info]
 
 # The javadoc jar beside the sources jar is Dokka's javadoc-format output; the release is a pin

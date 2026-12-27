@@ -16,6 +16,7 @@ import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.model.ReleaseSources;
+import cc.jumpkick.model.Workspace;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.TaskNames;
@@ -307,7 +308,7 @@ final class MemberActions {
         List<String> extraMain = new ArrayList<>(b.build().extraSrc());
         extraMain.addAll(PluginRoots.of(m, false));
         List<Object> outsideMain = extraSources(ins, extraMain, false);
-        Resources mainRes = Resources.main(m, l);
+        Resources mainRes = Resources.main(m, l, BuildInfoFiles.of(m, seams.picked(), diags));
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
         for (Planner.SiblingOutput s : seams.graph().siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
@@ -770,17 +771,30 @@ final class MemberActions {
     }
 
     /**
-     * What a compile runs as annotation processors: the workspace members of the processor scope
-     * (their classes, what those need of the workspace, and their runtime packages), then the
-     * resolved {@code packages}.
+     * What a compile runs as annotation processors, in the order the processor tables name them
+     * ({@link ProcessorTables#order}): a workspace member as its classes and what those need of the
+     * workspace, a resolved package as itself. The members' own runtime packages come last.
      */
     private void processors(List<Object> ins, List<Resolutions.Pkg> packages, boolean tests) {
-        List<Resolutions.Pkg> all = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
+        Map<String, String> siblings = new LinkedHashMap<>();
         for (String id : m.processorSiblings(tests)) {
             Members.Member s = seams.members().get(id);
-            if (s == null) continue;
-            List<Members.Member> trees = new ArrayList<>(List.of(s));
+            if (s != null) siblings.put(s.name(), id);
+        }
+        Workspace shared = seams.members().root(m).workspace();
+        Map<String, Workspace.WorkspaceDependency> catalog = shared == null ? Map.of() : shared.dependencies();
+        List<Resolutions.Pkg> late = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        Set<String> placed = new LinkedHashSet<>();
+        for (ProcessorTables.Entry e : ProcessorTables.order(b, tests, siblings, catalog, packages)) {
+            if (e.pkg() != null) {
+                Planner.addPackages(ins, List.of(e.pkg()), "processorpath");
+                placed.add(e.pkg().id() + "@" + e.pkg().version());
+                continue;
+            }
+            String id = Objects.requireNonNull(e.member());
+            List<Members.Member> trees = new ArrayList<>(
+                    List.of(Objects.requireNonNull(seams.members().get(id))));
             trees.addAll(seams.members().closure(id, false));
             for (Members.Member t : trees) {
                 String action = ClassesTransform.classesAction(t);
@@ -789,10 +803,10 @@ final class MemberActions {
                 }
             }
             Resolutions.Resolved its = seams.resolutions().get(id);
-            if (its != null) all.addAll(its.runtime());
+            if (its != null) late.addAll(its.runtime());
         }
-        all.addAll(packages);
-        Planner.addPackages(ins, all, "processorpath");
+        late.removeIf(p -> placed.contains(p.id() + "@" + p.version()));
+        Planner.addPackages(ins, late, "processorpath");
     }
 
     /** {@link TestPick#extraSuiteRoots}, and what it read reported. */

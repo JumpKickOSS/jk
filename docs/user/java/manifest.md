@@ -25,11 +25,12 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 |---|---|
 | `[java] version = 25` | The language level (`--release`) and the toolchain request. `java = 25` at the top level is refused with what to write |
 | `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `node` | Keys under `[java]` |
-| `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests |
+| `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests. Processors run in the order they are declared, a workspace member's among them |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
 | `[java.nullness]` | Null checks at compile time (JSpecify, Error Prone, NullAway). Sources a build step wrote are not checked, so a generator needs no `exclude` |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
+| `[java.build-info]` | Writes `git.properties` (branch, commit, version, nearest tag) into the jar, and in a Spring Boot member `META-INF/build-info.properties`. `file` names the first otherwise. The times are the commit's, so one commit's builds are the same; a member outside a checkout gets no time |
 | `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
 | `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` (with it `lib-versions = false`, file names without versions, and `lib-exclude`) |
 | `[java.test]` | JVM half of testing: `jvm-args`, `system-properties`, `fixtures`, `jdk` (the tests' Java line, [tests.md](tests.md)), … |

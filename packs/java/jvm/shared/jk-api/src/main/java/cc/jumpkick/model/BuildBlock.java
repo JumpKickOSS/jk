@@ -684,22 +684,19 @@ public record BuildBlock(
      * {@code [java.build-info]}: the module's jar carries {@code git.properties} — the keys Spring Boot's
      * {@code GitProperties} and the git-commit-id plugins' consumers read — and, when the module is
      * a Spring Boot application, {@code META-INF/build-info.properties} with Boot's {@code build.*}
-     * keys. Both are written into the classes tree as cached resources, so every jar shape (thin,
-     * fat, Boot) carries them.
+     * keys. Both are written into the classes tree by the main compile, so every jar shape (thin,
+     * fat, Boot) carries them. Every time in them is the commit's: a build is a cached function of
+     * its inputs, and one commit's builds are byte-identical.
      *
      * @param file the resource path of the git properties file inside the jar, default {@code
      *     git.properties}
-     * @param buildTime {@code time = "build"}: the {@code git.build.time} and {@code build.time}
-     *     keys read the wall clock at build time, so every build regenerates the file and
-     *     repackages the jar. The default reads the commit time, which keeps one commit's builds
-     *     byte-identical.
      */
-    public record BuildInfo(String file, boolean buildTime) {
+    public record BuildInfo(String file) {
 
         public static final String DEFAULT_FILE = "git.properties";
 
         /** The table with every key at its default. */
-        public static final BuildInfo DEFAULT = new BuildInfo(DEFAULT_FILE, false);
+        public static final BuildInfo DEFAULT = new BuildInfo(DEFAULT_FILE);
 
         public BuildInfo {
             file = file == null || file.isBlank() ? DEFAULT_FILE : file;

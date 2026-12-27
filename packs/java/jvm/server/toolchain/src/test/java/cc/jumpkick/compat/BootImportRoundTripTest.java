@@ -53,7 +53,8 @@ class BootImportRoundTripTest {
                 }
                 """, "demo");
         assertThat(gitProperties.jkBuild().build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
-        assertThat(gitProperties.report().issues()).noneMatch(i -> i.message().contains("gradle-git-properties"));
+        assertThat(gitProperties.report().issues())
+                .anyMatch(i -> i.message().contains("gradle-git-properties: [java.build-info] writes"));
         assertThat(JkBuildRenderer.render(gitProperties.jkBuild())).contains("\n[java.build-info]\n");
 
         var bootInfo = GradleImporter.importFromString("""
@@ -67,7 +68,7 @@ class BootImportRoundTripTest {
                 }
                 """, "demo");
         assertThat(bootInfo.jkBuild().build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
-        assertThat(bootInfo.report().issues()).noneMatch(i -> i.message().contains("buildInfo"));
+        assertThat(bootInfo.report().issues()).anyMatch(i -> i.message().contains("build.time is the commit's"));
     }
 
     @Test
