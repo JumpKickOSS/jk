@@ -1,10 +1,20 @@
-import type { Page } from '@playwright/test';
+import type { FrameLocator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { projectId } from '../../src/lib/project-id.ts';
 import { expect, dir, open, test } from '../page.ts';
 
 const files = `#project/${projectId(dir)}/files/`;
 const frameOf = (page: Page) => page.frameLocator('iframe[title^="Preview of"]');
+
+/**
+ * Presses a link of the document in the frame once the browser has drawn that document, as a person
+ * does: until then Edge may hand the press to the page behind the frame.
+ */
+const follow = async (frame: FrameLocator, name: string) => {
+  const link = frame.getByRole('link', { name });
+  await expect.poll(() => link.evaluate(() => performance.getEntriesByName('first-contentful-paint').length)).toBe(1);
+  await link.click();
+};
 
 /** What of the page a document in its frame could have touched. */
 const pageItself = (page: Page) =>
@@ -36,7 +46,7 @@ test('a hostile README changes nothing outside its frame', async ({ page }) => {
   await expect(frame.locator('img.diagram')).toBeVisible();
   await expect(frame.getByText('the text after it all')).toBeVisible();
   const address = page.url();
-  await frame.getByRole('link', { name: 'to the end' }).click();
+  await follow(frame, 'to the end');
   await expect(frame.getByRole('heading', { name: 'The far end' })).toBeInViewport();
   expect(page.url()).toBe(address);
   expect(await pageItself(page)).toEqual({ ...before, address });
@@ -55,10 +65,10 @@ test('its links and pictures lead into the workspace', async ({ page }) => {
   await expect.poll(() => frame.getByRole('img', { name: 'the logo' }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(40);
   await expect(frame.getByText('a badge')).toHaveAttribute('title', 'Not shown: https://evil.example/badge.png');
   await expect(frame.getByText('a missing picture')).toHaveClass('no-image');
-  await frame.getByRole('link', { name: 'the guide' }).click();
+  await follow(frame, 'the guide');
   await expect(frame.getByRole('heading', { name: 'The guide' })).toBeVisible();
   expect(page.url()).toContain(`/files/docs/guide.md?dir=${encodeURIComponent(dir)}`);
-  await frame.getByRole('link', { name: 'back up' }).click();
+  await follow(frame, 'back up');
   await expect(frame.getByRole('heading', { name: 'A hostile README' })).toBeVisible();
 });
 
