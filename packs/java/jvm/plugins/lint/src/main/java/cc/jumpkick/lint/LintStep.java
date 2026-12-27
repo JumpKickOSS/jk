@@ -538,12 +538,11 @@ final class LintStep {
      */
     static @Nullable String missingConfiguration(LintTool tool, Path module, PluginConfig config, List<Path> classpath)
             throws IOException {
-        Optional<String> configured =
-                switch (tool) {
-                    case CHECKSTYLE -> config.stringOpt("checkstyle").filter(c -> !LintPlugin.isUrl(c));
-                    case DETEKT -> config.stringOpt("detekt-config");
-                    case PMD, SPOTBUGS -> Optional.empty();
-                };
+        Optional<String> configured = switch (tool) {
+            case CHECKSTYLE -> config.stringOpt("checkstyle").filter(c -> !LintPlugin.isUrl(c));
+            case DETEKT -> config.stringOpt("detekt-config");
+            case PMD, SPOTBUGS -> Optional.empty();
+        };
         if (configured.isEmpty() || Files.isRegularFile(module.resolve(configured.get()))) return null;
         if (tool == LintTool.CHECKSTYLE && onClasspath(configured.get(), classpath)) return null;
         return configured.get();

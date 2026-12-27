@@ -36,8 +36,9 @@ class AppJarTest {
 
         assertThat(entryNames(jar)).containsExactly(JarFile.MANIFEST_NAME, "com/", "com/ex/", "com/ex/App.class");
         // The manifest included: `new JarOutputStream(out, manifest)` would stamp it with now.
-        assertThat(entryTimes(jar)).isNotEmpty().allSatisfy(time -> assertThat(time)
-                .isEqualTo(PINNED));
+        assertThat(entryTimes(jar))
+                .isNotEmpty()
+                .allSatisfy(time -> assertThat(time).isEqualTo(PINNED));
     }
 
     @Test

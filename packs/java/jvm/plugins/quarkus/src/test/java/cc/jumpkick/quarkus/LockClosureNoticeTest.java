@@ -70,10 +70,12 @@ class LockClosureNoticeTest {
                 .doesNotContain(QuarkusAugmentMain.LOG_PREFIX + ":");
         FakeBuildIo step = new FakeBuildIo(dir.resolve("step"), "quarkus");
         ForkNotices.relay(notices, step);
-        assertThat(step.diagnostics()).singleElement().satisfies(notice -> assertThat(notice)
-                .startsWith("notice: not shipped, missing from jk-lock.toml")
-                .contains("com.example:widget-extra:1.0")
-                .doesNotContain("com.example:widget:"));
+        assertThat(step.diagnostics())
+                .singleElement()
+                .satisfies(notice -> assertThat(notice)
+                        .startsWith("notice: not shipped, missing from jk-lock.toml")
+                        .contains("com.example:widget-extra:1.0")
+                        .doesNotContain("com.example:widget:"));
     }
 
     @Test

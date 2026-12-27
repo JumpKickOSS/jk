@@ -144,19 +144,18 @@ final class Arguments {
             Matcher m = VAR.matcher(arg);
             StringBuilder expanded = new StringBuilder();
             while (m.find()) {
-                String value =
-                        switch (m.group(1)) {
-                            case "in.name" -> scope.runName();
-                            case "in" -> scope.first().toString();
-                            case "inputs" -> scope.joined();
-                            case "unpacked" -> scope.unpackedDir().toString();
-                            case "out" -> scope.out().toString();
-                            case "module.dir" -> scope.moduleDir().toString();
-                            default ->
-                                scope.extra()
-                                        .apply(m.group(1).substring("extra:".length()))
-                                        .toString();
-                        };
+                String value = switch (m.group(1)) {
+                    case "in.name" -> scope.runName();
+                    case "in" -> scope.first().toString();
+                    case "inputs" -> scope.joined();
+                    case "unpacked" -> scope.unpackedDir().toString();
+                    case "out" -> scope.out().toString();
+                    case "module.dir" -> scope.moduleDir().toString();
+                    default ->
+                        scope.extra()
+                                .apply(m.group(1).substring("extra:".length()))
+                                .toString();
+                };
                 m.appendReplacement(expanded, Matcher.quoteReplacement(value));
             }
             m.appendTail(expanded);

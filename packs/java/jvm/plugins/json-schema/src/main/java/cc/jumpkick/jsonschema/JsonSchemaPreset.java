@@ -79,8 +79,9 @@ public final class JsonSchemaPreset implements Plugin, BuildExtension {
         args.addAll(List.of("-T", sourceType.toUpperCase(Locale.ROOT)));
         args.addAll(List.of(
                 "-a", config.stringOpt("annotation-style").orElse("jackson").toUpperCase(Locale.ROOT)));
-        VALUES.keySet().stream().sorted().forEach(key -> config.stringOpt(key)
-                .ifPresent(value -> args.addAll(List.of(VALUES.get(key), value))));
+        VALUES.keySet().stream()
+                .sorted()
+                .forEach(key -> config.stringOpt(key).ifPresent(value -> args.addAll(List.of(VALUES.get(key), value))));
         SWITCHES.keySet().stream().sorted().forEach(key -> {
             if (config.bool(key, false)) args.add(SWITCHES.get(key));
         });

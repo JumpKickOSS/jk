@@ -37,9 +37,11 @@ class GroovyCompilerTest {
                 """);
         Path out = dir.resolve("classes");
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out))
-                .configString("jvmTarget", "25")
-                .source(src));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out))
+                        .configString("jvmTarget", "25")
+                        .source(src));
 
         assertThat(run.exit).as("diagnostics: %s", run.protocol).isZero();
         assertThat(out.resolve("Greeter.class")).isRegularFile();
@@ -69,12 +71,14 @@ class GroovyCompilerTest {
         Path stubs = dir.resolve("stubs");
         Path work = dir.resolve("work");
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out, "workdir", work))
-                .extra("stubsOut", stubs)
-                .configString("jvmTarget", "25")
-                .source(g)
-                .source(j)
-                .source(jUser));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out, "workdir", work))
+                        .extra("stubsOut", stubs)
+                        .configString("jvmTarget", "25")
+                        .source(g)
+                        .source(j)
+                        .source(jUser));
 
         assertThat(run.exit).as("diagnostics: %s", run.protocol).isZero();
         assertThat(out.resolve("Wraps.class")).isRegularFile();
@@ -105,10 +109,12 @@ class GroovyCompilerTest {
                 """);
         Path out = dir.resolve("classes");
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out, "workdir", dir.resolve("work")))
-                .configString("jvmTarget", "25")
-                .source(g)
-                .source(j));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out, "workdir", dir.resolve("work")))
+                        .configString("jvmTarget", "25")
+                        .source(g)
+                        .source(j));
 
         assertThat(run.exit).as("diagnostics: %s", run.protocol).isZero();
         assertThat(out.resolve("Uses.class")).isRegularFile();
@@ -133,9 +139,11 @@ class GroovyCompilerTest {
                 """);
         Path out = dir.resolve("classes");
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out, "workdir", dir.resolve("work")))
-                .configString("jvmTarget", "25")
-                .source(g));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out, "workdir", dir.resolve("work")))
+                        .configString("jvmTarget", "25")
+                        .source(g));
 
         assertThat(run.exit)
                 .as("an unlisted neighbor must be unresolvable, not silently swept in")
@@ -151,10 +159,12 @@ class GroovyCompilerTest {
                 """);
         Path out = dir.resolve("classes");
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out))
-                .configString("jvmTarget", "25")
-                .source(src)
-                .arg("--parameters"));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out))
+                        .configString("jvmTarget", "25")
+                        .source(src)
+                        .arg("--parameters"));
         assertThat(run.exit).as("diagnostics: %s", run.protocol).isZero();
 
         try (URLClassLoader loader =
@@ -175,9 +185,11 @@ class GroovyCompilerTest {
                 }
                 """);
         Path out = dir.resolve("classes");
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out))
-                .configString("jvmTarget", "25")
-                .source(src));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out))
+                        .configString("jvmTarget", "25")
+                        .source(src));
         assertThat(run.exit).isZero();
 
         try (URLClassLoader loader =
@@ -206,10 +218,12 @@ class GroovyCompilerTest {
         Path out = dir.resolve("classes");
         Set<Path> before = scratchDirs();
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out))
-                .configString("jvmTarget", "25")
-                .source(g)
-                .source(j));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out))
+                        .configString("jvmTarget", "25")
+                        .source(g)
+                        .source(j));
 
         assertThat(run.exit).as("diagnostics: %s", run.protocol).isZero();
         assertThat(out.resolve("Wraps.class")).isRegularFile();
@@ -234,9 +248,11 @@ class GroovyCompilerTest {
                 """);
         Path out = dir.resolve("classes");
 
-        Run run = compile(dir, sw -> sw.layout(Map.of("classesDir", out))
-                .configString("jvmTarget", "25")
-                .source(src));
+        Run run = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", out))
+                        .configString("jvmTarget", "25")
+                        .source(src));
 
         assertThat(run.exit).isEqualTo(1);
         assertThat(run.protocol).contains("\"sev\":\"ERROR\"");
@@ -253,31 +269,39 @@ class GroovyCompilerTest {
     void a_second_compile_in_the_same_jvm_sees_nothing_of_the_first(@TempDir Path dir) throws Exception {
         Path libOut = dir.resolve("lib-classes");
         Path lib = write(dir.resolve("lib/Extra.groovy"), "class Extra { String v() { 'extra' } }");
-        Run first = compile(dir, sw -> sw.layout(Map.of("classesDir", libOut))
-                .configString("jvmTarget", "25")
-                .source(lib));
+        Run first = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", libOut))
+                        .configString("jvmTarget", "25")
+                        .source(lib));
         assertThat(first.exit).as("diagnostics: %s", first.protocol).isZero();
         Path aOut = dir.resolve("a-classes");
         Path a = write(dir.resolve("a/Greeter.groovy"), "class Greeter { String greet() { new Extra().v() } }");
-        Run withLib = compile(dir, sw -> sw.layout(Map.of("classesDir", aOut))
-                .configString("jvmTarget", "25")
-                .cp(libOut, PluginProtocol.ROLE_COMPILE)
-                .source(a));
+        Run withLib = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", aOut))
+                        .configString("jvmTarget", "25")
+                        .cp(libOut, PluginProtocol.ROLE_COMPILE)
+                        .source(a));
         assertThat(withLib.exit).as("diagnostics: %s", withLib.protocol).isZero();
 
         Path bOut = dir.resolve("b-classes");
         Path b = write(dir.resolve("b/Greeter.groovy"), "class Greeter { String greet() { new Extra().v() } }");
-        Run withoutLib = compile(dir, sw -> sw.layout(Map.of("classesDir", bOut))
-                .configString("jvmTarget", "25")
-                .source(b));
+        Run withoutLib = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", bOut))
+                        .configString("jvmTarget", "25")
+                        .source(b));
 
         assertThat(withoutLib.exit).isNotZero();
         assertThat(withoutLib.protocol).contains("Extra");
         Path cOut = dir.resolve("c-classes");
         Path c = write(dir.resolve("c/Greeter.groovy"), "class Greeter { String greet() { 'c' } }");
-        Run fresh = compile(dir, sw -> sw.layout(Map.of("classesDir", cOut))
-                .configString("jvmTarget", "25")
-                .source(c));
+        Run fresh = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", cOut))
+                        .configString("jvmTarget", "25")
+                        .source(c));
         assertThat(fresh.exit).as("diagnostics: %s", fresh.protocol).isZero();
         try (URLClassLoader loader =
                 new URLClassLoader(new URL[] {cOut.toUri().toURL()}, GroovyCompilerTest.class.getClassLoader())) {
@@ -299,35 +323,43 @@ class GroovyCompilerTest {
     void a_dependency_rewritten_in_place_is_read_again_by_the_next_compile(@TempDir Path dir) throws Exception {
         Path libOut = dir.resolve("lib-classes");
         Path lib = write(dir.resolve("lib/Lib.groovy"), "class Lib { String a() { 'a' } }");
-        Run v1 = compile(dir, sw -> sw.layout(Map.of("classesDir", libOut))
-                .configString("jvmTarget", "25")
-                .source(lib));
+        Run v1 = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", libOut))
+                        .configString("jvmTarget", "25")
+                        .source(lib));
         assertThat(v1.exit).as("diagnostics: %s", v1.protocol).isZero();
         Path app = write(dir.resolve("app/App.groovy"), """
                 import groovy.transform.CompileStatic
                 @CompileStatic
                 class App { String run() { new Lib().a() } }
                 """);
-        Run first = compile(dir, sw -> sw.layout(Map.of("classesDir", dir.resolve("app-1")))
-                .configString("jvmTarget", "25")
-                .cp(libOut, PluginProtocol.ROLE_COMPILE)
-                .source(app));
+        Run first = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", dir.resolve("app-1")))
+                        .configString("jvmTarget", "25")
+                        .cp(libOut, PluginProtocol.ROLE_COMPILE)
+                        .source(app));
         assertThat(first.exit).as("diagnostics: %s", first.protocol).isZero();
 
         write(lib, "class Lib { String a() { 'a' }\n String b() { 'b' } }");
-        Run v2 = compile(dir, sw -> sw.layout(Map.of("classesDir", libOut))
-                .configString("jvmTarget", "25")
-                .source(lib));
+        Run v2 = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", libOut))
+                        .configString("jvmTarget", "25")
+                        .source(lib));
         assertThat(v2.exit).as("diagnostics: %s", v2.protocol).isZero();
         write(app, """
                 import groovy.transform.CompileStatic
                 @CompileStatic
                 class App { String run() { new Lib().b() } }
                 """);
-        Run second = compile(dir, sw -> sw.layout(Map.of("classesDir", dir.resolve("app-2")))
-                .configString("jvmTarget", "25")
-                .cp(libOut, PluginProtocol.ROLE_COMPILE)
-                .source(app));
+        Run second = compile(
+                dir,
+                sw -> sw.layout(Map.of("classesDir", dir.resolve("app-2")))
+                        .configString("jvmTarget", "25")
+                        .cp(libOut, PluginProtocol.ROLE_COMPILE)
+                        .source(app));
 
         assertThat(second.exit).as("diagnostics: %s", second.protocol).isZero();
     }

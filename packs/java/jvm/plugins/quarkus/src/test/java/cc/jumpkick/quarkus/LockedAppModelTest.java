@@ -64,10 +64,12 @@ class LockedAppModelTest {
         FakeBuildIo step = new FakeBuildIo(dir.resolve("step"), "quarkus");
         ForkNotices.relay(notices, step);
 
-        assertThat(step.diagnostics()).singleElement().satisfies(notice -> assertThat(notice)
-                .startsWith("notice: not shipped, missing from jk-lock.toml")
-                .contains("io.smallrye:smallrye-conditional:2.1.0")
-                .doesNotContain("quarkus-core"));
+        assertThat(step.diagnostics())
+                .singleElement()
+                .satisfies(notice -> assertThat(notice)
+                        .startsWith("notice: not shipped, missing from jk-lock.toml")
+                        .contains("io.smallrye:smallrye-conditional:2.1.0")
+                        .doesNotContain("quarkus-core"));
     }
 
     /** Quarkus's augmentation checks each extension's {@code requires-quarkus-version} off the model it is given. */
