@@ -1,6 +1,7 @@
 package nodepack
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -397,8 +398,8 @@ func pmLabel(m Manager, script string) string {
 // installAction is the install root's frozen install, keyed on what decides the tree it writes:
 // the lock, the manifests of every package it installs, the manager's settings files (the
 // project's and the person's), its identity, the bound Node (the action's toolchain), the platform,
-// and the variables of the job's environment the manager reads (NODE_ENV, npm_config_*, and
-// Yarn's YARN_*), but those that change nothing it writes (a cache's place, offline, output). npm's
+// and the variables of the job's environment the manager reads (NODE_ENV, npm_config_* and its own:
+// settingsEnv), but those that change nothing it writes (a cache's place, offline, output). npm's
 // tree is a marked output, restored from the cache into another checkout (installOutputs); why is
 // "" then, else it says why not, when npm is the manager.
 func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env, jobEnv map[string]string) (_ protocol.Action, why string, _ error) {
@@ -509,18 +510,28 @@ func installOutputs(m *member, marker string) ([]protocol.OutputDecl, string) {
 // settings file (userconfig) is keyed by its content (userConfigs).
 var quietInstallEnv = []string{"cache", "offline", "prefer_offline", "prefer_online", "loglevel", "progress", "color",
 	"update_notifier", "fund", "audit", "timing", "logs_dir", "logs_max", "yes", "userconfig",
-	"cache_folder", "enable_telemetry", "enable_progress_bars", "enable_global_cache", "enable_offline_mode"}
+	"cache_folder", "enable_telemetry", "enable_progress_bars", "enable_global_cache", "enable_offline_mode",
+	"store_dir", "cache_dir", "state_dir", "reporter", "network_concurrency",
+	"verbose_fetch", "max_http_requests", "http_idle_timeout", "http_retry_backoff", "http_retry_count"}
+
+// settingsEnv is what each manager's own variables start with, beside npm's npm_config_, which every
+// manager has read at some version. Their letter case is not judged: npm and Yarn take any, pnpm all
+// small or all capital, Bun capitals.
+var settingsEnv = map[string]string{"pnpm": "pnpm_config_", "yarn": "yarn_", "bun": "bun_config_"}
+
+// bunGlobalStore has Bun link an isolated tree out of a store all projects share.
+const bunGlobalStore = "BUN_INSTALL_GLOBAL_STORE"
 
 // installReads reports whether the manager's install reads the job's variable name in a way that
 // changes what it writes.
 func installReads(mgr Manager, name string) bool {
-	if name == "NODE_ENV" {
+	if name == "NODE_ENV" || name == bunGlobalStore && mgr.Name == "bun" {
 		return true
 	}
 	lower := strings.ToLower(name)
 	setting, ok := strings.CutPrefix(lower, "npm_config_")
-	if !ok && mgr.Name == "yarn" {
-		setting, ok = strings.CutPrefix(lower, "yarn_")
+	if own := settingsEnv[mgr.Name]; !ok && own != "" {
+		setting, ok = strings.CutPrefix(lower, own)
 	}
 	if !ok {
 		return false
@@ -530,7 +541,7 @@ func installReads(mgr Manager, name string) bool {
 }
 
 // userConfigs are the person's own settings files the manager reads: npm's (npm_config_userconfig,
-// else ~/.npmrc; every manager reads its registry and auth settings), and Yarn's.
+// else ~/.npmrc; every manager reads its registry and auth settings), and the manager's own.
 func userConfigs(mgr Manager, env map[string]string, plat protocol.Platform) []string {
 	home := env["HOME"]
 	if plat.OS == "windows" && env["USERPROFILE"] != "" {
@@ -549,8 +560,27 @@ func userConfigs(mgr Manager, env map[string]string, plat protocol.Platform) []s
 	if rc != "" {
 		out = append(out, rc)
 	}
-	if mgr.Name == "yarn" && home != "" {
+	config := env["XDG_CONFIG_HOME"]
+	switch {
+	case mgr.Name == "yarn" && home != "":
 		out = append(out, filepath.Join(home, map[bool]string{true: ".yarnrc.yml", false: ".yarnrc"}[mgr.Berry]))
+	case mgr.Name == "bun" && cmp.Or(config, home) != "":
+		out = append(out, filepath.Join(cmp.Or(config, home), ".bunfig.toml"))
+	case mgr.Name == "pnpm":
+		dir := ""
+		switch local := env["LOCALAPPDATA"]; {
+		case config != "":
+			dir = filepath.Join(config, "pnpm")
+		case plat.OS == "windows" && local != "":
+			dir = filepath.Join(local, "pnpm", "config")
+		case plat.OS == "darwin" && home != "":
+			dir = filepath.Join(home, "Library", "Preferences", "pnpm")
+		case home != "":
+			dir = filepath.Join(home, ".config", "pnpm")
+		}
+		if dir != "" {
+			out = append(out, filepath.Join(dir, "config.yaml"), filepath.Join(dir, "auth.ini"), filepath.Join(dir, "rc"))
+		}
 	}
 	return out
 }

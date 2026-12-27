@@ -46,11 +46,11 @@ var BakedEnv = []string{"NODE_ENV", "VITE_*", "NEXT_PUBLIC_*", "NUXT_PUBLIC_*", 
 
 // toolEnv are the variables the plan reads to find the package manager the person's shell runs
 // and the person's own settings files.
-var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "PNPM_HOME", "BUN_INSTALL"}
+var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "LOCALAPPDATA", "PNPM_HOME", "BUN_INSTALL"}
 
 // installEnv are the variables a package manager's install reads as settings (installReads keys
 // the ones that change what it writes).
-var installEnv = []string{"npm_config_*", "NPM_CONFIG_*", "YARN_*"}
+var installEnv = []string{"npm_config_*", "pnpm_config_*", "yarn_*", "bun_config_*", bunGlobalStore}
 
 // nodeOptions are Node's own options for every Node process of the job: what the pack adds for
 // node --test goes after the ones the job's environment sets.

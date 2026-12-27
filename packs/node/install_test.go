@@ -3,6 +3,7 @@ package nodepack
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -96,14 +98,7 @@ func TestInstallKeyedOnWhatDecidesTheTree(t *testing.T) {
 			}
 		}
 		// The job's environment as jkd hands it over: only what the descriptor's PlanEnv names.
-		env := map[string]string{}
-		for k, v := range w.env {
-			for _, pat := range p.Descriptor().PlanEnv {
-				if k == pat || strings.HasSuffix(pat, "*") && strings.HasPrefix(k, strings.TrimSuffix(pat, "*")) {
-					env[k] = v
-				}
-			}
-		}
+		env := pack.SelectEnv(p.Descriptor().PlanEnv, w.env)
 		res, err := p.plan(protocol.PlanParams{Root: w.dir, Verb: "build", Platform: w.plat, Members: members, Toolchains: tcs, Env: env})
 		if err != nil {
 			t.Fatal(err)
@@ -226,6 +221,109 @@ func TestInstallRestorable(t *testing.T) {
 			}
 			if (said == "") != (c.why == "") || !strings.Contains(said, c.why) {
 				t.Errorf("said %q, want %q", said, c.why)
+			}
+		})
+	}
+}
+
+// TestInstallKeyedOnTheManagersOwnSettings: beside npm's variables each manager reads its own, in the
+// spellings it takes, and a settings file of the person's: what changes the tree changes the key,
+// what only moves a store, a cache or the output does not, and no value is in the action, for it may
+// be a login.
+func TestInstallKeyedOnTheManagersOwnSettings(t *testing.T) {
+	linux, mac, windows := protocol.Platform{OS: "linux", Arch: "amd64"}, protocol.Platform{OS: "darwin", Arch: "amd64"}, protocol.Platform{OS: "windows", Arch: "amd64"}
+	const berry = "__metadata:\n  version: 8\n"
+	for _, c := range []struct {
+		name, manager string
+		lock          string // the lock's text, when it says which Yarn
+		plat          protocol.Platform
+		env           map[string]string
+		file          string // a settings file under the home, there afterwards
+		same          bool
+	}{
+		{name: "pnpm's variable", manager: "pnpm", env: map[string]string{"pnpm_config_node_linker": "hoisted"}},
+		{name: "pnpm's in capitals", manager: "pnpm", env: map[string]string{"PNPM_CONFIG_SHAMEFULLY_HOIST": "true"}},
+		{name: "npm's, which older pnpms read", manager: "pnpm", env: map[string]string{"npm_config_node_linker": "hoisted"}},
+		{name: "pnpm's store, cache and output", manager: "pnpm", same: true, env: map[string]string{"pnpm_config_store_dir": "/s", "PNPM_CONFIG_CACHE_DIR": "/c", "pnpm_config_state_dir": "/t",
+			"pnpm_config_offline": "true", "pnpm_config_reporter": "silent"}},
+		{name: "another manager's variable", manager: "pnpm", same: true, env: map[string]string{"YARN_NODE_LINKER": "pnpm", "BUN_CONFIG_REGISTRY": "http://x/"}},
+		{name: "pnpm's file", manager: "pnpm", file: ".config/pnpm/config.yaml"},
+		{name: "pnpm's file, moved", manager: "pnpm", env: map[string]string{"XDG_CONFIG_HOME": "xdg"}, file: "xdg/pnpm/auth.ini"},
+		{name: "pnpm's file on a Mac", manager: "pnpm", plat: mac, file: "Library/Preferences/pnpm/config.yaml"},
+		{name: "pnpm's file on Windows", manager: "pnpm", plat: windows, env: map[string]string{"LOCALAPPDATA": "local"}, file: "local/pnpm/config/config.yaml"},
+		{name: "Yarn 1's variable", manager: "yarn", env: map[string]string{"yarn_production": "true"}},
+		{name: "Yarn's variable", manager: "yarn", lock: berry, env: map[string]string{"YARN_NODE_LINKER": "pnpm"}},
+		{name: "Yarn's in small letters", manager: "yarn", lock: berry, env: map[string]string{"yarn_node_linker": "pnpm"}},
+		{name: "Yarn's cache", manager: "yarn", lock: berry, same: true, env: map[string]string{"YARN_CACHE_FOLDER": "/c"}},
+		{name: "npm's in mixed case", manager: "npm", env: map[string]string{"Npm_Config_Omit": "dev"}},
+		{name: "Bun's variable", manager: "bun", env: map[string]string{"BUN_CONFIG_SKIP_INSTALL_PACKAGES": "1"}},
+		{name: "Bun's global store", manager: "bun", env: map[string]string{"BUN_INSTALL_GLOBAL_STORE": "1"}},
+		{name: "Bun's cache and output", manager: "bun", same: true, env: map[string]string{"BUN_INSTALL_CACHE_DIR": "/c", "BUN_CONFIG_VERBOSE_FETCH": "1", "BUN_CONFIG_MAX_HTTP_REQUESTS": "4"}},
+		{name: "Bun's file", manager: "bun", file: ".bunfig.toml"},
+		{name: "Bun's file, moved", manager: "bun", env: map[string]string{"XDG_CONFIG_HOME": "xdg"}, file: "xdg/.bunfig.toml"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, ws := monorepo(t, c.manager)
+			if c.lock != "" {
+				write(t, root, map[string]string{"yarn.lock": c.lock, ".yarnrc.yml": "yarnPath: .yarn/yarn.cjs\nnodeLinker: node-modules\n", ".yarn/yarn.cjs": ""})
+			}
+			home, tools := t.TempDir(), t.TempDir()
+			for _, x := range []string{"", ".cmd"} {
+				write(t, tools, map[string]string{c.manager + x: ""})
+			}
+			plat := c.plat
+			if plat.OS == "" {
+				plat = linux
+			}
+			print := func(add map[string]string) string {
+				t.Helper()
+				env := map[string]string{"PATH": tools, "HOME": home}
+				for k, v := range add {
+					if k == "XDG_CONFIG_HOME" || k == "LOCALAPPDATA" {
+						v = filepath.Join(home, v)
+					}
+					env[k] = v
+				}
+				p := New(Options{})
+				p.versions.run = func(string, map[string]string) string { return "9.9.9" }
+				readWorkspace(t, p, root, ws)
+				var members []protocol.PlanInput
+				var tcs []protocol.BoundToolchain
+				for _, w := range ws[:3] {
+					members = append(members, protocol.PlanInput{Member: w.Member, Dir: w.Dir})
+					tcs = append(tcs, protocol.BoundToolchain{Member: w.Member, Toolchain: "toolchain:node:24.21.0", Home: "/n"})
+				}
+				res, err := p.plan(protocol.PlanParams{Root: root, Verb: "build", Platform: plat, Members: members, Toolchains: tcs, Env: pack.SelectEnv(PlanEnv, env)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				a := action(res, ".:node:install")
+				if a == nil {
+					t.Fatalf("no install: %+v", res.Diagnostics)
+				}
+				text, err := json.Marshal(res)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for k, v := range add {
+					if installReads(Manager{Name: c.manager}, k) && len(v) > 4 && strings.Contains(string(text), v) {
+						t.Errorf("%s's value is in the plan", k)
+					}
+				}
+				return installPrint(t, a, root, env)
+			}
+			places := map[string]string{} // where the files are is no change of its own
+			for _, k := range []string{"XDG_CONFIG_HOME", "LOCALAPPDATA"} {
+				if v, ok := c.env[k]; ok {
+					places[k] = v
+				}
+			}
+			before := print(places)
+			if c.file != "" {
+				write(t, home, map[string]string{c.file: "a: setting\n"})
+			}
+			if after := print(c.env); (before == after) != c.same {
+				t.Errorf("key unchanged %v, want %v\nbefore:\n%s\nafter:\n%s", before == after, c.same, before, after)
 			}
 		})
 	}

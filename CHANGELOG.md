@@ -56,6 +56,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ### Builds and cache
 
+- **pnpm, Yarn and Bun:** a changed setting of the manager's own, in the environment or in your settings
+  file, installs again. The first build after the update installs once more.
 - **Go:** an edit to `go.work`, to the `go.mod` of a sibling or replaced module, to vendored packages,
   to a profile (`default.pgo`) or to a file `GOFLAGS` names builds again.
 - **Go programs carry no version control stamp,** since a cached one named an older commit. For the

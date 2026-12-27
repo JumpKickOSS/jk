@@ -340,6 +340,11 @@ stores), the trees are kept by digest only, still judged by the manager's marker
 under them (Vitest's, Vite's) changes neither the install nor a tree input holding it, a Go
 module's tests around a web member (JK-WRWM4).
 
+Each manager's key also holds what it reads of its own: pnpm's `pnpm_config_*`, Yarn's `YARN_*` and Bun's
+`BUN_CONFIG_*` beside npm's `npm_config_*` (all but what only moves a store or changes the output), and the
+person's settings files by content (pnpm's `config.yaml` and `auth.ini`, `.yarnrc`, `.bunfig.toml`). A value may
+be a login: the plan names the variable, and the record holds a digest.
+
 The shape, measured on btrfs (a restore into an empty place; `e2e/BENCH.md`):
 
 | | a generated tree of 30,000 files and 9,300 links | the seed's TypeScript tree (1,129 files, 73 MB) |
