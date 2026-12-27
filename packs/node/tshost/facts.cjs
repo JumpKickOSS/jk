@@ -720,6 +720,7 @@ class FileFacts {
     this.locals = new Map(); // ts.Symbol -> "local <n>"
     this.idCache = new Map(); // ts.Symbol -> id or null
     this.from = []; // the enclosing declarations' ids
+    this.free = new Map(); // an object literal's property -> its declaration, until a type is found to name it
     this.exported = exportedSymbols(ts, checker, sf);
     this.visitor = (c) => this.visit(c);
   }
@@ -911,6 +912,14 @@ class FileFacts {
       if (tags.length) d.tags = tags;
     }
     this.decls.push(d);
+    if (n.parent && ts.isObjectLiteralExpression(n.parent)) {
+      // The properties beside it say which types the literal may be passed as (internal/graph/query,
+      // Alike): a member's are its parent's in the graph, a local's nowhere else.
+      const beside = n.parent.properties.map((p) => (p.name && nameText(ts, p.name)) || '...');
+      d.sub = beside.includes('...') ? 'open-literal-property' : 'literal-property';
+      if (id.startsWith('local ')) d.sig = `{ ${beside.join(', ')} }`;
+      this.free.set(n, d);
+    }
     return id;
   }
 
@@ -1027,7 +1036,14 @@ class FileFacts {
       if (!t) return;
       const prop = checker.getPropertyOfType(t, n.text);
       const own = checker.getSymbolAtLocation(n);
-      if (prop && prop !== own && !withinLiteral(ts, prop, p.parent)) for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
+      if (!prop || prop === own || withinLiteral(ts, prop, p.parent)) return;
+      const ids = this.idsOf(prop);
+      for (const id of ids) this.ref(id, 'write', n);
+      const d = this.free.get(p);
+      if (d && ids.length > 0) { // the type it is written for names it: a use of that one's
+        delete d.sub;
+        if (d.sym.startsWith('local ')) delete d.sig;
+      }
     }
   }
 
@@ -1334,11 +1350,15 @@ function kindOf(ts, n) {
   if (ts.isEnumDeclaration(n)) return ['enum', ''];
   if (ts.isEnumMember(n)) return ['constant', 'enum-member'];
   if (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n)) return ['function', n.asteriskToken ? 'generator' : ''];
+  if (ts.isMethodSignature(n) && (n.questionToken || n.postfixToken)) return ['method', 'optional-method'];
   if (ts.isMethodDeclaration(n) || ts.isMethodSignature(n)) return ['method', ''];
   if (ts.isConstructorDeclaration(n)) return ['constructor', ''];
   if (ts.isGetAccessorDeclaration(n)) return ['property', 'getter'];
   if (ts.isSetAccessorDeclaration(n)) return ['property', 'setter'];
   // { origin }: the literal's own property, though one name with the value it reads.
+  // A property a value may lack: a type of only such ones takes any object, checked or not.
+  const lacks = n.questionToken || n.postfixToken; // the native compiler's name for it
+  if (lacks && ts.isPropertySignature(n)) return ['property', 'optional-property'];
   if (ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) return ['property', ''];
   if (ts.isParameter(n)) return isParameterProperty(ts, n) ? ['property', 'parameter-property'] : ['parameter', ''];
   if (ts.isTypeParameterDeclaration(n)) return ['parameter', 'type-parameter'];
