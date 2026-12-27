@@ -137,6 +137,30 @@ func isolationFaults(t *testing.T, top, text string) []string {
 	return faults
 }
 
+// No release ships its Windows executables unsigned: the job that signs them fails without its
+// identity, skips no step, and the publish job waits for it and always takes the signed files.
+func TestReleaseSignsWindows(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := workflowJobs(string(b))
+	sign, publish := jobs["authenticode"], jobs["publish"]
+	if !regexp.MustCompile(`#missing\[@\]\} -gt 0 \]\]; then\s+echo "::error [^\n]+\s+exit 1\s+fi`).MatchString(sign) {
+		t.Error("the authenticode job does not fail when its identity is missing")
+	}
+	if regexp.MustCompile(`\n(      - |        )(if|continue-on-error):`).MatchString(sign) {
+		t.Error("a step of the authenticode job can be skipped or its failure passed over")
+	}
+	if !slices.Contains(jobNeeds(publish), "authenticode") {
+		t.Error("the publish job does not wait for the authenticode job")
+	}
+	if !regexp.MustCompile(`\n      - uses: actions/download-artifact@\S+\s+with:\s+name: windows-signed\n`).MatchString(publish) ||
+		!regexp.MustCompile(`\n      - name: [^\n]+\n        shell: bash\n        env:\n[^\n]+\n        run: \|\n(          [^\n]*\n)*? +go run \S+jk-dist swap-signed`).MatchString(publish) {
+		t.Error("the publish job can publish the unsigned executables")
+	}
+}
+
 // A release's binaries are built on a runner that has run no third-party test code and restored no
 // cache: the later jobs sign whatever that runner made, and building twice there and comparing
 // cannot see a toolchain changed before both.

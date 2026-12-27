@@ -359,7 +359,7 @@ JK_RELEASE_KEYS=$pub go run ./internal/release/cmd/jk-dist verify -site "$S/site
 ok "every file SHA256SUMS lists matches, and every stub's payload.json pins $PACK as SHA256SUMS lists it"
 
 step "publish.sh with no upload command: a draft GitHub release (stub gh)"
-GITHUB_OUTPUT=$S/gh-output JK_AUTHENTICODE=unsigned scripts/release/publish.sh "$V" "$S/site"
+GITHUB_OUTPUT=$S/gh-output scripts/release/publish.sh "$V" "$S/site"
 grep -q -- "--draft" "$S/gh.log" && grep -q "site=pending" "$S/gh-output" && ok "draft, site=pending"
 [ -f "$S/ghrelease/$PACK" ] && ok "the GitHub release carries $PACK"
 

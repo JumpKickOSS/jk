@@ -13,8 +13,6 @@
 #                           once the site serves the version, so the release page announces
 #                           nothing the installers cannot fetch yet.
 #   JK_RELEASES_URL         the site's public URL (default https://jumpkick.build/releases)
-#   JK_AUTHENTICODE         "signed" or "unsigned": what the release workflow's Authenticode job
-#                           did; "unsigned" adds a line saying so to the notes
 #   GH_TOKEN                for gh release create (the workflow's token)
 #
 # A version already on the site is never overwritten: publishing one again fails unless its
@@ -53,12 +51,7 @@ else
   echo "publish.sh: JK_SITE_UPLOAD_COMMAND is not set: the site is not uploaded from here; the GitHub release is a draft until scripts/release/upload-site.sh has put $version on $base (docs/design/release.md, the runbook)"
 fi
 
-{
-  scripts/release/notes.sh "$version"
-  if [ "${JK_AUTHENTICODE:-}" = unsigned ]; then
-    printf '\n**The Windows executables of this release are not Authenticode-signed** (the signing identity was not configured when it was built).\n'
-  fi
-} >"$work/notes.md"
+scripts/release/notes.sh "$version" >"$work/notes.md"
 
 files=()
 for f in "$vdir"/*; do files+=("$f"); done

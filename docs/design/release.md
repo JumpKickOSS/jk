@@ -949,9 +949,9 @@ file that differs from the build's anywhere but the PE CheckSum and the Certific
 with the signature appended: the signed executables are the reproducible build plus a signature.
 Then `SHA256SUMS` is rewritten and the manifests regenerated, before the ed25519 signature.
 
-Without `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` in that environment, the job
-emits a warning and a summary line and the release ships the executables unsigned, with a line in
-its notes that says so. With them and a failing signature, the release stops.
+Without `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` in that environment, or
+with a failing signature, the release stops: none ships its Windows executables unsigned (the
+owner's decision, 2026-12-27).
 
 **The trust policy does not need to change** for this repository: the subject names
 `JumpKickOSS/jk`, which after the rename is this repository, and GitHub's OIDC `sub` claim is
@@ -1201,7 +1201,7 @@ without being read.
    executable that another Go built or that has a known vulnerability (`scripts/ci/vuln.sh <dir>`), or a package
    of the Java pack or the dashboard with a published advisory. Verify: the build job's log names
    `jk-pack-java-$V.tar.gz` and `jk-repo-$V.sha256` among the files built; the authenticode
-   job's summary says nothing was skipped. The run then waits for approval.
+   job says `status=Valid` for both executables. The run then waits for approval.
 9. **owner**: approve the `release` deployment (the run's page, "Review deployments"). The publish job
    puts the signed Windows executables back (`swap-signed`), writes `jk.rb` and `jk.json` again,
    signs (`SHA256SUMS.sig`, `LATEST`, `LATEST.sig`), makes the Sigstore bundles and the SLSA
