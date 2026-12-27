@@ -752,6 +752,42 @@ func TestWriteFileAtomicExistingMakesNoDirectory(t *testing.T) {
 	}
 }
 
+// A small file is staged in its blob's own folder, not in one every lane shares, and one whose blob
+// is there writes nothing; a file that grows while it is read is not taken for whole.
+func TestPutFileSmallStagesInItsFolder(t *testing.T) {
+	s := newStore(t)
+	src := filepath.Join(t.TempDir(), "small")
+	writeFile(t, src, []byte("small"))
+	d := Sum([]byte("small"))
+	var shared []string
+	testHookStaged = func() {
+		es, _ := os.ReadDir(filepath.Dir(filepath.Dir(filepath.Dir(s.Path(d)))))
+		for _, e := range es {
+			if IsStaging(e.Name()) {
+				shared = append(shared, e.Name())
+			}
+		}
+	}
+	defer func() { testHookStaged = nil }()
+	for range 2 {
+		if info, err := s.PutFile(src); err != nil || info.Digest != d {
+			t.Fatalf("%+v, %v", info, err)
+		}
+	}
+	if len(shared) != 0 || s.Written() != 5 {
+		t.Errorf("staged in the shared folder: %v; %d bytes written for one blob of 5 put twice", shared, s.Written())
+	}
+
+	grown := bytes.Repeat([]byte{9}, CloneMinBytes+3)
+	writeFile(t, src, grown)
+	if _, whole, err := readSmall(src, make([]byte, CloneMinBytes)); whole || err != nil {
+		t.Errorf("a file past the small size read whole: %v %v", whole, err)
+	}
+	if info, err := s.PutFile(src); err != nil || info.Digest != Sum(grown) {
+		t.Errorf("%+v, %v", info, err)
+	}
+}
+
 // A staged file has the name asked for and its mode before it is in place, never writes over a file
 // in its way, and once committed replaces the target whole; the target is untouched until then.
 func TestStageThenCommit(t *testing.T) {

@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,7 +28,7 @@ func TestScratchIsNotStored(t *testing.T) {
 		{Name: "o", Path: "out", Kind: "dir", Base: protocol.BaseMember, Scratch: []string{"cache/tool"}}}}}
 	run := func() (string, storedOutputs, error) {
 		outs := map[string]OutputInfo{"o": {Path: filepath.Join(dir, "out")}}
-		st, err := collect(pa, outs, nil)
+		st, err := collect(context.Background(), pa, outs, nil, keeping{})
 		return outs["o"].Content, st, err
 	}
 	put("out/app.js")

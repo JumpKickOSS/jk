@@ -1,10 +1,12 @@
 package pack
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -203,7 +205,7 @@ func (r *markedRig) store(pa *PlannedAction) (storedOutputs, map[string]OutputIn
 	for _, o := range pa.Outputs {
 		outs[o.Name] = OutputInfo{Path: pa.outputPath(o), Kind: o.Kind}
 	}
-	st, err := collect(pa, outs, nil)
+	st, err := collect(ctx, pa, outs, nil, keeping{cache: r.cache})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -366,21 +368,25 @@ func TestMarkedTreeNeverSharesBytes(t *testing.T) {
 	if !ok {
 		t.Fatal("no record")
 	}
+	var blobs []os.FileInfo
+	if err := r.cas.Walk(func(b cas.Info) error {
+		fi, err := os.Stat(r.cas.Path(b.Digest))
+		blobs = append(blobs, fi)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	edited := 0
-	for name, out := range rec.Outputs {
-		if !strings.HasPrefix(name, recMember) {
+	for name, was := range want {
+		if !strings.HasPrefix(was, "file ") {
 			continue
 		}
-		p := filepath.Join(second, filepath.FromSlash(strings.TrimPrefix(name, recMember)))
+		p := filepath.Join(second, "node_modules", filepath.FromSlash(name))
 		fi, err := os.Stat(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		bi, err := os.Stat(r.cas.Path(out.Blob))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if os.SameFile(fi, bi) {
+		if slices.ContainsFunc(blobs, func(b os.FileInfo) bool { return os.SameFile(fi, b) }) {
 			t.Errorf("%s is the cache's blob itself (a hard link)", name)
 		}
 		// Edit it in place: chmod, then write over it without replacing it.
@@ -416,19 +422,19 @@ func TestMarkedTreeNeverSharesBytes(t *testing.T) {
 		return // the cache never links there (its blobs carry no read-only guard)
 	}
 	linked := filepath.Join(r.root, "linked")
-	big := ""
+	reached := false
 	for name, out := range rec.Outputs {
-		if strings.HasSuffix(name, "typescript/package.json") {
-			big = name
+		if name == recIndex+"modules" {
+			reached = true
 			if ok, err := r.cache.RestoreMapped(context.Background(), rec, func(rel string) string {
 				if rel == name {
-					return filepath.Join(linked, "package.json")
+					return filepath.Join(linked, "index")
 				}
 				return ""
 			}); err != nil || !ok {
 				t.Fatal(ok, err)
 			}
-			p := filepath.Join(linked, "package.json")
+			p := filepath.Join(linked, "index")
 			fi, _ := os.Stat(p)
 			bi, _ := os.Stat(r.cas.Path(out.Blob))
 			if !os.SameFile(fi, bi) {
@@ -445,8 +451,8 @@ func TestMarkedTreeNeverSharesBytes(t *testing.T) {
 			}
 		}
 	}
-	if big == "" {
-		t.Fatal("no typescript/package.json in the record")
+	if !reached {
+		t.Fatal("no index in the record")
 	}
 }
 
@@ -459,30 +465,67 @@ func mustKey(t *testing.T, r *markedRig, pa *PlannedAction) action.Key {
 	return p.spec.Key
 }
 
-// TestMarkedRestoreCutShort: a record whose blob is gone restores nothing (a miss: the tool runs)
-// and leaves no half tree, above all no marker, which would make the next build take it for whole.
+// TestMarkedRestoreCutShort: a record with a blob missing, or whose bytes are no longer its own
+// (rot, or a power loss: blobs are not synced), restores nothing, whichever of its blobs that is (a
+// miss: the tool runs), and leaves no half tree, above all no marker, which would make the next
+// build take it for whole. The tree the tool then writes is stored whole again: a rotten blob of
+// the right size does not stay to answer for it.
 func TestMarkedRestoreCutShort(t *testing.T) {
 	r := newMarkedRig(t)
 	first := r.checkout("first")
 	npmTree(t, first)
+	want := snapshot(t, filepath.Join(first, "node_modules"))
 	r.store(r.install(first, nil))
 	rec, ok := r.cache.Restorable(context.Background(), mustKey(t, r, r.install(first, nil)), action.Want{})
 	if !ok {
 		t.Fatal("no record")
 	}
+	spoil := map[string]func(p string, size int64) error{
+		"missing": func(p string, _ int64) error { return os.Remove(p) },
+		"rotten": func(p string, size int64) error {
+			if err := os.Chmod(p, 0o600); err != nil {
+				return err
+			}
+			return os.WriteFile(p, bytes.Repeat([]byte("?"), int(size)), 0o600)
+		},
+		"torn": func(p string, size int64) error {
+			if err := os.Chmod(p, 0o600); err != nil {
+				return err
+			}
+			return os.Truncate(p, size/2)
+		},
+	}
+	kinds := map[string]bool{}
+	n := 0
 	for name, out := range rec.Outputs {
-		if strings.HasSuffix(name, "esbuild/install.js") {
-			if err := r.cas.Delete(out.Blob); err != nil {
+		kind, _, _ := strings.Cut(name, "/")
+		kinds[kind] = true
+		for how, do := range spoil {
+			what := name + " " + how
+			if err := do(r.cas.Path(out.Blob), out.Size); err != nil {
 				t.Fatal(err)
 			}
+			n++
+			dir := r.checkout(fmt.Sprintf("cut%d", n))
+			if r.check(r.install(dir, nil)) {
+				t.Fatalf("%s: hit", what)
+			}
+			if _, err := os.Lstat(filepath.Join(dir, "node_modules")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s: a restore cut short left node_modules behind (%v)", what, err)
+			}
+			npmTree(t, dir)
+			r.store(r.install(dir, nil))
+			next := r.checkout(fmt.Sprintf("next%d", n))
+			if !r.check(r.install(next, nil)) {
+				t.Fatalf("%s: missed after the tool ran again", what)
+			}
+			sameSnapshot(t, what, snapshot(t, filepath.Join(next, "node_modules")), want)
 		}
 	}
-	second := r.checkout("second")
-	if r.check(r.install(second, nil)) {
-		t.Fatal("a record missing a blob hit")
-	}
-	if _, err := os.Lstat(filepath.Join(second, "node_modules")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("a restore cut short left node_modules behind (%v)", err)
+	for _, k := range []string{"@tree", "@index", "@links"} {
+		if !kinds[k] {
+			t.Errorf("the record names no %s blob: %v", k, kinds)
+		}
 	}
 }
 
@@ -557,7 +600,10 @@ func TestMarkedMarkerLaidLast(t *testing.T) {
 		if _, ok := got[".package-lock.json"]; ok {
 			t.Error("the marker is in place before the rest of the tree is done")
 		}
-		delete(got, ".package-lock.json")
+		if _, ok := got[".package-lock.json.jk-restore"]; !ok {
+			t.Error("the marker is not staged beside its place")
+		}
+		delete(got, ".package-lock.json.jk-restore")
 		w := maps.Clone(want)
 		delete(w, ".package-lock.json")
 		sameSnapshot(t, "before the marker", got, w)

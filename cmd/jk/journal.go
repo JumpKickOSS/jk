@@ -713,6 +713,12 @@ func detailLines(t tui.Theme, raw json.RawMessage) []string {
 		if ev.Label != "" {
 			s += "  " + t.Dim(ev.Label)
 		}
+		for _, p := range ev.Phases {
+			s += "  " + p.Phase + " " + historyDuration(p.DurationMs)
+			if p.Files > 0 {
+				s += fmt.Sprintf(" (%d files, %s)", p.Files, tui.Size(p.Bytes))
+			}
+		}
 		return []string{s}
 	}
 	return []string{t.Dim(e.Header().Type) + " " + string(raw)}

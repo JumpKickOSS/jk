@@ -157,6 +157,8 @@ type StepRecord struct {
 	Suspended   bool   `json:"suspended,omitempty"`
 	// Tests is set on a step that reported test results.
 	Tests bool `json:"tests,omitempty"`
+	// Phases are what the parts of a step that kept or restored an installer's tree took.
+	Phases []protocol.StepPhase `json:"phases,omitempty"`
 }
 
 // DiagRecord is one diagnostic and the step that reported it.

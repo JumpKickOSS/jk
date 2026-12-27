@@ -519,8 +519,9 @@ var exampleEvents = []JobEvent{
 	&StepStarted{StepRef: StepRef{Member: "app", Step: "compile"}, Kind: "java:compile", Ticks: 40},
 	&StepProgress{StepRef: StepRef{Member: "app", Step: "compile"}, Done: 12, Total: 40},
 	&StepLabel{StepRef: StepRef{Member: "app", Step: "compile"}, Text: "42 files"},
+	&StepLabel{StepRef: StepRef{Member: "app", Step: "install"}, Text: "saving 18175 files to cache", Phase: PhaseSave},
 	&StepWaiting{StepRef: StepRef{Member: "app", Step: "test"}, For: "memory lease"},
-	&StepFinished{StepRef: StepRef{Member: "app", Step: "compile"}, Status: "cached", Key: "5d1e2f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e", Restored: true, DurationMs: 812, WaitMs: 3, Label: "42 files", PredictedMs: 790, Rung: "history"},
+	&StepFinished{StepRef: StepRef{Member: "app", Step: "compile"}, Status: "cached", Key: "5d1e2f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e", Restored: true, DurationMs: 812, WaitMs: 3, Label: "42 files", PredictedMs: 790, Rung: "history", Phases: exPhases},
 	&Output{Member: "app", Step: "test", Stream: "stdout", Line: "hello"},
 	&DiagnosticEvent{Member: "app", Step: "test", Diagnostic: exDiag},
 	&TestContainer{StepRef: StepRef{Member: "app", Step: "test"}, Result: exContainer},
@@ -540,3 +541,5 @@ var exampleEvents = []JobEvent{
 	&AppExited{Module: "rest", Pid: 48300, Exit: 143},
 	&DevReady{URL: "http://localhost:5173", URLs: []string{"http://localhost:5173"}, App: "rest"},
 }
+
+var exPhases = []StepPhase{{Phase: PhaseRun, DurationMs: 8450}, {Phase: PhaseSave, DurationMs: 640, Files: 18175, Bytes: 247_000_000}}

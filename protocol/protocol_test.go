@@ -427,7 +427,7 @@ func init() {
 		(*GraphOutlineParams)(nil), "GraphOutlineParams", (*GraphOutlineRow)(nil), "GraphOutlineRow", (*GraphOutlineResult)(nil), "GraphOutlineResult",
 		(*GraphImpactParams)(nil), "GraphImpactParams", (*GraphDependent)(nil), "GraphDependent", (*GraphImpactResult)(nil), "GraphImpactResult",
 		(*GraphStatusParams)(nil), "GraphStatusParams", (*GraphMemberStatus)(nil), "GraphMemberStatus", (*GraphStatusResult)(nil), "GraphStatusResult")
-	register(sEvents, (*EventHeader)(nil), "EventBase", (*StepRef)(nil), "StepRef", (*Holder)(nil), "Holder",
+	register(sEvents, (*EventHeader)(nil), "EventBase", (*StepRef)(nil), "StepRef", (*StepPhase)(nil), "StepPhase", (*Holder)(nil), "Holder",
 		(*PlanMember)(nil), "PlanMember", (*PlanStep)(nil), "PlanStep", (*DownloadRow)(nil), "DownloadRow")
 	for _, typ := range JobEventTypes() {
 		e := NewJobEvent(typ)

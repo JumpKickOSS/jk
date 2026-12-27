@@ -49,8 +49,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   and Maven 3.10.3, where a project names no version. `jk import` leaves an older Quarkus out of
   `jk.toml` and says so.
 - **The `jk` program is a quarter smaller:** 49 MB, from 66, on Linux x64.
-
-<!-- Web install speed: its entry goes here when that work is finished. -->
+- **The first install of a web project is much faster, most of all on Windows.** What jk adds to npm's
+  own time for 18,000 files went from 20 s to about 1 s there, and from 1.2 s to 0.2 s on Linux. Where
+  Windows Defender scans jk, it adds about 12 s. A long install says whether npm runs or jk saves or
+  restores its files.
 
 ### Builds and cache
 

@@ -126,6 +126,30 @@ func (s *Store) MaterializeNew(d Digest, dst string, opt MaterializeOptions) (Me
 	return method, err
 }
 
+// WriteNew writes b to the file dst, which must not exist (its directory must), with the mode a blob
+// is laid down with. On an error nothing is left at dst.
+func WriteNew(dst string, b []byte, exec bool) error {
+	perm := os.FileMode(0o644)
+	if exec {
+		perm = 0o755
+	}
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = chmodCreated(dst, perm) // the umask may have narrowed the create
+	}
+	if err != nil {
+		os.Remove(dst)
+	}
+	return err
+}
+
 func (s *Store) layDown(d Digest, blob string, size int64, tmp string, perm os.FileMode, opt MaterializeOptions) (Method, error) {
 	if opt.Mode == CloneLinkOrCopy && !opt.Executable && linksAllowed {
 		if err := os.Link(blob, tmp); err == nil {

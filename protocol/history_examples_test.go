@@ -23,7 +23,7 @@ var (
 		Members: []MemberRecord{{Member: "app", Name: "app", Packs: []string{"java"}, Status: "failed", StartMs: 40, DurationMs: 4100,
 			Steps: []StepRecord{{Step: "compile", Kind: "java:compile", Stage: "compile", Label: "42 files", Status: "succeeded", CacheHit: true,
 				StartMs: 40, EndMs: 852, DurationMs: 812, WaitMs: 3, HoldMs: 2, PredictedMs: 790, Rung: "history", Waiting: "memory lease",
-				Suspended: true, Tests: true}}}},
+				Suspended: true, Tests: true, Phases: exPhases}}}},
 		Diagnostics:        []DiagRecord{{Member: "app", Step: "test", Diagnostic: exDiag}},
 		DiagnosticsDropped: 4, Tests: &exRunTotals, Notes: []string{"the lock follows the running jk"},
 		Events: 120, LastSeq: 120, OutputLines: 30, OutputDropped: 5,

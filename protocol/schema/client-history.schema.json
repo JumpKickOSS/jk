@@ -603,6 +603,13 @@
         "tests": {
           "type": "boolean",
           "description": "The step reported test results."
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "$ref": "client-events.schema.json#/$defs/StepPhase"
+          },
+          "description": "The parts of a step whose output is an installer's tree."
         }
       },
       "required": [

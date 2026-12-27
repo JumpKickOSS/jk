@@ -130,7 +130,8 @@ const snapshotCode = "core:snapshot"
 // again.
 const inputChangedCode = "core:input-changed"
 
-// agentSlowTop caps each half of the verdict's slowest-tests line; jk-results.md has slowTop.
+// agentSlowTop caps each half of the verdict's slowest-tests line, and its lines on kept trees;
+// jk-results.md has more.
 const agentSlowTop = 3
 
 // slowLine ranks the tests this run timed at slowMs or more, in one line: the containers, then the
@@ -500,6 +501,13 @@ func (v *agentView) notices(reason string) []string {
 	}
 	if moved > 1 {
 		out = append(out, fmt.Sprintf("W the same of %s: jk results", plural(moved-1, "more step")))
+	}
+	lines := phaseLines(v.r)
+	for _, l := range lines[:min(agentSlowTop, len(lines))] {
+		out = append(out, "note: "+v.one(l))
+	}
+	if n := len(lines) - agentSlowTop; n > 0 {
+		out = append(out, fmt.Sprintf("note: the same of %s: jk results", plural(n, "more step")))
 	}
 	return out
 }

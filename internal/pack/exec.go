@@ -140,9 +140,10 @@ type Executor struct {
 	mu       sync.Mutex
 	results  map[string]map[string]OutputInfo
 	prepared map[string]*prepared
-	restored map[string]bool
-	workerID map[string]string // "<kind>\x00<home>" -> token, for this run
-	reset    map[string]bool   // actions whose state a forced run has reset
+	restored map[string]time.Duration
+	phases   map[string][]protocol.StepPhase // stepphases.go
+	workerID map[string]string               // "<kind>\x00<home>" -> token, for this run
+	reset    map[string]bool                 // actions whose state a forced run has reset
 	// left counts the actions of each worker pool ("<pack>/<pool>") this run has not finished, and
 	// process names the worker process each pool ran on ("<pack>/<process>", once one ran): when
 	// a pool has nothing left, its idle workers give memory back now rather than after the idle
@@ -200,7 +201,7 @@ func (m *Manager) Executor(plan *Plan, opts RunOptions) *Executor {
 		}
 	}
 	return &Executor{m: m, plan: plan, opts: opts, results: map[string]map[string]OutputInfo{},
-		prepared: map[string]*prepared{}, restored: map[string]bool{}, workerID: map[string]string{}, reset: map[string]bool{},
+		prepared: map[string]*prepared{}, restored: map[string]time.Duration{}, phases: map[string][]protocol.StepPhase{}, workerID: map[string]string{}, reset: map[string]bool{},
 		left: left, process: process}
 }
 
@@ -286,12 +287,13 @@ func (x *Executor) Key(id string) string {
 	return ""
 }
 
-// Restored reports whether a cache hit laid the action's outputs down from the CAS (false: they
-// were already current on disk, or the action ran).
-func (x *Executor) Restored(id string) bool {
+// Restored reports whether a cache hit laid the action's outputs down from the CAS, and how long
+// that took (false: they were already current on disk, or the action ran).
+func (x *Executor) Restored(id string) (time.Duration, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return x.restored[id]
+	took, ok := x.restored[id]
+	return took, ok
 }
 
 func (x *Executor) setResults(id string, outs map[string]OutputInfo) {
@@ -420,6 +422,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		}
 		outs[o.Name] = info
 	}
+	begun := time.Now()
 	restored, ok, err := x.restore(ctx, pa, r, outs)
 	tRestore = time.Now()
 	if err != nil || !ok {
@@ -427,9 +430,11 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	}
 	_ = c.PointAt(r)
 	x.setResults(pa.ID, outs)
-	x.mu.Lock()
-	x.restored[pa.ID] = restored
-	x.mu.Unlock()
+	if restored {
+		x.mu.Lock()
+		x.restored[pa.ID] = tRestore.Sub(begun)
+		x.mu.Unlock()
+	}
 	if len(pa.Reports) > 0 {
 		// The reports came back with the outputs: their diagnostics and results replay.
 		var from int64
@@ -622,6 +627,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		// it in its JVM left (a property, a locale, a static field), so a red suite runs again
 		// whole and a failed class never runs alone.
 	}
+	if hasMarked(pa) {
+		x.beginPhase(pa, protocol.PhaseRun, "running "+withoutFlags(pa.Label))
+	}
 	start := time.Now()
 	var produced []protocol.ProducedOutput
 	if pa.Core != nil {
@@ -630,6 +638,10 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		produced, err = x.runWorker(ctx, pa, p, mats, outs, step, ev)
 	} else {
 		err = x.runExec(ctx, pa, p, outs, step, ev)
+	}
+	phases.Mark("action.exec", start, "action", pa.ID)
+	if hasMarked(pa) {
+		x.endPhase(pa, protocol.PhaseRun, start, treeCount{})
 	}
 	// What of a kept report is not this run's goes before anything reads or stores it.
 	keptFrom := ev.kept.settle()
@@ -698,7 +710,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		x.settleTests(pa, watch, prev, key, err, p.leftOut, p.fresh)
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
-				if _, cerr := collect(pa, outs, produced); cerr == nil {
+				if _, cerr := collect(ctx, pa, outs, produced, keeping{}); cerr == nil {
 					x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 						Severity: protocol.SeverityWarning, Code: CodeQuarantinedFailed,
 						Message: "quarantined flaky test failed, not your change: " + joinNames(names)}})
@@ -713,10 +725,22 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	if err != nil {
 		return err
 	}
-	st, err := collect(pa, outs, produced)
+	kept := keptWork()
+	t := phases.Clock()
+	saving := time.Now()
+	into := keeping{begin: func(n treeCount) {
+		if n.said() {
+			x.beginPhase(pa, protocol.PhaseSave, "saving "+n.words()+" to cache")
+		}
+	}}
+	if cacheable(pa) && p.uncacheable == "" && p.untreed == "" && notKept == "" && unkept == "" && !quarantined && ctx.Err() == nil {
+		into.cache = x.m.cfg.Cache
+	}
+	st, err := collect(ctx, pa, outs, produced, into)
 	if err != nil {
 		return err
 	}
+	phases.Mark("action.collect", t, append([]any{"action", pa.ID, "files", len(st.files)}, kept.since()...)...)
 	if st.unrestorable != "" && p.uncacheable == "" {
 		p.uncacheable = st.unrestorable
 	}
@@ -784,7 +808,13 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 				spec.Derived["marker:"+name] = o.Marker
 			}
 		}
-		if err := x.store(ctx, pa, spec, outs, st); err != nil {
+		kept, t := keptWork(), phases.Clock()
+		err := x.store(ctx, pa, spec, outs, st)
+		if len(st.trees) > 0 && err == nil {
+			x.endPhase(pa, protocol.PhaseSave, saving, st.kept)
+		}
+		phases.Mark("action.store", t, append([]any{"action", pa.ID}, kept.since()...)...)
+		if err != nil {
 			x.m.logf("action %s: not cached: %v", pa.ID, err)
 			if last != nil {
 				last.Why = "it could not be stored"
@@ -800,6 +830,20 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 	}
 	return nil
+}
+
+// keptAt is phases.Kept at one moment, for a phase to report its change.
+type keptAt struct{ read, hash, lookup, write int64 }
+
+func keptWork() keptAt {
+	k := &phases.Kept
+	return keptAt{k.Read.Load(), k.Hash.Load(), k.Lookup.Load(), k.Write.Load()}
+}
+
+func (a keptAt) since() []any {
+	b := keptWork()
+	us := func(from, to int64) int64 { return (to - from) / 1000 }
+	return []any{"readUs", us(a.read, b.read), "hashUs", us(a.hash, b.hash), "lookupUs", us(a.lookup, b.lookup), "writeUs", us(a.write, b.write)}
 }
 
 func emptyDir(p string) bool {

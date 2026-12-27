@@ -532,6 +532,11 @@
         },
         "text": {
           "type": "string"
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["run", "save", "restore"],
+          "description": "The part of the step that begins now (see StepPhase), text saying it in jk's words. Absent on a label its tool or pack gave the step."
         }
       },
       "required": [
@@ -560,6 +565,34 @@
         "for"
       ],
       "unevaluatedProperties": false
+    },
+    "StepPhase": {
+      "description": "What one part of a step took: run, its tool; save, jk reading the tree and keeping it; restore, jk laying the kept tree down with no tool run.",
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": ["run", "save", "restore"]
+        },
+        "durationMs": {
+          "$ref": "common.schema.json#/$defs/Millis"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Files kept or laid down."
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Their size."
+        }
+      },
+      "required": [
+        "phase",
+        "durationMs"
+      ],
+      "additionalProperties": false
     },
     "StepFinished": {
       "$ref": "#/$defs/EventBase",
@@ -611,6 +644,13 @@
         "rung": {
           "type": "string",
           "description": "Which estimate layer priced it."
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepPhase"
+          },
+          "description": "The parts of a step whose output is an installer's tree, in the order they ran. Absent when the tree was current, and on every other step."
         }
       },
       "required": [

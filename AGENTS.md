@@ -181,6 +181,7 @@ macOS have no performance limits yet.
 | `internal/gopack` | The Go pack (intercept depth); `gograph` its exact graph extractor on `go/packages` |
 | `internal/journal` | Build records, results file, details transcript, histories, the agent report (`AgentVerdict`, `AgentProblems`) |
 | `internal/cas`, `internal/action` | Content-addressed store; action records, keys, action cache |
+| `internal/bundle` | Many small files kept as few blobs of the store: where a run of them ends, their index, laying them down again |
 | `internal/sched`, `internal/proc` | Action DAG scheduler; process launch, leases, containment, admission |
 | `internal/toolchain` | Toolchain store: discover, pin, download, verify, install |
 | `internal/workspace` | `jk.toml` (format: `docs/manifest.md`), workspace and member discovery, configuration layers |

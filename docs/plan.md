@@ -3208,8 +3208,8 @@ s). macOS and Windows not run.
   tool's output says it found it current; the rest removed (JK-QRDJS).
 - *Store modes (K4, K5).* `files` (default; links recorded in a list beside the files and made on
   restore), `packed` (one tar blob), `digest` (only the digest; a stale one is a miss and the tool
-  updates it in place, never cleared), `marked` (an installer's tree, `node_modules`: kept file by
-  file with its links, Windows junctions and empty directories, judged by one marker file in it; a
+  updates it in place, never cleared), `marked` (an installer's tree, `node_modules`: kept in
+  bundles of files with its links, Windows junctions and empty directories, judged by one marker file in it; a
   current marker keeps the tree as it is, any other hit lays the stored tree down where nothing is,
   copied or cloned and never hard-linked, the marker last; never cleared). Links are keyed (a glob match by target and the file it
   names; inside a tree as lines of its digest) where they were dropped before. On a generated

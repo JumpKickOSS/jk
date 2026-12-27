@@ -219,7 +219,9 @@ func (a *accumulator) apply(e protocol.JobEvent, nowMs int64) {
 		s.Suspended = s.Suspended || a.suspended
 		a.inflight[a.key(ev.StepRef)] = struct{}{}
 	case *protocol.StepLabel:
-		a.step(ev.StepRef).Label = ev.Text
+		if ev.Phase == "" {
+			a.step(ev.StepRef).Label = ev.Text
+		}
 	case *protocol.StepWaiting:
 		a.step(ev.StepRef).Waiting = ev.For
 	case *protocol.StepFinished:
@@ -231,6 +233,7 @@ func (a *accumulator) apply(e protocol.JobEvent, nowMs int64) {
 		s.WaitMs = ev.WaitMs
 		s.PredictedMs = ev.PredictedMs
 		s.Rung = ev.Rung
+		s.Phases = ev.Phases
 		if ev.Label != "" {
 			s.Label = ev.Label
 		}

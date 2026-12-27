@@ -16957,3 +16957,144 @@ upfront. What the calls show:
 - **Not one series with r83**: other models, and ToolSearch in the session.
 - **The Java pack's jars** were built on 2026-12-19, before the pack source of 2b0ab509.
 - **Costs of Neon and Astra** are their reported tokens at list prices, not a bill.
+
+# What a first web install costs, and where it goes on NTFS (2026-12-26, JK-HVM7A, JK-N31ZT)
+
+`TestInstallCost`, on the Windows test host (NTFS, Node 24.19, npm 11.17): `npm ci` of a generated lock from
+npm's own full cache, no network, beside jk's first install of the same lock into an empty jk home, its
+no-op, and its restore into another checkout. Two shapes: *front*, 18,175 files and 235 MiB; *icons*,
+42,863 files and 263 MiB. The order turns by one each round.
+
+**Defender's real-time protection is on, and this machine leaves out processes named `jk.exe` and,
+until 17:36:26 EST that day, `node.exe`.** Series after that time say so. Most machines leave out neither, and there every new file costs about 2 ms, in one queue,
+whoever writes it. Rows called *scanned* ran the same jk under another file name.
+
+## Where a small file's cost goes
+
+17,347 distinct blobs, a file each, the real jk's store phase, median of five rounds (raw):
+
+| | s | rounds |
+|---|---|---|
+| staged in one folder every lane shares, renamed out of it (before) | 19.7 | 16.21, 19.88, 19.67, 21.76, 17.53 |
+| **staged in the blob's own folder** (now, for any small output) | 10.5 | 10.60, 10.50, 10.53, 10.58, 8.55 |
+| the same, 256 folders instead of 65,536 | 18.3 | 22.49, 18.26, 14.82, 16.53, 18.60 |
+| renamed through the handle that wrote it | 11.3 | 9.93, 11.27, 11.89, 12.43, 9.66 |
+| the same, 256 folders | 7.5 | 7.44, 7.64, 7.46, 9.03, 7.39 |
+| created in place, 256 folders | 4.4 | 5.26, 2.99, 3.21, 4.41, 5.03 |
+
+In place is the fastest and not taken: a blob being written would stand under its final name, and
+another process would find it short and delete it. The other test runs on the host overlapped rounds
+1 and 5.
+
+Scanned, 4,337 of the blobs, the write loop alone, five rounds: one lane 9.1 s, four 9.1, sixteen 9.4; in
+place 8.3; in place over 256 folders 7.8; the files of a tree at their own names, one, four or eight
+lanes, 8.8 to 8.9. Defender uses about seven cores meanwhile. The same files in 1 MiB bundles: 1.2 s from one
+lane, 2.8 from eight. Only fewer files help.
+
+## Bundles: what a changed lock writes
+
+Trees npm made of the front shape after ten changes of one package each, in one store (MiB):
+
+| | first | one change | ten | of it index | dead bytes, icons then front |
+|---|---|---|---|---|---|
+| runs to 4 MiB, 512 KiB and over alone | 236.0 | 3.7 | 30.2 | 8.3 | 0 |
+| **runs to 1 MiB, 256 KiB and over alone** | 236.0 | 3.2 | 22.1 | 8.3 | 0 |
+| the same, and an index of digests and offsets, only new bytes written | 236.4 | 3.1 | 24.0 | 21.3 | 53.0 |
+
+The two shapes share only 10 MiB; two real projects with more in common would favour the last row more.
+
+The real path, the front shape on NTFS, 19:40 to 19:54 EST (`node.exe` scanned, `jk.exe` not), the ten changes one after another
+through jk, one round for each store:
+
+| | new store | old store |
+|---|---|---|
+| what jk adds to the npm it ran | 0.62 s (0.53 to 0.66) | 2.46 s (2.31 to 2.71) |
+| the store grew by, for each change | 2.2 MiB (1.5 to 3.5) | 2.5 MiB (2.5 to 3.4) |
+| the store after all ten | 258.5 MiB | 267.2 MiB |
+
+The files changed are 0.02 MiB in the median: what either store writes for a change is mostly lists of the tree.
+
+## With no exclusion at all
+
+`npm ci` of the front shape by a node the scanner covers, then that tree read, kept and laid again by a
+process it covers. Five rounds, seconds in the order they ran; Go tests of another project ran beside
+rounds 1, 2 and 5, so rounds 3 and 4 are the ones to read:
+
+| | rounds 1 to 5 | rounds 3 and 4 |
+|---|---|---|
+| `npm ci` from its own cache | 46.4, 43.5, 35.6, 32.5, 74.8 | 34.0 |
+| reading the tree, one lane | 2.7, 4.4, 2.9, 2.5, 4.5 | 2.7 |
+| writing it as bundles, one lane | 10.5, 9.7, 7.4, 8.6, 10.1 | 8.0 |
+| **four lanes** (what jk does) | 12.9, 14.3, 12.3, 11.9, 18.0 | 12.1 |
+| eight lanes | 14.3, 19.0, 11.9, 11.9, 19.1 | 11.9 |
+| writing it a blob per file (before) | 83.2, 123.5, 55.0, 56.0, 119.6 | 55.5 |
+| laying the tree at its place | 81.1, 77.6, 50.5, 51.1, 65.0 | 50.8 |
+
+It ran at 18:24 to 18:47 EST, both programs under names no exclusion ever covered. Whole commands of a scanned
+jk, three rounds before it (npm's node left out in the first only): first install 51.2, 42.7, 43.4 s with
+four lanes against 93.7, 82.4, 84.6 s with a blob per file; restore 52.6, 50.6, 48.7 against 58.1, 52.2, 54.3 s.
+
+Reading npm's files is cheap there: the scanner has seen them. What stays is its reading of 235 MiB of
+bundles as they are written. Laying the tree is slower than npm's own install, whatever jk does with
+lanes, folders or renames.
+
+## The new store against the old, five pairs
+
+Both trees, 18:50 to 19:39 EST. **At 17:36:26 that day `node.exe` had stopped being left out of the
+scanner on this host; `jk.exe` still was.** So npm is slow here, jk's own part is as in the runs
+before, and jk's restore against npm is not a fair comparison. Pair order: npm new old, new old npm,
+old npm new, npm new old, new old npm. Another project's tests ran in the host's Linux VM during the front
+series, 0.1 cores on average; one brief overlap in the icons series.
+
+| front, 18,175 files | median | pairs 1 to 5 |
+|---|---|---|
+| `npm ci` | 35.3 s | 33.32, 36.35, 36.88, 35.27, 35.12 |
+| jk's first install, new store | 36.0 s | 35.80, 37.28, 37.11, 36.02, 33.72 |
+| jk's first install, old store | 56.2 s | 54.46, 57.70, 56.15, 55.23, 57.27 |
+| **what jk adds to the npm it ran, new store** | **1.17 s** | 0.97 to 1.21 |
+| the same, old store | 19.6 s | 19.3 to 23.2 |
+| restore, new store / old | 4.2 / 6.6 s | 4.23, 4.40, 4.19, 3.58, 3.57 / 6.26, 6.58, 6.96, 6.33, 6.81 |
+| no-op, new store / old | 0.08 / 0.89 s | 0.08, 0.08, 0.08, 0.07, 0.06 / 0.89, 0.89, 0.95, 0.66, 0.70 |
+| jkd's peak after both, new / old | 64 / 77 MiB | 65, 65, 61, 64, 60 / 79, 77, 75, 76, 80 |
+| the store, new | 236.2 MiB in 420 files | |
+
+| icons, 42,863 files | median | pairs 1 to 5 |
+|---|---|---|
+| `npm ci` | 58.4 s | 55.06, 60.17, 55.66, 63.99, 58.44 |
+| jk's first install, new store | 62.6 s | 62.07, 62.14, 65.73, 67.31, 62.63 |
+| jk's first install, old store | 101.4 s | 85.61, 106.61, 101.41, 108.20, 100.73 |
+| **what jk adds to the npm it ran, new store** | **1.69 s** | 1.50 to 1.79 |
+| the same, old store | 40.5 s | 30.3 to 44.5 |
+| restore, new store / old | 10.4 / 15.4 s | 13.37, 10.39, 10.14, 10.41, 9.99 / 15.64, 14.78, 16.19, 15.34, 15.43 |
+| no-op, new store / old | 0.06 / 1.20 s | 0.07, 0.06, 0.06, 0.05, 0.06 / 1.20, 1.01, 1.39, 1.21, 1.18 |
+| jkd's peak after both, new / old | 78 / 124 MiB | 78, 78, 79, 78, 78 / 116, 124, 124, 116, 126 |
+| the store, new | 265.0 MiB in 522 files | |
+
+Of the step's time, the phases leave 0.003 s unnamed (front) and 0.001 s (icons), medians. The target set before the change was 1.5 s and 3 s beside npm; it is met in every pair where jk is not
+scanned. Scanned, it is not: see "With no exclusion at all" above.
+
+**With both programs left out**, earlier that day (front, five rounds; tests of others beside rounds 3 to 5):
+
+| | median | rounds 1 to 5 |
+|---|---|---|
+| `npm ci` | 7.4 s | 7.50, 7.27, 7.37, 7.26, 14.58 |
+| jk's first install, new store | 8.6 s | 8.57, 8.90, 8.51, 8.44, 13.53 |
+| jk's first install, old store | 31.8 s | 31.76, 30.49, 29.83, 35.01, 35.16 |
+| restore, new store / old | 3.4 / 6.2 s | 3.40, 3.71, 3.36, 3.41, 4.05 / 5.42, 5.80, 6.20, 6.76, 6.49 |
+
+There a restore takes half of npm's time.
+
+## On Linux
+
+The workstation, btrfs, Node 24.15, npm 11.13, 19:42 to 19:44 EST, three pairs in the first three orders above;
+load 2 at the start and 6 at the most, of 24 processors, the series' own work with it.
+
+| | front | icons |
+|---|---|---|
+| `npm ci` | 1.98, 1.96, 1.89 s | 2.92, 2.94, 2.98 s |
+| **what jk adds to the npm it ran, new store** | **0.21 s** (0.20 to 0.26) | **0.36 s** (0.34 to 0.36) |
+| the same, old store | 1.21 s (1.15 to 1.56) | 2.21 s (2.10 to 2.25) |
+| restore, new store | 0.57, 0.67, 0.30 s | 1.02, 1.02, 0.69 s |
+| restore, old store | 0.51, 2.96, 1.32 s | 1.35, 1.16, 1.27 s |
+| no-op, new store / old | 0.01 / 0.07 s | 0.01 / 0.13 s |
+| jkd's peak after both, new / old (medians) | 70 / 82 MiB | 86 / 128 MiB |

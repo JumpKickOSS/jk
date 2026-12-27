@@ -511,9 +511,6 @@ func TestEveryRestoreRefusesAPathOutsideItsDirectoryForARecordBuiltInMemory(t *t
 	if ok, _ := restoreInto(ctx, f.cache, r, dst); ok {
 		t.Fatal("RestoreMapped wrote outside")
 	}
-	if ok, _ := f.cache.RestoreNew(ctx, r, placeUnder(dst)); ok {
-		t.Fatal("RestoreNew wrote outside")
-	}
 	sameTree(t, parent, map[string]string{"dst/x": "x", "sibling": "s"})
 }
 

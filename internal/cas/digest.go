@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	"jumpkick.build/jk/internal/phases"
@@ -20,29 +19,25 @@ var ErrBadDigest = errors.New("not a sha256 digest")
 // Sum returns the digest of b.
 func Sum(b []byte) Digest { return sha256.Sum256(b) }
 
-// SumReader returns the digest of everything r yields and the number of bytes read.
-func SumReader(r io.Reader) (Digest, int64, error) {
+// SumFile returns the digest and size of the file at path.
+func SumFile(path string) (Digest, int64, error) {
+	t := phases.Clock()
+	f, err := os.Open(path)
+	phases.Kept.Read.Since(t)
+	if err != nil {
+		return Digest{}, 0, err
+	}
+	defer f.Close()
 	h := sha256.New()
-	n, err := copyPooled(h, r)
+	n, err := copyTraced(h, f, &phases.Kept.Hash)
+	phases.Hashed.Files.Add(1)
+	phases.Hashed.Bytes.Add(n)
 	if err != nil {
 		return Digest{}, n, err
 	}
 	var d Digest
 	h.Sum(d[:0])
 	return d, n, nil
-}
-
-// SumFile returns the digest and size of the file at path.
-func SumFile(path string) (Digest, int64, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return Digest{}, 0, err
-	}
-	defer f.Close()
-	d, n, err := SumReader(f)
-	phases.Hashed.Files.Add(1)
-	phases.Hashed.Bytes.Add(n)
-	return d, n, err
 }
 
 // ParseDigest reads 64 hex digits, in either case, as a digest.

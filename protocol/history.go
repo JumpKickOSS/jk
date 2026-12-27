@@ -173,6 +173,8 @@ type StepRecord struct {
 	Waiting     string `json:"waiting,omitempty"`
 	Suspended   bool   `json:"suspended,omitempty"`
 	Tests       bool   `json:"tests,omitempty"`
+	// Phases are StepFinished's.
+	Phases []StepPhase `json:"phases,omitempty"`
 }
 
 // MemberRecord is one member's part of a run, its steps in plan order.
