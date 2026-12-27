@@ -17070,7 +17070,7 @@ series, 0.1 cores on average; one brief overlap in the icons series.
 | jkd's peak after both, new / old | 78 / 124 MiB | 78, 78, 79, 78, 78 / 116, 124, 124, 116, 126 |
 | the store, new | 265.0 MiB in 522 files | |
 
-The target set before the change was 1.5 s and 3 s beside npm; it is met in every pair where jk is not
+Of the step's time, the phases leave 0.003 s unnamed (front) and 0.001 s (icons), medians. The target set before the change was 1.5 s and 3 s beside npm; it is met in every pair where jk is not
 scanned. Scanned, it is not: see "With no exclusion at all" above.
 
 **With both programs left out**, earlier that day (front, five rounds; tests of others beside rounds 3 to 5):
