@@ -1,8 +1,11 @@
 package pack
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,6 +77,39 @@ func TestExecProblems(t *testing.T) {
 			}
 			if w := ev.why(); w != c.why {
 				t.Errorf("why %q, want %q", w, c.why)
+			}
+		})
+	}
+}
+
+// TestWhyNamesTheError: an action that failed with no diagnostic gives the lines that say why: from
+// the last that names an error, without colour, and without what the tool that started the command
+// says about it.
+func TestWhyNamesTheError(t *testing.T) {
+	chatter := []*regexp.Regexp{regexp.MustCompile(`^npm (error|ERR!) `), regexp.MustCompile(`^> `)}
+	stack := []string{"AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:", "", "1 !== 2", ""}
+	for i := range 30 {
+		stack = append(stack, fmt.Sprintf("    at frame%d (a.js:%d:1)", i, i))
+	}
+	for _, c := range []struct {
+		name  string
+		lines []string
+		want  string
+	}{
+		{"a compiler, then the runner on it", []string{"> a@1 build", "> tsc", "", "src/a.ts(3,7): \x1b[31merror\x1b[0m TS2322: Type 'string' is not assignable.", "npm error Lifecycle script `build` failed with error:", "npm error code 2", "npm error path /w/a"},
+			"last output: src/a.ts(3,7): error TS2322: Type 'string' is not assignable."},
+		{"an assertion above its stack", append(slices.Clone(stack), "npm error code 1"),
+			"last output: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: | 1 !== 2 |     at frame0 (a.js:0:1) |     at frame1 (a.js:1:1) |     at frame2 (a.js:2:1)"},
+		{"no error named", []string{"one", "two", "three", "four", "five", "six", "npm error code 1"}, "last output: two | three | four | five | six"},
+		{"the runner alone spoke", []string{"npm error Missing script: \"build\""}, "last output: npm error Missing script: \"build\""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ev := &stepEvents{ref: protocol.StepRef{Member: ".", Step: "x"}, chatter: chatter, sink: EventSinkFunc(func(protocol.JobEvent) {})}
+			for _, l := range c.lines {
+				ev.output("stderr", l)
+			}
+			if w := ev.why(); w != c.want {
+				t.Errorf("why %q\nwant %q", w, c.want)
 			}
 		})
 	}
