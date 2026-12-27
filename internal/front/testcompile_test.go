@@ -277,7 +277,7 @@ func TestTestCompilesRunAgainAfterAPackUpdate(t *testing.T) {
 	if !tc.noBuild("/ws", "m/src/A.x") {
 		t.Error("a passing compile that left a file without facts does not count")
 	}
-	dropped := time.Now()
+	dropped := tc.runs["/ws"].ended // the clock's same tick, as Windows gives two close events
 	tc.outdated("/ws", dropped)
 	if tc.noBuild("/ws", "m/src/A.x") {
 		t.Error("the compile before the update still says no build compiles the file")
@@ -285,6 +285,7 @@ func TestTestCompilesRunAgainAfterAPackUpdate(t *testing.T) {
 	if line := tc.ensureFor("/ws", nil, unplanned, nil); !strings.Contains(line, "jkd started compiling 1 member") {
 		t.Errorf("after the update: %q", line)
 	}
+	waitUntil(t, "the clock's next tick", func() bool { return time.Now().After(dropped) })
 	pass(2)
 	tc.outdated("/ws", dropped) // the same drop, seen by a later question
 	if line := tc.ensureFor("/ws", nil, unplanned, nil); line != "" {

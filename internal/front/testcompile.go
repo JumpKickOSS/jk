@@ -109,15 +109,17 @@ func (t *testCompiles) forget(root string) {
 	}
 }
 
-// outdated forgets how root's compile ended when it did before at, when facts another build of their
+// outdated forgets how root's compile ended unless it did after at, when facts another build of their
 // pack made were dropped (graphsvc.View.Outdated): what it compiled is to be compiled again.
+// Windows' clock gives both one time when they are close: which came first is not known then, and a
+// compile too many costs less than an answer from facts that are gone.
 func (t *testCompiles) outdated(root string, at time.Time) {
 	if t == nil || at.IsZero() {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if r := t.runs[root]; r != nil && !r.ended.IsZero() && r.ended.Before(at) {
+	if r := t.runs[root]; r != nil && !r.ended.IsZero() && !r.ended.After(at) {
 		delete(t.runs, root)
 	}
 }
