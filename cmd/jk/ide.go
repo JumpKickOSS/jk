@@ -49,6 +49,7 @@ func (c *client) ideCommands() []*args.Command {
 func (c *client) cmdIde(ctx context.Context, inv *args.Invocation, forced []string) int {
 	title := "IDE"
 	print := inv.IsSet("print-model")
+	c.payload = print
 	d := c.decide(inv, !print)
 	con := c.console(d)
 	defer con.Close()

@@ -95,6 +95,36 @@ func TestSessionProgressFollowsTheCommandsFlags(t *testing.T) {
 	}
 }
 
+// A verb whose stdout a script reads (packs/java/assemble.sh: java=$(jk toolchain ensure jdk 25))
+// says a download on stderr: stdout is the answer alone.
+func TestProgressStaysOutOfWhatAScriptReads(t *testing.T) {
+	fetch := []protocol.ProgressParams{
+		{ID: "jdk-25", Title: "JDK 25", Phase: protocol.PhaseDownload, Total: 50 << 20, Detail: "https://site.example/jdk.tar.gz"},
+		{ID: "jdk-25", Title: "JDK 25", Phase: protocol.PhaseDone, Done: 50 << 20, Total: 50 << 20, Detail: "/h/jdk-25"},
+	}
+	home := protocol.ToolchainsResult{Installs: []protocol.ToolchainInstall{{Kind: "jdk", Identity: "25", Home: "/h/jdk-25"}}}
+	for _, c := range []struct {
+		argv   []string
+		stdout string
+	}{
+		{[]string{"toolchain", "ensure", "jdk", "25"}, "/h/jdk-25\n"},
+		{[]string{"toolchain", "home", "jdk", "25"}, "/h/jdk-25\n"},
+		{[]string{"ide", "--print-model"}, "{\"m\":1}\n"},
+	} {
+		h := newHarness(t, nil)
+		h.c.dial = h.c.progressDial(h.d.dial)
+		h.d.progress = fetch
+		h.d.answers = map[string]any{"toolchains/install": home,
+			"ide/model": protocol.IdeModelResult{Models: []protocol.IdeModel{{Pack: "acme", Model: json.RawMessage(`{"m":1}`)}}}}
+		if code := h.run(c.argv...); code != 0 {
+			t.Fatalf("%v: exit %d: %s%s", c.argv, code, h.out, h.err)
+		}
+		if h.out.String() != c.stdout || !strings.Contains(h.err.String(), "Download > JDK 25") {
+			t.Errorf("%v: stdout %q, stderr %q", c.argv, h.out, h.err)
+		}
+	}
+}
+
 // A client-side install whose verb says what it installed (jk pack install, jk self update) lifts
 // its Download row without a settle line of its own; one that is the only word on the fetch (a
 // pack payload after a self update) settles it. -O jsonl gets the download record either way.

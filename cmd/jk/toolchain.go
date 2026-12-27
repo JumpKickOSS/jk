@@ -171,6 +171,7 @@ func (c *client) cmdToolchainInstall(ctx context.Context, inv *args.Invocation) 
 // alone (ensure).
 func (c *client) toolchainRun(method string, printHome bool) func(context.Context, *args.Invocation) int {
 	return func(ctx context.Context, inv *args.Invocation) int {
+		c.payload = printHome
 		r, d, con, code, ok := c.toolchainCall(ctx, inv, method, c.toolchainParams(inv))
 		defer con.Close()
 		if !ok {
@@ -187,6 +188,7 @@ func (c *client) toolchainRun(method string, printHome bool) func(context.Contex
 }
 
 func (c *client) cmdToolchainHome(ctx context.Context, inv *args.Invocation) int {
+	c.payload = true
 	p := c.toolchainParams(inv)
 	p.Offline = true
 	r, d, con, code, ok := c.toolchainCall(ctx, inv, "toolchains/install", p)

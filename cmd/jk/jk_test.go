@@ -47,8 +47,8 @@ type fakeDaemon struct {
 	// setups records agents/setup calls; agentChanges is what each answers it changed.
 	setups       []protocol.AgentsSetupParams
 	agentChanges []protocol.AgentsFileChange
-	// progress is sent as daemon/progress notifications before agents/setup answers (a fetch
-	// made on a request's behalf).
+	// progress is sent as daemon/progress notifications before agents/setup and the methods of
+	// answers answer (a fetch made on a request's behalf).
 	progress []protocol.ProgressParams
 	// deps records deps/tree and deps/why calls.
 	deps  []protocol.DepsParams
@@ -203,7 +203,13 @@ func (f *fakeDaemon) dial(ctx context.Context, r DialRequest) (Daemon, *protocol
 				f.asked = map[string]json.RawMessage{}
 			}
 			f.asked[req.Method] = req.Params
+			progress := f.progress
 			f.mu.Unlock()
+			for _, pr := range progress {
+				if err := req.Conn().Notify(ctx, protocol.MethodProgress, pr); err != nil {
+					return nil, err
+				}
+			}
 			if a, ok := f.answers[req.Method]; ok {
 				return a, nil
 			}

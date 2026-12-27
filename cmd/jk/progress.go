@@ -43,6 +43,9 @@ func (c *client) progressFor(d output.Decision, con *tui.Console) {
 			status = tui.NewTerminalStatus(tui.StatusOSC94)
 		}
 	}
+	if c.payload && !d.Machine && !d.Out.Terminal {
+		con = tui.NewConsole(c.stderr, c.stderr, tui.ThemeFor(d.Err, d.Nerd), tui.ThemeFor(d.Err, d.Nerd))
+	}
 	s.view = tui.NewProgressView(con, mode, verbose, status, c.clock(), c.termSize())
 	if d.Machine {
 		s.machine = output.NewPrinter(c.stdout)

@@ -135,6 +135,9 @@ type client struct {
 
 	// inv is the running command's parse (decide), which its progress reads -q and -v from.
 	inv *args.Invocation
+	// payload: the running verb's stdout is what a script reads (a toolchain's home, the IDE's
+	// model), so a fetch's progress goes to stderr when stdout is no terminal.
+	payload bool
 	// progress is where the running command shows a fetch's progress (progressFor).
 	progressMu sync.Mutex
 	progress   *progressSink
