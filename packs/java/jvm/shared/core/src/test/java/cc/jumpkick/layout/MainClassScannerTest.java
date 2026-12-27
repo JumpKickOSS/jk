@@ -27,6 +27,17 @@ class MainClassScannerTest {
         assertThat(MainClassScanner.scanUnique(dir)).isEqualTo("App");
     }
 
+    /** A member on a newer JDK than this one: its classes' version is one this JVM's parser refuses. */
+    @Test
+    void finds_the_main_class_of_a_newer_jdks_classes(@TempDir Path dir) throws Exception {
+        compile(dir, "App", "public class App { public static void main(String[] a) {} }");
+        Path file = dir.resolve("App.class");
+        byte[] bytes = Files.readAllBytes(file);
+        bytes[7] = (byte) (bytes[7] + 2);
+        Files.write(file, bytes);
+        assertThat(MainClassScanner.scanUnique(dir)).isEqualTo("App");
+    }
+
     // --- JEP 512 forms the launcher accepts (JLS §12.1.4) --------------------------------------
 
     @Test

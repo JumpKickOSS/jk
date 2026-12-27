@@ -276,10 +276,15 @@ final class Planner {
         Map<String, String> homes = new TreeMap<>();
         TestJdk.Runs testJdks = new TestJdk.Runs();
         Map<String, Path> graals = new TreeMap<>();
+        Map<String, Jdk> compileJdks = new TreeMap<>();
         for (Map<String, Object> b : J.maps(p, "toolchains")) {
             if (testJdks.bound(b)) continue;
             if (NativeTool.ROLE.equals(J.str(b, "role", ""))) {
                 graals.put(J.str(b, "member", ""), Path.of(J.str(b, "home", "")));
+                continue;
+            }
+            if (CompilePools.ROLE.equals(J.str(b, "role", ""))) {
+                compileJdks.put(J.str(b, "member", ""), new Jdk(J.str(b, "toolchain", ""), J.str(b, "home", "")));
                 continue;
             }
             bound.put(J.str(b, "member", ""), J.str(b, "toolchain", ""));
@@ -295,6 +300,7 @@ final class Planner {
         // The tests the request selects and the profile it builds under, as jk's engine reads them.
         Picked picked = new Picked(TestPick.of(J.map(p, "request")), diags);
         picked.graals.putAll(graals);
+        picked.compileJdks.putAll(compileJdks);
         if (want.runTests() && !picked.pick().unsupported.isEmpty()) {
             diags.add(J.obj(
                     "severity",
@@ -494,6 +500,14 @@ final class Planner {
         Jdk runs = feature(Path.of(home)) >= Runtime.version().feature()
                 ? new Jdk(toolchain, home)
                 : new Jdk(ownToolchain, own.toString());
+        // What compiles a level this host's JDK does not know: the member's, or the newer one bound
+        // for a [java.multi-release] entry's or the tests' level.
+        Jdk newest = seams.picked().compileJdks.getOrDefault(id, runs);
+        String unknown = CompilePools.unknownLevel(m, newest);
+        if (unknown != null) {
+            diags.add(manifestDiagnostic(m, "error", "java:jdk", unknown));
+            return;
+        }
         ev.emit("label", J.obj("text", "planning " + m.name()));
         seams.picked().readDeclared(m);
         if (!buildable(m, verb, want.runTests(), diags)) return;
@@ -516,7 +530,7 @@ final class Planner {
                 ? ClassLevels.of(testClassPath(r), resolutions.jkd(), JkStores.store(), testJdks.unread)
                 : ClassLevels.Need.NONE;
         Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()), need);
-        MemberActions member = new MemberActions(seams, m, r, toolchain, runs, tests, wantHere, profile);
+        MemberActions member = new MemberActions(seams, m, r, toolchain, runs, newest, tests, wantHere, profile);
         List<Object> planned = member.plan();
         if (wantHere.runTests()) {
             testJdks.ran(m, tests, need);
@@ -631,6 +645,9 @@ final class Planner {
         boolean matched;
         /** The GraalVM jkd bound for a member's image, by member ({@link NativeTool#ROLE}). */
         final Map<String, Path> graals = new TreeMap<>();
+
+        /** The JDK jkd bound for what a member compiles above its own level ({@link CompilePools#ROLE}). */
+        final Map<String, Jdk> compileJdks = new TreeMap<>();
 
         /** The toolchains the plan needs and was not given (PlanResult.needs). */
         final List<Object> needs = new ArrayList<>();

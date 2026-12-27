@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.host.ClassFileVersions;
 import cc.jumpkick.host.PathUtil;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
@@ -95,9 +96,9 @@ public final class MainClassScanner {
     private static void addIfMain(List<String> found, byte[] bytes) {
         ClassModel cls;
         try {
-            cls = ClassFile.of().parse(bytes);
+            cls = ClassFile.of().parse(ClassFileVersions.readable(bytes));
         } catch (RuntimeException e) {
-            return; // unparseable/newer classfile — skip, never fail the scan
+            return; // not a class file — skip, never fail the scan
         }
         if (cls.isModuleInfo()) return;
         String name = cls.thisClass().asInternalName();

@@ -13,6 +13,7 @@ set (`packs/java/lib/*`), started with different main classes.
 | pool `javac` (served by `jk-java`) | (the host) | compiles and writes every jar, up to a compile per core; after 5 s idle jkd's `worker/trim` drops Zinc's stamps and collects; before a test run forks its JVMs with no compile in flight, the same (`PackWorkerMain.settleBeforeTestJvms`: the test run keeps the pool busy, so the idle trim would not come); when memory is wanted (`worker/trim` with `memoryWanted`), every idle processor loader closes too |
 | pool `junit` (served by `jk-java`) | (the host) | drives a suite on a thread: forks the suite's own test JVMs on the member's JDK (or the compiler's, when the member's is older), never reused across suites: one JVM, or a suite split by class over several (below); heap the Java-only jk's first one each (a quarter of jkd's budget, at most 2 GiB, `-Xms64m -XX:SoftMaxHeapSize=512m`) on a first run, then 1.3 times what an earlier run's JVMs held in their heap at its fullest (jkd's `childDemandBytes`, remembered per test action, JDK line and JVM flags, grown with the suite's test sources; at least 256 MiB, at most a quarter of RAM; `TestHeaps`), unless the suite's `jvm-args` set one, which is left alone. A JVM that runs out climbs the heap ladder and the next run starts on the rung that sufficed. A suite of a fresh JVM per class runs as many at once as its work pays for (`TestJvms.perClassWidth`: one more JVM only while it saves half a second of wall per MiB it holds), not half the cores. A suite with no recorded walls forks at most two (jk's launcher's cold split); a run bound by its slowest class records no more JVMs than it ran in (`TestJvms.splitAfter`). The action declares its test JVMs (`cost.childBytes`, their ceiling: per JVM its heap and jk's overhead, the larger of 160 MiB and an eighth of the heap; `cost.childReserveBytes`, what jkd reserves until it remembers a peak: 512 MiB a JVM), which jkd leases for the execution |
 | pool `langs` (warm, one compile per JVM) | `cc.jumpkick.pack.PackWorkerMain langs` | the `javac` worker's flags, 1.5 GiB (min 768 MiB), `MALLOC_ARENA_MAX=2`; Kotlin and Groovy through jk's compiler plugins in process (each closure in a child-first class loader, two kept, the plugin's loader as the thread's context loader), Scala as jk's joint Zinc compile (`Langs`); its own JVM (other compilers, other class loaders) |
+| pools `javac-member`, `langs-member` | `cc.jumpkick.pack.PackWorkerMain javac` / `langs` | the two pools above in a JVM of the member's own JDK (no `toolchainRequest`), for a level newer than the host's JDK alone (`CompilePools`); none starts otherwise |
 
 **Bootstrap.** jkd must find a JDK before the host can describe itself. `assemble.sh` runs the host
 once with `--describe` and writes the answer to `describe.json`; `pack.json` names it
@@ -115,7 +116,8 @@ What the host derives from the manifests (each member's reading) is kept while e
 battery or a build plugin leaves the member unbuilt (`java:unsupported`, no actions); an extra
 artifact it does not make (the OCI image, a war, dokka, AOT training, a Node step, `[deny]`, the
 minified jar, a native image outside every build) builds the member and warns. Workers run on the pack's own JDK (`toolchainRequest`
-25); a member at a lower level is compiled with `--release`.
+25); a member at a lower level is compiled with `--release`, one at a newer level than that JDK's
+in a worker on its own (`CompilePools`, under Toolchain).
 
 ## Early resolutions (JK-R6WBR)
 
@@ -492,7 +494,8 @@ store's content-addressed tree, where the loader finds them by digest.
 **Toolchain**: actions name `toolchain:jdk:<identity>` (the bound one, else the JDK the host runs
 on), soft, so any JDK satisfying the level builds and takes hits; compiles use `--release`. The
 test action names it exactly and its test JVM runs on that JDK's home (a JDK update reruns the tests),
-and `jk run` starts the program on it. The workers themselves run on the pack's JDK (25). The pack serves no
+and `jk run` starts the program on it. The workers themselves run on the pack's JDK (25 or newer),
+but for a compile above that JDK's level. The pack serves no
 `toolchain/select`: jkd's toolchain service binds the member's request from the kind's data, and a
 missing JDK is downloaded from the catalog the pack serves (`toolchain/catalog`, the JetBrains feed;
 xz archives decode in jkd). That download path is covered by unit tests with fixtures only.

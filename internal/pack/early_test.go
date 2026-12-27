@@ -354,6 +354,25 @@ func TestEarlyAndRealPlansBindAMemberOnce(t *testing.T) {
 	}
 }
 
+// refusingBinder finds no toolchain for any member.
+type refusingBinder struct{}
+
+func (refusingBinder) Bind(context.Context, *Host, string, []protocol.ToolchainRequest) ([]protocol.BoundToolchain, error) {
+	return nil, errors.New("toolchain: no toy satisfies 28")
+}
+
+// A toolchain nothing satisfies fails the plan in the binder's own words, said once.
+func TestARefusedToolchainIsSaidOnce(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	lib := w.member("lib", "toy", `{"toolchain":"toy"}`, map[string]string{"src/a.txt": "pub fn a\n"})
+	for _, early := range []bool{false, true} {
+		j := w.earlyJob(context.Background(), PlanRequest{Members: []Member{lib}, Bind: refusingBinder{}}, early)
+		if want := "plan: member lib: toolchain: no toy satisfies 28"; j.planErr == nil || j.planErr.Error() != want {
+			t.Errorf("early %v: plan failed with %v, want %s", early, j.planErr, want)
+		}
+	}
+}
+
 func mapsEqual(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false

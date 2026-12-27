@@ -135,7 +135,8 @@ directory. Layers, what changes least first: `libs` (released packages), `snapsh
 the workspace's own libraries), `app` (the jar), `aot`. A Quarkus program is its fast-jar tree:
 `lib/` in one layer, the rest in another.
 
-`[java.image] aot-cache = true` trains a startup cache (Java 25 and later). The step runs the
+`[java.image] aot-cache = true` trains a startup cache (Java 25 and later;
+without linked classes on a JVM that refuses its own cache of them, as BellSoft's 26 does). The step runs the
 program once with the base's own JVM (`core:image-files`), on files with the times and the paths
 they have in the image: the JVM refuses a cache whose jars differ in either. It runs on the machine
 itself when that can run the base's files (Linux of the same architecture), else in a container of a

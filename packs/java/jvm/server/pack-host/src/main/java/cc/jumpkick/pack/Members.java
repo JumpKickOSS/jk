@@ -779,16 +779,18 @@ final class Members {
         for (Set<String> ps : List.of(edges.processorSiblings(), edges.testProcessorSiblings()))
             for (String a : ps) if (!dependsOn.contains(a)) dependsOn.add(a);
         String release = Integer.toString(m.release());
+        List<Object> toolchains =
+                J.list(J.obj("kind", JdkToolchain.KIND, "request", release, "level", release), TestJdk.request(m));
+        Map<String, Object> compile = CompilePools.request(m);
+        if (compile != null) toolchains.add(compile);
         return J.obj(
                 "name", m.name(),
                 "version", m.declaredVersion(),
                 "dependsOn", dependsOn,
-                // The member's JDK (a floor: any JDK at its level builds it), and the one its
-                // tests run on (TestJdk: the line they were written for, fetched when absent).
-                "toolchains",
-                        J.list(
-                                J.obj("kind", JdkToolchain.KIND, "request", release, "level", release),
-                                TestJdk.request(m)),
+                // The member's JDK (a floor: any JDK at its level builds it), the one its tests run
+                // on (TestJdk: the line they were written for, fetched when absent), and one for
+                // what it compiles above its own level (CompilePools).
+                "toolchains", toolchains,
                 "sourceRoots", sourceRoots(m),
                 "sourceFilters", sourceFilters(m),
                 "includes", sources.includes(),

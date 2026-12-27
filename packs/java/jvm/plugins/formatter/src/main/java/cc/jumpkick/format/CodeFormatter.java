@@ -734,7 +734,6 @@ public final class CodeFormatter implements Plugin {
      * the style is Palantir the host also passes GJF jars in {@link Spec#removeUnusedJars}.
      */
     static List<FormatterStep> javaSteps(Spec spec) {
-        Provisioner styleProv = provisioner(spec.javaJars);
         var steps = new ArrayList<FormatterStep>();
         if (spec.importOrder) {
             steps.add(ImportOrderStep.forJava().createFrom());
@@ -743,7 +742,7 @@ public final class CodeFormatter implements Plugin {
             Set<File> removeUnusedJars = spec.removeUnusedJars.isEmpty() ? spec.javaJars : spec.removeUnusedJars;
             steps.add(RemoveUnusedImportsStep.create(provisioner(removeUnusedJars)));
         }
-        steps.add(styleStep(spec, styleProv));
+        steps.add(styleStep(spec));
         return List.copyOf(steps);
     }
 
@@ -779,11 +778,13 @@ public final class CodeFormatter implements Plugin {
         }
     }
 
-    private static FormatterStep styleStep(Spec spec, Provisioner prov) {
+    private static FormatterStep styleStep(Spec spec) {
         if ("palantir".equalsIgnoreCase(spec.javaStyle)) {
+            Provisioner prov = provisioner(PalantirJars.forThisJavac(spec.javaJars, spec.cacheDir));
             return PalantirJavaFormatStep.create(spec.javaVersion, "PALANTIR", /* formatJavadoc */ false, prov);
         }
-        return GoogleJavaFormatStep.create(spec.javaVersion, spec.javaStyle.toUpperCase(Locale.ROOT), prov);
+        return GoogleJavaFormatStep.create(
+                spec.javaVersion, spec.javaStyle.toUpperCase(Locale.ROOT), provisioner(spec.javaJars));
     }
 
     private static Provisioner provisioner(Set<File> jars) {

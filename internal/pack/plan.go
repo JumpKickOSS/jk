@@ -525,7 +525,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 				}
 				b, err := req.Bind.Bind(ctx, hosts[mem.Pack], mem.ID, pm.Read.Toolchains)
 				if err != nil {
-					return nil, fmt.Errorf("plan: member %s: toolchain: %w", mem.ID, err)
+					return nil, fmt.Errorf("plan: member %s: %w", mem.ID, err)
 				}
 				pm.Toolchain = b
 				plan.Members[mem.ID] = pm
@@ -545,7 +545,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			// An early plan of the member may have bound it already, or be binding it: once.
 			b, err := binds.bind(ctx, hosts[mem.Pack], mem.ID, pm.Read.Toolchains)
 			if err != nil {
-				return nil, fmt.Errorf("plan: member %s: toolchain: %w", mem.ID, err)
+				return nil, fmt.Errorf("plan: member %s: %w", mem.ID, err)
 			}
 			pm.Toolchain = b
 			plan.Members[mem.ID] = pm
