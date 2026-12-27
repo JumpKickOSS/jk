@@ -633,7 +633,8 @@ func TestFlakyAndSlowestTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fl) != 2 || fl[0].Test.Case != "TestRerun" || fl[0].Reruns != 1 || fl[1].Test.Case != "TestFlips" || fl[1].History != "PFPF" || fl[1].Flips != 3 {
+	// TestFlips broke, was fixed and broke again over runs of different sources: not flaky.
+	if len(fl) != 1 || fl[0].Test.Case != "TestRerun" || fl[0].Reruns != 1 {
 		t.Fatalf("flaky: %+v", fl)
 	}
 	slow, _ := j.SlowestTests(meta.Workspace, SlowQuery{})

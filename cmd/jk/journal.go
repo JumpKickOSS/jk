@@ -405,9 +405,9 @@ func runGlyph(_ tui.Theme, status protocol.JobStatus, state string) string {
 
 func memberGlyph(_ tui.Theme, status string) string {
 	switch status {
-	case "succeeded", "skipped":
+	case "succeeded":
 		return tui.GlyphCheck
-	case "cancelled":
+	case "cancelled", "skipped":
 		return tui.GlyphCancelled
 	case "":
 		return tui.GlyphPending

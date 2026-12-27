@@ -46,6 +46,7 @@ type memberState struct {
 	waitMs       int64
 	finished     bool
 	didWork      bool
+	began        bool // some step of it ended well, run or from the cache
 	hasTests     bool
 	// testStepsRan and testStepsKept count its test steps (isTestStep) that ran and those answered
 	// from the cache.
@@ -341,6 +342,7 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		if ev.Status == "succeeded" {
 			m.didWork = true
 		}
+		m.began = m.began || ev.Status == "succeeded" || ev.Status == "cached"
 		if isTestStep(w) {
 			m.hasTests = true
 			switch ev.Status {
@@ -354,7 +356,7 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 	case *protocol.MemberFinished:
 		m := r.member(ev.Member)
 		m.finished, m.status, m.durationMs = true, ev.Status, ev.DurationMs
-		ok := ev.Status == "succeeded" || ev.Status == "skipped"
+		ok := ev.Status == "succeeded"
 		for _, w := range r.rows {
 			if w.member == ev.Member && w.state == rowActive {
 				r.seq++
