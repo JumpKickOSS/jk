@@ -27,6 +27,18 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk publish` writes to `s3://` and `gs://` repositories.** A published version is never replaced, the
   POM goes last so that a publish cut short is not offered to a resolve, and a store without conditional
   writes is refused. S3 takes files up to 5 GiB.
+- **A Node test script of any shape runs as it is written.** `vitest run && tsc`, `pnpm lint && jest`:
+  jk's reporter reaches the runner inside the script, not at its end, so another command of it no longer
+  gets the runner's flags and fails. `jk test -S` selects within such a script; a script that sets
+  `NODE_OPTIONS` itself runs whole and says that its cases are unknown. A script finds a pnpm or Yarn that
+  corepack starts, and two tests of one title are two cases.
+- **Renaming a type that others implement works** in every language: an override of its member was
+  counted as a use the rename had lost.
+- **A failed script says its error, not the package manager's lines about it**, in the verdict, the
+  results and the details.
+- **A TypeScript property is no longer called complete while an object literal, or another type that fits,
+  has one of its name** that the checker does not tie to it. The answer lists them, and a rename tries the
+  literals with the tests.
 
 ## 0.75.0
 
