@@ -2,6 +2,7 @@ package pack
 
 import (
 	"context"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -151,5 +152,20 @@ func TestEnvInputNamesWhatWindowsAllows(t *testing.T) {
 				t.Fatalf("the action saw %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// TestSelectEnv: a name is taken as it is written, a prefix in any letter case.
+func TestSelectEnv(t *testing.T) {
+	env := map[string]string{"HOME": "h", "home": "x", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3", "TOO": "4", "OTHER": "5"}
+	got := SelectEnv([]string{"HOME", "tool_*"}, env)
+	if want := map[string]string{"HOME": "h", "tool_a": "1", "TOOL_B": "2", "Tool_C": "3"}; !maps.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	if got := SelectEnv([]string{"*"}, env); !maps.Equal(got, env) {
+		t.Errorf("*: %v", got)
+	}
+	if got := SelectEnv([]string{"NONE"}, env); got != nil {
+		t.Errorf("none: %v", got)
 	}
 }

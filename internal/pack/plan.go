@@ -1090,7 +1090,7 @@ func compact(s []string) []string {
 }
 
 // SelectEnv is the part of env that patterns (a descriptor's planEnv or graph.env: names, NAME*
-// prefixes, "*") name; nil when none.
+// prefixes in any letter case, "*") name; nil when none.
 func SelectEnv(patterns []string, env map[string]string) map[string]string {
 	return planEnv(patterns, env)
 }
@@ -1103,7 +1103,8 @@ func planEnv(patterns []string, env map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range env {
 		for _, p := range patterns {
-			if p == "*" || p == k || strings.HasSuffix(p, "*") && strings.HasPrefix(k, strings.TrimSuffix(p, "*")) {
+			prefix, isPrefix := strings.CutSuffix(p, "*")
+			if p == k || isPrefix && len(k) >= len(prefix) && strings.EqualFold(k[:len(prefix)], prefix) {
 				out[k] = v
 				break
 			}
