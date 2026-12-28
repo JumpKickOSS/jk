@@ -176,7 +176,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	}
 	runners := detectRunners(m, text)
 	runner := selectingRunner(runners)
-	env = cloneEnv(env)
+	env = m.testEnv(env, pc.env)
 	var diags []protocol.Diagnostic
 	applied := slices.Clone(w.applied)
 	a := &protocol.Action{
@@ -279,7 +279,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	}
 	if place == placeInside {
 		dir, digest := p.testRunFiles()
-		maps.Copy(env, placeEnv(dir, own, runners, extra, m.reportsNodeTests()))
+		maps.Copy(env, placeEnv(dir, own, runners, extra, m.reportsNodeTests(), m.watches(pc.env)))
 		a.Key.Material = append(a.Key.Material, packsdk.Value("placed", digest))
 	}
 	format := ReportTests + pend.mark()
@@ -298,9 +298,35 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	return a, diags, applied, pend
 }
 
-func cloneEnv(m map[string]string) map[string]string {
-	out := make(map[string]string, len(m))
-	maps.Copy(out, m)
+// watchingTest are the tools whose test command watches for ever outside CI, terminal or not, as long as
+// CI is unset (react-scripts test and what wraps it). Vitest and Jest watch at a terminal alone, which no
+// step of jk's has.
+var watchingTest = []string{"react-scripts", "react-app-rewired", "craco", "razzle"}
+
+// watches reports whether the member's tests are a watchingTest tool's, in a job that is no CI's.
+func (m *member) watches(jobEnv map[string]string) bool {
+	return jobEnv[ciEnv] == "" && slices.ContainsFunc(watchingTest, m.names)
+}
+
+// names reports whether a script of the member's names the tool.
+func (m *member) names(tool string) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Values(m.pj.Scripts)), func(text string) bool { return strings.Contains(text, tool) })
+}
+
+// testEnv is the environment of the member's test script, env being its other scripts' and jobEnv the
+// job's: CI is there only when it is in the job's, as when the person runs the script, so a runner
+// writes the snapshots a new test has. jk sets it for a tool that would watch without it, and place.cjs
+// has that tool write them. Playwright's report of a failure is not served, which would never end.
+func (m *member) testEnv(env, jobEnv map[string]string) map[string]string {
+	out := make(map[string]string, len(env))
+	maps.Copy(out, env)
+	delete(out, ciEnv)
+	if m.watches(jobEnv) {
+		out[ciEnv] = "true"
+	}
+	if m.names("playwright") {
+		out["PLAYWRIGHT_HTML_OPEN"], out["PW_TEST_HTML_REPORT_OPEN"] = "never", "never"
+	}
 	return out
 }
 

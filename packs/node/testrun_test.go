@@ -146,8 +146,29 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		"node_modules/@angular/cli/package.json": `{"name":"@angular/cli"}`, "node_modules/@angular/cli/bin/ng.js": show,
 		"node_modules/mocha/package.json": `{"name":"mocha"}`, "node_modules/mocha/bin/mocha.js": show,
 		"node_modules/eslint/package.json": `{"name":"eslint"}`, "node_modules/eslint/bin/eslint.js": show,
+		"node_modules/react-scripts/package.json": `{"name":"react-scripts"}`, "node_modules/react-scripts/bin/react-scripts.js": show,
 		"package.json": `{"name":"app"}`,
 	})
+	// A tool that starts Jest itself is no runner, and writes a new test's snapshots unless CI is the job's.
+	for _, c := range []struct {
+		snapshots  bool
+		args, want []string
+	}{
+		{true, []string{"test", "--runInBand"}, []string{"test", "--runInBand", "--ci=false"}},
+		{true, []string{"test", "--ci"}, []string{"test", "--ci"}},
+		{true, []string{"build"}, []string{"build"}},
+		{false, []string{"test"}, []string{"test"}},
+	} {
+		env := placeEnv(files, "", nil, nil, false, c.snapshots)
+		env["JK_NODE_TESTS"] = filepath.Join(t.TempDir(), "reports")
+		var got struct{ Argv, Env []string }
+		if err := json.Unmarshal([]byte(node(t, dir, env, append([]string{"node_modules/react-scripts/bin/react-scripts.js"}, c.args...)...)), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Argv, c.want) || len(got.Env) != 3 {
+			t.Errorf("react-scripts %q, snapshots %v: %+v, want %q", c.args, c.snapshots, got, c.want)
+		}
+	}
 	for _, c := range []struct {
 		name    string
 		runners []string
@@ -166,7 +187,7 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		{"another tool of the script", []string{runnerVitest}, []string{"node_modules/eslint/bin/eslint.js", "src"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			env := placeEnv(files, "--no-warnings", c.runners, []string{"-t", "adds"}, false)
+			env := placeEnv(files, "--no-warnings", c.runners, []string{"-t", "adds"}, false, false)
 			env["JK_NODE_TESTS"] = filepath.Join(t.TempDir(), "reports")
 			var got struct {
 				Argv, Env []string
@@ -220,7 +241,7 @@ func TestPlacedInNodeTest(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			reports := t.TempDir()
-			env := placeEnv(files, "", []string{runnerNode}, c.extra, true)
+			env := placeEnv(files, "", []string{runnerNode}, c.extra, true, false)
 			env["JK_NODE_TESTS"] = reports
 			node(t, dir, env, "--test")
 			found, _, err := reportFiles([]string{reports})
@@ -268,7 +289,7 @@ test("later", {todo: true}, () => { throw new Error("not yet"); });
 test("never", {skip: "off"}, () => {});
 `})
 	reports := t.TempDir()
-	env := placeEnv(files, "", []string{runnerNode}, nil, true)
+	env := placeEnv(files, "", []string{runnerNode}, nil, true, false)
 	env["JK_NODE_TESTS"] = reports
 	if out, err := runNode(t, dir, env, "--test"); err == nil {
 		t.Fatalf("a run with failed tests passed:\n%s", out)

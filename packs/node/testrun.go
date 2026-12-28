@@ -163,8 +163,9 @@ func (m *member) reportsNodeTests() bool {
 
 // placeEnv is what a script whose runners are reached inside it has in its environment: own are the
 // job's NODE_OPTIONS, which jk's go after, extra what its only selecting runner is given, and
-// nodeTests whether node --test needs its reporter.
-func placeEnv(dir, own string, runners, extra []string, nodeTests bool) map[string]string {
+// nodeTests whether node --test needs its reporter. snapshots: jk runs a tool in CI's way
+// only to keep it from watching (member.watches), so it writes a new test's snapshots all the same.
+func placeEnv(dir, own string, runners, extra []string, nodeTests, snapshots bool) map[string]string {
 	options := "--require " + optionWord(filepath.Join(dir, "place.cjs"))
 	if nodeTests {
 		// The reporter writes its own file: node --test opens a destination before it is known whose it is.
@@ -178,6 +179,9 @@ func placeEnv(dir, own string, runners, extra []string, nodeTests bool) map[stri
 	given := map[string][]string{}
 	if slices.Contains(runners, runnerAngular) {
 		given["ng"] = []string{} // Angular's other builder of tests, Karma's, takes none of jk's options
+	}
+	if snapshots {
+		given["react-scripts"] = []string{"--ci=false"}
 	}
 	if r := selectingRunner(runners); r != "" && len(extra) > 0 {
 		given[strings.TrimSuffix(r, " --test")] = extra

@@ -73,7 +73,12 @@ No process a build starts gets jk's own secrets (`JK_REPO_<ID>_TOKEN` and the ot
 logins, the forge tokens, `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN`): only the step that signs a
 publish reads the passphrase. The one exception is a login a Java member lists by name, which its
 tests and build scripts get ([java/tests.md](java/tests.md#credentials)). Tests otherwise get your
-environment, as you run them.
+environment, as you run them: Go tests see no Go setting jk worked out (`CGO_ENABLED`, `CC`, `GOARCH`)
+but `[go] cgo`'s, and a Node test script has `CI` only when you do, so a new test's snapshots are written.
+A run that wrote some is not cached; the next one is. No run starts a watch mode.
+
+`jk test` in a Node workspace runs the `build` script of the packages whose tests run and of those they
+use. A package with no tests that none of them uses is not built; `jk build` builds it.
 
 ## The code graph
 
@@ -173,8 +178,8 @@ in the workspace, under `$HOME` or a temporary directory), the network, the cloc
 process the test starts reads. The go command answers `(cached)` when only those changed, and jk
 does the same (`TestGoTestReplayAgreesWithGo`). jk also checks less than go for a test that opens a
 file under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
-`jk test --rerun` or `-F`: the step then runs with `-count=1` first in `GOFLAGS`, so go's cache
-answers nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
+`jk test --rerun` or `-F`: `go test` then runs with `-count=1`, so go's cache answers
+nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
 a pass is kept for a replay, and a failure holds the key red, so the next `jk test` runs the tests
 the same way rather than answering from either cache, until they pass
 (`TestGoRedRerunHoldsTheKeyRed`). After a plain `jk test` that failed, the next one runs the

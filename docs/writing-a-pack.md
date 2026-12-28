@@ -214,6 +214,10 @@ A plan for a verb that exists for one thing (`install`, `publish`, `native`, `do
 `image`) sets `delivers` on the action that makes it, not on what leads up to it. A job of such a
 verb in which no member asked for has one fails before anything runs, naming the members.
 
+An action that is work only for another (under `test`, the build of a package that has no tests) sets
+`onDemand`. jkd leaves it out unless an action that does run names it, reads what it writes, or is of a
+member that depends on its member.
+
 For `image`, answer `images` beside the actions instead of an action that delivers: each says a base
 image, the layers over it (which files, from which action, go where) and how the program starts, and
 jkd builds, pushes, loads or archives it. `PlanInput.image` has the member's `[image]` settings, whose

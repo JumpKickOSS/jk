@@ -2,13 +2,17 @@ package nodepack
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/packsdk"
@@ -172,15 +176,20 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 			}
 		}
 	}
-	// A root's tests are of its packages, as built.
+	// A root's tests are of its packages, as built; a package's are too of a root whose build [node]
+	// names, whether or not its package.json says that it uses it.
 	for i := range out.Actions {
 		t := &out.Actions[i]
-		m := p.members.Get(in.Root, t.Member)
-		if t.Kind != KindTest || !m.root {
+		if t.Kind != KindTest {
 			continue
 		}
+		m := p.members.Get(in.Root, t.Member)
 		for _, a := range out.Actions {
-			if u := p.members.Get(in.Root, a.Member); a.Kind == KindBuild && u != m && osfile.Holds(m.dir, u.dir) {
+			u := p.members.Get(in.Root, a.Member)
+			if a.Kind != KindBuild || u == m {
+				continue
+			}
+			if m.root && osfile.Holds(m.dir, u.dir) && (!a.OnDemand || testable(m, u)) || u.root && osfile.Holds(u.dir, m.dir) {
 				t.Deps = append(slices.Clip(t.Deps), a.ID)
 			}
 		}
@@ -192,6 +201,45 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	}
 	return out, nil
 }
+
+// testable reports whether the tests of a workspace's root m may be of its package u, one with no test
+// script of its own: the root uses it, others can import or run it (package.json names an entry), or
+// test files lie in it. An application that has neither is no test's.
+func testable(m, u *member) bool {
+	if slices.Contains(m.uses, u.id) {
+		return true
+	}
+	for _, raw := range []json.RawMessage{u.pj.Main, u.pj.Module, u.pj.Types, u.pj.Typings, u.pj.Browser, u.pj.Exports, u.pj.Bin} {
+		if len(jsonStrings(raw)) > 0 {
+			return true
+		}
+	}
+	exclude, found := sourceExcludes(u), false
+	err := filepath.WalkDir(u.dir, func(f string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(u.dir, f)
+		rel = filepath.ToSlash(rel)
+		switch {
+		case d.IsDir():
+			if rel != "." && excluded(rel+"/x", exclude) {
+				return fs.SkipDir
+			}
+		case !excluded(rel, exclude) && testFileName().MatchString(rel):
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found || err != nil // of a directory that cannot be read, nothing says that it has none
+}
+
+// testFileName is a test's file by the names runners look for: x.test.ts, x.spec.js, and what lies in
+// __tests__ or test.
+var testFileName = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(^|/)(__tests__|tests?)/|\.(test|spec)(-d)?\.[cm]?[jt]sx?$`)
+})
 
 // tool is an executable of the bound Node install, as ${toolchain} expands.
 func tool(plat protocol.Platform, name string) string {
@@ -205,7 +253,7 @@ func tool(plat protocol.Platform, name string) string {
 }
 
 // scriptEnv is the environment of every package manager run: CI (no prompts, no watch modes,
-// no progress bars), and npm's notices off.
+// no progress bars), and npm's notices off. A test script's is testEnv.
 func scriptEnv(t pmTool) map[string]string {
 	env := map[string]string{"CI": "true", "npm_config_update_notifier": "false", "npm_config_fund": "false", "npm_config_audit": "false"}
 	for k, v := range t.env {
@@ -237,17 +285,24 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		return nil, append(diags, d), nil
 	}
 	tok, plat := pc.tokens[m.id], pc.plat
-	if !slices.Contains(managers, m.manager.Name) {
-		return fail("%s: %q is not a package manager the node pack drives (%s); name one of them in [node] package-manager or package.json's packageManager", m.label, m.manager.Name, strings.Join(managers, ", "))
-	}
 	if m.installer != m.id && pc.failed[m.installer] {
 		return fail("%s: not built: its packages are installed by member %s, which could not be planned (its error says why)", m.label, m.installer)
+	}
+	if u := m.manager.Unknown; u != "" && m.cfg.PackageManager == "" {
+		return fail("%s: package.json's packageManager names %s, which jk does not support; it supports %s. To use one of those here, name it in the root jk.toml: [node] package-manager = %q", m.label, u, strings.Join(managers, ", "), m.manager.instead())
+	}
+	if !slices.Contains(managers, m.manager.Name) {
+		return fail("%s: [node] package-manager names %s, which jk does not support; it supports %s", m.label, m.manager.Name, strings.Join(managers, ", "))
 	}
 	pm, err := findTool(m.manager, pc.env, plat, pc.homes[m.id], p.ownDir(), &p.versions)
 	if err != nil {
 		return fail("%s: %v", m.label, err)
 	}
 	env := scriptEnv(pm)
+	if m.manager.Unknown != "" {
+		// packageManager names another, and jk.toml this one: each manager's own refusal of that is off.
+		maps.Copy(env, map[string]string{"COREPACK_ENABLE_PROJECT_SPEC": "0", "SKIP_YARN_COREPACK_CHECK": "1", "npm_config_package_manager_strict": "false", "npm_config_manage_package_manager_versions": "false"})
+	}
 	prefix := m.id + ":node:"
 	var acts []protocol.Action
 	var modules protocol.Input
@@ -373,6 +428,9 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			tm = p.wholeTree(pc.root, m)
 			inputs = append(sourceInputs(tm), inputs[1:]...)
 		}
+		if _, ok := pc.env[ciEnv]; ok {
+			inputs = append(slices.Clip(inputs), protocol.Input{Role: "env", Env: ciEnv})
+		}
 		t, tdiags, app := p.testAction(tm, pc, pm, prefix, inputs, env)
 		diags = append(diags, tdiags...)
 		if t != nil {
@@ -392,6 +450,13 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			if t.Tests != nil {
 				applied = app
 			}
+		}
+	}
+	if pc.verb == "test" && !slices.ContainsFunc(acts, func(a protocol.Action) bool { return a.Kind == KindTest }) {
+		// No test of the member runs: its type-check is nobody's here, and its build only another's.
+		acts = slices.DeleteFunc(acts, func(a protocol.Action) bool { return a.Kind == KindCheck })
+		for i := range acts {
+			acts[i].OnDemand = acts[i].Kind == KindBuild
 		}
 	}
 	return acts, diags, applied
