@@ -204,6 +204,7 @@ type outerRun struct {
 // ledgerSpill is the file a run's reports go to until it settles; opened on the first line.
 type ledgerSpill struct {
 	path      string
+	here      *checkout // whose directories a line kept has marked (checkout.go)
 	f         *os.File
 	w         *bufio.Writer
 	err       error
@@ -234,7 +235,7 @@ func (s *ledgerSpill) add(outer string, l ledgerLine) {
 	}
 	s.w.WriteString(s.lastQuote)
 	s.w.WriteByte('\t')
-	s.w.Write(b)
+	s.w.Write(portable(b, s.here.json))
 	s.err = s.w.WriteByte('\n')
 }
 
@@ -270,7 +271,7 @@ func (s *ledgerSpill) remove() {
 // newTestWatch watches a run under key, whose earlier ledger is prev; the run spills to stateRoot
 // when the key has a ledger. The ledger is a file, so what it names and holds has the secrets of held
 // masked, and the containers are known by those names here.
-func newTestWatch(next EventSink, prev ledger, stateRoot, key string, held *secrets.Set) *testWatch {
+func newTestWatch(next EventSink, prev ledger, here *checkout, stateRoot, key string, held *secrets.Set) *testWatch {
 	w := &testWatch{next: next, secrets: held, prevFailed: map[string]bool{}, outers: map[string]*outerRun{}}
 	for _, c := range prev.Failed {
 		w.prevFailed[c] = true
@@ -278,7 +279,7 @@ func newTestWatch(next EventSink, prev ledger, stateRoot, key string, held *secr
 	if stateRoot != "" && key != "" {
 		var rnd [8]byte
 		_, _ = rand.Read(rnd[:])
-		w.spill = &ledgerSpill{path: strings.TrimSuffix(ledgerPath(stateRoot, key), ".json") + ".run-" + hex.EncodeToString(rnd[:]) + ".jsonl"}
+		w.spill = &ledgerSpill{here: here, path: strings.TrimSuffix(ledgerPath(stateRoot, key), ".json") + ".run-" + hex.EncodeToString(rnd[:]) + ".jsonl"}
 	}
 	return w
 }
@@ -457,7 +458,7 @@ const (
 // replayLedger sends what each of names reported when it passed under the key, stamped replayed;
 // countsOnly (a replay for RunOptions.ReplayCounts) leaves out the cases that passed or were
 // skipped, as the stored reports' replay does.
-func replayLedger(sink EventSink, ref protocol.StepRef, stateRoot, key string, l ledger, names []string, countsOnly bool) {
+func replayLedger(sink EventSink, ref protocol.StepRef, here *checkout, stateRoot, key string, l ledger, names []string, countsOnly bool) {
 	want := map[string]int64{}
 	for _, name := range names {
 		if c, ok := l.Passed[name]; ok {
@@ -473,7 +474,7 @@ func replayLedger(sink EventSink, ref protocol.StepRef, stateRoot, key string, l
 			return nil
 		}
 		var line ledgerLine
-		if json.Unmarshal(rest, &line) != nil {
+		if json.Unmarshal(local(rest, here.json), &line) != nil {
 			return nil
 		}
 		switch {

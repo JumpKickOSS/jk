@@ -978,6 +978,9 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			if spec.Op == "killed-once" {
 				spec.Op = "compile"
 			}
+			if len(p.Outputs) > 0 {
+				spec.Lines = strings.ReplaceAll(spec.Lines, here, filepath.Dir(p.Outputs[0].Path))
+			}
 			switch spec.Op {
 			case "crash":
 				if !o.InProcess {
@@ -1153,6 +1156,10 @@ func liveCases(p protocol.ExecuteParams, lines string, res *protocol.ExecuteResu
 	}
 	return nil
 }
+
+// here, in the lines of a lint or of tests, is a directory of the checkout the tool runs in, which it
+// writes in its report as compilers and test frameworks do: the member's, for a worker its outputs'.
+const here = "@here@"
 
 // killedNow reports whether op says to die of a SIGKILL now: "killed" always, "killed-once" while
 // there is no file at JK_TOY_CRASH_ONCE, which it writes.
@@ -1363,7 +1370,8 @@ func writeFacts(path string, sources []protocol.MaterialInput, keep bool) error 
 // pack directory it was given; exit 1 when a line is an error.
 func lint() error {
 	failed := false
-	for _, l := range strings.Split(os.Getenv("JK_TOY_LINT"), "\n") {
+	cwd, _ := os.Getwd()
+	for _, l := range strings.Split(strings.ReplaceAll(os.Getenv("JK_TOY_LINT"), here, cwd), "\n") {
 		if strings.HasPrefix(l, "err ") || strings.HasPrefix(l, "fatal ") { // fatal: no report line parses it
 			fmt.Fprintln(os.Stderr, l)
 			failed = true
@@ -1400,6 +1408,8 @@ func keptTests() error {
 	if err != nil {
 		return err
 	}
+	cwd, _ := os.Getwd()
+	tests = []byte(strings.ReplaceAll(string(tests), here, cwd))
 	report := filepath.Join(os.Getenv("JK_TOY_OUT"), "report.txt")
 	if last, err := os.ReadFile(".toolstate"); err == nil && string(last) == string(tests) {
 		if _, err := os.Stat(report); err == nil {

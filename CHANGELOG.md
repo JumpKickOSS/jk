@@ -339,6 +339,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A KSP processor that is a member of the workspace runs** (`[java.processor-dependencies]`,
   `proc.workspace = true`). Kotlin code that used what it generates failed to compile.
 - **`[[java.kotlin-plugins]]` is documented** (`docs/user/java/manifest.md`).
+- **Cached warnings and reports name the checkout you are in.** A build that took a compile, lint or test result
+  from the cache named the files of the checkout that made it, in the terminal and in
+  `target/compile-diagnostics.jsonl`. Results kept before still do: delete `~/.jk/cache` to be rid of them.
 
 ## 0.75.0
 

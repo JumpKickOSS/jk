@@ -251,7 +251,9 @@ the member that installs it. Choose how the cache keeps each output:
 | `packed` | the tree as one tar blob | a tree you want as one object (fewer CAS entries); not faster to restore here (`e2e/BENCH.md`, "Big trees") |
 | `digest` | only the digest | a tool that owns its incrementality (`tsc -b`, `dotnet build`, vitest's cache): a hit when the output is still what the record says, else the tool runs; jkd never clears it |
 
-**Reports.** For test results and diagnostics, write the neutral `jk:jsonl` format (one
+**Reports.** Write absolute paths as your tool says them: jkd keeps a report with the checkout's own
+directory taken out and puts the present one in on a cache hit, so a second checkout reads its own
+paths. For test results and diagnostics, write the neutral `jk:jsonl` format (one
 `ReportLine` per line: a `worker/event` payload of type `test-case`, `test-container` or
 `diagnostic`, without `exec`; `packsdk.ReportWriter` writes it) to a file output and declare it
 `{"output": "report", "format": "jk:jsonl"}`. jkd reads it itself, live while the action runs, and

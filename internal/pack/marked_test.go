@@ -205,7 +205,7 @@ func (r *markedRig) store(pa *PlannedAction) (storedOutputs, map[string]OutputIn
 	for _, o := range pa.Outputs {
 		outs[o.Name] = OutputInfo{Path: pa.outputPath(o), Kind: o.Kind}
 	}
-	st, err := collect(ctx, pa, outs, nil, keeping{cache: r.cache})
+	st, err := collect(ctx, pa, outs, nil, keeping{cache: r.cache, here: r.m.here})
 	if err != nil {
 		r.t.Fatal(err)
 	}

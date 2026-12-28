@@ -136,7 +136,7 @@ func TestAToolsOwnReportIsLeftAndNotStored(t *testing.T) {
 func TestTheLedgerIsMasked(t *testing.T) {
 	root := t.TempDir()
 	var got []protocol.JobEvent
-	w := newTestWatch(EventSinkFunc(func(e protocol.JobEvent) { got = append(got, e) }), ledger{}, root, "k", secrets.New("hunter-22"))
+	w := newTestWatch(EventSinkFunc(func(e protocol.JobEvent) { got = append(got, e) }), ledger{}, newCheckout(root, ""), root, "k", secrets.New("hunter-22"))
 	w.Event(&protocol.TestCase{Member: "lib", Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"Box hunter-22"}, Case: "a"}, Outcome: protocol.TestPassed, Output: "is hunter-22"}})
 	w.Event(&protocol.TestContainer{Member: "lib", Result: protocol.TestContainerResult{Container: []string{"Box hunter-22"}}})
 	if !w.spill.done() {

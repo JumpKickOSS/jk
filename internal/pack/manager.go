@@ -178,6 +178,8 @@ type Config struct {
 // Manager owns the registered packs: their hosts, their worker pools, planning and execution.
 type Manager struct {
 	cfg Config
+	// here is where the workspace is, for what the cache keeps of a report (checkout.go).
+	here *checkout
 	// raised holds the ceilings retries raised (learn.go).
 	raised raised
 	// killOf says who killed a process this manager started and contained
@@ -361,7 +363,8 @@ func New(cfg Config) *Manager {
 		cfg.Hosts.SetMemory(cfg.Memory)
 	}
 	m := &Manager{
-		cfg: cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts, ownsPools: ownsPools,
+		here: newCheckout(cfg.WorkspaceRoot, cfg.OutputRoot),
+		cfg:  cfg, hosts: map[string]*Host{}, pools: cfg.Pools, memo: newPlanMemo(), ownsHosts: ownsHosts, ownsPools: ownsPools,
 		killOf: cfg.Containment.MemoryKillOf,
 		life:   ctx, stop: cancel, reapDone: make(chan struct{}),
 	}

@@ -42,6 +42,7 @@ type ws struct {
 	seen  int    // log lines already counted
 	cfg   Config // what the manager was made with (a restart makes another from it)
 	extra []string
+	dir   string // the workspace's directory under root
 	// uploads is the runs' upload decision (action.Uploading), as a job's would be.
 	uploads bool
 
@@ -74,7 +75,7 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &ws{t: t, root: root, log: filepath.Join(root, "exec.log"), cache: cache, s: sched.New(sched.Config{Slots: 4})}
+	w := &ws{t: t, root: root, dir: "ws", log: filepath.Join(root, "exec.log"), cache: cache, s: sched.New(sched.Config{Slots: 4})}
 	cfg := Config{
 		JkdVersion: "9.9.9", WorkspaceRoot: filepath.Join(root, "ws"), MemoryBudget: 2 << 30,
 		Cache: cache, ReapEvery: 20 * time.Millisecond,
@@ -118,6 +119,20 @@ func newWS(t *testing.T, packs []string, opts ...wsOpt) *ws {
 	return w
 }
 
+// checkout is another checkout of w's project, at dir under w's root: a manager of its own, under the
+// same home.
+func (w *ws) checkout(dir string, packs ...string) *ws {
+	w.t.Helper()
+	o := &ws{t: w.t, root: w.root, dir: dir, log: w.log, cache: w.cache, s: w.s, cfg: w.cfg, extra: w.extra}
+	o.cfg.WorkspaceRoot = filepath.Join(w.root, dir)
+	o.m = New(o.cfg)
+	shutDownAtEnd(w.t, func() *Manager { return o.m })
+	for _, p := range packs {
+		o.register(p, 0)
+	}
+	return o
+}
+
 // shutDownAtEnd shuts down, when t ends, the manager m returns then: what it runs in the
 // background logs through t, and its hosts run from t's directories.
 func shutDownAtEnd(t *testing.T, m func() *Manager) {
@@ -156,7 +171,7 @@ func (w *ws) register(name string, idleMs int64) {
 // member writes the member's files and returns it.
 func (w *ws) member(id, pack, table string, files map[string]string) Member {
 	w.t.Helper()
-	dir := filepath.Join(w.root, "ws", filepath.FromSlash(id))
+	dir := filepath.Join(w.root, w.dir, filepath.FromSlash(id))
 	for rel, body := range files {
 		w.write(id, rel, body)
 	}
@@ -168,7 +183,7 @@ func (w *ws) member(id, pack, table string, files map[string]string) Member {
 
 func (w *ws) write(member, rel, body string) {
 	w.t.Helper()
-	p := filepath.Join(w.root, "ws", filepath.FromSlash(member), filepath.FromSlash(rel))
+	p := filepath.Join(w.root, w.dir, filepath.FromSlash(member), filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		w.t.Fatal(err)
 	}
@@ -179,7 +194,7 @@ func (w *ws) write(member, rel, body string) {
 
 func (w *ws) out(member, rel string) string {
 	w.t.Helper()
-	b, err := os.ReadFile(filepath.Join(w.root, "ws", "target", filepath.FromSlash(member), filepath.FromSlash(rel)))
+	b, err := os.ReadFile(filepath.Join(w.root, w.dir, "target", filepath.FromSlash(member), filepath.FromSlash(rel)))
 	if err != nil {
 		w.t.Fatal(err)
 	}
