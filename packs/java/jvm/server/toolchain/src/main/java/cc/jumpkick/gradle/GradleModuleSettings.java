@@ -63,9 +63,11 @@ final class GradleModuleSettings {
      * Prone plugin argument brings the {@code errorprone} configuration onto the processor path, and
      * NullAway run alone through it becomes {@code [java.nullness]}, as a POM's does. An argument
      * naming a path of this machine or of the checkout is a row: javac runs outside the module's
-     * directory, so no spelling of it holds elsewhere.
+     * directory, so no spelling of it holds elsewhere. {@code suites}: other source sets are suites
+     * that compile with the tests.
      */
-    static JkBuild compilerArgs(GradleModel.Project p, JkBuild build, PortablePaths paths, ImportReport.Builder local) {
+    static JkBuild compilerArgs(
+            GradleModel.Project p, JkBuild build, boolean suites, PortablePaths paths, ImportReport.Builder local) {
         Set<String> dropped = new LinkedHashSet<>();
         List<String> main = p.mainCompilerArgs() == null
                 ? List.of()
@@ -76,6 +78,11 @@ final class GradleModuleSettings {
             local.warning(
                     "javac arguments " + String.join(" ", dropped)
                             + " name a path on this machine and are not imported; add what the build needs to [java.javac] args");
+        }
+        if (suites && test.contains("-Werror")) {
+            test = test.stream().filter(a -> !a.equals("-Werror")).toList();
+            local.warning("compileTestJava's -Werror is not imported: jk compiles the other source sets' suites with"
+                    + " the tests, and Gradle held only the tests to it");
         }
         main = unprocessed(main, build);
         test = unprocessed(test, build);

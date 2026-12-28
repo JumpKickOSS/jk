@@ -546,15 +546,21 @@ class GradleModelImporterTest {
                 .replace(
                         "\"sourceSets\":[{\"name\":\"main\"",
                         "\"sourceSets\":[{\"name\":\"bench\",\"java\":[\"src/bench/java\"],\"resources\":[],\"kotlin\":[]},"
-                                + "{\"name\":\"main\"");
+                                + "{\"name\":\"main\"")
+                .replaceFirst(
+                        "\"sourceSets\"",
+                        "\"compilerArgs\":{\"compileJava\":[\"-Werror\"],\"compileTestJava\":[\"-Xlint:all\",\"-Werror\"]},\"sourceSets\"");
 
         GradleBuildImport.Result result = GradleModelImporter.importModel(model, tmp, RefreshVersions.NONE);
 
         assertThat(module(result, "api").dependencies().of(Scope.TEST))
                 .extracting(Dependency::module)
                 .contains("org.testcontainers:postgresql");
+        assertThat(module(result, "api").build().javac().args()).contains("-Werror");
+        assertThat(module(result, "api").build().javac().forTests().args()).containsExactly("-Xlint:all");
         assertThat(messages(result.report()))
                 .anyMatch(m -> m.contains("source set bench: src/bench is a test suite"))
+                .anyMatch(m -> m.contains("compileTestJava's -Werror is not imported"))
                 .noneMatch(m -> m.contains("benchImplementation has no jk table"));
     }
 

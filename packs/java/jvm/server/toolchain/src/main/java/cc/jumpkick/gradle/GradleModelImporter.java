@@ -473,7 +473,8 @@ final class GradleModelImporter {
         JkBuild jkBuild = builder.build();
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
         PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
-        jkBuild = GradleModuleSettings.compilerArgs(p, jkBuild, paths, local);
+        jkBuild = GradleModuleSettings.compilerArgs(
+                p, jkBuild, p.sourceSets().stream().anyMatch(s -> suiteRoot(p, s) != null), paths, local);
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, jkBuild, local);
