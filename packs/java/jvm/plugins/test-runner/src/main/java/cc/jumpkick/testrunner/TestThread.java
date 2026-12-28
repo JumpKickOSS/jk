@@ -6,14 +6,17 @@ import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.Iterator;
+import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
@@ -27,7 +30,11 @@ import org.junit.platform.launcher.TestPlan;
  * frame that is neither the JDK's, the Platform's, Surefire's nor an IDE's as the failing line, and
  * on the runner's own thread that was {@code LauncherPath.runOneShot} (49 of assertj-core's cases).
  * The call into the Launcher is a {@link LambdaMetafactory} class bound straight to {@link
- * Launcher#execute}: a hidden class, whose frame no stack trace shows.
+ * Launcher#execute}: a hidden class, whose frame no stack trace shows. So is the loop that takes
+ * the calls ({@link Tasks}): the outermost frames are {@code Iterator.forEachRemaining} and {@code
+ * Thread.run}, methods of top-level classes as Surefire's are, where a pool's is {@code
+ * ThreadPoolExecutor$Worker.run} (logstash-logback-encoder makes a pattern of the last two frames'
+ * names, and the {@code $} matched nothing).
  *
  * <p>The thread's context class loader is the runner's ({@code TestBoot}'s loader below the tests'
  * class path) while the launcher opens its session, finds its engines and discovers, and the
@@ -43,7 +50,7 @@ final class TestThread {
     /** What the JVM's first thread is renamed to once the tests have a thread of their own. */
     static final String RUNNER_NAME = "jk-test-runner";
 
-    private static @Nullable ExecutorService thread;
+    private static @Nullable Tasks thread;
 
     /** The tests' thread, once started. */
     private static volatile @Nullable Thread tests;
@@ -83,6 +90,68 @@ final class TestThread {
             throw e;
         } catch (Throwable t) {
             throw new IllegalStateException("cannot bind the Launcher's execute", t);
+        }
+    }
+
+    /** What the tests' thread runs, one after the other, until {@link #end}. */
+    static final class Tasks implements Iterator<Runnable> {
+        private static final Runnable END = () -> {};
+
+        private final BlockingQueue<Runnable> queue = new LinkedBlockingQueue<>();
+        private @Nullable Runnable next;
+        volatile boolean ended;
+
+        Future<?> submit(Runnable task) {
+            FutureTask<?> f = new FutureTask<>(task, null);
+            queue.add(f);
+            return f;
+        }
+
+        void end() {
+            ended = true;
+            queue.add(END);
+        }
+
+        /** Waits for the next task; an interrupt a test left on the thread is not one to end on. */
+        @Override
+        public boolean hasNext() {
+            while (next == null) {
+                try {
+                    next = queue.take();
+                } catch (InterruptedException left) {
+                    // cleared by the throw
+                }
+            }
+            return next != END;
+        }
+
+        @Override
+        public Runnable next() {
+            if (!hasNext()) throw new NoSuchElementException();
+            Runnable task = Objects.requireNonNull(next);
+            next = null;
+            return task;
+        }
+    }
+
+    /** A {@link Runnable} whose {@code run} is {@code tasks.forEachRemaining(Runnable::run)}, with no frame of this plugin. */
+    static Runnable looping(Tasks tasks) {
+        Consumer<Runnable> each = Runnable::run;
+        try {
+            MethodHandles.Lookup lookup = MethodHandles.lookup();
+            CallSite site = LambdaMetafactory.metafactory(
+                    lookup,
+                    "run",
+                    MethodType.methodType(Runnable.class, Iterator.class, Consumer.class),
+                    MethodType.methodType(void.class),
+                    lookup.findVirtual(
+                            Iterator.class, "forEachRemaining", MethodType.methodType(void.class, Consumer.class)),
+                    MethodType.methodType(void.class));
+            return (Runnable) site.getTarget().invoke((Iterator<?>) tasks, each);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException("cannot bind the tests' loop", t);
         }
     }
 
@@ -126,7 +195,7 @@ final class TestThread {
             worker.start();
             done = once;
         } else {
-            done = executor().submit(task);
+            done = tasks().submit(task);
             worker = tests;
         }
         try {
@@ -164,16 +233,14 @@ final class TestThread {
         }
     }
 
-    private static synchronized ExecutorService executor() {
-        ExecutorService t = thread;
-        if (t != null && !t.isShutdown()) return t;
+    private static synchronized Tasks tasks() {
+        Tasks t = thread;
+        if (t != null && !t.ended) return t;
         Thread runner = Thread.currentThread();
         if (NAME.equals(runner.getName())) runner.setName(RUNNER_NAME);
-        t = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> {
-            Thread started = newThread(r);
-            tests = started;
-            return started;
-        });
+        t = new Tasks();
+        tests = newThread(looping(t));
+        tests.start();
         thread = t;
         release(t, runner);
         return t;
@@ -193,12 +260,12 @@ final class TestThread {
     }
 
     /**
-     * Once {@code runner} (the thread that runs the runner's entry) ends, the tests' executor shuts
-     * down, so its idle thread no longer holds the JVM where nothing exits it (a launcher driven in
+     * Once {@code runner} (the thread that runs the runner's entry) ends, the tests' queue ends,
+     * so its idle thread no longer holds the JVM where nothing exits it (a launcher driven in
      * a JVM of its own; a test JVM's entry exits, by an {@code Error} too: {@code TestBoot}). A hung
      * test is the parent's to end (its idle watch kills the JVM).
      */
-    static void release(ExecutorService executor, Thread runner) {
+    static void release(Tasks tasks, Thread runner) {
         Thread watch = new Thread(
                 () -> {
                     try {
@@ -206,7 +273,7 @@ final class TestThread {
                     } catch (InterruptedException e) {
                         return;
                     }
-                    executor.shutdown();
+                    tasks.end();
                 },
                 RUNNER_NAME + "-release");
         watch.setDaemon(true);
