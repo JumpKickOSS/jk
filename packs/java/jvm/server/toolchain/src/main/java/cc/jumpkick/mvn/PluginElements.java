@@ -131,7 +131,7 @@ final class PluginElements {
             graphqlcodegen-maven-plugin: *
             graphql-codegen-maven-plugin: *
             maven-jar-plugin: excludes forceCreation skipIfEmpty addDefaultExcludes
-            maven-source-plugin: forceCreation includePom skipSource useDefaultExcludes useDefaultManifestFile
+            maven-source-plugin: forceCreation includes excludes includePom skipSource useDefaultExcludes useDefaultManifestFile
             maven-javadoc-plugin: failOnError failOnWarnings=false doclint additionalDependencies source release
             detectLinks detectOfflineLinks charset docencoding nohelp notimestamp
             detectJavaApiLink applyJavadocSecurityFix maxmemory minmemory linksource
@@ -267,7 +267,8 @@ final class PluginElements {
                 : model.getVersion();
         String own = model.getArtifactId() + "-" + version;
         if (name == null || name.equals(own) || !"jar".equals(model.getPackaging())) return;
-        report.warning("<build><finalName> " + name + ": not imported; JumpKick names the jar " + own + ".jar");
+        report.warning("<build><finalName> " + name
+                + ": not imported; JumpKick names the jar after the module and its version");
     }
 
     /** The plugin's configuration and those of the executions a build runs. */

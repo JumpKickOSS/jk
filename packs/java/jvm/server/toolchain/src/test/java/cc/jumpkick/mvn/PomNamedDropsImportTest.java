@@ -204,6 +204,26 @@ class PomNamedDropsImportTest {
                 .anyMatch(m -> m.startsWith("maven-surefire-plugin environment variable DATA is written as h"));
     }
 
+    /** gson runs JavaTimeTest a second time with a package open: the other tests keep it closed. */
+    @Test
+    void a_second_run_of_one_test_gives_the_others_nothing(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = plugin(tempDir, """
+                <plugin>
+                  <groupId>org.apache.maven.plugins</groupId>
+                  <artifactId>maven-surefire-plugin</artifactId>
+                  <version>3.5.2</version>
+                  <configuration><argLine>-Xss2m</argLine></configuration>
+                  <executions><execution>
+                    <id>java-time-test</id><goals><goal>test</goal></goals>
+                    <configuration><argLine>-Xmx1g</argLine><test>JavaTimeTest</test></configuration>
+                  </execution></executions>
+                </plugin>
+                """, "");
+        assertThat(result.jkBuild().build().testJvm().jvmArgs()).containsExactly("-Xss2m");
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.startsWith("maven-surefire-plugin execution java-time-test runs JavaTimeTest with"));
+    }
+
     @Test
     void the_modules_own_directory_as_working_directory_is_no_row(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = surefire(tempDir, "<workingDirectory>${project.basedir}</workingDirectory>");

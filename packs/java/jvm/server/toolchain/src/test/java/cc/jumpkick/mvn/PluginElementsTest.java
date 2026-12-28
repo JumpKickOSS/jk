@@ -138,7 +138,8 @@ class PluginElementsTest {
                 "<properties><project.build.sourceEncoding>ISO-8859-1</project.build.sourceEncoding></properties>",
                 "<finalName>app</finalName>");
         assertThat(TestImporters.messages(result))
-                .contains("<build><finalName> app: not imported; JumpKick names the jar demo-1.0.0.jar")
+                .contains(
+                        "<build><finalName> app: not imported; JumpKick names the jar after the module and its version")
                 .anyMatch(m -> m.startsWith("project.build.sourceEncoding ISO-8859-1: not imported"));
         assertThat(TestImporters.messages(imported(dir.resolve("plain"), "", "")))
                 .noneMatch(m -> m.contains("<finalName>"));

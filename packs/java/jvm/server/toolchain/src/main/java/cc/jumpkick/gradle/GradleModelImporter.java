@@ -661,11 +661,11 @@ final class GradleModelImporter {
         return wrote;
     }
 
-    /** Whether {@code compiler}'s language has files in {@code p}'s main source set, or in another one. */
+    /** Whether {@code compiler}'s language has files in {@code p}'s main source set, or in one jk compiles as tests. */
     private boolean holdsSources(GradleModel.Project p, LanguageCompiler compiler, boolean main) {
         Path dir = buildRoot.resolve(p.dir());
         return p.sourceSets().stream()
-                .filter(s -> s.name().equals("main") == main)
+                .filter(s -> main ? s.name().equals("main") : s.name().equals("test") || suiteRoot(p, s) != null)
                 .flatMap(s -> s.rootsOf(compiler).stream())
                 .anyMatch(root -> Languages.anySourceUnder(dir.resolve(root), "." + compiler.key()));
     }

@@ -364,11 +364,11 @@ final class TestPlugins {
         List<String> pluginIncludes = List.of();
         if (surefire.getConfiguration() instanceof Xpp3Dom dom) {
             out.add(dom);
-            pluginIncludes = children(dom.getChild("includes"));
+            pluginIncludes = selected(dom);
         }
         for (PluginExecution execution : surefire.getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom dom)) continue;
-            List<String> includes = children(dom.getChild("includes"));
+            List<String> includes = selected(dom);
             // The effective model merges the plugin's configuration into each execution's, so
             // includes it shares with the plugin are the plugin's, not the execution's own.
             boolean dedicated = !"default-test".equals(execution.getId())
@@ -383,6 +383,12 @@ final class TestPlugins {
             out.add(dom);
         }
         return out;
+    }
+
+    /** The classes a configuration names: its {@code <includes>}, or the {@code <test>} that takes their place. */
+    private static List<String> selected(Xpp3Dom config) {
+        String test = PluginFacts.child(config, "test");
+        return test == null ? children(config.getChild("includes")) : List.of(test);
     }
 
     /**

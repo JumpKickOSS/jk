@@ -98,6 +98,24 @@ class GradleNothingDroppedTest {
                 .isEqualTo("5.0.2");
     }
 
+    /** junit-dataprovider's integration tests hold the Groovy: jk does not compile them, so it asks for none. */
+    @Test
+    void groovy_in_a_source_set_that_is_not_imported_asks_for_no_groovy(@TempDir Path root) throws Exception {
+        write(root, "src/test/java/a/ATest.java");
+        write(root, "integration/a/ASpec.groovy");
+        String sets = MAIN_AND_TEST
+                + ",{\"name\":\"integTest\",\"java\":[],\"resources\":[],\"kotlin\":[],\"groovy\":[\"integration\"],\"scala\":[]}";
+
+        GradleBuildImport.Result r = read(
+                root,
+                "\"java\",\"groovy\"",
+                sets,
+                declares("integTestImplementation", "org.codehaus.groovy:groovy:3.0.25"),
+                ",\"resolved\":[\"org.codehaus.groovy:groovy@3.0.25\"]");
+
+        assertThat(rows(r)).noneMatch(m -> m.contains("Groovy")).anyMatch(m -> m.contains("integTest"));
+    }
+
     @Test
     void the_spock_and_scalatest_of_an_older_groovy_and_scala_move_with_them(@TempDir Path root) throws Exception {
         write(root, "src/test/groovy/a/ASpec.groovy");
