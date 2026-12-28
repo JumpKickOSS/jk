@@ -482,6 +482,8 @@ public final class PomImporter {
         BuildBlock.SourceGlobs globs =
                 new BuildBlock.SourceGlobs(main.include(), mainExcludes(model, main.exclude(), report), test.include());
         if (!globs.isDefault()) build = build.withSourceGlobs(globs);
+        List<BuildBlock.KotlinPluginDecl> kotlinPlugins = LanguagePlugins.kotlinPlugins(model, report);
+        if (!kotlinPlugins.isEmpty()) build = build.withKotlinPlugins(kotlinPlugins);
         return build;
     }
 
@@ -834,6 +836,8 @@ public final class PomImporter {
                 .jdk(toolchainPin(model, report))
                 .java(java)
                 .kotlin(kotlin)
+                .groovy(LanguagePlugins.groovy(model, report))
+                .scala(LanguagePlugins.scala(model, report))
                 .sourcesMode(sourceTree.sources())
                 .javadocMode(sourceTree.javadoc())
                 .description(description)

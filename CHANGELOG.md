@@ -114,6 +114,12 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A BOM whose POM leaves its `<packaging>` out versions what imports it.** The AWS SDK for Java 2 has
   one, and its HTTP client, Netty HTTP/2 and event stream jars were missing from the lock and the class
   path with nothing said. Run `jk lock` in a project that uses the SDK.
+- **`jk import` carries more of a Maven build, and names what it leaves out:** agents and other `${…}` in
+  Surefire's `argLine`, Kotlin's all-open, no-arg and serialization plugins, the Groovy and Scala version.
+  TestNG suite files, Kotlin compiler arguments, modules only an inactive profile lists, and a member's
+  `target/` paths in test properties are in its report, and so are tests tagged `integration`, which plain
+  `jk test` leaves out. With JMockit's agent each test class gets a JVM of its own. New:
+  `-javaagent:${jar:group:artifact}` in `[java.test] jvm-args`.
 - **`[java.build-info]` writes its files.** The table did nothing. The jar now has `git.properties`, and a
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.

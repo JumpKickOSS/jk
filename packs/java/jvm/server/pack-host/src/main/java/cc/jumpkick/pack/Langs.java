@@ -30,9 +30,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -182,21 +184,29 @@ final class Langs {
      * The Kotlin compiler plugins {@code m} compiles with:
      * the carried build plugins' contributions (Spring's all-open, no-arg) and its own {@code
      * [[java.kotlin-plugins]]}, a plugin without a version taking the compiler's ({@code version}).
+     * One both name is the member's, under the options of both: kotlinc loads a plugin once.
      */
     static List<KotlinPluginUse> kotlinPluginUses(Members.Member m, Lockfile lock, String version) {
         JkBuild b = m.build();
-        List<KotlinPluginUse> out = new ArrayList<>();
+        Map<String, KotlinPluginUse> out = new LinkedHashMap<>();
         for (PluginContributions.KotlinPluginUse use :
                 PluginContributions.kotlinPlugins(b, m.dir(), version, lock.classpathModules())) {
-            out.add(new KotlinPluginUse(
-                    use.id(), Coordinate.of(use.group(), use.artifact(), use.version()), use.options()));
+            out.put(
+                    use.id(),
+                    new KotlinPluginUse(
+                            use.id(), Coordinate.of(use.group(), use.artifact(), use.version()), use.options()));
         }
         for (var decl : b.build().kotlinPlugins()) {
             String[] parts = decl.coordinate().split(":");
             String v = parts.length == 3 ? parts[2] : version;
-            out.add(new KotlinPluginUse(decl.id(), Coordinate.of(parts[0], parts[1], v), decl.options()));
+            KotlinPluginUse own = new KotlinPluginUse(decl.id(), Coordinate.of(parts[0], parts[1], v), decl.options());
+            out.merge(decl.id(), own, (carried, mine) -> {
+                Set<String> options = new LinkedHashSet<>(carried.options());
+                options.addAll(mine.options());
+                return new KotlinPluginUse(mine.id(), mine.coordinate(), List.copyOf(options));
+            });
         }
-        return out;
+        return List.copyOf(out.values());
     }
 
     /**

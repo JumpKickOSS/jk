@@ -248,6 +248,7 @@ final class CaseLaunches {
         // whatever call it made. Build output, VCS and tool directories are left out.
         ins.add(J.obj("role", ROLE_NAMES, "path", ".", "names", true, "exclude", new ArrayList<>(NAMES_EXCLUDED)));
         Jvms jvms = jvms(a, launch, reads);
+        StepJvmArgs.jars(ins, m.name(), jvms.moduleJvm(), a.r.testRuntime());
         return J.obj(
                 "id",
                 testId,
