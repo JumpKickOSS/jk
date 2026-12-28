@@ -67,7 +67,7 @@ final class JavaSources {
     static @Nullable String noneTaken(
             Path member, Collection<String> roots, SourceFilter filter, @Nullable String elsewhere, boolean test) {
         if (filter.isAll()) return null;
-        boolean found = false;
+        List<String> found = new ArrayList<>();
         for (String root : roots) {
             Path at = SiblingGraph.norm(member.resolve(root));
             if (Files.isRegularFile(at)) return null; // one file, named: the globs do not apply
@@ -78,17 +78,17 @@ final class JavaSources {
                         at,
                         d -> false,
                         f -> source.test(f) && filter.takes(at.relativize(f).toString()))) return null;
-                found |= PathUtil.anyRegularFile(at, d -> false, source::test);
+                if (PathUtil.anyRegularFile(at, d -> false, source::test)) found.add(root);
             } catch (IOException e) {
                 throw UnreadableDirectory.of(at, e);
             }
         }
-        if (!found) return null;
+        if (found.isEmpty()) return null;
         String table = test ? "[java.test]" : "[java.build]";
         List<String> keys = new ArrayList<>();
         if (!filter.include().isEmpty()) keys.add("include-src = " + filter.include());
         if (!filter.exclude().isEmpty()) keys.add("exclude-src = " + filter.exclude());
-        return table + " " + String.join(", ", keys) + " leaves out every Java source in " + String.join(", ", roots)
+        return table + " " + String.join(", ", keys) + " leaves out every Java source in " + String.join(", ", found)
                 + ": " + (test ? "no test is compiled or run" : "nothing is compiled from them");
     }
 

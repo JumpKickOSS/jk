@@ -33,6 +33,17 @@ final class ApProvenance {
     /** Output files that hold a copied resource's bytes this compile ({@link GeneratedProvenance#pristine}). */
     private Predicate<Path> pristine = p -> false;
 
+    /** Whether a javac run of this compile had processors of the processor path installed. */
+    private boolean processorsRan;
+
+    void processorsRun() {
+        processorsRan = true;
+    }
+
+    boolean processorsRan() {
+        return processorsRan;
+    }
+
     /** The manager javac compiles through, recording into this. */
     JavaFileManager manager(JavaFileManager fm, @Nullable Path sourceRoot, Function<Path, FileObject> files) {
         return new ProvenanceFileManager(fm, this, sourceRoot, files);

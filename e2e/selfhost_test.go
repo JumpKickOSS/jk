@@ -263,7 +263,7 @@ func TestSelfHostJavaTree(t *testing.T) {
 	// body edit that starts the host again.
 	if perf && keepHost && os.Getenv("JK_E2E_SELFHOST_SETTLED") == "1" {
 		// The host kept (its 10 minutes) and left idle 40 s, past its settle (it closes its idle
-		// processor loaders 25 s after the build's trim): its resident set then, and a body edit
+		// plugin loaders 25 s after the build's trim): its resident set then, and a body edit
 		// on the settled host.
 		time.Sleep(40 * time.Second)
 		if h := javaHostQuiet(e); h > 0 {

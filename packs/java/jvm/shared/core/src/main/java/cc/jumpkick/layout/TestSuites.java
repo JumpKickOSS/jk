@@ -357,13 +357,14 @@ public final class TestSuites {
         return projectDir.resolve(s).resolve("src");
     }
 
-    /** Java source roots for one suite (may not exist). */
+    /** The roots of one suite whose {@code .java} files are compiled, Java's own first (may not exist). */
     public static List<Path> javaRoots(Path projectDir, boolean compact, String suite) {
         String s = suite == null || suite.isBlank() ? DEFAULT : suite;
         if (compact) {
             return List.of(simpleSuiteSrc(projectDir, s));
         }
-        return List.of(projectDir.resolve("src").resolve(s).resolve("java"));
+        Path base = projectDir.resolve("src").resolve(s);
+        return ModuleLayout.JAVA_DIRS.stream().map(base::resolve).toList();
     }
 
     /** Kotlin source roots for one suite (may not exist). */

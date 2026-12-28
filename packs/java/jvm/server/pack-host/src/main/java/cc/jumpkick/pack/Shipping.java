@@ -310,6 +310,15 @@ final class Shipping {
         javadocAction = prefix + "java:javadoc";
         List<Object> ins = new ArrayList<>();
         ins.addAll(MemberActions.mainSourceInputs(m));
+        // Not the Java beside Kotlin, which no compile takes.
+        Set<String> java = Members.javaRoots(m);
+        List<String> others = Langs.roots(m, Part.MAIN);
+        List<Path> documented = roots.stream()
+                .filter(root -> {
+                    String r = relative(m.dir(), root);
+                    return r == null || java.contains(r) || !others.contains(r);
+                })
+                .toList();
         ins.add(J.obj("role", "classes", "action", c.compile(), "output", "classes"));
         // The siblings' classes the main compile read: a member's javadoc resolves its types too.
         ins.addAll(c.siblingClasspath());
@@ -351,7 +360,7 @@ final class Shipping {
                         PluginProvided.SPEC,
                         c.provided().spec(),
                         "roots",
-                        absolute(roots),
+                        absolute(documented),
                         // The sources the main compile takes from each root ([java.build] include-src,
                         // exclude-src: JavaSources), and none a [java.multi-release] entry compiles.
                         "include",

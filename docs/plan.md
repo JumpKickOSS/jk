@@ -4181,7 +4181,7 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
   cold build 331 MiB of every compile's trees stayed live until the next build.
   `SoftRefLRUPolicyMSPerMB=1`: 66 MiB live, the host 495 MiB 10 s after the build (892–927),
   430–640 at the settled no-op (770–1,070). Also: a returned file manager is detached from its
-  compile's context; the idle compiler closes its idle processor loaders 25 s after its trim.
+  compile's context; the idle compiler closes its idle plugin loaders 25 s after its trim.
 - *The spread.* G1 grew the host's heap to 1.3–1.9 GiB around a live part under 0.55, as far as
   its pause-time threshold (1 % while the heap is small against its maximum) happened to be
   crossed: ten cold peaks 1,935–2,402 MiB. `GCTimeRatio=4` took them to 1,513–1,937 (median 1,721)

@@ -1,0 +1,9 @@
+name = "plugged"
+version = "1.0.0"
+
+[java]
+group = "com.example.plugged"
+version = 25
+
+[workspace]
+members = ["check", "app"]

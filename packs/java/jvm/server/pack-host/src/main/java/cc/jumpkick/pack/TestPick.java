@@ -195,6 +195,20 @@ final class TestPick {
      * left to the compile's own glob. Each is a member-relative directory.
      */
     List<String> extraSuiteRoots(Members.Member m) {
+        return extraSuiteRoots(m, TestSuites::javaRoots);
+    }
+
+    /** The Kotlin directories of those suites, whose sources no compile takes ({@link UncompiledSources}). */
+    List<String> kotlinSuiteRoots(Members.Member m) {
+        return extraSuiteRoots(m, TestSuites::kotlinRoots);
+    }
+
+    /** One suite's source roots for one language. */
+    private interface SuiteRoots {
+        List<Path> of(Path module, boolean simple, String suite);
+    }
+
+    private List<String> extraSuiteRoots(Members.Member m, SuiteRoots roots) {
         TestSelection sel = forMember(m);
         List<String> run = given ? suitesOf(m, sel).suites() : List.of(TestSuites.DEFAULT);
         if (run.isEmpty()) run = List.of(TestSuites.DEFAULT);
@@ -203,7 +217,7 @@ final class TestPick {
         for (String suite : TestSuites.compiled(
                 m.dir(), m.simpleLayout(), run, m.build().build().runSuites())) {
             if (TestSuites.DEFAULT.equals(suite)) continue;
-            for (Path root : TestSuites.javaRoots(m.dir(), m.simpleLayout(), suite)) {
+            for (Path root : roots.of(m.dir(), m.simpleLayout(), suite)) {
                 Path r = root.toAbsolutePath().normalize();
                 if (!Files.isDirectory(r) || !r.startsWith(dir)) continue;
                 String rel = dir.relativize(r).toString().replace('\\', '/');

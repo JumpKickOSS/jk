@@ -31,6 +31,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LintPlugin implements Plugin, BuildExtension {
 
+    /** Where a member's main Java lies: Java's own folder, and Groovy's and Scala's, compiled with them. */
+    private static final List<String> JAVA_ROOTS = List.of("src/main/java", "src/main/groovy", "src/main/scala");
+
     @Override
     public PluginManifest manifest() {
         return new PluginManifest("jk-lint", "##JKLINT:");
@@ -135,7 +138,7 @@ public final class LintPlugin implements Plugin, BuildExtension {
         }
         List<String> roots = config.stringList(tool == LintTool.DETEKT ? "kotlin-sources" : "sources");
         if (!roots.isEmpty()) return roots;
-        return List.of(tool == LintTool.DETEKT ? "src/main/kotlin" : "src/main/java");
+        return tool == LintTool.DETEKT ? List.of("src/main/kotlin") : JAVA_ROOTS;
     }
 
     /**
