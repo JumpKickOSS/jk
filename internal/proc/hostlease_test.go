@@ -55,6 +55,17 @@ func (w *world) logged(part string) bool {
 	return strings.Contains(strings.Join(w.logs, "\n"), part)
 }
 
+func (w *world) awaitLogged(t *testing.T, part string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !w.logged(part); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			t.Fatalf("no note of %q: %q", part, w.logs)
+		}
+	}
+}
+
 // tick is the tests' hostPoll and hostFresh: another daemon's release is seen within a few.
 const tick = 5 * time.Millisecond
 
@@ -395,17 +406,11 @@ func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
 	swap(func() error { return os.Mkdir(file, 0o700) }) // a directory in its place: every read and write fails
 	g.Release()
 	// An offer of the release failed (the note says so) before the file is readable again.
-	deadline := time.Now().Add(5 * time.Second)
-	for !w.logged("unreadable") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no note of the unreadable file: %q", w.logs)
-		}
-		time.Sleep(time.Millisecond)
-	}
+	w.awaitLogged(t, "unreadable")
 	swap(func() error { return os.WriteFile(file, []byte(text), 0o600) })
 	// The file itself, not b's reading of it: a reading that fails answers the last one b took,
 	// from before a held anything.
-	deadline = time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for heldBy(t, dir, 1001) != 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("the release never reached the file: %q", fileText(t, dir))
@@ -414,9 +419,6 @@ func TestAReleaseTheFileCouldNotTakeIsRecordedOnceItCan(t *testing.T) {
 	}
 	if got := b.cfg.Host.Fresh().Bytes; got != 0 {
 		t.Fatalf("b reads %d bytes held by others after a's release", got)
-	}
-	if !strings.Contains(strings.Join(w.logs, "\n"), "unreadable") {
-		t.Errorf("no note of the unreadable file: %q", w.logs)
 	}
 }
 
@@ -496,9 +498,7 @@ func TestAGrantIsDecidedOnceWhenTheLineCannotBeWritten(t *testing.T) {
 	if queued != 1 || leased != 0 || running != 0 {
 		t.Errorf("a lease with no room: in line %d times, %s charged, %d slots", queued, FormatBytes(leased), running)
 	}
-	if !w.logged("not written") {
-		t.Errorf("no note of the unwritable file: %q", w.logs)
-	}
+	w.awaitLogged(t, "not written") // in line first, then said
 	held.Release()
 	awaitRecorded(t, b) // a reads b's release when it offers its line again, and not later: its reading stands an hour
 	full.Store(false)
