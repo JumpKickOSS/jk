@@ -14,7 +14,6 @@ import cc.jumpkick.forge.ForgeIdentity;
 import cc.jumpkick.forge.ForgeKind;
 import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.PathUtil;
-import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
 import java.net.URI;
@@ -74,6 +73,9 @@ public final class RepoCredentialResolver {
 
     /** The repositories the user's own config declares — a declaration the project cannot edit. */
     private final Supplier<List<RepositorySpec>> userRepositories;
+
+    /** Of the last {@link #resolve}: what {@link #unsent} answers. */
+    private volatile @Nullable String unsent;
 
     /** Every collaborator explicit — tests. */
     public RepoCredentialResolver(
@@ -169,6 +171,7 @@ public final class RepoCredentialResolver {
      * returns null; falls back to {@link RepoCredential#ANONYMOUS}.
      */
     public RepoCredential resolve(@Nullable String repoId, @Nullable URI url, Optional<RepoCredential> inline) {
+        unsent = null;
         // 1. inline: the user's own declaration of this id at this origin, whatever the project
         // wrote (the resolver sees one merged declaration per id, a project's beating the user's),
         // else the project's. ${VAR} expands here, where the request's environment is in scope.
@@ -189,7 +192,7 @@ public final class RepoCredentialResolver {
             Optional<RepoCredential> fromEnv = fromEnv(repoId);
             if (fromEnv.isPresent()) {
                 if (binding.bound()) return fromEnv.get();
-                refuse(repoId, url, envVarPrefix(repoId) + "TOKEN", binding);
+                refuse(repoId, url, envNames(repoId), binding);
             }
 
             // 3. ~/.m2/settings.xml
@@ -262,6 +265,14 @@ public final class RepoCredentialResolver {
         return false;
     }
 
+    /**
+     * Of a credential the last {@link #resolve} found and did not send, the first: which it is, why
+     * not, and what sends it, in one line and never its value. Null when it found none.
+     */
+    public @Nullable String unsent() {
+        return unsent;
+    }
+
     /** Every reference the credential's text carries, in order of appearance. */
     private static List<ConfigReference> referencesIn(RepoCredential credential) {
         List<ConfigReference> refs = new ArrayList<>();
@@ -301,15 +312,17 @@ public final class RepoCredentialResolver {
      * the user's shell, and did not get it. Names the variable and every way the user can send a
      * credential without letting a manifest choose which one — never the value.
      */
-    private static void refuseProjectReference(String repoId, @Nullable URI url, List<ConfigReference> references) {
+    private void refuseProjectReference(String repoId, @Nullable URI url, List<ConfigReference> references) {
         String origin = originText(url);
         String refs = spelled(references);
+        if (unsent == null) {
+            unsent = "no login was sent: jk.toml cannot use " + refs + "; move the reference to ~/.jk/config.toml";
+        }
         RunNotices.warnOnce("repo-credential-refused:" + repoId + " " + origin + " inline " + refs, () -> {
             String prefix = envVarPrefix(repoId);
             return "jk: warning: " + repoId + " at " + origin + ": no credential sent; jk.toml cannot use " + refs
                     + "\n  move the reference to ~/.jk/config.toml, set " + prefix + "TOKEN with " + prefix + "HOST="
-                    + hostBindingFor(url) + ", or run jk repo login "
-                    + repoId + " -U " + SafeUri.forMessage(url);
+                    + hostBindingFor(url) + ", or run " + loginCommand(repoId, url);
         });
     }
 
@@ -453,17 +466,42 @@ public final class RepoCredentialResolver {
      * on purpose — the alternative is a 401 from a repository the user knows they hold a credential
      * for, with nothing to say why.
      */
-    private static void refuse(String repoId, @Nullable URI url, String source, Binding binding) {
+    private void refuse(String repoId, @Nullable URI url, String source, Binding binding) {
         String origin = originText(url);
+        if (unsent == null) {
+            unsent = "the login in " + source + " was not sent: "
+                    + (binding.mismatch() != null
+                            ? binding.mismatch()
+                            : "the project, not ~/.jk/config.toml, declares this repository; to send it, set "
+                                    + envVarPrefix(repoId) + "HOST=" + hostBindingFor(url));
+        }
         RunNotices.warnOnce("repo-credential-refused:" + repoId + " " + origin + " " + source, () -> {
             String head = "jk: warning: " + repoId + " at " + origin + ": credential from " + source + " not sent; ";
             if (binding.mismatch() != null) return head + binding.mismatch();
             String prefix = envVarPrefix(repoId);
             return head + "the project, not ~/.jk/config.toml, declares this repository"
                     + "\n  declare it in ~/.jk/config.toml, set " + prefix + "HOST="
-                    + hostBindingFor(url) + ", or run jk repo login "
-                    + repoId + " -U " + SafeUri.forMessage(url);
+                    + hostBindingFor(url) + ", or run " + loginCommand(repoId, url);
         });
+    }
+
+    /**
+     * The command that stores a login for {@code url}'s origin, which is all a login is bound to: a
+     * message for each file asked of one repository is then the same message, said once.
+     */
+    private static String loginCommand(String repoId, @Nullable URI url) {
+        return "jk repo login " + repoId + " -U " + (url == null || url.getHost() == null ? "<url>" : originText(url));
+    }
+
+    /** The variables {@link #fromEnv} read the credential of {@code repoId} from, as they are set. */
+    private String envNames(String repoId) {
+        String prefix = envVarPrefix(repoId);
+        if (nonBlank(envOrFile(prefix + "TOKEN")) != null) return envName(prefix + "TOKEN");
+        return envName(prefix + "USERNAME") + " and " + envName(prefix + "PASSWORD");
+    }
+
+    private String envName(String name) {
+        return nonBlank(hostBindings.apply(name + "_FILE")) == null ? name : name + "_FILE";
     }
 
     private Optional<RepoCredential> fromEnv(String repoId) {

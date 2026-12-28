@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -803,6 +804,90 @@ func (pc *planCtx) tags() []string {
 	return flags
 }
 
+// trimmed reports whether the member's builds run with -trimpath, by [go] trimpath or GOFLAGS (the
+// command line's wins, and jk writes only the flag that turns it on).
+func (pc *planCtx) trimmed() bool {
+	on, err := strconv.ParseBool(pc.goFlag("trimpath"))
+	return pc.config.Trimpath || err == nil && on
+}
+
+// pathItems key the directories that an executable linked from mains holds, so one that names a
+// checkout is never another's. Without -trimpath it holds the directory of every package compiled
+// into it but the standard library's (what runtime.Caller answers, panics and debuggers print, also
+// under -ldflags="-s -w") and the GOROOT (the standard library's files, runtime.GOROOT): the go
+// command keys its own compiles and links on just these. With -trimpath it holds none, but where a
+// #cgo line writes ${SRCDIR} into it (a -rpath).
+//
+// A module of the module cache is named by the cache: the module files key the rest of its path. A
+// program without one does not hold where the cache is.
+func (pc *planCtx) pathItems(mains ...*golist.Package) []protocol.KeyItem {
+	trimmed := pc.trimmed()
+	goroot, modcache := "", ""
+	if pc.goenv != nil {
+		goroot, modcache = pc.goenv.goroot, pc.goenv.modcache
+	}
+	cached := false
+	dirs := map[string]bool{}
+	seen := map[string]bool{}
+	add := func(pk *golist.Package) {
+		if pk == nil || pk.Standard || seen[pk.ImportPath] {
+			return
+		}
+		seen[pk.ImportPath] = true
+		if trimmed && !cgoNamesDir(pk) {
+			return
+		}
+		root := pk.Dir
+		if d := vendorDir(pk); d != "" {
+			root = d
+		} else if pk.Module != nil && pk.Module.Dir != "" {
+			root = pk.Module.Dir
+		}
+		if modcache != "" && strings.HasPrefix(root, modcache+string(filepath.Separator)) {
+			cached = true
+			return
+		}
+		dirs[root] = true
+	}
+	for _, pk := range mains {
+		add(pk)
+		for _, d := range pk.Deps {
+			add(pc.byID[d])
+		}
+	}
+	var items []protocol.KeyItem
+	if !trimmed && goroot != "" {
+		items = append(items, protocol.KeyItem{Name: "goroot", Value: &goroot})
+	}
+	if cached {
+		it := protocol.KeyItem{Name: "modcache", Value: &modcache}
+		for _, n := range []string{"GOMODCACHE", "GOPATH"} {
+			if pc.jobEnv[n] != "" {
+				it.Env = append(it.Env, n)
+			}
+		}
+		items = append(items, it)
+	}
+	if len(dirs) > 0 {
+		v := strings.Join(slices.Sorted(maps.Keys(dirs)), string(filepath.ListSeparator))
+		items = append(items, protocol.KeyItem{Name: "source directories", Value: &v})
+	}
+	return items
+}
+
+// cgoNamesDir reports whether pk's #cgo lines write its directory into what is linked from it: a flag
+// that names it otherwise than as a place to search (-I, -L) or a file to link.
+func cgoNamesDir(pk *golist.Package) bool {
+	for _, flags := range [][]string{pk.CgoCFLAGS, pk.CgoCPPFLAGS, pk.CgoCXXFLAGS, pk.CgoFFLAGS, pk.CgoLDFLAGS} {
+		for _, f := range flags {
+			if strings.Contains(f, pk.Dir) && !strings.HasPrefix(f, "-I") && !strings.HasPrefix(f, "-L") && !strings.HasPrefix(f, pk.Dir) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (pc *planCtx) keyMaterial(extra ...protocol.KeyItem) protocol.KeyMaterial {
 	km := protocol.KeyMaterial{Version: KeyVersion}
 	str := func(s string) *string { return &s }
@@ -1008,8 +1093,10 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 	argv := goArgv(append(append(args, pc.tags()...), "./...")...)
 	env := pc.env(target)
 	var cacheable *bool
+	var paths []protocol.KeyItem
 	if bins {
 		env["GOBIN"] = "${output:bin}"
+		paths = pc.pathItems(pc.mainPackages()...)
 		if stamped {
 			cacheable = new(bool)
 		}
@@ -1018,7 +1105,7 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 		ID: id, Member: pc.member, Kind: "go:build", Label: "build", Stage: "compile",
 		// Without executables its output is the compile log; the compiled packages live in the go
 		// cache, which keys the exact toolchain itself. A patch release need not re-run it.
-		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(),
+		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(paths...),
 		Outputs:   outputs,
 		Reports:   []protocol.Report{{Output: "log", Format: FormatBuildJSON}},
 		Run:       protocol.Run{Exec: pc.captured("log", argv, env)},
@@ -1096,7 +1183,7 @@ func (pc *planCtx) linkAction(pk *golist.Package, t protocol.Platform, build str
 		ID: pc.id("go:link", idRest), Member: pc.member, Kind: "go:link", Label: "link " + name, Stage: "package",
 		Inputs:    inputs,
 		Outputs:   []protocol.OutputDecl{{Name: "bin", Path: "go/bin/" + t.OS + "-" + t.Arch + "/" + name, Kind: "file"}},
-		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(),
+		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(pc.pathItems(pk)...),
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: goArgv(args...), Env: env}},
 		Cost: &protocol.Cost{Weight: weight(inputs)},
 	}

@@ -76,8 +76,28 @@ under `## Unreleased`, which the commit that sets the version renames.
   well; Gradle's are not, since Gradle would run its tests again. A cached result whose report holds what
   is a secret now runs again. Delete `~/.jk/cache` and the projects' `target` to be rid of what was kept
   before; `docs/user/workbench.md` ("Secrets") says what is not covered.
+- **A Go program built in one checkout is no longer the answer in another.** A Go executable holds the paths of
+  its sources and of Go itself, and a second checkout or a teammate's machine got the first one's from the
+  cache: panics, debuggers and `runtime.Caller` named files that are not there. Without `[go] trimpath = true` a
+  build that makes executables, and a link, now runs again where those paths differ; with it the program holds none
+  and is shared as before. Tests, vet and libraries replay in every checkout.
+- **On Windows, accents in what a Java test or tool prints are read right, and a secret with accents is masked.**
+  A JVM wrote its output in the Windows code page and jk read UTF-8: `café` became `caf?` in `jk details` and
+  the test report, and a secret such as `Schlüssel…` stood there almost whole. The JVMs jk starts (tests, plugins,
+  generators, Maven and Gradle steps, `jk dev`) now write UTF-8. The default charset your tests see is as it was,
+  and `-Dstdout.encoding` or `-Dsun.stdout.encoding` in `jvm-args` wins.
 - **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
   Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
+- **A login in a repository's URL is ignored by `jk publish` too.** It said so and sent it. Use `jk repo login`, or the
+  other ways `docs/user/java/dependencies.md` lists.
+- **A repository that refuses jk names the login that was not sent.** With a user name and password in
+  `JK_REPO_<ID>_*` or `settings.xml` and nothing that binds them to the repository, `jk publish` said that there was
+  no login. It now says which one was held back and what sends it, and `jk lock` warns once, not once a file, naming the
+  variables that are set. A login added after a refusal is found by the next command, not a minute later.
+- **On Windows a jk home outside your profile is yours alone.** Everyone who can log in could read the history and
+  change `bin\jk.exe`. The next start of the daemon closes such a home, once (some seconds for a large one).
+- **A secret with a space in it is masked in a Go subtest's name**, where Go writes the space as `_`.
+- **A failing parameterized test is named whole**, `p(java.lang.String).p "abc"`, not `String).p "abc"`.
 - **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said
   so. `jk flaky` lists such a test once, and `jk flaky show`, `issue` and `release` find it by either name.
 - **`jk self update` and `jk self rollback` name the daemons they leave on their version**: on Windows, from an

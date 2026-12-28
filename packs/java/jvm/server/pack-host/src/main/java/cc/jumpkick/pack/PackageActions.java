@@ -125,7 +125,7 @@ final class PackageActions {
             // The artifact is the whole program: jk run starts it with java -jar.
             List<Object> argv = Planner.launchArgv(a.b);
             argv.addAll(argv.indexOf("-jar"), packaging.runArgs());
-            jarAction.put("program", J.obj("name", ".", "output", "jar", "argv", argv));
+            jarAction.put("program", Planner.program(argv, null));
         }
         return jarAction;
     }
@@ -249,7 +249,7 @@ final class PackageActions {
                         JvmModules.SPEC,
                         JvmModules.spec(modules))),
                 "program",
-                J.obj("name", ".", "output", "jar", "argv", argv, "hint", notThere(a.b, a.r)));
+                Planner.program(argv, notThere(a.b, a.r)));
     }
 
     /** The columns a program's hint has. */

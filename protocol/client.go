@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // ErrorObject is a JSON-RPC error object carried inside a message (internal/rpc.Error is the
 // runtime's own).
@@ -609,6 +612,14 @@ type RunCommand struct {
 	Argv []string `json:"argv"`
 	// Hint is the pack's Program.Hint, for a program that ends with a failure.
 	Hint string `json:"hint,omitempty"`
+	// CapturedArgs are Program.CapturedArgs.
+	CapturedArgs []string `json:"capturedArgs,omitempty"`
+}
+
+// Captured is the command for a program whose output is read as UTF-8 text and not handed the
+// caller's own streams.
+func (r *RunCommand) Captured() []string {
+	return slices.Insert(slices.Clone(r.Argv), min(1, len(r.Argv)), r.CapturedArgs...)
 }
 
 // Exit codes a JobOutcome carries (sysexits.h where one applies; 130 is the shell's 128+SIGINT).

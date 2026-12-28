@@ -302,8 +302,8 @@ func TestMemberAction(t *testing.T) {
 			if a.ID != c.id {
 				t.Errorf("id %q, want %q", a.ID, c.id)
 			}
-			// The test's HOME is not the account's, so Maven's JVM is told it.
-			if got := a.Run.Exec.Env["MAVEN_OPTS"]; got != "-Duser.home="+user {
+			// Maven's JVM writes UTF-8, and the test's HOME is not the account's, so it is told that too.
+			if got := a.Run.Exec.Env["MAVEN_OPTS"]; got != "-Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8 -Duser.home="+user {
 				t.Errorf("Maven's home: MAVEN_OPTS %q, want %s", got, user)
 			}
 			if got := strings.Join(a.Run.Exec.Argv[1:], " "); got != c.args {

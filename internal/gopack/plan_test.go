@@ -77,7 +77,7 @@ type replayRunner struct {
 // defaultGoEnv is a go env -json answer: cgo off, nothing set, a GOGCCFLAGS naming a temporary
 // directory (it changes on every real call).
 var defaultGoEnv = map[string]string{"CGO_ENABLED": "0", "GOFLAGS": "", "GOOS": "linux", "GOARCH": "amd64",
-	"GOAMD64": "v1", "GOEXPERIMENT": "", "CC": "gcc", "GOENV": "off", "GOVERSION": "go1.27.3"}
+	"GOAMD64": "v1", "GOEXPERIMENT": "", "CC": "gcc", "GOENV": "off", "GOVERSION": "go1.27.3", "GOROOT": "/sdk/go1.27.3", "GOMODCACHE": "/mod"}
 
 var gccFlagsCall atomic.Int32
 
@@ -170,6 +170,14 @@ func ids(res protocol.PlanResult) []string {
 	return out
 }
 
+func keyNames(a *protocol.Action) []string {
+	var out []string
+	for _, k := range a.Key.Material {
+		out = append(out, k.Name)
+	}
+	return out
+}
+
 func inputPaths(a *protocol.Action, role string) []string {
 	var out []string
 	for _, in := range a.Inputs {
@@ -249,7 +257,7 @@ func TestPlanActions(t *testing.T) {
 	if e := build.Run.Exec.Env; e["GOTOOLCHAIN"] != "local" || e["GOCACHEPROG"] != "${pack}/jk gocacheprog -dir /c" {
 		t.Errorf("build env %v", e)
 	}
-	if build.Toolchain != tok || build.Target == nil || *build.Target != linuxAmd64 || build.Key.Version != KeyVersion || len(build.Key.Material) != 2 || build.Key.Material[0].Name != "tags" || build.Key.Material[1].Name != "goenv" {
+	if build.Toolchain != tok || build.Target == nil || *build.Target != linuxAmd64 || build.Key.Version != KeyVersion || !slices.Equal(keyNames(build), []string{"tags", "goenv", "goroot", "source directories"}) {
 		t.Errorf("build %+v", build)
 	}
 	// The host's executables: the build's own output directory (go build ./... links every main

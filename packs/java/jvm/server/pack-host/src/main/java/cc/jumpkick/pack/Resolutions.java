@@ -1229,17 +1229,18 @@ final class Resolutions {
         } catch (IllegalArgumentException e) {
             return J.obj();
         }
-        RepoCredential found = login(realm, url);
+        Found found = find(realm, url);
         // The registry refused it: a helper's value is dropped, so the helper prints another.
         if (J.bool(p, "refused")
-                && CredentialHelpers.produced(found.secret())
-                && CredentialHelpers.forget(found.secret())) {
-            found = login(realm, url);
+                && CredentialHelpers.produced(found.login().secret())
+                && CredentialHelpers.forget(found.login().secret())) {
+            found = find(realm, url);
         }
-        return switch (found) {
+        return switch (found.login()) {
             case RepoCredential.Basic b -> J.obj("scheme", "basic", "username", b.username(), "secret", b.password());
             case RepoCredential.Bearer b -> J.obj("scheme", "bearer", "secret", b.token());
-            case RepoCredential.Anonymous a -> J.obj();
+            // One there is and that was not sent: the refusal that follows says so, not that there is none.
+            case RepoCredential.Anonymous a -> found.unsent() == null ? J.obj() : J.obj("unsent", found.unsent());
         };
     }
 
@@ -1258,6 +1259,13 @@ final class Resolutions {
      * naming it: jkd says so when the repository then refuses the request.
      */
     RepoCredential login(@Nullable String realm, URI url) {
+        return find(realm, url).login();
+    }
+
+    /** A login, and of an anonymous one the login found and not sent ({@link RepoCredentialResolver#unsent}). */
+    private record Found(RepoCredential login, @Nullable String unsent) {}
+
+    private Found find(@Nullable String realm, URI url) {
         // The caller's shell (bound as jk's request shell by the host), then this process's.
         Function<String, @Nullable String> env = BuildEnv.ambient();
         Optional<RepoCredential> inline = Optional.empty();
@@ -1274,7 +1282,8 @@ final class Resolutions {
         }
         JkdFetch.Caller through = jkd;
         ForgeTokens tokens = through == null ? ForgeTokens.NONE : through::forgeToken;
-        return RepoCredentialResolver.withEnv(env, tokens).resolve(realm, url, inline);
+        RepoCredentialResolver resolver = RepoCredentialResolver.withEnv(env, tokens);
+        return new Found(resolver.resolve(realm, url, inline), resolver.unsent());
     }
 
     /**

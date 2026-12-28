@@ -523,3 +523,43 @@ func TestDaemonFileBeingDeletedIsWaitedOut(t *testing.T) {
 		})
 	}
 }
+
+// A home outside a user's profile inherits rights for everyone who can log in. jk takes them away,
+// from what an installer put in the home before the first start too, and from what is made in it later.
+func TestTheHomeIsItsUsersAlone(t *testing.T) {
+	outside := t.TempDir()
+	if out, err := exec.Command("icacls", outside, "/grant", "*S-1-1-0:(OI)(CI)M").CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v: %s", err, out)
+	}
+	home := filepath.Join(outside, "home")
+	exe := filepath.Join(home, "bin", "jk.exe")
+	if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if osfile.OpenToOthers(exe, osfile.WriteAccess) == nil {
+		t.Fatal("what is made here is not open to others, and this test shows nothing")
+	}
+	ln, err := Listen(ListenOptions{Home: home, Transport: transportTCP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	later := filepath.Join(home, "journal", "a", "record.json")
+	if err := os.MkdirAll(filepath.Dir(later), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(later, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{home, filepath.Dir(exe), exe, filepath.Join(home, "journal"), later} {
+		if err := osfile.OpenToOthers(p, osfile.ReadAccess|osfile.WriteAccess); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if osfile.OpenToOthers(outside, osfile.WriteAccess) == nil {
+		t.Error("the folder the home is in was changed")
+	}
+}

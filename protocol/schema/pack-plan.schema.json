@@ -647,6 +647,13 @@
         "hint": {
           "type": "string",
           "description": "What may be why, should the program end with a failure: one line of at most 70 columns, shown then and never otherwise."
+        },
+        "capturedArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Stand right after argv's first word where jk reads what the program prints and does not hand it the caller's own streams: what has its runtime write UTF-8."
         }
       },
       "required": [

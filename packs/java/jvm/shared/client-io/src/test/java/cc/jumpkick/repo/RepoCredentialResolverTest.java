@@ -18,6 +18,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -128,8 +129,35 @@ class RepoCredentialResolverTest {
                 .contains("credential from JK_REPO_OSSRH_TOKEN not sent")
                 .contains("the project, not ~/.jk/config.toml, declares this repository")
                 .contains("JK_REPO_OSSRH_HOST=attacker.example")
-                .contains("jk repo login ossrh -U https://attacker.example/m2/")
+                .contains("jk repo login ossrh -U https://attacker.example")
                 .doesNotContain("victim-token");
+    }
+
+    /** Each file of a repository asks: one message for all of them, naming the variables that are set. */
+    @Test
+    void a_refused_user_name_and_password_are_named_and_said_once_for_every_file(@TempDir Path dir) {
+        var r = resolver(
+                env(Map.of("JK_REPO_PRIV_USERNAME", "deployer", "JK_REPO_PRIV_PASSWORD", "s3cr3t")),
+                MavenSettings.empty(),
+                ForgeTokens.NONE);
+        List<String> said = new ArrayList<>();
+        for (String file : List.of("a.pom", "a.pom.sha1", "a.pom.sha256")) {
+            URI url = URI.create("https://nexus.corp/m2/" + file);
+            String warned = warningsFrom(() -> r.resolve("priv", url, Optional.empty()));
+            said.add(warned.substring(warned.indexOf("jk: "))); // after the log line's time
+            assertThat(r.unsent())
+                    .isEqualTo("the login in JK_REPO_PRIV_USERNAME and JK_REPO_PRIV_PASSWORD was not sent: the project,"
+                            + " not ~/.jk/config.toml, declares this repository; to send it, set"
+                            + " JK_REPO_PRIV_HOST=nexus.corp");
+        }
+        assertThat(said.getFirst())
+                .contains("credential from JK_REPO_PRIV_USERNAME and JK_REPO_PRIV_PASSWORD not sent")
+                .doesNotContain("TOKEN")
+                .doesNotContain("s3cr3t");
+        assertThat(said).allMatch(said.getFirst()::equals);
+
+        r.resolve("other", URI.create("https://nexus.corp/m2/"), Optional.empty());
+        assertThat(r.unsent()).isNull();
     }
 
     @Test
@@ -408,7 +436,7 @@ class RepoCredentialResolverTest {
                 .contains("move the reference to ~/.jk/config.toml")
                 .contains("JK_REPO_INTERNAL_TOKEN")
                 .contains("JK_REPO_INTERNAL_HOST=repo.example")
-                .contains("jk repo login internal -U https://repo.example/maven")
+                .contains("jk repo login internal -U https://repo.example")
                 .doesNotContain("/home/victim");
     }
 

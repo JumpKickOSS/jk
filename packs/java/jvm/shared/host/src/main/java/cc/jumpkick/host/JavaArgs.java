@@ -36,6 +36,38 @@ public final class JavaArgs {
     private JavaArgs() {}
 
     /**
+     * What makes a JVM write its standard streams in UTF-8, as jk reads what a program it starts
+     * prints. Left alone a JVM whose output is redirected writes the system's encoding: a Windows
+     * code page, where a letter outside ASCII is read as another and a secret that holds one is not
+     * found, or ASCII under the C locale. The default charset is not changed, which a test or a
+     * program may ask for.
+     *
+     * <p>JDK 17 and 18 know only these names. From 19 the documented ones ({@code stdout.encoding}) decide, and
+     * the JDK gives them these values where they are not set: so a user's own arguments win by either
+     * name, wherever they stand after these.
+     */
+    public static final List<String> UTF8_OUTPUT =
+            List.of("-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8");
+
+    /**
+     * {@code command} with {@link #UTF8_OUTPUT} before every argument of its own when it starts a JDK
+     * program; itself when it starts another.
+     */
+    static List<String> printingUtf8(List<String> command) {
+        if (command.isEmpty()) return command;
+        String name = name(command.get(0));
+        if (!LAUNCHERS.contains(name) || name.equals(GraalLauncher.NAME)) return command;
+        boolean java = name.equals("java") || name.equals("javaw");
+        List<String> flags =
+                java ? UTF8_OUTPUT : UTF8_OUTPUT.stream().map(f -> "-J" + f).toList();
+        if (command.size() > flags.size()
+                && command.subList(1, 1 + flags.size()).equals(flags)) return command;
+        List<String> out = new ArrayList<>(command);
+        out.addAll(1, flags);
+        return out;
+    }
+
+    /**
      * Writes {@code args} to {@code file} as {@code program} reads it, one quoted token a line, and
      * returns what the program is given in their place. {@code javac} and {@code javadoc} read the
      * file in their JVM's default charset, which before JDK 18 is the system's: they are told UTF-8.
