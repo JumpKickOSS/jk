@@ -114,6 +114,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A build says when a snapshot library was installed again since the lock.** `jk build`, `jk test` and
   `jk run` went on with the locked jar in silence after another `jk install` or `mvn install`; now they
   warn, naming the library. Run `jk lock` to take the new one.
+- **`jk update` with a name that is no dependency fails and names it,** where it said "up to date".
+- **`jk new core` makes a member that the root's `members` lists already.**
+- **A new library outside git builds with no warning about `git.properties`,** and a new Micronaut project
+  logs from INFO up: `jk run` printed over 1,000 DEBUG lines.
+- **`jk run` works in a folder named with accents where no locale is set (Linux).**
 
 ## 0.75.0
 

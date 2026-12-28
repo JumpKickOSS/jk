@@ -6,7 +6,9 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
+	"strings"
 
 	xterm "golang.org/x/term"
 
@@ -34,7 +36,7 @@ func (c *client) runProgramEnv(inv *args.Invocation, cmd *protocol.RunCommand, e
 		return c.startProgram(argv)
 	}
 	p := proc.Command(argv[0], argv[1:]...)
-	p.Env = programEnv(env)
+	p.Env = programEnv(argv, env)
 	p.Stdin = c.stdinFile()
 	p.Stdout, p.Stderr = c.stdout, c.stderr
 	if err := p.Start(); err != nil {
@@ -63,13 +65,46 @@ func (c *client) runProgramEnv(inv *args.Invocation, cmd *protocol.RunCommand, e
 // programEnv is the environment of a program jk starts for the user (what jk run built, a tool jk
 // resolved): jk's own, less jk's own secrets (internal/secrets: a repository's login, the remote
 // cache's token, the signing passphrase), which jk reads for itself and no program needs, with env
-// set over it.
-func programEnv(env map[string]string) []string {
+// set over it, and on Linux a character set that spells argv (readableLocale).
+func programEnv(argv []string, env map[string]string) []string {
 	out := secrets.WithoutOwn(os.Environ(), nil)
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		out = append(out, k+"="+env[k])
 	}
+	if runtime.GOOS == "linux" {
+		return readableLocale(argv, out)
+	}
 	return out
+}
+
+// readableLocale is env, with C.UTF-8 as the character set where it names none and argv holds a
+// letter outside ASCII: a program that decodes its arguments by the locale (a JVM) reads such a
+// path as question marks under no locale, and under C, and does not find it. C.UTF-8 is C in
+// everything but the character set.
+func readableLocale(argv, env []string) []string {
+	ascii := func(s string) bool { return !strings.ContainsFunc(s, func(r rune) bool { return r > 127 }) }
+	if !slices.ContainsFunc(argv, func(a string) bool { return !ascii(a) }) {
+		return env
+	}
+	set := map[string]string{}
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			set[k] = v
+		}
+	}
+	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG"} { // the first that is set decides
+		switch set[k] {
+		case "":
+			continue
+		case "C", "POSIX":
+			if k == "LC_ALL" {
+				return append(env, "LC_ALL=C.UTF-8")
+			}
+			return append(env, "LC_CTYPE=C.UTF-8")
+		}
+		return env
+	}
+	return append(env, "LC_CTYPE=C.UTF-8")
 }
 
 // withEnvDefaults is env with each of defaults the caller's environment (lookup) leaves unset or

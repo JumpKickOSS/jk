@@ -9,6 +9,7 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.FeatureSelection;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.LockGraph;
@@ -160,5 +161,23 @@ class DepsUpdateTest {
                             + " [java.dependencies]");
         }
         assertThat(manifest("app")).doesNotContain("lib");
+    }
+
+    /** What jk update is asked to move by a name that nothing of the member's answers to is unknown. */
+    @Test
+    void a_name_is_known_by_what_the_member_declares_or_locks() throws Exception {
+        Members.Member m = member("app", """
+                [java.quarkus]
+                version = "8.0.0"
+                [java.dependencies]
+                z = "org.demo:zed:1.0"
+                lib.workspace = true
+                """);
+        Lockfile lock = LockRows.lock(LockRows.jar("org.demo:deep", "1.0", "a".repeat(64), Scope.MAIN));
+        List<DeclaredPlaces.Place> places = new DeclaredPlaces(m).all();
+        for (String q : List.of("zed", "org.demo:zed", "maven:org.demo:zed", "deep", "quarkus", "lib"))
+            assertThat(Deps.known(q, m.build(), lock, places)).as(q).isTrue();
+        for (String q : List.of("nosuch", "org.demo:nosuch", "z"))
+            assertThat(Deps.known(q, m.build(), lock, places)).as(q).isFalse();
     }
 }

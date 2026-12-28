@@ -45,22 +45,7 @@ func (p *Pipeline) managerFor(dir string) (*pack.Manager, error) {
 	if !errors.As(err, &nw) && !errors.As(err, &tc) {
 		return nil, err
 	}
-	dir = filepath.Clean(dir)
-	p.mu.Lock()
-	e = p.workspaces[dir]
-	if e == nil {
-		e = p.newEntry(dir)
-		p.workspaces[dir] = e
-	}
-	p.mu.Unlock()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.mgr == nil {
-		if err := p.attachManager(e); err != nil {
-			return nil, err
-		}
-	}
-	return e.mgr, nil
+	return p.managerAt(filepath.Clean(dir))
 }
 
 // Serves says whether a loaded pack's descriptor lists method.
@@ -158,7 +143,10 @@ func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams)
 	in.Standalone = root == ""
 	var mgr *pack.Manager
 	if root != "" {
-		mgr, err = p.managerFor(root)
+		if mgr, err = p.managerFor(root); err != nil && listsMember(root, target) {
+			// The root does not load while a member it lists is missing: the one made here.
+			mgr, err = p.managerAt(root)
+		}
 	} else {
 		mgr, err = p.managerFor(filepath.Dir(target))
 	}
@@ -202,6 +190,21 @@ func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams)
 	}
 	out.Workspace, out.Member = root, rel
 	return out, nil
+}
+
+// listsMember says whether root's manifest lists the directory target as a member already, by name
+// or by a pattern.
+func listsMember(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	text, err := os.ReadFile(filepath.Join(root, workspace.ManifestName))
+	if err != nil {
+		return false // the load that failed says why
+	}
+	edited, err := workspace.AddMember(string(text), filepath.ToSlash(rel))
+	return err == nil && edited == string(text)
 }
 
 // templatePack is the pack that renders in's template: the one serving project/new, or, with

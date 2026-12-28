@@ -106,6 +106,7 @@ func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsPara
 		byPack[m.Pack] = append(byPack[m.Pack], m.ID)
 	}
 	slices.Sort(packs)
+	unknown := map[string]int{} // the packages asked about, by how many packs know nothing of them
 	for _, pk := range packs {
 		h, err := mgr.Host(pk)
 		if err != nil {
@@ -137,8 +138,25 @@ func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsPara
 			out.Members = append(out.Members, m)
 		}
 		out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
+		for _, name := range r.Unknown {
+			unknown[name]++
+		}
 	}
+	out.Diagnostics = append(out.Diagnostics, unknownPackages(in.Packages, unknown, len(packs))...)
 	return out, nil
+}
+
+// unknownPackages are the errors of the names asked for that every one of the packs said it knows
+// nothing of; a pack that did not answer may know them.
+func unknownPackages(names []string, unknown map[string]int, packs int) []protocol.Diagnostic {
+	var out []protocol.Diagnostic
+	for _, name := range names {
+		if packs > 0 && unknown[name] == packs {
+			out = append(out, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "core:deps",
+				Message: fmt.Sprintf("no dependency here is named `%s`: `jk deps` lists them", name)})
+		}
+	}
+	return out
 }
 
 // DepsEdit answers deps/edit: the member's pack (after the workspace's members are read) answers
