@@ -705,6 +705,25 @@ final class Resolutions {
     /** A member's lock, and the manifest it was solved for. */
     private record Solved(Lockfile lock, JkBuild manifest) {}
 
+    /**
+     * What {@code jk lock} would hold of {@code m}'s dependencies, its exact pins read as floors with
+     * {@code floors}: the import's question ({@link ImportPins}), which writes no lock and pins no tool.
+     */
+    Lockfile probe(Members.Member m, boolean floors) throws Exception {
+        WorkspaceMerge.Applied applied = applied(m);
+        JkBuild eff = asks(m, applied.manifest());
+        RepoGroup repos = repositories(m);
+        return MemberSolve.orchestrator(
+                        repos,
+                        m,
+                        applied,
+                        siblingModules(m),
+                        MemberSolve.settings(members, m, eff),
+                        MemberSolve.tools(eff, null, repos))
+                .withPinsAsFloors(floors)
+                .lock(Variants.unionDependencies(eff), List.of(), true, ResolveObserver.NOOP);
+    }
+
     /** One solve of {@code m} as it stands, for {@link #resolveMember}, whose parameters these are. */
     private Solved solve(
             Members.Member m,

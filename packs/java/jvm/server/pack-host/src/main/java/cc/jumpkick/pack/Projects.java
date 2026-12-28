@@ -183,8 +183,8 @@ final class Projects {
      * project/import: jk's importer ({@link ProjectImport#run}) on a {@code pom.xml} or a Gradle
      * build, writing jk.toml's format. A POM's parents and BOMs resolve
      * through jkd's fetch (the solve's repositories); a Gradle build is evaluated by a Gradle jk
-     * provisions, as jk's import does. The pins are not raised against a solve here: the first
-     * build's solve settles them.
+     * provisions, as jk's import does. A POM's pins the solve would refuse are raised ({@link
+     * ImportPins}).
      */
     Map<String, Object> importBuild(Map<String, Object> p) throws Exception {
         String sourceText = J.str(p, "source");
@@ -242,7 +242,7 @@ final class Projects {
                     dryRun,
                     report == null || report.isBlank() ? null : Path.of(report),
                     progress,
-                    ProjectImport.PinRaise.NONE);
+                    ImportPins.through(jkd.get()));
         } finally {
             PathUtil.deleteRecursively(downloads);
         }

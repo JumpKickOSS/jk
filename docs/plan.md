@@ -1124,7 +1124,7 @@ login|logout|list` write jkd's credential store (`creds.Record`, owner-only, the
 `jk new -t app` 0.25–0.29 s against the Java jk's 0.44 s; 0.8 s from no daemon. Tests:
 `TestJavaNew`, `TestJavaImport`, `TestRepoVerbs`. Not done: no interactive form (flags and the
 template's defaults answer, as the old client without a terminal), no `--frontend` or Node
-projects; an import's pins are not raised against a solve (a Gradle import runs since branch `ide-imp`, its Gradle
+projects (a Gradle import runs since branch `ide-imp`, its Gradle
 download through jkd's fetch since branch `solid`); `repo login <id>` needs `--url` unless the id is a host; no device-flow `jk
 auth` (tokens on stdin are stored since branch `zero`), `mvn`/`gradle` passthrough, `jshell`, `node`/`npm`,
 `library`, `repo search|refresh` (git and path dependencies since branch `tk-source-deps`). The pack host and

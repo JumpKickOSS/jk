@@ -595,7 +595,7 @@ final class Deps {
         return J.obj("edits", J.list(J.obj("file", toml.toString(), "text", content)), "declared", declared);
     }
 
-    private static boolean processors(Scope scope) {
+    static boolean processors(Scope scope) {
         return LockView.PROCESSOR.contains(scope);
     }
 
