@@ -88,6 +88,38 @@ class SpringBootPluginTest {
         }
     }
 
+    /** Boot 2.3 to 3.2: the layer tools under their own name, and the launcher where the loader has it. */
+    @Test
+    void a_release_before_3_2_starts_by_its_own_launcher_with_its_own_tools(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io = fake(tmp, Map.of("version", "=2.7.18", "include-tools", Boolean.TRUE));
+        io.entry("spring-boot-2.7.18.jar", "org.springframework.boot", "spring-boot", "2.7.18");
+        io.extra("spring-boot-loader", io.jar("old-loader.jar", "org/springframework/boot/loader/JarLauncher.class"));
+        io.extra("spring-boot-jarmode-layertools", io.jar("layers.jar", "org/springframework/boot/jarmode/L.class"));
+
+        SpringBootPlugin.produceBootJar(io);
+
+        try (JarFile jar = new JarFile(io.artifactPath().toFile())) {
+            assertThat(jar.getManifest().getMainAttributes().getValue("Main-Class"))
+                    .isEqualTo("org.springframework.boot.loader.JarLauncher");
+            assertThat(jar.getEntry("BOOT-INF/lib/spring-boot-jarmode-layertools.jar"))
+                    .isNotNull();
+        }
+    }
+
+    /** Boot before 2.3 has no jarmode tools at all. */
+    @Test
+    void a_release_without_tools_is_packaged_without(@TempDir Path tmp) throws Exception {
+        FakeBuildIo io = fake(tmp, Map.of("version", "=2.2.13.RELEASE", "include-tools", Boolean.TRUE));
+        io.entry("spring-boot-2.2.13.RELEASE.jar", "org.springframework.boot", "spring-boot", "2.2.13.RELEASE");
+
+        SpringBootPlugin.produceBootJar(io);
+
+        try (JarFile jar = new JarFile(io.artifactPath().toFile())) {
+            assertThat(jar.stream().map(JarEntry::getName).filter(n -> n.contains("jarmode")))
+                    .isEmpty();
+        }
+    }
+
     /** The staged {@code spring.properties} reaches the jar, and its staging directory goes. */
     @Test
     void aot_activation_ships_in_the_jar_and_leaves_no_staging_directory(@TempDir Path tmp) throws Exception {

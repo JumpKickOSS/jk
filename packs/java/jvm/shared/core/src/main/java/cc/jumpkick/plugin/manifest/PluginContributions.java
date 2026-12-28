@@ -970,10 +970,12 @@ public final class PluginContributions {
             return new Conditions(build.project(), build.nativeImage(), classpathModules);
         }
 
-        /** One predicate, or unconditional when {@code when} is null. */
+        /** Whether {@code when} holds; unconditional when {@code when} is null. */
         boolean hold(PluginDescriptor.@Nullable Condition when, PluginConfig config, String pluginId) {
             if (when == null) return true;
             return switch (when) {
+                case PluginDescriptor.Condition.All all ->
+                    all.conditions().stream().allMatch(c -> hold(c, config, pluginId));
                 case PluginDescriptor.Condition.ClasspathHas c -> {
                     if (classpathModules == null) {
                         throw new JkBuildParseException("[java." + pluginId + "] contribution uses classpath-has on a"
@@ -986,8 +988,9 @@ public final class PluginContributions {
                 case PluginDescriptor.Condition.ConfigVersion c -> {
                     Object value = config.values().get(c.key());
                     if (!(value instanceof String version) || version.isBlank()) yield false;
-                    int cmp = Versions.compare(anchor(version), c.bound());
-                    yield c.atLeast() ? cmp >= 0 : cmp < 0;
+                    String anchored = anchor(version);
+                    boolean newest = !Character.isDigit(anchored.charAt(0));
+                    yield c.atLeast() == (newest || Versions.compare(anchored, c.bound()) >= 0);
                 }
                 case PluginDescriptor.Condition.ConfigSet c -> config.values().containsKey(c.key()) == c.set();
                 case PluginDescriptor.Condition.NativeDeclared ignored -> nativeDeclared;

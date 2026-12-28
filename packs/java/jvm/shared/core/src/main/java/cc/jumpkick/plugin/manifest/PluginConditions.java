@@ -2,7 +2,10 @@
 package cc.jumpkick.plugin.manifest;
 
 import cc.jumpkick.config.JkBuildParseException;
+import java.util.ArrayList;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /** The {@code when} predicate a manifest contribution carries: one of a closed set, parsed at load. */
@@ -11,15 +14,27 @@ final class PluginConditions {
     private PluginConditions() {}
 
     /**
-     * Parse the optional {@code when} inline table into exactly one {@link
-     * PluginDescriptor.Condition} — the closed predicate set; two predicates in one {@code when}
-     * (or an unknown one) is a load error, never a silently-false condition.
+     * Parse the optional {@code when}: an inline table of exactly one {@link
+     * PluginDescriptor.Condition} of the closed predicate set, or an array of such tables that must
+     * all hold. Two predicates in one table (or an unknown one) is a load error, never a
+     * silently-false condition.
      */
     static PluginDescriptor.@Nullable Condition parse(TomlTable entry, String where) {
         if (!entry.contains("when")) return null;
-        TomlTable when = entry.getTable("when");
+        if (entry.get("when") instanceof TomlArray all) {
+            List<PluginDescriptor.Condition> conditions = new ArrayList<>();
+            for (int i = 0; i < all.size(); i++) {
+                conditions.add(one(all.get(i) instanceof TomlTable t ? t : null, where));
+            }
+            return new PluginDescriptor.Condition.All(conditions);
+        }
+        return one(entry.getTable("when"), where);
+    }
+
+    private static PluginDescriptor.Condition one(@Nullable TomlTable when, String where) {
         if (when == null) {
-            throw new JkBuildParseException(where + ".when must be a table of exactly one predicate");
+            throw new JkBuildParseException(
+                    where + ".when must be a table of exactly one predicate, or an array of such tables");
         }
         if (when.keySet().size() > (when.contains("config") ? 2 : 1)) {
             throw new JkBuildParseException(where + ".when has more than one condition; use one");

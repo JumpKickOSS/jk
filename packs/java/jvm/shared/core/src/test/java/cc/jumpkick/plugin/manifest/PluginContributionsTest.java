@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.manifest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import cc.jumpkick.config.JkBuildParseException;
@@ -14,6 +15,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -531,6 +533,19 @@ class PluginContributionsTest {
                         base.formatted("native-declared = true, kotlin-project = true"), "p.toml"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("has more than one condition");
+        String all = base.replace("{ %s }", "[%s]");
+        assertThat(PluginDescriptors.parse(
+                                all.formatted("{ native-declared = true }, { config = \"aot\", set = true }"), "p.toml")
+                        .contributions()
+                        .compilerArgs()
+                        .getFirst()
+                        .when())
+                .isEqualTo(new PluginDescriptor.Condition.All(List.of(
+                        new PluginDescriptor.Condition.NativeDeclared(),
+                        new PluginDescriptor.Condition.ConfigSet("aot", true))));
+        assertThatThrownBy(() -> PluginDescriptors.parse(all.formatted("\"native\""), "p.toml"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("array of such tables");
     }
 
     @Test
@@ -691,6 +706,31 @@ class PluginContributionsTest {
                 [java.spring-boot]
                 version = "%s"
                 """.formatted(selector));
+    }
+
+    /** Boot's jarmode tools are one artifact from 3.3 on, another from 2.3 to 3.2, and none before. */
+    @Test
+    void the_boot_packager_gets_the_jarmode_tools_its_release_has() {
+        Map<String, List<String>> tools = new LinkedHashMap<>();
+        for (String boot : List.of("2.2.13.RELEASE", "2.3.0.RELEASE", "2.7.18", "3.0.13", "3.2.12", "3.3.0", "4.1.1")) {
+            Map<String, String> locked = Map.of("org.springframework.boot:spring-boot-dependencies", boot);
+            tools.put(
+                    boot,
+                    PluginContributions.packagerDependencies(bootAt("=" + boot), Path.of("."), locked).stream()
+                            .map(PluginContributions.PackagerDep::artifact)
+                            .toList());
+        }
+        List<String> layers = List.of("spring-boot-loader", "spring-boot-jarmode-layertools");
+        List<String> now = List.of("spring-boot-loader", "spring-boot-jarmode-tools");
+        assertThat(tools)
+                .containsExactly(
+                        entry("2.2.13.RELEASE", List.of("spring-boot-loader")),
+                        entry("2.3.0.RELEASE", layers),
+                        entry("2.7.18", layers),
+                        entry("3.0.13", layers),
+                        entry("3.2.12", layers),
+                        entry("3.3.0", now),
+                        entry("4.1.1", now));
     }
 
     private static final Map<String, String> BOOT_LOCKED_AT_4_1_1 =

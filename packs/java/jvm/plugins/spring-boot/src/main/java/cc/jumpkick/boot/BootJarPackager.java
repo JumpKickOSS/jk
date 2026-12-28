@@ -36,8 +36,9 @@ import java.util.jar.Manifest;
  */
 public final class BootJarPackager {
 
-    /** Boot's launcher entry point (the loader-classes package moved to {@code .launch} in 3.2). */
-    public static final String JAR_LAUNCHER = "org.springframework.boot.loader.launch.JarLauncher";
+    /** Boot's launchers, newest first: the loader's package moved to {@code .launch} in 3.2. */
+    private static final List<String> JAR_LAUNCHERS = List.of(
+            "org.springframework.boot.loader.launch.JarLauncher", "org.springframework.boot.loader.JarLauncher");
 
     private static final String CLASSES_PREFIX = "BOOT-INF/classes/";
     private static final String LIB_PREFIX = "BOOT-INF/lib/";
@@ -239,16 +240,26 @@ public final class BootJarPackager {
         }
     }
 
+    /** The launcher the release's own loader holds. */
+    private static String launcher(Path loaderJar) throws IOException {
+        try (JarFile jf = new JarFile(loaderJar.toFile(), false)) {
+            for (String name : JAR_LAUNCHERS) {
+                if (jf.getEntry(name.replace('.', '/') + ".class") != null) return name;
+            }
+        }
+        throw new IOException(loaderJar.getFileName() + " holds no JarLauncher of Spring Boot");
+    }
+
     /**
      * Boot's launcher attributes in the order its plugins write them, then {@code [java.manifest]}
      * entries by name: the request holds them in a per-JVM iteration order, and the order is part
      * of the jar's bytes.
      */
-    private static Manifest buildManifest(BootJarRequest request) {
+    private static Manifest buildManifest(BootJarRequest request) throws IOException {
         Manifest manifest = new Manifest();
         Attributes attrs = manifest.getMainAttributes();
         attrs.put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        attrs.put(Attributes.Name.MAIN_CLASS, JAR_LAUNCHER);
+        attrs.put(Attributes.Name.MAIN_CLASS, launcher(request.loaderJar()));
         attrs.put(new Attributes.Name("Start-Class"), request.startClass());
         attrs.put(new Attributes.Name("Spring-Boot-Version"), request.bootVersion());
         attrs.put(new Attributes.Name("Spring-Boot-Classes"), CLASSES_PREFIX);

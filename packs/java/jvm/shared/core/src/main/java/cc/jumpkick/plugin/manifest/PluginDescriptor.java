@@ -529,15 +529,39 @@ public record PluginDescriptor(
     /** Closed {@code when} predicates (exactly one per table); no expression language. */
     public sealed interface Condition {
 
+        /** Whether it asks what the resolved classpath holds, which nothing fetched before can wait for. */
+        default boolean readsClasspath() {
+            return false;
+        }
+
+        /** Every one of {@code conditions} holds. */
+        record All(List<Condition> conditions) implements Condition {
+
+            public All {
+                conditions = List.copyOf(conditions);
+            }
+
+            @Override
+            public boolean readsClasspath() {
+                return conditions.stream().anyMatch(Condition::readsClasspath);
+            }
+        }
+
         /** Module is on the resolved classpath. */
-        record ClasspathHas(String module) implements Condition {}
+        record ClasspathHas(String module) implements Condition {
+
+            @Override
+            public boolean readsClasspath() {
+                return true;
+            }
+        }
 
         /** Owned-table key equals a value. */
         record ConfigEquals(String key, String equals) implements Condition {}
 
         /**
          * Owned-table key holds a version at or above {@code bound} ({@code atLeast}), or below it:
-         * a contribution that only some releases of a tool need.
+         * a contribution that only some releases of a tool need. {@code latest} is above any bound.
          */
         record ConfigVersion(String key, String bound, boolean atLeast) implements Condition {}
 
