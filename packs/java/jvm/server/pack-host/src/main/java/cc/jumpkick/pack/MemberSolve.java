@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.Lockfile;
@@ -17,7 +16,6 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.ConditionalDependencies;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
-import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.RepoGroupBuilder;
 import java.nio.file.Path;
@@ -31,12 +29,12 @@ import org.jspecify.annotations.Nullable;
  * What one member's solve is handed besides its manifest and repositories, as jk's {@code
  * LockPipeline} hands it to the solver: the {@code [java.resolve]} policies (platform pins exact or
  * floors, unmapped fills mediated or exact, the repositories a dependency's POM names used or
- * ignored, the platforms the lock covers), the conditional dependencies of the plugins active in the member, and the compiler
- * versions the lock pins, which the injected stdlibs follow exactly (a floating {@code kotlin =
- * "2.4"} resolved to one release, a version below jk's floor raised to it, a platform's Kotlin
- * family moved to the compiler's). Each left at the solver's default was a lock that differed from
- * the Java jk's for the same manifest. In a jkd workspace the root's repositories and {@code
- * [java.resolve]} reach every member's solve, as the Java jk's one workspace solve read them.
+ * ignored, the platforms the lock covers), the conditional dependencies of the plugins active in
+ * the member, and the compiler versions the lock pins, which the injected stdlibs follow exactly (a
+ * floating {@code kotlin = "2.4"} resolved to one release, a platform's Kotlin family moved to the
+ * compiler's). Each left at the solver's default was a lock that differed from the Java jk's for
+ * the same manifest. In a jkd workspace the root's repositories and {@code [java.resolve]} reach
+ * every member's solve, as the Java jk's one workspace solve read them.
  */
 final class MemberSolve {
 
@@ -163,23 +161,10 @@ final class MemberSolve {
     /**
      * The compiler versions the lock pins for {@code eff}, resolved as jk lock resolves them
      * ({@link LockPipeline#toolVersions}): {@code pins}' (the lock a {@code lock}-mode solve keeps)
-     * when it holds one, else the newest release the declared selector matches; a version below
-     * jk's floor is the floor, and the note that says so is logged.
+     * when it holds one, else the newest release the declared selector matches.
      */
     static LanguageRuntimeInject.ToolVersions tools(JkBuild eff, @Nullable Lockfile pins, RepoGroup repos) {
-        ResolveObserver notes = new ResolveObserver() {
-            @Override
-            public void onTotal(int total) {}
-
-            @Override
-            public void onPackage(String module, String version) {}
-
-            @Override
-            public void onNote(String line) {
-                Log.info("pack-host: " + line);
-            }
-        };
-        return LockPipeline.toolVersions(eff, pins, repos, LockPipeline.Progress.SILENT, notes);
+        return LockPipeline.toolVersions(eff, pins, repos, LockPipeline.Progress.SILENT);
     }
 
     /** The solver for member {@code m}, over {@code repos}, with every setting jk lock gives it. */

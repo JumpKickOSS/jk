@@ -180,7 +180,7 @@ class GradleExporterTest {
                 [java]
                 group = "com.example"
                 version = 25
-                kotlin = "2.3.21"
+                kotlin = "2.5.0"
 
                 [java.application]
                 main       = "com.example.Main"
@@ -192,7 +192,7 @@ class GradleExporterTest {
 
         String kts = GradleExporter.export(b, Map.of()).buildFiles().get("");
 
-        assertThat(kts).contains("kotlin(\"jvm\") version \"2.3.21\"");
+        assertThat(kts).contains("kotlin(\"jvm\") version \"2.5.0\"");
         assertThat(kts).contains("id(\"com.gradleup.shadow\")");
         assertThat(kts).contains("id(\"org.graalvm.buildtools.native\")");
     }

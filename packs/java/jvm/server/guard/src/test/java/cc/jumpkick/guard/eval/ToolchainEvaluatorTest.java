@@ -43,7 +43,7 @@ class ToolchainEvaluatorTest {
                 group = "acme"
                 jdk = { version = "25" }
                 version = 17
-                kotlin = "1.9.20"
+                kotlin = "2.4.20"
 
                 [workspace]
                 members = ["app", "lib"]
@@ -122,9 +122,9 @@ class ToolchainEvaluatorTest {
         assertThat(e.population()).containsEntry("manifests", 3L);
         Evaluation ok = ev(run(root, "[guards.floor]\nkind = \"toolchain\"\njava = \">=17\"\nwhy = \"w\"\n"), "floor");
         assertThat(ok.outcome()).isEqualTo(Outcome.CLEAN);
-        Evaluation kotlin = ev(run(root, "[guards.k]\nkind = \"toolchain\"\nkotlin = \">=2.0\"\nwhy = \"w\"\n"), "k");
+        Evaluation kotlin = ev(run(root, "[guards.k]\nkind = \"toolchain\"\nkotlin = \">=2.5\"\nwhy = \"w\"\n"), "k");
         assertThat(kotlin.observations()).extracting(Observation::key).containsExactly("kotlin root");
-        assertThat(kotlin.observations().get(0).detail()).contains("Kotlin 1.9.20");
+        assertThat(kotlin.observations().get(0).detail()).contains("Kotlin 2.4.20");
     }
 
     @Test

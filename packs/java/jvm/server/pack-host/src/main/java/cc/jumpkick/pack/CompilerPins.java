@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
@@ -22,6 +20,7 @@ import cc.jumpkick.runtime.base.GroovyToolResolver;
 import cc.jumpkick.runtime.base.KotlinBtaResolver;
 import cc.jumpkick.runtime.base.KspResolver;
 import cc.jumpkick.scala.ScalaResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -79,7 +78,7 @@ final class CompilerPins {
             throws IOException, InterruptedException {
         if (Arrays.stream(Part.values()).noneMatch(p -> Langs.mix(m, p).kotlin())) return lock;
         String v = CompileToolchain.kotlinVersionFor(lock, m.build());
-        String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
+        String version = v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
         // Each plugin the lock does not pin: the previous lock's row, else its jar fetched. The jars
         // come down at once and are answered in order, so the rows, and the plugin a missing jar
         // names, are what one fetch after another gave.
@@ -141,7 +140,7 @@ final class CompilerPins {
         List<Compiler> out = new ArrayList<>();
         if (main.kotlin() || test.kotlin()) {
             String v = CompileToolchain.kotlinVersionFor(lock, b);
-            String version = KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
+            String version = v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
             out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
         }
         // KSP's round runs ahead of a Kotlin compile whose member has processors (Langs.ksp).
@@ -150,11 +149,11 @@ final class CompilerPins {
         }
         if (main.groovy() || test.groovy()) {
             String v = CompileToolchain.groovyVersionFor(lock, b);
-            String version = GroovyResolver.floored(v == null || v.isBlank() ? GroovyResolver.DEFAULT_VERSION : v);
+            String version = v == null || v.isBlank() ? LanguageCompiler.GROOVY.standard() : v;
             out.add(new Compiler("Groovy", List.of(coordinate(GroovyToolResolver.GROOVY_MODULE, version))));
         }
         if (main.scala() || test.scala()) {
-            String version = ScalaResolver.floored(ScalaCompile.version(b, lock));
+            String version = ScalaCompile.version(b, lock);
             out.add(new Compiler(
                     "Scala",
                     List.of(

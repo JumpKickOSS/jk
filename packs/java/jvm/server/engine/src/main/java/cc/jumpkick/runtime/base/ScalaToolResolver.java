@@ -28,8 +28,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Resolves/fetches the Scala 3 compiler + published sbt bridge (and transitives) into the CAS
  * under {@code tools/scala/}. That closure is extra worker classpath for mixed Java+Scala
- * Zinc sessions — not the project's compile classpath. A version below the {@value
- * ScalaResolver#FLOOR_VERSION} floor resolves {@link ScalaResolver#DEFAULT_VERSION}'s closure.
+ * Zinc sessions — not the project's compile classpath.
  */
 public final class ScalaToolResolver {
 
@@ -45,9 +44,8 @@ public final class ScalaToolResolver {
      * read from the marker in the next (a second planner in the same pack host, a later pack host)
      * kept the compile's key from matching its own stored result.
      */
-    public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String declaredVersion)
+    public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String scalaVersion)
             throws IOException, InterruptedException {
-        String scalaVersion = ScalaResolver.floored(declaredVersion);
         String entry = ToolClosure.entry(scalaVersion, repos);
         Path cacheFile = cacheFile(cas, entry);
         Path libDir = libDir(cas, entry);

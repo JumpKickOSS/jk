@@ -229,7 +229,7 @@ class PomExporterTest {
                 [java]
                 group = "com.example"
                 version = 25
-                kotlin = "2.3.21"
+                kotlin = "2.5.0"
 
                 [java.application]
                 main       = "com.example.Main"
@@ -262,7 +262,7 @@ class PomExporterTest {
                 group = "com.example"
                 jdk = { version = "25" }
                 version = 25
-                kotlin = "2.3.21"
+                kotlin = "2.5.0"
 
                 [java.application]
                 main       = "com.example.Main"

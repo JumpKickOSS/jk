@@ -107,10 +107,22 @@ class JkBuildRendererTest {
     }
 
     @Test
+    void renders_the_groovy_and_scala_compilers() {
+        JkBuild model = JkBuild.of(Project.builder("com.example", "widget", "1.0.0")
+                .java(21)
+                .groovy(VersionSelector.parse("5.1.4"))
+                .scala(VersionSelector.parse("3.10.1"))
+                .build());
+        Project read = JkBuildParser.parse(JkBuildRenderer.render(model)).project();
+        assertThat(read.groovy()).isEqualTo(VersionSelector.parse("5.1.4"));
+        assertThat(read.scala()).isEqualTo(VersionSelector.parse("3.10.1"));
+    }
+
+    @Test
     void renders_application_and_native_blocks_when_set() {
         JkBuild model = JkBuild.builder(Project.builder("com.example", "widget", "1.0.0")
                         .jdkMajor(25)
-                        .kotlin(VersionSelector.parse("2.3.21"))
+                        .kotlin(VersionSelector.parse("2.5.0"))
                         .build())
                 .application(new JkBuild.Application(
                         "com.example.App",
@@ -128,7 +140,7 @@ class JkBuildRendererTest {
                         JkBuild.NativeConfig.METADATA_REPOSITORY_DEFAULT))
                 .build();
         String out = JkBuildRenderer.render(model);
-        assertThat(out).contains("kotlin   = \"2.3.21\"");
+        assertThat(out).contains("kotlin   = \"2.5.0\"");
         assertThat(out).contains("[java.application]");
         assertThat(out).contains("main       = \"com.example.App\"");
         assertThat(out).contains("assembly = true");

@@ -3,7 +3,6 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
@@ -24,6 +23,7 @@ import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.GroovyToolResolver;
 import cc.jumpkick.runtime.base.KotlinBtaResolver;
 import cc.jumpkick.runtime.base.KspResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -249,12 +249,25 @@ final class Langs {
 
     static String kotlinVersion(Members.Member m, Resolutions.Resolved r) {
         String v = CompileToolchain.kotlinVersionFor(r.lock(), m.build());
-        return KotlinResolver.floored(v == null || v.isBlank() ? KotlinResolver.DEFAULT_VERSION : v);
+        return v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
+    }
+
+    /**
+     * What the person is told when {@code runtime}, the Groovy of the lock's graph, is older than
+     * the compilers jk drives: only a platform or another library brings such a one, since a
+     * manifest's own is refused. Null when jk compiles with that Groovy itself.
+     */
+    static @Nullable String groovyRaised(String runtime) {
+        LanguageCompiler groovy = LanguageCompiler.GROOVY;
+        if (!groovy.belowFloor(runtime)) return null;
+        return "Groovy " + runtime + ", which the dependencies bring, is older than " + groovy.floor()
+                + ", the oldest release jk supports here, so " + groovy.advised()
+                + " compiles the Groovy sources — set groovy = \"" + groovy.advised() + "\" under [java]";
     }
 
     static String groovyVersion(Members.Member m, Resolutions.Resolved r) {
         String v = CompileToolchain.groovyVersionFor(r.lock(), m.build());
-        return v == null || v.isBlank() ? GroovyResolver.DEFAULT_VERSION : v;
+        return v == null || v.isBlank() ? LanguageCompiler.GROOVY.standard() : v;
     }
 
     /**

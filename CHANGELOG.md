@@ -53,6 +53,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk export maven` and `jk export gradle` write builds that work.** The JUnit and the Kotlin runtime
   that jk adds are in them, Kotlin sources compile, and the tests are the ones `jk test` runs. What an
   export leaves out is a warning that names it.
+- **A `kotlin`, `groovy` or `scala` older than jk compiles with is refused** at its line in `jk.toml`,
+  with the version to write; jk used another version in silence before. The oldest are Kotlin 2.4.10,
+  Groovy 5.0 and Scala 3.0. `jk import` writes a version jk accepts and reports the change, now for
+  Groovy and Scala too, from Maven and Gradle. A Groovy that only the dependencies bring still compiles
+  with a newer one, and a warning says so.
 - **A failed `jk add`, `jk remove` or `jk update` leaves `jk.toml` as it was.**
 - **A member that was not built no longer has a green tick,** and `jk flaky` lists only tests that passed
   and failed with nothing changed.

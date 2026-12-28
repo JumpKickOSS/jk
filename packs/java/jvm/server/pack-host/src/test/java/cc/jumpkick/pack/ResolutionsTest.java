@@ -532,7 +532,7 @@ class ResolutionsTest {
         source(dir, "own/src/main/groovy/Own.groovy");
         read(members, dir, ws, "greet", "");
         read(members, dir, ws, "spock", "");
-        read(members, dir, ws, "kt", "kotlin = \"2.3.0\"\n");
+        read(members, dir, ws, "kt", "kotlin = \"2.4.10\"\n");
         read(members, dir, ws, "newer", "kotlin = \"^2.4.0\"\n");
         read(members, dir, ws, "mid", "[java.dependencies]\ngreet.workspace = true\n");
         String uses = "[java.dependencies]\nmid.workspace = true\nspock.workspace = true\nkt.workspace = true\n";
@@ -555,7 +555,7 @@ class ResolutionsTest {
         RepoGroup repos = fixtureRepos(repo.toUri(), dir.resolve("cas"));
         Lockfile app = solveApplied(repos, resolutions, members.get("app"));
         assertThat(version(app, "org.apache.groovy:groovy")).isEqualTo("5.0.6");
-        // The version jk drives for a Kotlin below its floor, which is what wrote the classes.
+        // The sibling's compiler, which is what wrote the classes.
         assertThat(version(app, "org.jetbrains.kotlin:kotlin-stdlib")).isEqualTo("2.4.10");
         assertThat(resolutions.selected(members.get("app"), locked(app)).compileMain())
                 .extracting(Resolutions.Pkg::id)
@@ -677,7 +677,7 @@ class ResolutionsTest {
      * The lock pins the compiler its stdlib follows, as jk lock pinned it: a floating kotlin (^2.4.0)
      * resolves to the newest release it matches and the lock records it (the compile reads it from
      * there; without it the compile ran jk's default compiler beside a stdlib the selector chose),
-     * a lock-mode solve keeps the version the lock holds, and a version below jk's floor is the floor.
+     * and a lock-mode solve keeps the version the lock holds.
      */
     @Test
     void a_members_lock_pins_the_compiler_its_stdlib_follows(@TempDir Path dir) throws Exception {
@@ -697,14 +697,20 @@ class ResolutionsTest {
 
         Lockfile kept = Lockfile.EMPTY.withKotlin("2.4.15");
         assertThat(MemberSolve.tools(floating.build(), kept, repos).kotlin()).isEqualTo("2.4.15");
-        Members.Member below = kotlin(dir, "below", "2.3.21");
-        assertThat(MemberSolve.tools(below.build(), null, repos).kotlin()).isEqualTo("2.4.10");
-        // "2.4" names the release 2.4, below the floor (the Java jk's lock wrote 2.4.10 for it).
-        assertThat(MemberSolve.tools(kotlin(dir, "short", "2.4").build(), null, repos)
-                        .kotlin())
-                .isEqualTo("2.4.10");
         assertThat(MemberSolve.tools(solo(dir, "java", "").build(), null, repos))
                 .isEqualTo(LanguageRuntimeInject.ToolVersions.NONE);
+    }
+
+    /** A range that reaches jk's floor but finds only older releases in the repositories is refused, not raised. */
+    @Test
+    void a_range_that_resolves_below_the_floor_is_refused(@TempDir Path dir) throws Exception {
+        Path repo = dir.resolve("repo");
+        put(repo, "org.jetbrains.kotlin", "kotlin-compiler-embeddable", "2.3.21", List.of(), List.of(), "jar", null);
+        RepoGroup repos = fixtureRepos(repo.toUri(), dir.resolve("cas"));
+        Members.Member m = kotlin(dir, "floating", "^2.2");
+        assertThatThrownBy(() -> MemberSolve.tools(m.build(), null, repos))
+                .hasMessage("[java].kotlin = \"^2.2\" resolves to \"2.3.21\", which is older than 2.4.10,"
+                        + " the oldest release jk supports here — set kotlin = \"2.4.10\"");
     }
 
     /**

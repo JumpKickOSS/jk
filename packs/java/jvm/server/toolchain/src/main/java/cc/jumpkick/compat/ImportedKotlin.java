@@ -15,23 +15,12 @@ import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code kotlin} an import writes for the Kotlin a build declares: the declared version, or
- * jk's floor — the compiler jk drives for anything below it — with a Tier-2 row naming what the
- * build declared and what to check. Written at the floor, the manifest says what jk does.
+ * The Kotlin libraries an import writes beside a compiler newer than the build's own ({@link
+ * ImportedCompiler#accepted}).
  */
 public final class ImportedKotlin {
 
     private ImportedKotlin() {}
-
-    /** {@code declared} itself, or the floor with a row in {@code report} when it is an exact version below the floor. */
-    public static @Nullable VersionSelector floored(@Nullable VersionSelector declared, ImportReport.Builder report) {
-        if (!(declared instanceof VersionSelector.Exact exact) || !KotlinResolver.belowFloor(exact.version())) {
-            return declared;
-        }
-        report.warning("Kotlin " + exact.version() + " is below JumpKick's minimum; wrote kotlin = \""
-                + KotlinResolver.FLOOR_VERSION + "\". Check for new compiler warnings");
-        return VersionSelector.parse(KotlinResolver.FLOOR_VERSION);
-    }
 
     /** The group of the Kotlin libraries released with the compiler (kotlin-stdlib, kotlin-reflect, kotlin-test, …). */
     private static final String KOTLIN_GROUP = "org.jetbrains.kotlin:";
@@ -47,7 +36,7 @@ public final class ImportedKotlin {
 
     /**
      * Raises, in {@code deps}, every {@code org.jetbrains.kotlin} library the build pins at the
-     * Kotlin it {@code declared} when the import wrote a newer compiler ({@link #floored}) and that
+     * Kotlin it {@code declared} when the import wrote a newer compiler ({@link ImportedCompiler#accepted}) and that
      * version is older than the floor compiler can target ({@link KotlinResolver#OLDEST_API}): to
      * the version the build's own dependency graph resolves it to ({@code resolved}, {@code
      * group:artifact} to version: Gradle's, where a library of the graph needs a newer stdlib than

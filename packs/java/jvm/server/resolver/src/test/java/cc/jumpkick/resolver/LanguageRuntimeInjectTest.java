@@ -47,16 +47,16 @@ class LanguageRuntimeInjectTest {
     }
 
     /**
-     * The Groovy runtime is the compiler's runtime: a {@code groovy} below jk's floor resolves to
-     * the compiler jk drives for it, and the runtime the lock carries follows that version, not the
-     * manifest's literal — one Groovy compiles and runs the module.
+     * The Groovy runtime is the compiler's runtime: a floating {@code groovy} resolves to one
+     * compiler, and the runtime the lock carries follows that version, not the manifest's
+     * selector — one Groovy compiles and runs the module.
      */
     @Test
     void injected_groovy_runtime_follows_the_resolved_compiler_version(@TempDir Path dir) throws IOException {
         Files.createDirectories(dir.resolve("src/main/groovy"));
         Files.writeString(dir.resolve("src/main/groovy/A.groovy"), "class A {}");
-        JkBuild p = project("name=\"n\"\nversion=\"1\"\n\n[java]\ngroup=\"g\"\njdk = { version = \"25\" }\n"
-                + "groovy=\"4.0.28\"\n");
+        JkBuild p = project(
+                "name=\"n\"\nversion=\"1\"\n\n[java]\ngroup=\"g\"\njdk = { version = \"25\" }\n" + "groovy=\"^5\"\n");
         LinkedHashMap<String, Dependency> deps = new LinkedHashMap<>();
         LanguageRuntimeInject.inject(
                 p, dir, Map.of(), deps, new LanguageRuntimeInject.ToolVersions(null, null, "5.0.4"));
@@ -68,8 +68,7 @@ class LanguageRuntimeInjectTest {
 
     /**
      * The compiler's stdlib family is the compiler's. A platform that manages {@code kotlin-stdlib}
-     * at the line the manifest declared — a Kotlin the lock floored to the compiler jk drives —
-     * would otherwise put its stdlib beside the compiler's own on the compile classpath, and the
+     * at another version would otherwise put its stdlib beside the compiler's own on the compile classpath, and the
      * suite would run classes the newer compiler wrote against the older library. Every family
      * coordinate the table manages follows the compiler, a {@code managed} root included; a
      * coordinate the table does not manage is left to the solve.
@@ -215,7 +214,7 @@ class LanguageRuntimeInjectTest {
         // A compiler-version pin on a module with no sources of that language locks the
         // compiler but has nothing to run — no runtime dep.
         JkBuild p = project("name=\"n\"\nversion=\"1\"\n\n[java]\ngroup=\"g\"\njdk = { version = \"25\" }\n"
-                + "kotlin=\"=2.1.0\"\n");
+                + "kotlin=\"=2.4.20\"\n");
         LinkedHashMap<String, Dependency> deps = new LinkedHashMap<>();
         LanguageRuntimeInject.inject(p, dir, Map.of(), deps, LanguageRuntimeInject.ToolVersions.NONE);
         assertThat(deps).isEmpty();

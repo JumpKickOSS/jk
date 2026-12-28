@@ -495,11 +495,7 @@ final class Resolutions {
                 JkBuild eff = asks(m, effective(m));
                 RepoGroup repos = repositories(eff, cas, jkd, null);
                 LanguageRuntimeInject.ToolVersions tools = LockPipeline.toolVersions(
-                        eff,
-                        "update".equals(modeOf.apply(id)) ? null : previous,
-                        repos,
-                        LockPipeline.Progress.SILENT,
-                        ResolveObserver.NOOP);
+                        eff, "update".equals(modeOf.apply(id)) ? null : previous, repos, LockPipeline.Progress.SILENT);
                 for (CompilerPins.Compiler c : CompilerPins.beforeSolve(m, tools)) {
                     warm.closure(
                             m.id(), c, () -> CompilerPins.closure(c, changed.contains(id) ? null : previous, repos));

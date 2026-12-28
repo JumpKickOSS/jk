@@ -375,7 +375,7 @@ public final class JkBuildRenderer {
     /**
      * The identity every language has ({@code name}, {@code version}, {@code description}; {@code
      * pack = "node"} for a front end), then the pack's table {@code [java]}: the group, the JDK, the
-     * sources and javadoc modes, the Kotlin / Scala versions and the Java level as {@code version}.
+     * sources and javadoc modes, the Kotlin / Groovy / Scala versions and the Java level as {@code version}.
      */
     private static void renderProject(StringBuilder sb, Project p, boolean frontEnd) {
         sb.append("name     = ").append(quote(p.name())).append('\n');
@@ -407,6 +407,11 @@ public final class JkBuildRenderer {
         if (p.isKotlin()) {
             sb.append("kotlin   = ")
                     .append(quote(versionLiteral(Objects.requireNonNull(p.kotlin()))))
+                    .append('\n');
+        }
+        if (p.isGroovy()) {
+            sb.append("groovy   = ")
+                    .append(quote(versionLiteral(Objects.requireNonNull(p.groovy()))))
                     .append('\n');
         }
         // Beside `kotlin` the level is javac's for a mixed module's Java sources.

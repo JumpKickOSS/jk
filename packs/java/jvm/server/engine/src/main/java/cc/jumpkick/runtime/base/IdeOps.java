@@ -21,7 +21,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.plugin.manifest.PluginTableRegistry;
-import cc.jumpkick.scala.ScalaResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import cc.jumpkick.wire.protocol.IdeWireModel;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -304,7 +304,7 @@ public final class IdeOps {
     private static String scalaVersionOf(Path dir, JkBuild module, @Nullable Lockfile lock) {
         if (!Languages.resolve(module.project(), dir).scala()) return "";
         String version = CompileToolchain.scalaVersionFor(lock, module);
-        return version == null || version.isBlank() ? ScalaResolver.DEFAULT_VERSION : version;
+        return version == null || version.isBlank() ? LanguageCompiler.SCALA.standard() : version;
     }
 
     /** Per-module dependency edges, external-library refs, processor jars — each row prefixed by the module index. */

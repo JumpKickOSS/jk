@@ -74,7 +74,7 @@ class PluginActionKeyTokensTest {
     void a_declared_native_table_and_kotlin_change_the_facts_token() {
         JkBuild plain = JkBuildParser.parse(TOML);
         JkBuild nativeDeclared = JkBuildParser.parse(TOML + "\n[java.native]\nenabled = \"always\"\n");
-        JkBuild kotlin = JkBuildParser.parse(TOML + "kotlin = \"2.1.0\"\n");
+        JkBuild kotlin = JkBuildParser.parse(TOML + "kotlin = \"2.5.0\"\n");
 
         assertThat(PluginBuild.facts(nativeDeclared, "ex.Main").token())
                 .isNotEqualTo(PluginBuild.facts(plain, "ex.Main").token());

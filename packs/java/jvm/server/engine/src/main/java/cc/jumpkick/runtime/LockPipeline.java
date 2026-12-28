@@ -4,9 +4,7 @@ package cc.jumpkick.runtime;
 import static java.util.Objects.requireNonNull;
 
 import cc.jumpkick.config.RunNotices;
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.LockNativePin;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -14,11 +12,10 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
-import cc.jumpkick.resolver.ResolveObserver;
 import cc.jumpkick.resolver.VersionSelectors;
 import cc.jumpkick.resolver.pubgrub.VersionSet;
 import cc.jumpkick.runtime.base.ReachabilityMetadata;
-import cc.jumpkick.scala.ScalaResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -61,47 +58,48 @@ public final class LockPipeline {
      * The Kotlin, Scala and Groovy compiler pins, resolved before the dependency solve so the
      * injected runtimes can follow them exactly. A freshen carries the pin the lock already holds —
      * bumping the compiler is {@code jk lock}'s job — and otherwise every path resolves it, since a
-     * lock written without it loses compiler provisioning. A compiler below its language's floor is
-     * pinned at the version jk drives for it, and the lock's notes say so. Groovy has no lock field
+     * lock written without it loses compiler provisioning. The manifest reader refuses
+     * a selector that ends below the compiler's floor; one that reaches it and finds nothing there
+     * is refused here. Groovy has no lock field
      * of its own: its pin is the locked {@code org.apache.groovy:groovy} runtime, so an unpinned
      * Groovy module ({@code null} here) keeps following its platform. jkd's Java pack calls this
      * before its own solve of {@code effective}.
      */
     public static LanguageRuntimeInject.ToolVersions toolVersions(
-            JkBuild effective, @Nullable Lockfile pins, RepoGroup repos, Progress progress, ResolveObserver observer) {
+            JkBuild effective, @Nullable Lockfile pins, RepoGroup repos, Progress progress) {
         String kotlin = pins != null && pins.kotlin() != null ? pins.kotlin() : resolveKotlinVersion(effective, repos);
-        if (kotlin != null && KotlinResolver.belowFloor(kotlin)) {
-            observer.onNote(KotlinResolver.floorNote(kotlin));
-            kotlin = KotlinResolver.FLOOR_VERSION;
-        }
-        if (kotlin != null) progress.label("resolved kotlin " + kotlin);
         String scala = pins != null && pins.scala() != null ? pins.scala() : resolveScalaVersion(effective, repos);
-        if (scala != null && ScalaResolver.belowFloor(scala)) {
-            observer.onNote(ScalaResolver.floorNote(scala));
-            scala = ScalaResolver.DEFAULT_VERSION;
-        }
-        if (scala != null) progress.label("resolved scala " + scala);
         String groovy = resolveGroovyVersion(effective, repos);
-        if (groovy != null && GroovyResolver.belowFloor(groovy)) {
-            observer.onNote(GroovyResolver.floorNote(groovy));
-            groovy = GroovyResolver.DEFAULT_VERSION;
-        }
-        if (groovy != null) progress.label("resolved groovy " + groovy);
+        said(LanguageCompiler.KOTLIN, effective.project().kotlin(), kotlin, progress);
+        said(LanguageCompiler.SCALA, effective.project().scala(), scala, progress);
+        said(LanguageCompiler.GROOVY, effective.project().groovy(), groovy, progress);
         return new LanguageRuntimeInject.ToolVersions(kotlin, scala, groovy);
     }
 
+    /** Labels {@code version}, what {@code declared} resolved to, or refuses it when jk does not drive a compiler that old. */
+    private static void said(
+            LanguageCompiler compiler,
+            @Nullable VersionSelector declared,
+            @Nullable String version,
+            Progress progress) {
+        if (version == null) return;
+        if (compiler.belowFloor(version)) {
+            String resolved = declared == null ? version : declared.raw() + "\" resolves to \"" + version;
+            throw new IllegalStateException(
+                    "[java]." + compiler.key() + " = \"" + resolved + "\", which" + compiler.tooOld());
+        }
+        progress.label("resolved " + compiler.key() + " " + version);
+    }
+
     /**
-     * The compiler versions {@code build} pins exactly, each at the version jk drives for it, with
-     * no repository asked: null for a language it leaves floating or does not name.
+     * The compiler versions {@code build} pins exactly, with no repository asked: null for a
+     * language it leaves floating or does not name.
      */
     public static LanguageRuntimeInject.ToolVersions exactTools(JkBuild build) {
-        String kotlin = exact(build.project().kotlin());
-        String groovy = exact(build.project().groovy());
-        String scala = exact(build.project().scala());
         return new LanguageRuntimeInject.ToolVersions(
-                kotlin == null ? null : KotlinResolver.floored(kotlin),
-                scala != null && ScalaResolver.belowFloor(scala) ? ScalaResolver.DEFAULT_VERSION : scala,
-                groovy == null ? null : GroovyResolver.floored(groovy));
+                exact(build.project().kotlin()),
+                exact(build.project().scala()),
+                exact(build.project().groovy()));
     }
 
     private static @Nullable String exact(@Nullable VersionSelector declared) {

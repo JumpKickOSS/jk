@@ -8,6 +8,7 @@ import static cc.jumpkick.gradle.GradleScriptText.firstString;
 import static cc.jumpkick.gradle.GradleScriptText.stripComments;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.RelocationRules;
 import cc.jumpkick.model.BuildBlock;
@@ -20,6 +21,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.mvn.BuildInfoPlugins;
 import cc.jumpkick.mvn.PomDependencies;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -180,7 +182,9 @@ public final class GradleImporter {
         // rules map to that plugin's table below; the rest are diagnostics only.
         String pluginsBody = pluginsBlock(stripped, properties, report);
         VersionSelector declaredKotlin = detectKotlinVersion(pluginsBody, refreshVersions, report);
-        VersionSelector kotlin = ImportedKotlin.floored(declaredKotlin, report);
+        VersionSelector kotlin = declaredKotlin == null
+                ? null
+                : ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declaredKotlin, report);
         // git.properties from the git-properties plugin, build-info.properties from Boot's
         // `springBoot { buildInfo() }`: both are the [java.build-info] table.
         BuildBlock.BuildInfo buildInfo = null;

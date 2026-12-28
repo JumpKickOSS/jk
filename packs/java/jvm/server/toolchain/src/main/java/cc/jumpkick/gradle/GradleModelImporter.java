@@ -3,12 +3,12 @@ package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.CatalogShortNames;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.config.UserConfigEditor;
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.Languages;
@@ -25,6 +25,7 @@ import cc.jumpkick.model.Workspace;
 import cc.jumpkick.mvn.BuildInfoPlugins;
 import cc.jumpkick.mvn.ModuleRows;
 import cc.jumpkick.mvn.PomDependencies;
+import cc.jumpkick.version.LanguageCompiler;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -166,8 +167,16 @@ final class GradleModelImporter {
             "default",
             "archives");
 
-    /** The groups whose {@code groovy} artifact is the Groovy compiler a Gradle {@code groovy} plugin runs. */
-    private static final List<String> GROOVY_GROUPS = List.of("org.apache.groovy", "org.codehaus.groovy");
+    /** The modules whose version is the Groovy a Gradle {@code groovy} plugin compiles with. */
+    private static final List<String> GROOVY_LIBRARIES = List.of(
+            "org.apache.groovy:groovy",
+            "org.codehaus.groovy:groovy",
+            "org.apache.groovy:groovy-bom",
+            "org.codehaus.groovy:groovy-bom");
+
+    /** The modules whose version is the Scala a {@code scala} plugin compiles with, Scala 3's own first. */
+    private static final List<String> SCALA_LIBRARIES =
+            List.of("org.scala-lang:scala3-library_3", "org.scala-lang:scala-library");
 
     private final GradleModel model;
     private final Path buildRoot;
@@ -384,7 +393,11 @@ final class GradleModelImporter {
         if (p.kotlinVersion() != null) {
             VersionSelector declared = VersionSelector.parse(p.kotlinVersion());
             ImportedKotlin.raisePins(
-                    deps, declared, ImportedKotlin.floored(declared, ImportReport.builder()), local, p.resolved());
+                    deps,
+                    declared,
+                    ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declared, ImportReport.builder()),
+                    local,
+                    p.resolved());
         }
         for (GradleModel.Repository r : p.repositories()) repository(r);
         List<PluginConfig> plugins = new ArrayList<>(PluginRules.map(
@@ -408,9 +421,11 @@ final class GradleModelImporter {
         boolean fromRegistry = plugins.stream().anyMatch(c -> c.id().equals("schema-registry"));
         if (avro != null) plugins.add(GradleSchemaTables.avro(p, avro, fromRegistry, registry.outputs(), local));
         plugins = merged(plugins);
-        String groovy = applied.contains("groovy") ? groovyVersion(p, local) : null;
+        VersionSelector groovy = compilerOf(p, applied, LanguageCompiler.GROOVY, GROOVY_LIBRARIES, deps, local);
+        VersionSelector scala = compilerOf(p, applied, LanguageCompiler.SCALA, SCALA_LIBRARIES, deps, local);
         Set<String> unreported = new LinkedHashSet<>(applied);
         unreported.remove("groovy");
+        unreported.remove("scala");
         reportPlugins(p, unreported, importRules, local);
         GradleOutputDirs.Carried carried = GradleOutputDirs.carry(p, local);
         GradleOutputDirs.reportTasks(p, local, carried.tasks());
@@ -424,15 +439,20 @@ final class GradleModelImporter {
                         p.group().isBlank() ? "com.example" : p.group(),
                         name,
                         versionOf(p.version()) == null ? "0.1.0" : p.version())
-                .kotlin(kotlin == null ? null : ImportedKotlin.floored(VersionSelector.parse(kotlin), local))
-                .groovy(groovy == null ? null : VersionSelector.parse(groovy))
+                .kotlin(
+                        kotlin == null
+                                ? null
+                                : ImportedCompiler.accepted(
+                                        LanguageCompiler.KOTLIN, VersionSelector.parse(kotlin), local))
+                .groovy(groovy)
+                .scala(scala)
                 .description(p.description() != null ? p.description() : GradleModuleSettings.pomDescription(p));
         // Only a toolchain the host JDK cannot stand in for is a `jdk` pin (see toolchainMajor). A
         // Kotlin or Groovy module compiles Java only when `java` is declared, as Gradle compiles its
         // src/*/java: written when the module has Java sources, at the level of the JDK compiling
         // when Gradle names none. A member does not repeat the level or the JDK its root declares.
         if (toolchain > 0 && toolchain != rootJdk) project.jdkMajor(toolchain);
-        int level = kotlin == null && groovy == null
+        int level = kotlin == null && groovy == null && scala == null
                 ? java
                 : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : 0;
         if (level > 0 && level != rootJava) project.java(level);
@@ -549,35 +569,35 @@ final class GradleModelImporter {
     }
 
     /**
-     * The Groovy a {@code groovy} plugin compiles with: the {@code groovy} artifact the classpaths
-     * resolve, else one a dependency declares, else a declared Groovy BOM's version; failing all
-     * three, jk's default with a row. A version below jk's floor is written as jk's default with a row.
+     * The version of the compiler a {@code groovy} or {@code scala} plugin runs, null when {@code p}
+     * does not apply it: the one of {@code libraries} the classpaths resolve, else the one a
+     * dependency declares; failing both the version jk compiles with when none is named, with a row.
+     * One older than jk drives is written as the version it advises, its libraries in {@code deps}
+     * with it.
      */
-    private static String groovyVersion(GradleModel.Project p, ImportReport.Builder local) {
-        String version = null;
-        for (String group : GROOVY_GROUPS) {
-            if (version == null) version = p.resolved().get(group + ":groovy");
-        }
-        for (GradleModel.Configuration c : p.configurations()) {
-            for (GradleModel.Dependency d : c.dependencies()) {
-                if (version != null) break;
-                if (!d.kind().equals("module") || !GROOVY_GROUPS.contains(d.group())) continue;
-                String declared = d.effectiveVersion();
-                if (declared.isBlank()
-                        || !(d.artifact().equals("groovy") || d.artifact().equals("groovy-bom"))) continue;
-                version = declared;
-            }
-        }
-        if (version == null) {
-            local.warning("groovy: no version found; wrote groovy = \"" + GroovyResolver.DEFAULT_VERSION
-                    + "\". Set the version the build uses");
-            return GroovyResolver.DEFAULT_VERSION;
-        }
-        if (GroovyResolver.belowFloor(version)) {
-            local.warning(GroovyResolver.floorNote(version));
-            return GroovyResolver.DEFAULT_VERSION;
-        }
-        return version;
+    private static @Nullable VersionSelector compilerOf(
+            GradleModel.Project p,
+            Set<String> applied,
+            LanguageCompiler compiler,
+            List<String> libraries,
+            Map<Scope, List<Dependency>> deps,
+            ImportReport.Builder local) {
+        if (!applied.contains(compiler.key())) return null;
+        String version = libraries.stream()
+                .map(p.resolved()::get)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .or(() -> p.configurations().stream()
+                        .flatMap(c -> c.dependencies().stream())
+                        .filter(d -> d.kind().equals("module") && libraries.contains(d.module()))
+                        .map(GradleModel.Dependency::effectiveVersion)
+                        .filter(v -> !v.isBlank())
+                        .findFirst())
+                .orElse(null);
+        if (version == null) return ImportedCompiler.unnamed(compiler, local);
+        VersionSelector wrote = ImportedCompiler.accepted(compiler, VersionSelector.parse(version), local);
+        ImportedCompiler.raiseLibraries(compiler, deps, wrote, local);
+        return wrote;
     }
 
     /** One table per plugin, the keys of every config for it in order. */
@@ -954,8 +974,6 @@ final class GradleModelImporter {
         for (String id : applied) {
             if (SILENT_PLUGINS.contains(id) || rules.containsKey(id)) continue;
             switch (id) {
-                case "groovy", "scala" ->
-                    local.warning(id + ": set project." + id + " to the build's compiler version");
                 case "checkstyle", "pmd" -> local.warning(id + ": configure [java.lint] by hand");
                 default -> local.warning("Gradle plugin " + id + ": not imported");
             }
