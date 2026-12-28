@@ -101,19 +101,33 @@ yours once made.
   - agent host files from `jk agents`.
 
 **Masks.** Output (events, the journal, `target/jk-results.md`) masks these values, six characters or
-longer: those a `.env` declares; those of credential-named variables a manifest takes from the
-environment; and what a credential-named setting of a manifest takes from it, whatever that variable
+longer: those of the credential-named variables a `.env` declares; what looks like a secret in the
+others it declares; those of credential-named variables a manifest takes from the environment; and what a credential-named setting of a manifest takes from it, whatever that variable
 is called (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, or `password = "env:CI_VALUE"` in a
 plugin's table): the setting's expanded value and the value of each variable in it. A value of
 several lines is masked line by line. A name is a credential's when it contains `TOKEN`, `SECRET`,
-`KEY`, `PASSWORD`, `PASSWD`, `PASSPHRASE` or `CREDENTIAL`, or has `AUTH`, `OAUTH`, `PWD`, `PASS`,
-`SSHPASS`, `PAT` or `DSN` as a word of its own (`BASIC_AUTH`, `npm_config__auth`, `GITHUB_PAT`; not
+`KEY`, `PASSWORD`, `PASSWD`, `PASSWRD`, `PASSPHRASE`, `PASSCODE` or `CREDENTIAL`, or has `AUTH`,
+`OAUTH`, `PWD`, `PASS`, `SSHPASS`, `PGPASS`, `PW`, `PAT`, `DSN`, `CRED`, `CREDS`, `BEARER`, `JWT`, `PSK`,
+`OTP`, `TOTP`, `SALT` or `PIN` as a word of its own (`BASIC_AUTH`, `npm_config__auth`, `GITHUB_PAT`; not
 `AUTHOR` or `PATH`), unless that is only a final `KEY`
 after `CACHE`, `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` (`CACHE_KEY`, but not
 `REMOTE_CACHE_KEY`).
 
+What looks like a secret under any other name of a `.env`: a private key; the login of a URL
+(`postgres://app:pw@db`), and its password by itself unless another part of that URL is the same word;
+what a credential's name is set to inside the value (`?token=…`, `;Password=…`); a token of a known form
+(GitHub's, GitLab's, Slack's, Stripe's, AWS's, a JSON web token and their like); a UUID; and a long
+string that reads as random, alone or as one part of a path or URL. In doubt a random-looking string is
+masked. The cases are a table: `TestOf` in `internal/secrets/value_test.go`.
+
+A value masked for its name is masked in a path and in a test's name too, however ordinary the word is.
+jk then never gives a command with `***` in it: to run a failed test again it names the test's whole
+container, or, when the container's name holds the value, nothing narrower than the same call.
+
 Not masked:
 
+- an ordinary word, name, path, host, port or version a `.env` gives a variable of no credential's name
+  (`COMPOSE_PROJECT_NAME=backend`); name a secret as one;
 - the bare value of a variable that says who or where you are (`HOME`, `USER`, `PATH`, `PWD`, `TMPDIR`,
   `SSH_AUTH_SOCK` and their like, Windows' included), and any value that is the workspace's directory, your home or
   jk's, or a directory above one: every path would be unreadable. Of `KEY_FILE = "${HOME}/keys/a"` the

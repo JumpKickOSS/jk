@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -624,6 +625,61 @@ func TestPlanKeysTheEffectiveGoEnv(t *testing.T) {
 	}
 }
 
+// go test has the environment the user gives it, and not what jk works out for its key and its builds: a
+// test sees no CGO_ENABLED, CC or GOARCH nobody set. What a project or the job asks of the run is there,
+// and GOTOOLCHAIN only where go would leave the bound toolchain.
+func TestGoTestHasTheUsersEnvironment(t *testing.T) {
+	envFile := func(text string) map[string]string {
+		f := filepath.Join(t.TempDir(), "env")
+		if err := os.WriteFile(f, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"GOENV": f}
+	}
+	work := filepath.Join(t.TempDir(), "go.work")
+	if err := os.WriteFile(work, []byte("go 1.99\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, tables  string
+		jobEnv, goenv map[string]string
+		want          []string // beside GOCACHEPROG, which the fixture's pack asks for
+	}{
+		{"nothing set", "", nil, map[string]string{"CGO_ENABLED": "1", "CC": "/nonexistent/cc"}, nil},
+		{"the user's own reach it from the job", "", map[string]string{"GOFLAGS": "-tags=x", "GOTOOLCHAIN": "auto"}, map[string]string{"GOFLAGS": "-tags=x"}, nil},
+		{"[go] cgo", `{"go":{"cgo":false}}`, nil, nil, []string{"CGO_ENABLED=0"}},
+		{"a toolchain named in the environment", "", map[string]string{"GOTOOLCHAIN": "go1.22.1+auto"}, nil, []string{"GOTOOLCHAIN=local"}},
+		{"the one bound", "", map[string]string{"GOTOOLCHAIN": "go1.27.3"}, nil, nil},
+		{"a toolchain named with go env -w", "", nil, envFile("GOFLAGS=-v\nGOTOOLCHAIN=go1.22.1\n"), []string{"GOTOOLCHAIN=local"}},
+		{"local, whatever the files ask", "", nil, map[string]string{"GOWORK": work, "GOENV": envFile("GOTOOLCHAIN=local\n")["GOENV"]}, nil},
+		{"a go.work that asks for a newer one", "", nil, map[string]string{"GOWORK": work}, []string{"GOTOOLCHAIN=local"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res, _ := planFixtureEnv(t, "test", nil, c.tables, c.jobEnv, c.goenv)
+			a := actionByID(res, "planmod:go:test")
+			if a == nil {
+				t.Fatalf("no tests in %v", ids(res))
+			}
+			var got []string
+			for _, kv := range environ(a.Run.Exec.Env) {
+				if !strings.HasPrefix(kv, "GOCACHEPROG=") {
+					got = append(got, kv)
+				}
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("go test is given %v, want %v", got, c.want)
+			}
+			if fresh := a.Tests.FreshEnv; len(fresh) != 1 || fresh[testwatch.FreshEnv] == "" {
+				t.Errorf("a fresh run is asked for with %v", fresh)
+			}
+		})
+	}
+	res, _ := planFixtureEnv(t, "test", nil, "", nil, map[string]string{"GOFLAGS": "-count=3"})
+	if fresh := actionByID(res, "planmod:go:test").Tests.FreshEnv; len(fresh) != 0 {
+		t.Errorf("the caller's -count in GOFLAGS is overridden: %v", fresh)
+	}
+}
+
 // The host and a container that share a cache may each have a C compiler of their own under one
 // path: what one built with cgo is not the other's result.
 func TestAnotherCompilerUnderThePathIsAnotherKey(t *testing.T) {
@@ -802,9 +858,9 @@ func TestTestStepReplays(t *testing.T) {
 }
 
 // TestTestStepRerun: jk test --rerun and -F plan the plain step, under its key and kept as its
-// result; when jkd asks the tests to run (those, or a key gone red), the step's FreshEnv puts
-// -count=1 first in GOFLAGS so go does not answer them from its own test cache, and a -count of
-// the caller's wins. The caller's own -count is go's "run them again" and is never kept.
+// result; when jkd asks the tests to run (those, or a key gone red), the step's FreshEnv has jk
+// gotest give go -count=1, so it does not answer them from its own test cache, and a -count of the
+// caller's wins. The caller's own -count is go's "run them again" and is never kept.
 func TestTestStepRerun(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -825,8 +881,8 @@ func TestTestStepRerun(t *testing.T) {
 			if argv := a.Run.Exec.Argv; slices.Contains(argv, "-count=1") {
 				t.Errorf("argv %q: -count=1 is jkd's to add", argv)
 			}
-			if a.Tests == nil || !strings.HasPrefix(a.Tests.FreshEnv["GOFLAGS"], "-count=1") {
-				t.Errorf("fresh env %+v: want GOFLAGS led by -count=1", a.Tests)
+			if a.Tests == nil || a.Tests.FreshEnv[testwatch.FreshEnv] == "" {
+				t.Errorf("fresh env %+v: want %s", a.Tests, testwatch.FreshEnv)
 			}
 			if slices.ContainsFunc(a.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "count" }) {
 				t.Errorf("count keyed: %+v", a.Key.Material)

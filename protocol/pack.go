@@ -1538,6 +1538,11 @@ type Action struct {
 	// member it was asked for has one, rather than build what leads up to it and say it succeeded.
 	// It means nothing under any other verb.
 	Delivers bool `json:"delivers,omitempty"`
+	// OnDemand marks an action that runs only for another: one of the plan that runs whatever is
+	// asked names it (Deps, an input), lies in a tree it writes into, or is a member's that depends on
+	// this one's. jkd leaves it out of a plan where none does: under test, the build of a package that
+	// has no tests, and that no tested package uses.
+	OnDemand bool `json:"onDemand,omitempty"`
 }
 
 // LoginRef is one registry an action's execution may ask jkd for the login of: the realm jkd

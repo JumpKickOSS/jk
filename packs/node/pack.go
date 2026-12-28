@@ -56,9 +56,13 @@ var installEnv = []string{"npm_config_*", "pnpm_config_*", "yarn_*", "bun_config
 // node --test goes after the ones the job's environment sets.
 const nodeOptions = "NODE_OPTIONS"
 
-// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv, installEnv
-// and nodeOptions.
-var PlanEnv = slices.Concat(BakedEnv, toolEnv, installEnv, []string{nodeOptions})
+// ciEnv says that a continuous-integration machine runs the job: test runners write no new snapshot
+// there, and start no watch mode.
+const ciEnv = "CI"
+
+// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv, installEnv,
+// nodeOptions and ciEnv.
+var PlanEnv = slices.Concat(BakedEnv, toolEnv, installEnv, []string{nodeOptions, ciEnv})
 
 // baked reports whether the variable is one of BakedEnv.
 func baked(name string) bool {
@@ -288,7 +292,7 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 			guardSuites, guardSet = *test.GuardSuites, true
 		}
 	}
-	for _, raw := range []json.RawMessage{in.RootTables, in.Tables} {
+	for i, raw := range []json.RawMessage{in.RootTables, in.Tables} {
 		if len(raw) == 0 {
 			continue
 		}
@@ -300,6 +304,9 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		if err != nil {
 			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "node:config", ManifestKey: PackName})
 			continue
+		}
+		if i == 0 && rootIsPackage(in) {
+			c.Build, c.Test, c.Out = "", "", ""
 		}
 		cfg = merge(cfg, c)
 		warn = append(warn, w...)
@@ -355,6 +362,14 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	res.Section = packsdk.MustJSON(map[string]any{"manager": m.manager.Name, "lock": m.manager.Lock, "framework": m.out.Framework, "out": m.out.Dir, "installer": m.installer})
 	p.members.Put(in.Root, in.Member, in.Dir, m)
 	return res, nil
+}
+
+// rootIsPackage reports whether the workspace's root is a package of its own beside the member read: the
+// build, test and out of the root's [node] are then that package's, not the member's.
+func rootIsPackage(in protocol.MemberReadParams) bool {
+	return osfile.IsFile(filepath.Join(in.Root, filePackageJSON)) && slices.ContainsFunc(in.Workspace, func(w protocol.WorkspaceMember) bool {
+		return w.Member != in.Member && filepath.Clean(w.Dir) == filepath.Clean(in.Root)
+	})
 }
 
 // merge lays the member's [node] keys over the root's.

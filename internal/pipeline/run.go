@@ -878,7 +878,11 @@ func packMembers(w *workspace.Workspace, ids []string, emit func(protocol.JobEve
 		if err != nil {
 			return nil, nil, err
 		}
-		members = append(members, pack.Member{ID: id, Dir: m.Dir, Pack: m.Primary, Tables: mr.Tables, RootTables: mr.RootTables, NativeFiles: mr.NativeFiles,
+		var uses []string
+		for _, u := range m.Uses {
+			uses = append(uses, u.Member)
+		}
+		members = append(members, pack.Member{ID: id, Dir: m.Dir, Pack: m.Primary, Uses: uses, Tables: mr.Tables, RootTables: mr.RootTables, NativeFiles: mr.NativeFiles,
 			Name: mr.Name, Version: mr.Version, Description: mr.Description, Workspace: mr.Workspace})
 		for _, t := range m.Toolchains {
 			if requests[id] == nil {

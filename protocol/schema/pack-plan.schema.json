@@ -585,6 +585,10 @@
         "delivers": {
           "type": "boolean",
           "description": "Marks an action that makes, or sends away, what the request's verb exists for (image, native, assemble, docs, install, publish). jkd refuses such a verb's job when no member it was asked for has one, rather than build what leads up to it and say it succeeded."
+        },
+        "onDemand": {
+          "type": "boolean",
+          "description": "Marks an action that runs only for another that needs it: jkd leaves it out of a plan where none does (under test, the build of a package with no tests that no tested package uses)."
         }
       },
       "required": [

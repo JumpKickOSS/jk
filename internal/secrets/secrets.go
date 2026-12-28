@@ -1,12 +1,17 @@
 // Package secrets masks secret values in text that leaves jkd: job events, and through them the
 // journal (details transcript, record, results file) and every client stream.
 //
-// Masking is by declaration, not by guessing from the text: a value is secret because something
-// said so. A name a .env file declares is a secret name, and its effective value is secret
-// whichever layer supplied it (the environment shadowing the file is the usual CI shape, and the
-// shadowing value is the one that reaches the output). A name a manifest declares for a process to
-// take from the environment is secret when the name reads as a credential (LooksSecret), and so is
-// what a manifest's credential-named setting expands to (Expanded). Nothing undeclared is guessed at.
+// Only what the project declares is looked at, never the rest of the environment nor the text itself. A
+// variable a .env file declares holds a secret when its name reads as a credential (LooksSecret), or
+// when its value looks like one (InValue); the value is the effective one, whichever layer supplied it
+// (the environment shadowing the file is the usual CI shape, and the shadowing value is the one that
+// reaches the output). A name a manifest declares for a process to take from the environment is secret
+// when the name reads as a credential, and so is what a manifest's credential-named setting expands to
+// (Expanded).
+//
+// A value held for its name is masked wherever it stands, in a path or a test's name too, however
+// ordinary a word it is. What jk prints to be run is then not written with a Mask in it, which would
+// select nothing: it names less, and so runs more (internal/journal, rerunTests).
 package secrets
 
 import (
@@ -29,8 +34,8 @@ import (
 // Mask is what a secret becomes.
 const Mask = "***"
 
-// MinLength is the shortest value masked. Masking is by declaration, so without a floor a .env
-// holding PORT=8080 or MODE=test would turn every "8080" and "test" in build output into Mask.
+// MinLength is the shortest value masked: without a floor a .env holding DB_PASSWORD=test would turn
+// every "test" in build output into Mask.
 const MinLength = 6
 
 // Set is what a job holds secret: values, and the variables a credential is taken from. It only
@@ -207,20 +212,20 @@ func (h *held) value(v any) any {
 }
 
 // secretWords mark a declared name as a credential wherever they stand in it.
-var secretWords = []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "PASSPHRASE", "CREDENTIAL"}
+var secretWords = []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "PASSPHRASE", "PASSCODE", "PASSWRD", "CREDENTIAL"}
 
 // shortWords mark one only as a word of its own (BASIC_AUTH, npm_config__auth, DB_PWD, GITHUB_PAT):
 // within a longer word they say something else (AUTHOR, COMPASS, PATH).
-var shortWords = []string{"AUTH", "OAUTH", "PWD", "PASS", "SSHPASS", "PAT", "DSN"}
+var shortWords = []string{"AUTH", "OAUTH", "PWD", "PASS", "SSHPASS", "PGPASS", "PW", "PAT", "DSN", "CRED", "CREDS", "BEARER", "JWT",
+	"PSK", "OTP", "TOTP", "SALT", "PIN"}
 
 // lookupWords stand before a final KEY that opens nothing: what a cache, a table or a queue files
 // a thing under, or the public half of a pair. A word credentials use too (a routing key, a primary
 // key) is not one: a harmless value taken for a secret costs less than the reverse.
 var lookupWords = []string{"CACHE", "FOREIGN", "INDEX", "PARTITION", "PUBLIC", "SHARD", "SORT"}
 
-// LooksSecret reports whether a declared variable name reads as a credential: it says token,
-// secret, key, password, passwd, passphrase or credential, or has one of shortWords as a word of
-// its own, in any case. A name whose one such word is a final KEY after one of lookupWords does not
+// LooksSecret reports whether a declared variable name reads as a credential: it has one of
+// secretWords in it, or one of shortWords as a word of its own, in any case. A name whose one such word is a final KEY after one of lookupWords does not
 // (CACHE_KEY, sort-key, publicKey), but the key of a remote cache does; nor does one of placeNames
 // (PWD).
 func LooksSecret(name string) bool {
@@ -381,21 +386,18 @@ func withoutNamespace(p string) string {
 	return p
 }
 
-// Declared is the secret values of work in dirs whose environment is lookup: the effective value
-// of every name a dirs' .env file declares (lookup's when it has the name, else the file's), and
-// lookup's value of every name in forwarded (names a manifest takes from the environment) that
-// LooksSecret. A name that says a place (placeNames) is none.
+// Declared is the secret values of work in dirs whose environment is lookup: what is secret (Of) of the
+// effective value of every name a dirs' .env file declares (lookup's when it has the name, else the
+// file's), and lookup's value of every name in forwarded (names a manifest takes from the environment)
+// that LooksSecret.
 func Declared(dirs, forwarded []string, lookup func(string) (string, bool)) []string {
 	var out []string
 	for _, d := range dirs {
 		for name, v := range ReadDotEnv(filepath.Join(d, ".env")) {
-			if namesPlace(name) {
-				continue
-			}
 			if ev, ok := lookup(name); ok {
 				v = ev
 			}
-			out = append(out, v)
+			out = append(out, Of(name, v)...)
 		}
 	}
 	for _, name := range forwarded {

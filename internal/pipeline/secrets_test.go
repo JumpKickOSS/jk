@@ -21,15 +21,16 @@ import (
 )
 
 // A job's secrets are what its workspace declares: the .env names of the root and of each member
-// (the job's value when its environment has the name, else the file's), and the [env] names that
-// read as credentials, from the job's environment. Undeclared names are not guessed at.
+// (the job's value when its environment has the name, else the file's) and the [env] names that read as
+// credentials, from the job's environment. An address under a plain name is none, nor is what is
+// undeclared.
 func TestSecretsAreWhatTheWorkspaceDeclares(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
 		"jk.toml":     "name = \"ws\"\n[workspace]\nmembers = [\"app\"]\n[env]\noptional = [\"FOO_TOKEN\", \"FOO_MODE\"]\n",
 		".env":        "NEXUS_TOKEN=file-default-value\n",
 		"app/jk.toml": "name = \"app\"\n[env]\nrequire = [\"DB_PASSWORD\"]\n",
-		"app/.env":    "API_URL=https://api.example/v1\n",
+		"app/.env":    "API_URL=https://api.example/v1\nAPP_SECRET=member-value\n",
 	})
 	p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
 	if err != nil {
@@ -49,11 +50,11 @@ func TestSecretsAreWhatTheWorkspaceDeclares(t *testing.T) {
 		want []string
 	}{
 		{"at the root", &daemon.Job{Verb: "test", Dir: root, Request: protocol.SubmitParams{Env: env}},
-			[]string{"ci-exported-value", "https://api.example/v1", "hunter2hunter2", "s3cr3tvalue123"}},
+			[]string{"ci-exported-value", "hunter2hunter2", "member-value", "s3cr3tvalue123"}},
 		{"in a member", &daemon.Job{Verb: "build", Dir: filepath.Join(root, "app"), Request: protocol.SubmitParams{Env: env}},
-			[]string{"ci-exported-value", "https://api.example/v1", "hunter2hunter2", "s3cr3tvalue123"}},
+			[]string{"ci-exported-value", "hunter2hunter2", "member-value", "s3cr3tvalue123"}},
 		{"no client environment: the files' values", &daemon.Job{Verb: "build", Dir: root},
-			[]string{"file-default-value", "https://api.example/v1"}},
+			[]string{"file-default-value", "member-value"}},
 		{"a verb nothing plans", &daemon.Job{Verb: "doctor", Dir: root, Request: protocol.SubmitParams{Env: env}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

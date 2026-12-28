@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -312,21 +313,38 @@ func TestMainCutsAHungPackage(t *testing.T) {
 }
 
 // The go test run here is not given the variables the Go pack leaves out of the step's key
-// (Withheld), and is given every other.
+// (Withheld), nor what jk tells jk gotest alone, and is given every other.
 func TestMainWithholdsJksOwn(t *testing.T) {
 	sh, err := exec.LookPath("env")
 	if err != nil {
 		t.Skip("no env command")
 	}
-	for _, n := range withheld {
+	for _, n := range slices.Concat(withheld, ofJk) {
 		t.Setenv(n, "withheld-value")
 	}
 	t.Setenv("TESTWATCH_PROBE", "given")
+	t.Setenv("GOROOT", "withheld-value")
 	var out, errs bytes.Buffer
-	if code := Main([]string{"-unwatched", "--", sh}, &out, &errs); code != 0 {
+	if code := Main([]string{"-unwatched", "-withhold", "GOROOT", "--", sh}, &out, &errs); code != 0 {
 		t.Fatalf("exit %d: %s", code, &errs)
 	}
 	if strings.Contains(out.String(), "withheld-value") || !strings.Contains(out.String(), "TESTWATCH_PROBE=given") {
 		t.Errorf("the run's environment:\n%s", &out)
+	}
+}
+
+// Asked for a fresh run, go test is given -count=1 ahead of the caller's flags, and nothing in its
+// environment says so.
+func TestMainRunsTheTestsFresh(t *testing.T) {
+	echo, err := exec.LookPath("echo")
+	if err != nil {
+		t.Skip("no echo command")
+	}
+	for value, want := range map[string]string{"": "test -json -count=2 .\n", "1": "test -count=1 -json -count=2 .\n"} {
+		t.Setenv(FreshEnv, value)
+		var out, errs bytes.Buffer
+		if code := Main([]string{"-unwatched", "--", echo, "test", "-json", "-count=2", "."}, &out, &errs); code != 0 || out.String() != want {
+			t.Errorf("%s=%q: exit %d, ran go %q, want %q (%s)", FreshEnv, value, code, &out, want, &errs)
+		}
 	}
 }

@@ -78,6 +78,13 @@ const Command = "gotest"
 // uploads results and the machine that only reads them, share one.
 var withheld = []string{"JK_AGENT", "JK_CACHE_REMOTE", "JK_CACHE_REMOTE_WRITE"}
 
+// FreshEnv, set, asks jk gotest for a run of the tests that go's own cache does not answer: go test then
+// has -count=1, ahead of the caller's flags.
+const FreshEnv = "JK_GOTEST_FRESH"
+
+// ofJk are the variables jk gives this process for itself, which the go test run here does not get.
+var ofJk = []string{FreshEnv, protocol.MemoryBudgetEnv}
+
 // Withheld reports whether name is a variable the go test run here does not get, in any case.
 func Withheld(name string) bool {
 	return slices.ContainsFunc(withheld, func(w string) bool { return strings.EqualFold(w, name) })
@@ -122,6 +129,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	timesFile := fs.String("times", "", "a TestTimes file: what each package took before")
 	unwatched := fs.Bool("unwatched", false, "cut no package: the command bounds its own run")
 	goroot := fs.String("goroot", "", "the toolchain's GOROOT")
+	unset := fs.String("withhold", "", "a variable the command does not get")
 	modcache := fs.String("modcache", "", "the module cache (GOMODCACHE)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -140,10 +148,13 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
+	if os.Getenv(FreshEnv) != "" && len(argv) > 1 && argv[1] == "test" {
+		argv = slices.Insert(slices.Clone(argv), 2, "-count=1")
+	}
 	cmd := proc.Command(argv[0], argv[1:]...)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return Withheld(name)
+		return Withheld(name) || slices.Contains(ofJk, name) || name == *unset
 	})
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin

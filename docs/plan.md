@@ -1144,8 +1144,8 @@ through the real binaries. Suspend now stops the processes of a job's exec actio
 to their process groups; thread suspension on Windows, vetted only) besides starting no new step;
 actions running on a shared worker (the Java pack's javac pool) are not stopped, they finish. A
 soft memory limit is set at start (GOMEMLIMIT, else `--memory-limit`, else a sixteenth of host
-memory within 768 MiB..2 GiB). A job's declared secrets (every name a `.env` file of the root or a
-member declares, the `[env]` names that read the environment, what a manifest's credential-named
+memory within 768 MiB..2 GiB). A job's declared secrets (of what a `.env` file of the root or a
+member declares, the values of credential-named variables and what looks like a secret in the others, the `[env]` names that read the environment, what a manifest's credential-named
 settings take from it, values of 6 characters or more, no variable that says a place and no directory
 above the workspace or the homes) are masked as `***` where its events are appended (`internal/secrets`,
 `daemon.Job`), so clients, the journal's record, details and results never hold them; jkd's own
@@ -2447,7 +2447,7 @@ close to a write stays racy and is read again by content), a digest kept only wh
 outside its window; a binding only while its kind's installs are the same and its home exists (an
 install added while no daemon ran binds again, which the daemon's own memo does only after an
 install through jk). A planning answer that holds the value of a secret of the request's
-environment (a name that reads as a credential, one of jk's own, or one a `.env` declares; Java's
+environment (a name that reads as a credential, one of jk's own, or a secret a `.env` declares; Java's
 `planEnv` is `*`) stays in memory only. Writes are behind the builds: 2 s after the last change, and
 at the drain, through a temporary file renamed over the old (owner only, not synced: a `kill -9`
 loses at most the last changes), streamed a value at a time: built whole in memory, the write of

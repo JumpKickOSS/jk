@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,8 @@ type Manager struct {
 	// Pin is the version package.json's packageManager names for this manager ("" when it
 	// names none or another manager).
 	Pin string
+	// Unknown is the manager packageManager names that jk does not drive, "" for none.
+	Unknown string
 	// Dir is the install root's directory.
 	Dir string
 }
@@ -77,6 +80,9 @@ func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
 	if pinName == m.Name {
 		m.Pin = pinVersion
 	}
+	if pinName != "" && !slices.Contains(managers, pinName) {
+		m.Unknown = pinName
+	}
 	if m.Name == "yarn" {
 		m.Berry = berryLock(filepath.Join(dir, "yarn.lock")) || (m.Lock == "" && m.Pin != "" && !strings.HasPrefix(m.Pin, "1."))
 		if m.Berry {
@@ -88,6 +94,14 @@ func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
 		}
 	}
 	return m
+}
+
+// instead is the manager to name in place of an Unknown one: the lock file's, else npm.
+func (m Manager) instead() string {
+	if m.Lock == "" {
+		return "npm"
+	}
+	return m.Name
 }
 
 // berryLock reports whether a yarn.lock is Yarn 2 or later's (its __metadata block).

@@ -119,12 +119,15 @@ type LoadOptions struct {
 
 // nativeWorkspace is the native workspace file of dir that names its members: the first of the
 // packs' files of role workspace present (holding its Contains text, which read reads the file
-// for), or the zero value when there is none or nothing to ask. A jk.toml beside it must hold
-// settings only (settingsOnly reads it; nil: there is none).
-func nativeWorkspace(c *Claims, dir string, names []string, ask bool, settingsOnly func() bool, read func(string) ([]byte, error)) nativeMatch {
-	if !ask || (slices.Contains(names, ManifestName) && (settingsOnly == nil || !settingsOnly())) {
+// for), or the zero value when there is none or nothing to ask. A jk.toml beside it (manifest reads
+// it; a nil one could not be read) must leave the members to such a file, and pack = "…" chooses
+// among them.
+func nativeWorkspace(c *Claims, dir string, names []string, ask bool, manifest func() *Manifest, read func(string) ([]byte, error)) nativeMatch {
+	if !ask {
 		return nativeMatch{}
 	}
+	var found []nativeMatch
+	var packs []string
 	for _, m := range c.matchNative(names) {
 		if m.Role != RoleWorkspace {
 			continue
@@ -135,9 +138,21 @@ func nativeWorkspace(c *Claims, dir string, names []string, ask bool, settingsOn
 				continue
 			}
 		}
-		return m
+		found, packs = append(found, m), append(packs, m.Pack)
 	}
-	return nativeMatch{}
+	if len(found) == 0 {
+		return nativeMatch{}
+	}
+	if slices.Contains(names, ManifestName) {
+		man := manifest()
+		if man == nil || !man.leavesMembers(packs) {
+			return nativeMatch{}
+		}
+		if man.Pack != "" {
+			return found[slices.Index(packs, man.Pack)]
+		}
+	}
+	return found[0]
 }
 
 // Members is every member in declared order (a glob's matches sorted, a member named twice
@@ -261,7 +276,7 @@ func (l *loader) load() (*Workspace, error) {
 		return nil, groupNotProject(rootMan)
 	}
 	var ids []string
-	if nw := nativeWorkspace(l.claims, l.root, l.lister.names(l.root), l.nativeMembers != nil, func() bool { return rootMan != nil && rootMan.SettingsOnly() }, l.readFile); nw.File != "" {
+	if nw := nativeWorkspace(l.claims, l.root, l.lister.names(l.root), l.nativeMembers != nil, func() *Manifest { return rootMan }, l.readFile); nw.File != "" {
 		if ids, err = l.nativeIDs(nw); err != nil {
 			return nil, err
 		}

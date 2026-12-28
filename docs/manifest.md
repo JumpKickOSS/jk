@@ -33,11 +33,12 @@ directory) and loads each as a member, exactly as `[workspace] members` would li
 parses no native file itself; an entry's `contains` is text the file must hold to count, which jkd
 checks before asking. A
 module the file does not name stands alone, as a project below a `jk.toml` workspace that does not
-list it. A `jk.toml` in the same directory that is a project or workspace of its own (a pack's table,
-`pack = "…"`, `[workspace]`) wins over the native file; one that holds only cross-language settings
-(`[env]`, `[test]`, …) leaves the members to the native file and is the workspace's manifest. A
-`jk.toml` workspace may
-list members that have only native files (a Java project beside a Go module with no manifest).
+list it. A `jk.toml` in the same directory that holds settings only, of any language (`[env]`, `[test]`, …)
+or of the native file's own pack (`[node]` beside a `package.json` with `"workspaces"`, `[go]` beside a
+`go.work`, `pack = "…"` naming it), leaves the members to that file and is the workspace's manifest: a
+setting never changes who the members are. One with a `[workspace]` lists them itself, and one that
+claims a pack with no workspace file there (`[java]` beside a `go.work`) is a project of its own; both
+win over the native file. A `jk.toml` workspace may list members that have only native files (a Java project beside a Go module with no manifest).
 
 A project another pack recognises below a member and that no member lists is not built, and jk does
 not add it on its own: building it means running its installs. Where the member's code embeds a
