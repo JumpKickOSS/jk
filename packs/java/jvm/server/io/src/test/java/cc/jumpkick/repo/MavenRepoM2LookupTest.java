@@ -9,6 +9,7 @@ import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.m2.MavenSettings;
@@ -48,7 +49,7 @@ class MavenRepoM2LookupTest {
     private static final byte[] REAL = "the genuine artifact bytes".getBytes(StandardCharsets.UTF_8);
     private static final byte[] IMPOSTOR = "a hand-built impostor".getBytes(StandardCharsets.UTF_8);
     private static final String UNVERIFIED_OFFLINE =
-            "offline: com.example:widget:1.0 in ~/.m2 is unverified; run jk lock online first";
+            Errors.OFFLINE + "com.example:widget:1.0 in ~/.m2 is unverified: " + Errors.ONLINE_ONCE + " to check it";
 
     @TempDir
     Path settingsDir;
@@ -417,7 +418,7 @@ class MavenRepoM2LookupTest {
             assertThat(repo.tryLocalArtifact(coord(), null, () -> false)).isEmpty();
             assertThatThrownBy(() -> repo.fetchArtifact(coord()))
                     .isInstanceOf(MavenRepo.ArtifactNotFoundException.class)
-                    .hasMessageContaining("not in local index for test");
+                    .hasMessageContaining("is not on this machine");
         });
 
         assertThat(said).isEmpty();

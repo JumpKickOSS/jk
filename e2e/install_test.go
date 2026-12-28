@@ -56,7 +56,7 @@ func writePack(dir, name, distToml string) (string, error) {
 	pack := filepath.Join(dir, name)
 	for f, body := range map[string]string{
 		"dist.toml":              distToml,
-		"pack.json":              `{"pack":"` + name + `"}`,
+		"pack.json":              `{"pack":"` + name + `","host":{"argv":["x"]}}`,
 		"lib/a.txt":              "a",
 		"NOTICES.md":             "# none\n",
 		"build-only/not-shipped": "x",

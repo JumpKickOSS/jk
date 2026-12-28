@@ -93,6 +93,7 @@ type planCtx struct {
 	// failed are those that could not be (their error said why).
 	installs map[string]bool
 	failed   map[string]bool
+	offline  bool
 	// tested says the call planned tests for a member; matched are the selection's containers
 	// that name a test file or directory of one (PlanResult.UnmatchedTests).
 	tested  bool
@@ -131,6 +132,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 		tokens: map[string]string{}, homes: map[string]string{}, installs: map[string]bool{}, failed: map[string]bool{}, matched: map[string]bool{},
 		configs: map[string][]string{}, outside: map[string]outsideReads{}, installSums: map[string]string{}, trees: map[string]snapshot{}, tsconfigs: map[string]tsReach{},
 		images: map[string]*protocol.ImageSettings{}}
+	pc.offline = in.Request != nil && in.Request.Offline
 	for _, b := range in.Toolchains {
 		if strings.HasPrefix(b.Toolchain, "toolchain:"+Kind+":") && b.Role == "" {
 			pc.tokens[b.Member], pc.homes[b.Member] = b.Toolchain, b.Home
@@ -307,7 +309,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	var acts []protocol.Action
 	var modules protocol.Input
 	if m.installer == m.id {
-		install, why, err := installAction(m, pm, tok, plat, env, pc.env)
+		install, why, err := installAction(m, pm, tok, plat, env, pc.env, pc.offline)
 		if err != nil {
 			return fail("%s", err.Error())
 		}
@@ -507,7 +509,7 @@ func pmLabel(m Manager, script string) string {
 // settingsEnv), but those that change nothing it writes (a cache's place, offline, output). npm's
 // tree is a marked output, restored from the cache into another checkout (installOutputs); why is
 // "" then, else it says why not, when npm is the manager.
-func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env, jobEnv map[string]string) (_ protocol.Action, why string, _ error) {
+func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env, jobEnv map[string]string, offline bool) (_ protocol.Action, why string, _ error) {
 	mgr := m.manager
 	if mgr.Lock == "" {
 		lock := map[string]string{"npm": "package-lock.json", "pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock", "bun": "bun.lock"}[mgr.Name]
@@ -518,7 +520,14 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 		return protocol.Action{}, "", fmt.Errorf("%s: no %s: run %s once and commit the lock, so jk installs exactly what it names", m.label, lock, install)
 	}
 	args := mgr.installArgs()
-	argv := append(slices.Clone(pm.argv), args...)
+	run := args
+	var problems []protocol.ProblemPattern
+	if offline {
+		// Not keyed: an offline install writes what an online one does, or fails.
+		run, env = mgr.offline(args, env)
+		problems = []protocol.ProblemPattern{packsdk.OfflineProblem(mgr.Name+" "+args[0], offlineMiss)}
+	}
+	argv := append(slices.Clone(pm.argv), run...)
 	marker := mgr.installMarker()
 	if mgr.Name == "bun" {
 		words, err := spawnWords(argv)
@@ -558,7 +567,7 @@ func installAction(m *member, pm pmTool, tok string, plat protocol.Platform, env
 		Inputs:    inputs,
 		Outputs:   outputs,
 		Key:       protocol.KeyMaterial{Version: keyVersion, Material: material},
-		Run:       protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env}},
+		Run:       protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env, Problems: problems}},
 		Cost:      dirLock(m),
 	}, why, nil
 }

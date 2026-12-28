@@ -212,7 +212,8 @@ var storageWhat = map[string]string{
 	"creds":          "repository credentials",
 	"bin":            "jk's own binaries",
 	"versions":       "installed versions of jk",
-	"packs":          "language packs",
+	"packs":          "the release's language packs",
+	pack.LocalDir:    "your own language packs",
 	"out":            "outputs of projects with no jk.toml",
 	"user":           "the user's home of a jk run with none",
 }

@@ -175,7 +175,7 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 			e.SHA256 = want
 		}
 		if r.Offline {
-			return Selection{}, fmt.Errorf("toolchain: %s is pinned and not installed: %w", pin.Token(), ErrOffline)
+			return Selection{}, offlineLacks(pin.Token() + ", the one pinned,")
 		}
 		return Selection{Download: &e, Pin: s.makePin(d, r, exact, e.Vendor, e.Version, pin.Identity, nil, cat, pin), Reason: reason + "pinned, not installed"}, nil
 	}
@@ -212,7 +212,7 @@ func (s *Service) choose(ctx context.Context, r Request) (Selection, error) {
 		return Selection{}, fmt.Errorf("toolchain: no %s satisfies %s on %s: %w", r.Kind, r.display(), PlatformKey(s.platform), ErrNotFound)
 	}
 	if r.Offline {
-		return Selection{}, fmt.Errorf("toolchain: no installed %s satisfies %s (%s would be downloaded): %w", r.Kind, r.display(), e.identity(d), ErrOffline)
+		return Selection{}, offlineLacks(fmt.Sprintf("a %s that satisfies %s (%s would be downloaded)", r.Kind, r.display(), e.identity(d)))
 	}
 	return Selection{Download: &e, Pin: s.makePin(d, r, exact, e.Vendor, e.Version, e.identity(d), nil, cat, pin), Reason: reason + "download"}, nil
 }
@@ -431,3 +431,11 @@ func (s *Service) VerifyPin(ctx context.Context, p Pin) (Installed, error) {
 	}
 	return Installed{}, fmt.Errorf("toolchain: %s is not installed: %w", p.Token(), ErrNotFound)
 }
+
+// offlineLacks is the ErrOffline of a toolchain an offline run needs and this machine lacks.
+func offlineLacks(what string) error { return offlineError(protocol.NotHere(what)) }
+
+type offlineError string
+
+func (e offlineError) Error() string { return string(e) }
+func (offlineError) Unwrap() error   { return ErrOffline }

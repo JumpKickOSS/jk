@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.giter8;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.version.Versions;
@@ -32,7 +33,8 @@ public final class Giter8Maven {
     public static MavenVersionLookup fromRepositories(Supplier<RepoGroup> repos, boolean offline) {
         return (groupId, artifact, stable) -> {
             if (offline) {
-                throw new IOException("maven() properties require the network (offline)");
+                throw new IOException(Errors.OFFLINE + "the newest version of " + groupId + ":" + artifact
+                        + ", which the template asks for, is not known: " + Errors.ONLINE_ONCE);
             }
             String key = groupId + ":" + artifact;
             List<String> versions;

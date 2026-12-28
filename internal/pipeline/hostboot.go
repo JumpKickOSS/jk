@@ -87,7 +87,7 @@ func (p *Pipeline) askersConfig(ctx context.Context) (*workspace.Config, error) 
 // the network, or the offline setting is on.
 func (p *Pipeline) offline(ctx context.Context) (bool, string) {
 	if pack.OfflineOf(ctx) {
-		return true, "the build is offline"
+		return true, "jk is offline; " + protocol.OnlineOnce
 	}
 	if cfg, err := p.askersConfig(ctx); err == nil && cfg.Bool("offline") {
 		s, _ := cfg.Lookup("offline")

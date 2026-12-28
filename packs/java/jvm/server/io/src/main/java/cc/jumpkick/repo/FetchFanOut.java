@@ -77,10 +77,7 @@ final class FetchFanOut {
     @Nullable
     IOException unanswered() {
         if (notAsked == null || holderAnswered) return null;
-        return new IOException(
-                coord + " is needed and this run is offline: run once with the network to fetch it ("
-                        + notAsked.getMessage() + ")",
-                notAsked);
+        return new IOException(notAsked.getMessage(), notAsked);
     }
 
     /** {@code repo}'s leg failed in transport: a reset, a 5xx, a timeout. */

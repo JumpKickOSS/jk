@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // offlineProxy takes e offline (JK_PACK_JAVA_OFFLINE, which javaEnvWith sets only when
@@ -127,8 +129,8 @@ func TestJavaOfflineMissingCompilerJar(t *testing.T) {
 	}
 	// The plan's compiler closure, or the step that takes the jar, names it and the remedy.
 	out := r.stdout + r.stderr
-	if !strings.Contains(out, "org.apache.groovy:groovy") || !strings.Contains(out, "this run is offline") ||
-		!strings.Contains(out, "run once with the network to fetch it") {
+	if !strings.Contains(out, "org.apache.groovy:groovy") || !strings.Contains(out, "jk is offline and ") ||
+		!strings.Contains(out, protocol.OnlineOnce+" to fetch it") {
 		t.Errorf("the failure does not name the jar and how to fetch it:\n%s", r)
 	}
 	if got := asked(); len(got) > 0 {

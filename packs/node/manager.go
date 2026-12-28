@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -179,6 +180,28 @@ func (m Manager) installArgs() []string {
 	}
 	return []string{"ci", "--no-audit", "--no-fund", "--prefer-offline"}
 }
+
+// offline makes args, the install's, and env those of an install that asks the network nothing and
+// says so of what it lacks: jk's own offline runs. Bun has no such setting.
+func (m Manager) offline(args []string, env map[string]string) ([]string, map[string]string) {
+	args, env = slices.Clone(args), maps.Clone(env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	env["COREPACK_ENABLE_NETWORK"] = "0"
+	if m.Name == "yarn" && m.Berry {
+		env["YARN_ENABLE_NETWORK"] = "0"
+	}
+	for i, a := range args {
+		if a == "--prefer-offline" {
+			args[i] = "--offline"
+		}
+	}
+	return args, env
+}
+
+// offlineMiss matches what the managers and corepack say of a package they may not fetch.
+const offlineMiss = `ENOTCACHED|ERR_PNPM_NO_OFFLINE_|Can't make a request in offline mode|YN0080|Network access disabled by the environment`
 
 // installConfig are the files beside the lock that change what an install writes: the
 // managers' settings, pnpm's workspace file and hooks, patches.

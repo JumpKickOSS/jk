@@ -22,14 +22,6 @@ func (c *client) jkHome() string {
 	return h
 }
 
-// homePacks is the packs directory of the jk home, as a list: empty without a home.
-func (c *client) homePacks() []string {
-	if h := c.jkHome(); h != "" {
-		return []string{filepath.Join(h, "packs")}
-	}
-	return nil
-}
-
 // homeless are the verbs that run with no jk home: they read and write nothing in one.
 var homeless = []string{"version", "help", "agent-hook"}
 

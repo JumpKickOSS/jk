@@ -261,8 +261,8 @@ func (c *client) cmdToolchainVerify(ctx context.Context, inv *args.Invocation) i
 
 // ---- a toolchain kind as a verb ----
 
-// packKinds is every toolchain kind the packs on disk declare in their describe files ($JK_PACKS,
-// then <home>/packs: the directories jkd reads), without starting anything.
+// packKinds is every toolchain kind the packs on disk declare in their describe files (packDirs: the
+// directories jkd reads), without starting anything.
 func (c *client) packKinds() []string {
 	var kinds []string
 	for _, d := range c.packDescribes() {

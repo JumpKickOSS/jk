@@ -11,40 +11,27 @@ import (
 	"testing"
 )
 
-// A pack at delegate depth through the real jk and jkd (review K1, K3, K4, K5, K7, K8): the toy
-// pack in e2e/delegatepack, shaped like a Node pack. Its install reads a root lock file and puts a
-// tree of files and symbolic links at the workspace root; builds read a shared config at the root
-// and the installed packages through their links, and write dist in the member's own tree. The
-// tool finds its helpers on PATH, so it runs only in the environment of the two toolchains its
-// action names. The pack is a process jkd starts from pack.json (its argv uses ${exe}), written
-// with packsdk; its tests report in jk:jsonl.
-func TestDelegatePack(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fixture makes symbolic links")
-	}
-	e := newEnv(t)
-	tmp := t.TempDir()
-	packBin := filepath.Join(tmp, "bin", exe("deleg-pack"))
+// delegatePack writes the pack e2e/delegatepack at dir as jkd loads it (pack.json, the describe file the
+// host prints, the binary), and is a directory of the two toolchains its actions name, which the
+// kinds' discovery finds under $JK_DELEG_TOOLCHAINS.
+func delegatePack(t *testing.T, dir string) (toolchains string) {
+	t.Helper()
+	packBin := filepath.Join(t.TempDir(), exe("deleg-pack"))
 	build := exec.Command("go", "build", "-o", packBin, "./e2e/delegatepack")
 	build.Dir = filepath.Dir(mustWd(t))
 	if b, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building the delegate pack: %v\n%s", err, b)
 	}
-
-	// The pack as jkd loads it: pack.json, the describe file the host prints, the binary.
-	packDir := filepath.Join(tmp, "packs", "deleg")
-	mkdir(t, packDir)
-	copyFile(t, packBin, filepath.Join(packDir, exe("deleg-pack")), 0o755)
-	write(t, filepath.Join(packDir, "pack.json"), `{"pack": "deleg", "describe": "describe.json",
+	mkdir(t, dir)
+	copyFile(t, packBin, filepath.Join(dir, exe("deleg-pack")), 0o755)
+	write(t, filepath.Join(dir, "pack.json"), `{"pack": "deleg", "describe": "describe.json",
   "host": {"argv": ["${pack}/deleg-pack${exe}", "host"], "memory": {"defaultBytes": 67108864}}}`)
 	desc, err := exec.Command(packBin, "--describe").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(packDir, "describe.json"), string(desc))
-
-	// Two toolchains, found by the kinds' discovery under $JK_DELEG_TOOLCHAINS.
-	tcs := filepath.Join(tmp, "toolchains")
+	write(t, filepath.Join(dir, "describe.json"), string(desc))
+	tcs := t.TempDir()
 	for _, tc := range []struct {
 		dir, version string
 		bins         []string
@@ -58,6 +45,23 @@ func TestDelegatePack(t *testing.T) {
 			copyFile(t, packBin, filepath.Join(tcs, tc.dir, "bin", exe(b)), 0o755)
 		}
 	}
+	return tcs
+}
+
+// A pack at delegate depth through the real jk and jkd (review K1, K3, K4, K5, K7, K8): the toy
+// pack in e2e/delegatepack, shaped like a Node pack. Its install reads a root lock file and puts a
+// tree of files and symbolic links at the workspace root; builds read a shared config at the root
+// and the installed packages through their links, and write dist in the member's own tree. The
+// tool finds its helpers on PATH, so it runs only in the environment of the two toolchains its
+// action names. The pack is a process jkd starts from pack.json (its argv uses ${exe}), written
+// with packsdk; its tests report in jk:jsonl.
+func TestDelegatePack(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture makes symbolic links")
+	}
+	e := newEnv(t)
+	tmp := t.TempDir()
+	tcs := delegatePack(t, filepath.Join(tmp, "packs", "deleg"))
 	log := filepath.Join(tmp, "tool.log")
 	extra := []string{"JK_PACKS=" + filepath.Join(tmp, "packs"), "JK_DELEG_TOOLCHAINS=" + tcs, "JK_DELEG_LOG=" + log}
 	e.vars = append(e.vars, extra...)

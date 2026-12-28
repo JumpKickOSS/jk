@@ -3,6 +3,7 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -170,14 +171,72 @@ func TestReadDescriptor(t *testing.T) {
 				if err != nil || d.Dir != dir || d.Host.Memory.DefaultBytes != 536870912 {
 					t.Fatalf("%+v %v", d, err)
 				}
-				ds, err := LoadDir(filepath.Dir(dir))
-				if err != nil || len(ds) != 1 || ds[0].Pack != "java" {
-					t.Fatalf("LoadDir: %+v %v", ds, err)
+				found, err := Find([]string{filepath.Dir(dir)}, "")
+				if err != nil || len(found.Packs) != 1 || found.Packs[0].Pack != "java" {
+					t.Fatalf("Find: %+v %v", found, err)
 				}
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// Which pack stands where several have one name, and what is said of the ones that do not load.
+func TestFind(t *testing.T) {
+	const good = `{"pack":"txt","host":{"argv":["x"]}}`
+	speaking := func(contract string) string {
+		return `{"contract":"` + contract + `","pack":"txt","version":"1","depth":"own","resolution":"none"}`
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string // below the root: dev, local-packs, packs
+		load  string            // the directory txt is loaded from
+		why   []string          // else what is said
+	}{
+		{"the person's own", map[string]string{"local-packs/txt/pack.json": good}, "local-packs/txt", nil},
+		{"named on purpose, before every other", map[string]string{"dev/txt/pack.json": good, "local-packs/txt/pack.json": good, "packs/txt/pack.json": good}, "dev/txt", nil},
+		{"the release's own twice", map[string]string{"beside/txt/pack.json": good, "packs/txt/pack.json": good}, "beside/txt", nil},
+		{"a person's and the release's", map[string]string{"local-packs/txt/pack.json": good, "packs/txt/pack.json": good}, "",
+			[]string{"local-packs/txt and ", "packs/txt are all named txt", "none of them is loaded", "give yours another name"}},
+		{"two of a person's", map[string]string{"local-packs/a/pack.json": good, "local-packs/b/pack.json": good}, "", []string{"local-packs/a and ", "local-packs/b are all named txt"}},
+		{"of an older contract", map[string]string{"local-packs/txt/pack.json": `{"pack":"txt","describe":"d.json","host":{"argv":["x"]},"gone":1}`, "local-packs/txt/d.json": speaking("pack/3")}, "",
+			[]string{"the txt pack in ", "local-packs/txt is not loaded", "speaks contract pack/3; this jkd speaks " + protocol.ContractVersion, "its author must rebuild it for " + protocol.ContractVersion}},
+		{"of a newer contract", map[string]string{"local-packs/txt/pack.json": `{"pack":"txt","describe":"d.json","host":{"argv":["x"]}}`, "local-packs/txt/d.json": speaking("pack/99")}, "",
+			[]string{"speaks contract pack/99", "it needs a newer jk (`jk self update`)"}},
+		{"not read, though a later one could be", map[string]string{"dev/txt/pack.json": "{", "packs/txt/pack.json": good}, "", []string{"the txt pack in ", "dev/txt is not loaded: "}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			for f, text := range c.files {
+				f = filepath.Join(root, filepath.FromSlash(f))
+				if err := errors.Join(os.MkdirAll(filepath.Dir(f), 0o755), os.WriteFile(f, []byte(text), 0o644)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var dirs []string
+			for _, d := range []string{"dev", LocalDir, "beside", "packs"} {
+				dirs = append(dirs, filepath.Join(root, d))
+			}
+			found, err := Find(dirs, filepath.Join(root, LocalDir))
+			if err != nil || len(found.Packs)+len(found.Refused) != 1 {
+				t.Fatalf("%+v, %v", found, err)
+			}
+			if c.load != "" {
+				if len(found.Packs) != 1 || found.Packs[0].Dir != filepath.Join(root, filepath.FromSlash(c.load)) {
+					t.Errorf("%+v, want it from %s", found, c.load)
+				}
+				return
+			}
+			if len(found.Refused) != 1 || found.Refused[0].Pack != "txt" {
+				t.Fatalf("%+v", found)
+			}
+			for _, w := range c.why {
+				if !strings.Contains(filepath.ToSlash(found.Refused[0].Why), w) {
+					t.Errorf("%q lacks %q", found.Refused[0].Why, w)
+				}
 			}
 		})
 	}

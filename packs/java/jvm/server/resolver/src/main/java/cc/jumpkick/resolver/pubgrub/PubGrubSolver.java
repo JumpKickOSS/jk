@@ -800,7 +800,8 @@ public class PubGrubSolver {
         assumeEmpty(pkg, allowed);
         addIncompatibility(new Incompatibility(
                 List.of(Term.positive(pkg, allowed)),
-                new Incompatibility.Cause.NoVersions(pkg, allowed, unknownPackage, available, notes)));
+                new Incompatibility.Cause.NoVersions(
+                        pkg, allowed, unknownPackage, available, notes, source.unasked(pkg))));
         return pkg;
     }
 
@@ -831,13 +832,23 @@ public class PubGrubSolver {
                     addIncompatibility(new Incompatibility(
                             List.of(Term.positive(pkg, allowed)),
                             new Incompatibility.Cause.NoVersions(
-                                    pkg, allowed, unknownPackage, sampleAvailable(pkg), source.refusalNotes(pkg))));
+                                    pkg,
+                                    allowed,
+                                    unknownPackage,
+                                    sampleAvailable(pkg),
+                                    source.refusalNotes(pkg),
+                                    source.unasked(pkg))));
                     return pkg;
                 }
                 addIncompatibility(new Incompatibility(
                         List.of(Term.positive(pkg, VersionSet.exact(pick))),
                         new Incompatibility.Cause.Unavailable(
-                                pkg, pick, e.getMessage(), declaredOnlyUniverses.contains(pkg), e.isUnreadable())));
+                                pkg,
+                                pick,
+                                e.getMessage(),
+                                declaredOnlyUniverses.contains(pkg),
+                                e.isUnreadable(),
+                                source.unasked(pkg))));
                 return pkg;
             }
         }

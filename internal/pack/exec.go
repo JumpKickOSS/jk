@@ -1323,7 +1323,7 @@ func (s *stepEvents) problem(line string) *protocol.Diagnostic {
 			}
 			return ""
 		}
-		d := &protocol.Diagnostic{Severity: m.p.Severity, Code: m.p.Code, Message: group("message")}
+		d := &protocol.Diagnostic{Severity: m.p.Severity, Code: m.p.Code, Message: cmp.Or(m.p.Message, group("message"))}
 		if d.Severity == "" {
 			d.Severity = protocol.SeverityError
 		}

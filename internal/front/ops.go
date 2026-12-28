@@ -170,6 +170,11 @@ func (o mcpOps) Doctor(ctx context.Context, dir string) (map[string]any, error) 
 	if p, ok := o.m.f.cfg.Pipeline.(interface{ Packs() []string }); ok {
 		row("packs", "ok", strings.Join(p.Packs(), ", "))
 	}
+	if p, ok := o.m.f.cfg.Pipeline.(interface{ NotLoaded() []string }); ok {
+		for _, why := range p.NotLoaded() {
+			row("packs", "warn", why)
+		}
+	}
 	for _, k := range o.m.f.cfg.Pipeline.ToolchainKinds() {
 		xs, err := o.m.f.cfg.Pipeline.Toolchains(ctx, k, true)
 		switch {

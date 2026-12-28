@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,13 +285,25 @@ type InProcess struct {
 
 var packName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9-]*$`) })
 
-// ReadDescriptor reads one pack.json. Unknown fields are refused: the file is jk's own format.
+// named is name when it can be a pack's, else "".
+func named(name string) string {
+	if packName().MatchString(name) {
+		return name
+	}
+	return ""
+}
+
+// ReadDescriptor reads one pack.json. Unknown fields are refused: the file is jk's own format. Beside
+// an error the descriptor has the pack's name alone, when the file says it.
 func ReadDescriptor(path string) (Descriptor, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Descriptor{}, err
 	}
 	var d Descriptor
+	if name, err := otherContract(filepath.Dir(path), data); err != nil {
+		return Descriptor{Pack: name}, fmt.Errorf("pack descriptor %s: %w", path, err)
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&d); err != nil {
@@ -304,29 +315,45 @@ func ReadDescriptor(path string) (Descriptor, error) {
 	}
 	d.Dir = abs
 	if err := d.Validate(); err != nil {
-		return Descriptor{}, fmt.Errorf("pack descriptor %s: %w", path, err)
+		return Descriptor{Pack: named(d.Pack)}, fmt.Errorf("pack descriptor %s: %w", path, err)
 	}
 	if d.Describe != "" {
 		st, err := readStatic(filepath.Join(abs, filepath.FromSlash(d.Describe)))
 		if err != nil {
-			return Descriptor{}, fmt.Errorf("pack descriptor %s: describe: %w", path, err)
+			return Descriptor{Pack: d.Pack}, fmt.Errorf("pack descriptor %s: describe: %w", path, err)
 		}
 		if st.Pack != d.Pack {
-			return Descriptor{}, fmt.Errorf("pack descriptor %s: %s describes pack %q", path, d.Describe, st.Pack)
+			return Descriptor{Pack: d.Pack}, fmt.Errorf("pack descriptor %s: %s describes pack %q", path, d.Describe, st.Pack)
 		}
 		if err := validateDescriptor(d.Pack, *st); err != nil {
-			return Descriptor{}, fmt.Errorf("pack descriptor %s: %s: %w", path, d.Describe, err)
+			return Descriptor{Pack: d.Pack}, fmt.Errorf("pack descriptor %s: %s: %w", path, d.Describe, err)
 		}
 		d.Static = st
 	}
 	if d.Host.ToolchainDownloads != "" {
 		h, err := ReadHostDownloads(filepath.Join(abs, filepath.FromSlash(d.Host.ToolchainDownloads)))
 		if err != nil {
-			return Descriptor{}, fmt.Errorf("pack descriptor %s: host.toolchainDownloads: %w", path, err)
+			return Descriptor{Pack: d.Pack}, fmt.Errorf("pack descriptor %s: host.toolchainDownloads: %w", path, err)
 		}
 		d.HostDownloads = h
 	}
 	return d, nil
+}
+
+// otherContract is the ContractError of a pack whose describe file speaks another contract, with the
+// pack's name. It is asked before the files are read as this contract has them: one of another may
+// have fields this one lacks.
+func otherContract(dir string, data []byte) (string, error) {
+	var d struct{ Pack, Describe string }
+	if json.Unmarshal(data, &d) != nil || d.Describe == "" {
+		return "", nil // what is wrong with it is said where it is read
+	}
+	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(d.Describe)))
+	var st struct{ Contract string }
+	if err != nil || json.Unmarshal(b, &st) != nil {
+		return "", nil
+	}
+	return named(d.Pack), CheckContract(st.Contract)
 }
 
 // readStatic reads a describe file: one pack/describe result.
@@ -342,24 +369,105 @@ func readStatic(path string) (*protocol.Descriptor, error) {
 	return &st, nil
 }
 
-// LoadDir reads <dir>/*/pack.json, sorted by pack name. A missing dir holds no packs.
-func LoadDir(dir string) ([]Descriptor, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "*", DescriptorFile))
-	if err != nil {
-		return nil, err
+// LocalDir is the directory of a jk home that holds a person's own packs. jk reads it and never
+// writes it: an install, an update, a rollback and the removal of an old version leave it alone,
+// where <home>/packs is the release's and changes with it.
+const LocalDir = "local-packs"
+
+// Found is what the pack directories of a search hold.
+type Found struct {
+	Packs []Descriptor
+	// Refused are the packs that are not loaded, and why. Their names load nothing.
+	Refused []Refused
+	// Shadowed are the packs an earlier directory's of the same name stands before.
+	Shadowed []Descriptor
+}
+
+// Refused is a pack that is not loaded.
+type Refused struct {
+	Pack string
+	Dirs []string
+	Why  string // a sentence naming the pack, its directory and what to do
+}
+
+// Find reads <dir>/*/pack.json of each of dirs, sorted by name within one. A directory that is not
+// there holds none. local is the one of dirs that holds the person's own packs (LocalDir). Those
+// before it are named on purpose (--packs, $JK_PACKS) and stand before every pack of the same name;
+// otherwise a name the person's own directory shares with another pack, or that two packs of one
+// directory have, loads neither. The release's own directories hold the same packs twice, and the
+// first stands.
+func Find(dirs []string, local string) (Found, error) {
+	var out Found
+	type at struct {
+		dir string // of dirs
+		d   Descriptor
+		err error
 	}
-	var out []Descriptor
-	var errs []error
-	for _, p := range paths {
-		d, err := ReadDescriptor(p)
-		if err != nil {
-			errs = append(errs, err)
+	first := map[string]at{}
+	var names []string
+	clash := map[string][]string{}
+	for i, dir := range dirs {
+		if slices.Contains(dirs[:i], dir) {
 			continue
 		}
-		out = append(out, d)
+		paths, err := filepath.Glob(filepath.Join(dir, "*", DescriptorFile))
+		if err != nil {
+			return out, err
+		}
+		here := make([]at, 0, len(paths))
+		for _, p := range paths {
+			d, err := ReadDescriptor(p)
+			if err != nil {
+				d.Dir = filepath.Dir(p)
+				if d.Pack == "" {
+					d.Pack = filepath.Base(d.Dir)
+				}
+			}
+			here = append(here, at{dir, d, err})
+		}
+		slices.SortFunc(here, func(a, b at) int { return strings.Compare(a.d.Pack, b.d.Pack) })
+		for _, x := range here {
+			was, seen := first[x.d.Pack]
+			switch {
+			case !seen:
+				first[x.d.Pack] = x
+				names = append(names, x.d.Pack)
+			case was.dir == x.dir || was.dir == local:
+				if len(clash[x.d.Pack]) == 0 {
+					clash[x.d.Pack] = []string{was.d.Dir}
+				}
+				clash[x.d.Pack] = append(clash[x.d.Pack], x.d.Dir)
+			default:
+				out.Shadowed = append(out.Shadowed, x.d)
+			}
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Pack < out[j].Pack })
-	return out, errors.Join(errs...)
+	for _, name := range names {
+		x := first[name]
+		switch both := clash[name]; {
+		case len(both) > 0:
+			out.Refused = append(out.Refused, Refused{Pack: name, Dirs: both,
+				Why: fmt.Sprintf("the packs in %s are all named %s, so none of them is loaded: keep one, or give yours another name", strings.Join(both, " and "), name)})
+		case x.err != nil:
+			out.Refused = append(out.Refused, Refused{Pack: name, Dirs: []string{x.d.Dir}, Why: notLoaded(name, x.d.Dir, x.err)})
+		default:
+			out.Packs = append(out.Packs, x.d)
+		}
+	}
+	return out, nil
+}
+
+// notLoaded says why the pack name in dir, which failed to read with err, is not loaded.
+func notLoaded(name, dir string, err error) string {
+	var c *ContractError
+	if !errors.As(err, &c) {
+		return fmt.Sprintf("the %s pack in %s is not loaded: %v", name, dir, err)
+	}
+	remedy := "its author must rebuild it for " + protocol.ContractVersion
+	if c.newer() {
+		remedy = "it needs a newer jk (`jk self update`)"
+	}
+	return fmt.Sprintf("the %s pack in %s is not loaded: it %v; %s", name, dir, c, remedy)
 }
 
 // Validate checks the descriptor's shape.

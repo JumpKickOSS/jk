@@ -633,7 +633,7 @@ func (pc *planCtx) installedFrom(im *member, pm pmTool) (string, bool) {
 		return sum, sum != ""
 	}
 	sum := ""
-	if install, _, err := installAction(im, pm, "", pc.plat, nil, pc.env); err == nil {
+	if install, _, err := installAction(im, pm, "", pc.plat, nil, pc.env, false); err == nil {
 		files := snapshot{}
 		for _, in := range install.Inputs {
 			switch g := in.Path + in.Glob; {

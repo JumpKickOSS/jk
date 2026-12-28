@@ -1124,6 +1124,10 @@
           "minLength": 1,
           "description": "An RE2 regular expression over one output line. Its named groups file (absolute, or relative to the exec's directory), line, col and message (default: the whole line) make the diagnostic."
         },
+        "message": {
+          "type": "string",
+          "description": "What the diagnostic says in place of the line, where the pack knows better."
+        },
         "severity": {
           "$ref": "common.schema.json#/$defs/Severity"
         },

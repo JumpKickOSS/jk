@@ -296,7 +296,7 @@ func TestHostToolchainBootstrapRefusals(t *testing.T) {
 				}
 			}, stall: 30 * time.Millisecond, want: []string{"nothing received for", "nothing was installed"}, fetches: true},
 		{name: "offline job", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
-			ctx: pack.WithOffline, want: []string{"the build is offline", "jk toolchain install acmert 3"}},
+			ctx: pack.WithOffline, want: []string{"jk is offline; ", "jk toolchain install acmert 3"}},
 		{name: "downloads off in the job's environment", entry: entryFor("tar.gz", "3.4.1", "a.tar.gz", good), body: good,
 			ctx: func(c context.Context) context.Context {
 				return pack.WithJobEnv(c, map[string]string{"JK_TOOLCHAIN_DOWNLOAD": "0"})

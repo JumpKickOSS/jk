@@ -5,6 +5,7 @@ import cc.jumpkick.compile.JavacDefaults;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.WorkspaceClasspath;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
@@ -912,7 +913,7 @@ final class MemberActions {
         Langs.Tool tool = langsHere(part, release, javacInputs, friend, outHere, diagsHere);
         if (Resolutions.offlineByEnv()
                 && !SessionContext.current().config().offlineOr(false)
-                && diagsHere.stream().anyMatch(d -> String.valueOf(d).contains("offline: refusing outbound request"))) {
+                && diagsHere.stream().anyMatch(d -> String.valueOf(d).contains(Errors.OFFLINE))) {
             javacInputs.clear();
             javacInputs.addAll(inputsBefore);
             Session s = SessionContext.current();

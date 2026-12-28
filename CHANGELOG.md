@@ -83,6 +83,17 @@ under `## Unreleased`, which the commit that sets the version renames.
   record that names a path of your machine is uploaded now.
 - **`jk update` edits every member's `jk.toml` or none.** When one member's edit failed, those before it
   stayed changed with no lock to match.
+- **Your own packs live in `~/.jk/local-packs`,** and no install, update or rollback changes that
+  directory. An installed jk never read a pack put into `~/.jk/packs`, and an update deleted it: move
+  it. Of two packs with one name neither is loaded, and jk names both.
+- **A pack built for another version of jk is named as such,** with its contract version and jk's. jk
+  advised `jk daemon restart`, which changed nothing. `jk pack list` and `jk doctor` say it too.
+- **`--offline` names what is not on the machine.** A BOM, POM, dependency, tool, module or
+  image that is not on the machine was called missing from every repository, with advice to change its
+  version. jk now names it and the way out: the same command once without `--offline`. A version that an
+  offline lock picks for a range is said to be the newest on this machine, not the newest there is.
+- **An offline build installs Node packages offline.** `npm ci`, pnpm and Yarn could still reach the network.
+  Bun has no offline setting, so its install still can.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.

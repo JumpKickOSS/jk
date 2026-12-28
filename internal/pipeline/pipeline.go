@@ -350,7 +350,7 @@ func New(cfg Config) (*Pipeline, error) {
 	if p.claims, err = workspace.ClaimsFromDescriptors(nil, p.descs...); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
-	p.claims = p.claims.WithAbsent(p.absentPack)
+	p.claims = p.claims.WithAbsent(p.absentPack).WithNotLoaded(p.NotLoaded)
 	p.registerToolchains()
 	opened = true
 	return p, nil
@@ -666,6 +666,7 @@ func (p *Pipeline) workspace(dir string) (*wsEntry, workspace.Location, error) {
 		for _, f := range loc.Foreign {
 			msg += "; " + f.String()
 		}
+		msg += p.claims.NotLoaded()
 		return nil, loc, &noWorkspaceError{&workspace.Error{Msg: msg}}
 	}
 	p.mu.Lock()

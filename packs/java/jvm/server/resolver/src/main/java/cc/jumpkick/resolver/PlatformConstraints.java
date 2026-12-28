@@ -341,7 +341,7 @@ public final class PlatformConstraints {
             return pomBuilder.build(bomCoord);
         } catch (MavenRepo.ArtifactNotFoundException e) {
             String table = platformDep.impliedBy();
-            if (table == null) throw e;
+            if (table == null || e instanceof MavenRepo.NotAskedException) throw e;
             throw new IllegalStateException(
                     "platform BOM " + bomCoord.toGav() + " is in no declared repository (" + e.getMessage()
                             + "); set `[" + JavaTable.key(table) + "] version` to a published release",

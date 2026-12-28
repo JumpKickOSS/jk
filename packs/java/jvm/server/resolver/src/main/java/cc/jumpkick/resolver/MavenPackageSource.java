@@ -528,6 +528,11 @@ public final class MavenPackageSource implements PackageSource {
     }
 
     @Override
+    public boolean unasked(String pkg) {
+        return declared.reposFor(pkg).unasked(withVersion(pkg, "any"));
+    }
+
+    @Override
     public List<String> refusalNotes(String pkg) {
         List<String> out = new ArrayList<>(unreadablePoms.getOrDefault(pkg, Set.of()));
         RepoGroup group = declared.reposFor(pkg);
@@ -540,7 +545,8 @@ public final class MavenPackageSource implements PackageSource {
                     + String.join("`, `", group.claimantNames(groupId)) + "` is stronger; have the workspace root"
                     + " claim the group for `" + outranked + "` as well");
         }
-        for (String wanted : wantedVersions(pkg)) {
+        // Offline no repository was asked, so none is told to lack it.
+        for (String wanted : unasked(pkg) ? Set.<String>of() : wantedVersions(pkg)) {
             String note = LocalInstallNotes.of(group, withVersion(pkg, wanted), display);
             if (note != null) out.add(note);
         }

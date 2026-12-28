@@ -65,6 +65,29 @@ type Claims struct {
 	lanes []string // opaque core tables: defaultLanes, then the extra lanes
 	// absent says why a table is named for a pack the claims lack (WithAbsent); nil knows nothing.
 	absent func(name string) string
+	// notLoaded is a sentence for each pack that is there and claims nothing (WithNotLoaded).
+	notLoaded func() []string
+}
+
+// WithNotLoaded is c whose refusal of a directory no pack recognises ends with what notLoaded
+// answers: the packs that are there and were not loaded, and why, any of which may be the one that
+// would have.
+func (c *Claims) WithNotLoaded(notLoaded func() []string) *Claims {
+	out := *c
+	out.notLoaded = notLoaded
+	return &out
+}
+
+// NotLoaded is WithNotLoaded's sentences, each after "; ".
+func (c *Claims) NotLoaded() string {
+	if c.notLoaded == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, why := range c.notLoaded() {
+		b.WriteString("; " + why)
+	}
+	return b.String()
 }
 
 // WithAbsent is c whose refusal of a name no pack claims asks why(name) first: a sentence saying

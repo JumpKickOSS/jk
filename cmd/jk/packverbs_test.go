@@ -69,7 +69,7 @@ func TestPackInstallAsksTheHomesSite(t *testing.T) {
 		}
 		for name, text := range map[string]string{
 			"config.toml":                            "[release]\nsite = \"" + urls[0] + "\"\n",
-			filepath.Join(stub, "pack.json"):         `{"pack": "lang"}`,
+			filepath.Join(stub, "pack.json"):         `{"pack": "lang", "host": {"argv": ["x"]}}`,
 			filepath.Join(stub, release.PayloadFile): `{"pack":"lang","version":"1.2.3","archive":"jk-pack-lang-1.2.3.tar.gz","sha256":"` + strings.Repeat("a", 64) + `","size":1}`,
 		} {
 			if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o644); err != nil {

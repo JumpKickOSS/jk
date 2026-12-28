@@ -1041,6 +1041,15 @@ public final class RepoGroup {
     }
 
     /**
+     * Whether a repository {@code coord} is asked of needs the network this offline session has not:
+     * what this group knows of it is then only what this machine holds, never that there is no more.
+     */
+    public boolean unasked(Coordinate coord) {
+        return SessionContext.current().config().offlineOr(false)
+                && !repositoriesFor(coord).stream().allMatch(MavenRepo::local);
+    }
+
+    /**
      * Repos that may discover/fetch {@code coord}:
      *
      * <ul>

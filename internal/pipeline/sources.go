@@ -82,7 +82,7 @@ func (f *sourceFetch) one(ctx context.Context, store *gitsrc.Store, in protocol.
 			if held {
 				f.note(what + ": offline, so kept at the locked commit " + pin.Commit[:12])
 			} else {
-				return "", workspace.SourcePin{}, fmt.Errorf("%s: the lock pins no commit for it and the job is offline: run jk lock once online", what)
+				return "", workspace.SourcePin{}, fmt.Errorf("%s: the lock pins no commit for it and jk is offline: %s", what, protocol.OnlineOnce)
 			}
 		} else {
 			commit, err := store.Resolve(ctx, f.env, in.Git, ref)

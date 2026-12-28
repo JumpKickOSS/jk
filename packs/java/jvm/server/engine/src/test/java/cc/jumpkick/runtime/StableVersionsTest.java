@@ -64,7 +64,8 @@ class StableVersionsTest {
                         () -> offline(() -> StableVersions.newest(repos("https://repo.invalid/maven/"), GROUP, "lib")))
                 .isInstanceOf(IOException.class)
                 .hasMessage(
-                        "offline: no local repository lists com.acme:lib; pass a version as com.acme:lib:<version>");
+                        "jk is offline and the newest version of com.acme:lib is not known: run the same command once"
+                                + " without --offline (or JK_OFFLINE), or pass a version as com.acme:lib:<version>");
     }
 
     private RepoGroup local() throws IOException {

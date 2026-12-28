@@ -27,7 +27,7 @@ func (p *Pipeline) Group(_ context.Context, in protocol.GroupParams) (protocol.G
 	}
 	if len(g.Missing) > 0 {
 		e := g.Missing[0]
-		return protocol.GroupResult{}, &workspace.Error{Pos: e.Pos, Msg: fmt.Sprintf("[workspaces] members lists `%s`, which holds no project (no %s, and no file a pack recognises%s); fix the list", e.Value, workspace.ManifestName, p.recognised())}
+		return protocol.GroupResult{}, &workspace.Error{Pos: e.Pos, Msg: fmt.Sprintf("[workspaces] members lists `%s`, which holds no project (no %s, and no file a pack recognises%s); fix the list%s", e.Value, workspace.ManifestName, p.recognised(), p.claims.NotLoaded())}
 	}
 	res := protocol.GroupResult{Root: g.Root}
 	profile := ""

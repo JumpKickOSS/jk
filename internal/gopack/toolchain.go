@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/version"
 	"net/http"
@@ -526,7 +527,7 @@ func selectToolchain(ctx context.Context, p protocol.SelectParams, req Request, 
 		return protocol.SelectResult{Toolchain: cands[0].Toolchain, Home: cands[0].Home}, nil
 	}
 	if p.Offline {
-		return protocol.SelectResult{}, fmt.Errorf("no installed Go toolchain for %s/%s satisfies %q, and the build is offline", p.Platform.OS, p.Platform.Arch, req.String())
+		return protocol.SelectResult{}, errors.New(protocol.NotHere(fmt.Sprintf("a Go toolchain for %s/%s that satisfies %q", p.Platform.OS, p.Platform.Arch, req.String())))
 	}
 	if index == nil {
 		return protocol.SelectResult{}, fmt.Errorf("no installed Go toolchain satisfies %q and no download index is configured", req.String())

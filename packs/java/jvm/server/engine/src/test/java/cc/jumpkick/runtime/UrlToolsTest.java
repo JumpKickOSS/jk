@@ -87,7 +87,7 @@ class UrlToolsTest {
         assertThatThrownBy(() -> SessionContext.where(offline, () -> UrlTools.fetch(url, cas, sha256)))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining(url)
-                .hasMessageContaining("run once online");
+                .hasMessageContaining("jk is offline and ");
         assertThat(http.served()).containsKey("/build/rules.xml");
 
         Path fetched = UrlTools.fetch(url, cas, sha256);

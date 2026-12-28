@@ -34,6 +34,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/protocol"
 )
 
 // Ref is the reference a manifest names: a tag, a branch or a commit (rev).
@@ -241,7 +242,7 @@ func (s *Store) Checkout(ctx context.Context, env []string, url, commit string, 
 	db := filepath.Join(s.Dir, "db", key)
 	if !s.exists(db) || !s.has(ctx, env, db, commit) {
 		if offline {
-			return Fetched{}, fmt.Errorf("git %s: commit %s is not on this machine, and the job is offline: run it once online", url, commit)
+			return Fetched{}, errors.New(protocol.NotHere(fmt.Sprintf("commit %s of git %s", commit, url)))
 		}
 		if db, err = s.mirror(ctx, env, key); err != nil {
 			return Fetched{}, err
