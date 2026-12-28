@@ -93,6 +93,45 @@ func TestPlanMoveStatic(t *testing.T) {
 	}
 }
 
+// A member its old type makes public (an interface's in Java) says so where it lands, and one that
+// says it already is left as it is.
+func TestPlanMoveSaysImpliedPublic(t *testing.T) {
+	rules := *moveRules["lang"]
+	moves := *rules.Moves
+	moves.Public = "public"
+	rules.Moves = &moves
+	for _, tc := range []struct{ name, was, now string }{
+		{"on its own line", "  @Pure\n  static int one() { return 1; }", "  @Pure\n  public static int one() { return 1; }"},
+		{"after an annotation", "  @Pure static int one() { return 1; }", "  @Pure public static int one() { return 1; }"},
+		{"said", "  public static int one() { return 1; }", "  public static int one() { return 1; }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := &tree{t: t, root: t.TempDir()}
+			text := "package p\ninterface Shape {\n" + tc.was + "\n}\n"
+			last := 3 + strings.Count(tc.was, "\n")
+			f := tr.file("p/Shape.x", text, graph.Exact)
+			f.Decls = []graph.Decl{
+				{Symbol: "lang . . . p/Shape#", Kind: graph.KindInterface, Name: "Shape", Span: span(text, 2, "Shape", 0),
+					Extent: graph.Span{Start: graph.Pos{Line: 2, Col: 1}, End: graph.Pos{Line: last + 1, Col: 2}}},
+				{Symbol: "lang . . . p/Shape#one().", Kind: graph.KindMethod, Name: "one", Visibility: graph.VisPublic, Parent: "lang . . . p/Shape#",
+					Span: span(text, last, "one", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 3}, End: graph.Pos{Line: last, Col: 60}}},
+			}
+			f = tr.file("q/Dest.x", destSrc, graph.Exact)
+			f.Decls = []graph.Decl{
+				{Symbol: sDest, Kind: graph.KindType, Name: "Dest", Span: span(destSrc, 3, "Dest", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 1}, End: graph.Pos{Line: 5, Col: 2}}},
+			}
+			p, err := planMove(tr.graph(), tr.root, map[string]*protocol.RefactorRules{"lang": &rules}, "Shape.one", "Dest", noneBuilt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "package q\n\nclass Dest {\n  int other() { return 1; }\n\n" + tc.now + "\n}\n"
+			if got := string(p.contents["q/Dest.x"]); got != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
 // A move and a pull up in files whose lines end in CRLF write CRLF on every line: the moved text,
 // the blank line before it and the imports added.
 func TestPlanMoveKeepsCRLF(t *testing.T) {

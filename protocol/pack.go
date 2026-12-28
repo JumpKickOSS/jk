@@ -598,6 +598,9 @@ type RefactorMoves struct {
 	DocSeparator string `json:"docSeparator,omitempty"`
 	// Static is the modifier word that makes a member belong to its type; only such members move.
 	Static string `json:"static"`
+	// Public is the modifier word of a member seen everywhere: a move writes it before Static on a
+	// member that is public without it, as its old type implies (an interface's in Java).
+	Public string `json:"public,omitempty"`
 	// Import is the line importing a type, {name} its qualified name ("import {name};");
 	// StaticImport the line importing a type's member ({name}: the type's qualified name, the
 	// separator, the member's name).

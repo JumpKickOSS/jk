@@ -147,6 +147,7 @@ public final class PackHostMain {
                                 "separator", ".",
                                 "docSeparator", "#",
                                 "static", "static",
+                                "public", "public",
                                 "import", "import {name};",
                                 "staticImport", "import static {name};",
                                 "package", "package ",
