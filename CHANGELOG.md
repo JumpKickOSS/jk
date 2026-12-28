@@ -108,6 +108,17 @@ under `## Unreleased`, which the commit that sets the version renames.
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.
 - **Annotation processors run in the order the table declares them.** A workspace member's own ran first.
+- **An installed service runs again after `jk self update` and `jk self rollback`.** Both stopped it, and it
+  stayed down until the next command. It now starts again as the version just put in place, once the
+  daemon's jobs are done, under systemd, launchd and Task Scheduler. One you had stopped stays stopped.
+- **Windows: the tests of a project in a deep folder run.** With about 225 characters in its path they failed
+  with "could not open … java.args". Windows starts no program in a folder of more than 258 characters: jk
+  now names the folder and the limit, in place of "The directory name is invalid".
+- **A file that cannot be deleted or replaced is named without the system's inner words:** `jk clean`,
+  `jk self rollback` and the others said `unlinkat` or `renameat`.
+- **The documentation has a small remote cache service to run,** the protocol it speaks, what a machine needs
+  before it goes offline, how to ask for an arm64 image, and which variables take effect only with
+  `jk daemon restart`.
 
 ## 0.75.0
 

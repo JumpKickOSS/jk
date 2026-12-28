@@ -45,8 +45,17 @@ A release builds its key into both installers and into `jk`; `JK_RELEASE_KEYS` a
 
 `install.sh --with-java` (or `JK_INSTALL_WITH=java`) also installs the Java pack's files, verified
 against the same `SHA256SUMS`. Without it, jk fetches them into `$JK_HOME/pack-payloads` the first
-time a Java project needs them; `jk pack install java` fetches them at any time (for a CI image, or
-a machine about to go offline).
+time a Java project needs them; `jk pack install java` fetches them at any time (for a CI image, say).
+
+A machine that is to build Java offline needs more than the pack: a JDK for jk's own Java side, and the
+project's packages. While it is online:
+
+```
+jk pack install java
+jk toolchain install jdk 25   # not needed when a JDK 25 or later is installed
+jk sync                       # in each project: its lock's packages, into jk's store
+jk build                      # once in each: also what its tests and plugins fetch as they run
+```
 
 ### A mirror of the release site
 
@@ -130,8 +139,8 @@ and keep the package, `scoop uninstall jk` and install it again.
 
 | Command | What |
 |---|---|
-| `jk self update` (alias `upgrade`) | Install the latest release, or a version, verified the same way, then restart the daemon |
-| `jk self rollback` | Make the version before the last update current again |
+| `jk self update` (alias `upgrade`) | Install the latest release, or a version, verified the same way. The daemon stops when its jobs are done: an installed service starts again as the new version, and without one the next command starts it |
+| `jk self rollback` | Make the version before the last update current again; the daemon as above |
 | `jk self status` | Which version is installed, and the one rollback returns to |
 
 `jk self` reads `JK_RELEASES_URL` and `JK_RELEASE_KEYS` like the installers. It acts on the jk in
