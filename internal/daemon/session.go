@@ -262,6 +262,7 @@ func (s *session) shutdown(ctx context.Context, p protocol.ShutdownParams) (any,
 	if p.Mode != ModeDrain && p.Mode != ModeNow {
 		return nil, rpc.Errorf(rpc.CodeInvalidParams, "daemon/shutdown: mode is drain or now, not %q", p.Mode)
 	}
+	d.again.Store(p.Restart)
 	jobs := d.Shutdown(p.Mode, time.Duration(p.DeadlineMs)*time.Millisecond)
 	if p.Wait {
 		select {

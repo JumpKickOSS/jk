@@ -2,7 +2,11 @@
 
 package cas
 
-import "os"
+import (
+	"os"
+
+	"jumpkick.build/jk/internal/osfile"
+)
 
 // blobMode is owner read-only: owner-only like everything jk keeps, and read-only so a write
 // through a hard link (see CloneLinkOrCopy) fails rather than corrupting the store.
@@ -30,7 +34,7 @@ func tightenDir(dir string) error {
 func removeFile(path string) error { return os.Remove(path) }
 
 // replaceFile renames src over dst. POSIX rename replaces atomically even while dst is open.
-func replaceFile(src, dst string) error { return os.Rename(src, dst) }
+func replaceFile(src, dst string) error { return osfile.Refused(dst, os.Rename(src, dst)) }
 
 // syncDir makes the entries of dir durable (a rename into it).
 func syncDir(dir string) error {

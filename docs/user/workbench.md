@@ -13,11 +13,18 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
   question asked for yields to builds and reads only what they compiled).
 - `jk daemon stop` waits for jobs; `--now` cancels them. `jk daemon restart`.
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
-- `JK_OFFLINE`, `JK_TOOLCHAIN_DOWNLOAD` and the other variables that set how a command runs count for
-  the command that has them, never for a later one, whichever command started the daemon. For every
+- The variables of a `[config]` setting (`JK_OFFLINE`, `JK_TOOLCHAIN_DOWNLOAD`) count for
+  the command that has them, never for a later one, whichever command started the daemon. So do
+  `JK_CACHE_REMOTE_WRITE` and the CI variables. For every
   command, write the setting in `[config]` of `<home>/config.toml`. A daemon given one on purpose (a
   line you add to its service, or the shell you run `jk daemon run` in) follows it only in work no
   command asked for, such as a build from the dashboard.
+- Other variables are the daemon's own, read once when it starts: the proxy (`HTTP_PROXY`,
+  `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`), the remote cache (`JK_CACHE_REMOTE`,
+  `JK_CACHE_REMOTE_TOKEN`, `JK_CACHE_KEY_SEED`), `JK_HTTP` and `JK_PACKS`. Set for a command while a
+  daemon runs, they change nothing: run `jk daemon restart` in the shell that has them. An installed
+  service keeps the ones it was installed with (run `jk daemon install-service` again); on Windows it
+  has those of your account's environment at logon.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
 - A Linux container that shares your home directory (Toolbox, Distrobox, a mounted home) gets a
   daemon of its own, so its builds run with its programs and within its limits. The cache and the

@@ -562,6 +562,15 @@ func notAnswering(err error) string { return "Daemon is not answering: " + err.E
 // stop asks the daemon to stop: drain (finish running jobs) or now. With watch set and jobs still
 // running it shows the live drain view until the daemon exits or Ctrl-X stops it now.
 func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch bool) stopOutcome {
+	mode := "drain"
+	if now {
+		mode = "now"
+	}
+	return c.stopAs(ctx, protocol.ShutdownParams{Mode: mode}, con, watch)
+}
+
+// stopAs is stop with the request it makes.
+func (c *client) stopAs(ctx context.Context, p protocol.ShutdownParams, con *tui.Console, watch bool) stopOutcome {
 	d, hello, err := c.dial(ctx, DialRequest{Purpose: protocol.PurposeProbe})
 	if err != nil {
 		if errors.Is(err, ErrNotRunning) {
@@ -572,15 +581,11 @@ func (c *client) stop(ctx context.Context, now bool, con *tui.Console, watch boo
 	defer d.Close()
 	// Read while it runs: a pid the OS hands on once it exits is not taken for it.
 	owner := proc.OwnerOf(hello.PID)
-	mode := "drain"
-	if now {
-		mode = "now"
-	}
 	var res protocol.ShutdownResult
-	if err := d.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: mode}, &res); err != nil {
+	if err := d.Call(ctx, "daemon/shutdown", p, &res); err != nil {
 		return stopOutcome{msg: errText(err)}
 	}
-	if res.Jobs > 0 && !now {
+	if res.Jobs > 0 && p.Mode != "now" {
 		if watch {
 			return c.drainOnTTY(ctx, d, hello, owner, res.Jobs, con)
 		}

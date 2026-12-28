@@ -126,7 +126,7 @@ func (ld Loader) mainModules(ctx context.Context) (map[string]string, error) {
 		goBin = "go"
 	}
 	cmd := proc.CommandContext(ctx, goBin, "list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
-	cmd.Dir = ld.Dir
+	proc.In(cmd, ld.Dir)
 	cmd.Env = ld.env()
 	if runtime.GOOS != "windows" {
 		cmd.Env = append(cmd.Env, "PWD="+ld.Dir) // as go/packages sets it for its own go list

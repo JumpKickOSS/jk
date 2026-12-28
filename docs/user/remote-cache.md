@@ -14,6 +14,64 @@ turn it on.
 | `jk repo login <host>`, else `JK_CACHE_REMOTE_TOKEN` | The credential sent to the service (to its own origin only) |
 | `JK_CACHE_KEY_SEED`, else the file `[cache] key-seed-file` names | The team's key seed (below), at least 16 characters; `off` for none. Unset: the seed the service hands its signed-in clients, if it issues one |
 
+jkd reads these when it starts, `JK_CACHE_REMOTE_WRITE` alone with each command: after a change, run
+`jk daemon restart` (with a variable, in the shell that has it).
+
+## The service
+
+You run the service: JumpKick hosts none, and jk speaks to no other kind of cache (not Bazel's or
+Gradle's protocol, nor a bare bucket). [`remote-cache-server.py`](remote-cache-server.py) is a small
+one to start with: one file, Python 3.9 or later and nothing else, the cache on its machine's disk.
+
+```
+export CACHE_WRITE_TOKEN=<a long random secret>   # for CI
+export CACHE_READ_TOKEN=<another>                 # for developers and pull requests
+python3 remote-cache-server.py --dir /srv/jk-cache --url https://cache.example.com
+```
+
+It listens on `127.0.0.1:8795`. jk speaks plain http to its own machine alone, so put a web server with a
+certificate in front, with Caddy for one:
+
+```
+cache.example.com {
+    reverse_proxy 127.0.0.1:8795
+}
+```
+
+Then, on each machine:
+
+```
+export JK_CACHE_REMOTE=https://cache.example.com
+export JK_CACHE_REMOTE_TOKEN=<its token>          # or once: jk repo login cache.example.com
+jk daemon restart
+```
+
+To try it on one machine, leave `--url` out and set `JK_CACHE_REMOTE=http://127.0.0.1:8795`. It deletes
+nothing: remove files not read for a while yourself (`find /srv/jk-cache -type f -atime +30 -delete`). A
+result whose files are gone is built again and stored again.
+
+### The protocol
+
+To write a service of your own: protocol 0, JSON over HTTP under `<the service's URL>/v0/`. Each request
+has `JK-Protocol: 0` and the credential in `Authorization`; a refusal is problem JSON (RFC 9457) with a
+`code`. Hashes are SHA-256 in hex, `data` is base64.
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET capabilities` | | `protocol_versions` (`[0]`), `scope.write`, `status`, and `limits`: `batch_entries` (1000), `batch_bytes` (4 MiB), `direct_transfer_min_bytes` (1 MiB) |
+| `GET key-seed` | | `version` (1), `seed_id`, `seed`; 404 when it issues none |
+| `POST records/lookup` | `keys` | `found`: `key` and `record` (a text) of each it has |
+| `PUT records/<key>` | `record` | 2xx; 409 `conflict` when it has one, which stays; `blobs_missing` with `missing` |
+| `POST blobs/missing` | `digests`: `hash`, `size` | `missing`: `hash` of each it lacks |
+| `POST blobs/batch-read` | `digests` | `blobs`: `hash`, `data` |
+| `POST blobs/batch-upload` | `blobs`: `hash`, `size`, `data` | 2xx |
+| `POST blobs/download-urls`, `blobs/upload-urls` | `blobs`: `hash`, `size` | `requests`: `hash`, `url`, `method`, `headers`: for a blob of `direct_transfer_min_bytes` or more, an https address that needs no other credential |
+| `POST blobs/commit` | `blobs` | `absent`: `hash` of each upload it did not find |
+
+The code `read_only`, `forbidden` or `unauthenticated` for a write ends a machine's uploads until its daemon
+restarts. The service must check an upload against its hash. This is version 0: it changes with jk until
+1.0, and the script beside this page with it.
+
 ## Which builds upload
 
 Whether a build uploads is its own. jk reads `JK_CACHE_REMOTE_WRITE`, the CI variables and the

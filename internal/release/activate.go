@@ -395,13 +395,13 @@ func (h *homeFS) placeVersion(v string, want map[string]string) error {
 	}
 	if h.exists("packs") {
 		old := "packs.old-" + tempSuffix()
-		if err := h.renameHeld("packs", old); err != nil {
+		if err := h.renameHeld("packs", old, "packs"); err != nil {
 			_ = h.removeAll(tmp)
 			return err
 		}
 		defer func() { _ = h.removeAll(old) }()
 	}
-	if err := h.renameHeld(tmp, "packs"); err != nil {
+	if err := h.renameHeld(tmp, "packs", "packs"); err != nil {
 		return err
 	}
 	return h.syncDir(".")

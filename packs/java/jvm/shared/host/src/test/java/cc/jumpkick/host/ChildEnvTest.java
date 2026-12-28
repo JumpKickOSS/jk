@@ -65,6 +65,17 @@ class ChildEnvTest {
     }
 
     @Test
+    void a_directory_windows_starts_nothing_in_is_named_with_its_limit() {
+        String within = "C:\\" + "a".repeat(255);
+
+        assertThat(ChildEnv.tooDeep(within, true)).isNull();
+        assertThat(ChildEnv.tooDeep(within + "b", false)).isNull();
+        assertThat(ChildEnv.tooDeep(within + "b", true))
+                .isEqualTo(within + "b: Windows starts no program in a folder whose path is longer than 258 characters,"
+                        + " and this one has 259: move the project to a shorter path");
+    }
+
+    @Test
     void posix_names_stay_distinct() {
         Map<String, String> env = new HashMap<>(Map.of("Path", "a"));
 

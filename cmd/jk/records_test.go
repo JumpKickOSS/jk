@@ -333,8 +333,8 @@ var records = map[string]record{
 		Latest    string `json:"latest"`
 		Newer     bool   `json:"newer"`
 	}{}},
-	"self-update":   {doc: "jk self update.", v: fromTo{}},
-	"self-rollback": {doc: "jk self rollback.", v: fromTo{}},
+	"self-update":   {doc: "jk self update.", v: selfMoved{}},
+	"self-rollback": {doc: "jk self rollback.", v: selfMoved{}},
 	"self-updated":  {doc: "jk updated itself before this command.", v: fromTo{}},
 	// The code graph.
 	"graph-site": {doc: "jk code usages: one use.", v: protocol.GraphSite{}},
@@ -390,6 +390,12 @@ var records = map[string]record{
 type fromTo struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+}
+
+// selfMoved is fromTo with the installed service that runs the version moved to, "" for none.
+type selfMoved struct {
+	fromTo
+	Service string `json:"service"`
 }
 
 // The published schema is what the types say.

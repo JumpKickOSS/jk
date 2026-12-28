@@ -178,7 +178,7 @@ func (r *run) schedEvent(e sched.Event) {
 		r.mu.Unlock()
 		msg := ""
 		if e.Err != nil {
-			msg = e.Err.Error()
+			msg = osfile.Plain(e.Err).Error()
 		}
 		if !reported && msg != "" {
 			r.diagnostic(ref.member, ref.step, protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:step"})

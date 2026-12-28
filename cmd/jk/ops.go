@@ -371,7 +371,7 @@ func (c *client) cmdCacheNuke(ctx context.Context, inv *args.Invocation) int {
 		return tui.ExitFailure
 	}
 	if err := os.RemoveAll(trash); err != nil {
-		con.Fail("Cache", "deleting "+trash+": "+err.Error())
+		con.Fail("Cache", "deleting "+trash+": "+osfile.Plain(err).Error())
 		return tui.ExitFailure
 	}
 	if d.Machine {

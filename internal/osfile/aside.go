@@ -50,7 +50,7 @@ func move(dir, aside string, wait time.Duration, rename func(from, to string) er
 			return err
 		}
 		if !time.Now().Before(deadline) {
-			return &HeldError{Err: err, Dir: dir, Wait: wait, Holders: Holders(dir)}
+			return &HeldError{Err: Refused(dir, err), Dir: dir, Wait: wait, Holders: Holders(dir)}
 		}
 		time.Sleep(heldPoll)
 	}

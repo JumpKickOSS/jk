@@ -163,14 +163,27 @@ public final class ChildEnv {
 
     /**
      * Starts {@code pb}'s child without the {@link #withheld} names: how jk's engine starts a process.
-     * A JDK program that cannot read its command line is refused ({@link JavaArgs}).
+     * A JDK program that cannot read its command line is refused ({@link JavaArgs}), and any program
+     * in a directory Windows starts none in.
      */
     public static Process start(ProcessBuilder pb) throws IOException {
         JavaArgs.check(pb.command());
+        String deep = pb.directory() == null ? null : tooDeep(pb.directory().getPath(), Os.isWindows());
+        if (deep != null) throw new IOException(deep);
         Process p = withhold(pb).start();
         if (STARTED.get() == null && UNCLAIMED.isEmpty()) return p;
         hear(p, WALKER.getCallerClass().getClassLoader());
         return p;
+    }
+
+    /** The longest path of a directory Windows starts a program in, whatever the program or the system's settings. */
+    private static final int WINDOWS_DIRECTORY = 258;
+
+    /** Why no program starts in {@code directory}, or null. */
+    static @Nullable String tooDeep(String directory, boolean windows) {
+        if (!windows || directory.length() <= WINDOWS_DIRECTORY) return null;
+        return directory + ": Windows starts no program in a folder whose path is longer than " + WINDOWS_DIRECTORY
+                + " characters, and this one has " + directory.length() + ": move the project to a shorter path";
     }
 
     /**

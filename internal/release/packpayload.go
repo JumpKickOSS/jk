@@ -251,7 +251,7 @@ func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string)
 	tmp := rel + ".part-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	fail := func(err error) (string, error) {
 		_ = root.RemoveAll(filepath.FromSlash(tmp))
-		return "", err
+		return "", osfile.Plain(err)
 	}
 	fi, err := in.Stat()
 	if err != nil {
@@ -271,7 +271,7 @@ func installPayload(ctx context.Context, f PackFetch, root *os.Root, dir string)
 	}
 	_ = root.RemoveAll(filepath.FromSlash(rel)) // one without its marker: an older layout or a hand-made copy
 	if err := root.Rename(filepath.FromSlash(tmp), filepath.FromSlash(rel)); err != nil {
-		return fail(err)
+		return fail(osfile.Refused(dest, err))
 	}
 	if f.From == "" {
 		_ = root.Remove(download)

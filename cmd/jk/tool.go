@@ -16,6 +16,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/internal/tui"
@@ -327,7 +328,7 @@ func (c *client) cmdToolUninstall(_ context.Context, inv *args.Invocation) int {
 		_ = os.Remove(t.Launcher)
 	}
 	if err := os.RemoveAll(dir); err != nil {
-		return c.fail(con, "Tool", err.Error())
+		return c.fail(con, "Tool", osfile.Plain(err).Error())
 	}
 	if d.Machine {
 		_ = output.NewPrinter(c.stdout).EmitObject("tool", map[string]any{"name": name, "removed": true})

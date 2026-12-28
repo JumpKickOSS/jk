@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf16"
 )
 
 // Defaults of a Spec's zero fields.
@@ -152,6 +153,29 @@ func Run(ctx context.Context, spec Spec) (*Exit, error) {
 	return p.Wait()
 }
 
+// windowsDirMax is the longest path of a directory Windows starts a program in, whatever the program
+// or the system's settings.
+const windowsDirMax = 258
+
+// tooDeep is why no program starts in dir, whose own error ("The directory name is invalid") says
+// nothing of the length.
+func tooDeep(dir string, windows bool) error {
+	n := len(utf16.Encode([]rune(dir)))
+	if !windows || n <= windowsDirMax {
+		return nil
+	}
+	return fmt.Errorf("%s: Windows starts no program in a folder whose path is longer than %d characters, and this one has %d: move the project to a shorter path", dir, windowsDirMax, n)
+}
+
+// In has cmd (not started) run in dir; a dir Windows starts no program in is cmd's error when it
+// starts.
+func In(cmd *exec.Cmd, dir string) {
+	cmd.Dir = dir
+	if err := tooDeep(dir, runtime.GOOS == "windows"); err != nil {
+		cmd.Err = err
+	}
+}
+
 // Start launches spec. When ctx ends the child is stopped: a soft signal, StopGrace, then a kill
 // of its whole tree.
 func Start(ctx context.Context, spec Spec) (*Process, error) {
@@ -169,7 +193,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 	}
 	cmd := exec.Command(spec.Argv[0], spec.Argv[1:]...)
 	cmd.Env = spec.Env
-	cmd.Dir = spec.Dir
+	In(cmd, spec.Dir)
 	if spec.Dir != "" && spec.Env != nil && runtime.GOOS != "windows" {
 		// As os/exec does when Env is nil: a child's os.Getwd names Dir as given, not with its
 		// symbolic links resolved (macOS's /var/tmp is /private/var/tmp).

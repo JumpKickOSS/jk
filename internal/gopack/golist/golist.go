@@ -34,7 +34,7 @@ type ExecRunner struct{}
 // Run implements Runner.
 func (ExecRunner) Run(ctx context.Context, goBin, dir string, env []string, args ...string) ([]byte, error) {
 	cmd := proc.CommandContext(ctx, goBin, args...)
-	cmd.Dir = dir
+	proc.In(cmd, dir)
 	cmd.Env = CommandEnv(goBin, append(os.Environ(), env...))
 	if dir != "" && runtime.GOOS != "windows" {
 		// The go command names directories as os.Getwd does: $PWD when it is this directory,

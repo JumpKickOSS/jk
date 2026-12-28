@@ -424,6 +424,37 @@ func TestIdleTimerRearms(t *testing.T) {
 	h.waitDone()
 }
 
+// A stop that asks for the service manager's restart ends Serve with ErrRestart, a drained job's
+// too, unless a later stop asked for none.
+func TestShutdownForARestart(t *testing.T) {
+	restart, stop := protocol.ShutdownParams{Mode: ModeDrain, Restart: true}, protocol.ShutdownParams{Mode: ModeNow}
+	for _, tt := range []struct {
+		name  string
+		job   bool
+		stops []protocol.ShutdownParams
+		want  error
+	}{
+		{"a stop", false, []protocol.ShutdownParams{{Mode: ModeDrain}}, nil},
+		{"a restart", false, []protocol.ShutdownParams{restart}, ErrRestart},
+		{"a restart, its job ended", true, []protocol.ShutdownParams{restart, {Mode: ModeNow, Restart: true}}, ErrRestart},
+		{"a stop after it", true, []protocol.ShutdownParams{restart, stop}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := startDaemon(t, nil)
+			c := h.dial()
+			if tt.job {
+				call[protocol.JobOutcome](t, c, "job/submit", selftest("x", SelftestArgs{Steps: 1, Block: true}, true))
+			}
+			for _, p := range tt.stops {
+				call[protocol.ShutdownResult](t, c, "daemon/shutdown", p)
+			}
+			if err := recv(t, h.done, "return of Serve"); !errors.Is(err, tt.want) {
+				t.Errorf("Serve ended with %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestServeContextForces(t *testing.T) {
 	home := t.TempDir()
 	ln, err := transport.Listen(transport.ListenOptions{Home: home})

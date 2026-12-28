@@ -55,14 +55,14 @@ func replaceFile(src, dst string) error {
 	for attempt := 0; attempt < 12; attempt++ {
 		// POSIX semantics: a reader holding dst open through osfile does not block the replace.
 		if err = osfile.Rename(src, dst); err == nil || !transientWindowsLock(err) {
-			return err
+			break
 		}
 		time.Sleep(delay)
 		if delay < 64*time.Millisecond {
 			delay *= 2
 		}
 	}
-	return err
+	return osfile.Refused(dst, err)
 }
 
 func transientWindowsLock(err error) bool {

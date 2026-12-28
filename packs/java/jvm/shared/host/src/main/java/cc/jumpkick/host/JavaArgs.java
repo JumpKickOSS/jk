@@ -49,10 +49,23 @@ public final class JavaArgs {
         StringBuilder body = new StringBuilder();
         for (String a : args) body.append(token(a)).append('\n');
         Files.writeString(file, body, charset);
-        String named = "@" + file.toAbsolutePath();
+        String path = file.toAbsolutePath().normalize().toString();
+        String named = "@" + (name.equals("java") ? openable(path, Os.isWindows()) : path);
         return name.startsWith("java") && !name.equals("java")
                 ? List.of("-J-Dfile.encoding=UTF-8", named)
                 : List.of(named);
+    }
+
+    /** The longest path Windows opens for a program that has not asked for longer ones, as no JDK's launcher has. */
+    private static final int WINDOWS_PATH = 259;
+
+    /**
+     * {@code path} as {@code java}'s launcher opens it: on Windows a longer one than the system's
+     * limit has the prefix that lifts it.
+     */
+    static String openable(String path, boolean windows) {
+        if (!windows || path.length() <= WINDOWS_PATH || path.startsWith("\\\\?\\")) return path;
+        return path.startsWith("\\\\") ? "\\\\?\\UNC" + path.substring(1) : "\\\\?\\" + path;
     }
 
     /** Refuses {@code command} when it starts a JDK program that cannot read all of it. */
