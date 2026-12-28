@@ -88,6 +88,9 @@ type Workspace struct {
 	// SkipDirs are, by pack, the directory names a pack's descriptor says hold no member
 	// sources (graph.skipDirs): not walked inside the members that pack builds.
 	SkipDirs map[string][]string
+	// Installed are, by pack, the files that say which tools its exact pass reads a member with
+	// (graph.installed, installed.go).
+	Installed map[string][]string
 	// Refactor are the packs' refactoring rules (graph.refactor in their descriptors), by pack.
 	Refactor map[string]*protocol.RefactorRules
 	// Unextracted are, by pack, the sources its members compile that no extractor reads

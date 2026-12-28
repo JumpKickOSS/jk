@@ -352,6 +352,9 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems, Chatter: scriptChatter}},
 			Cost: dirLock(m),
 		}
+		for i, f := range buildInfos(m) {
+			build.Outputs = append(build.Outputs, protocol.OutputDecl{Name: fmt.Sprintf("build-info-%d", i+1), Path: f, Kind: "file", Base: protocol.BaseMember, Optional: true})
+		}
 		if set := pc.images[m.id]; set != nil {
 			laid, img, err := imageOf(m, pc, pm, build, *set)
 			if err != nil {
@@ -742,8 +745,8 @@ func neverSources() []string {
 		ex = append(ex, d+"/**")
 	}
 	ex = append(ex, jkFiles...)
-	// tsc -b writes its build information beside the config: read by the next build, never a
-	// source (as one it made every build after the first run again).
+	// tsc -b writes its build information beside the config (buildInfos), never a source (as one it
+	// made every build after the first run again).
 	return append(ex, "*.tsbuildinfo", "**/*.tsbuildinfo")
 }
 

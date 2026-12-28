@@ -558,7 +558,7 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   import, a re-export under another name); `call`, `read`, `write` (an object literal's property
   on a contextual type), `type`, `inherits`, `implements`, `overrides` (a member against the
   same-named member of each heritage type), `import` and `exports` (the name a re-export gives is
-  `inferred`); a string key (`o["k"]`) is an `inferred` reference to the property, never `bound`.
+  `inferred`); a string key (`o["k"]`) is the property the checker finds for it, as `o.k` is.
   A string literal type naming one is `bound`: an indexed access's key (`C["k"]`, the checker's own
   symbol for it, as the language service's rename has it) and a type argument whose parameter is
   constrained to `keyof` another argument or a type (`Pick<C, "k">`, `Own<C, "k">` for
@@ -572,6 +572,25 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   (environment, routes) stay, held by the exact declaration. A declaration in a dependency is named
   by its package (`ts npm typescript 6.0.2 \`lib/lib.es5\`/Array#`). Overloads carry no
   disambiguator (one id for all of a name's signatures), as in the syntactic tier.
+- *An object literal's properties* (`tshost/contextual.cjs`) go to the declarations of the literal's
+  contextual type, asked of the checker and then taken apart as it takes it apart: without null and
+  undefined, a union's members narrowed by the literal's own discriminants, an intersection's parts, a
+  type parameter by its constraint, an array's or tuple's element. Shorthand, methods, spreads and
+  destructuring with defaults go the same way.
+- *What a build of the workspace wrote* (`tshost/sources.cjs`). A declaration in a `.d.ts` that a member's
+  build wrote is named as its source's, by the first of these that tells: the declaration map; the
+  outputs of the package's tsconfigs, their references and `extends` followed; the path (`dist/a.d.ts`
+  for `src/a.ts`) for a file that looks like an output; in a bundle, the one module reached from the
+  entry that declares the name. The reference has the context `built`; one that none tells keeps the
+  built file's symbol, and the core counts it as a possible use of every declaration of the name
+  (`graph.Unlisted`), so no answer is complete over it. The pass names the built files it read, and
+  those an unresolved import would find (`ExtractResult.Beside`); the graph does not walk them, so jkd
+  keeps their size and time and asks for the member again when one changes, comes or goes.
+- *One extractor, every compiler.* `facts.cjs` may use only what the oldest compiler and the native view
+  have: `TestTSHostFactsAskOnlyWhatACompilerHas` fails on any other name, and
+  `TestTSHostFactsNewestReleases` (network, `JK_E2E_NETWORK=1`) reads the newest release of every minor.
+  A compiler installed anew ends the host that loaded the old one (`WorkerReport.Retire`,
+  `GraphSupport.Installed`).
 - *Plain JavaScript* (section 6): a `.js` file the compiler checks (`checkJs`, or `// @ts-check`)
   is graded as TypeScript is. One it does not check is read by the same compiler: a name bound by
   scope or an import is `bound` (the binding is the language's, not a guess), a property access is
@@ -757,8 +776,7 @@ array, symbols wrapped once per snapshot with their declarations resolved to the
 a constructor's symbol through its class's `__constructor`, a binding pattern's hole (a nameless
 binding element in 7.x) skipped. The fragments name `typescript 7.0.2`, the project's own. A
 TypeScript 7 that exports neither entry answers syntactic with a warning saying so. Tests:
-`TestTSHostFacts*` run on the seed's 6.0.3 and 7.0.2 alike; `TestNodeTS7AnswersExact` through jk.
-7.1.1-rc passes the same tests on a seed made by hand (not CI's: its seed pins 7.0.2).
+`TestTSHostFacts*` run on every compiler of the seed; `TestNodeTS7AnswersExact` through jk.
 
 The first answer's cuts (above, "Exact facts, as built") on the native route: the fragments kept
 as text and written in pieces, the walk's one switch on a node's kind, answering by digest what jkd

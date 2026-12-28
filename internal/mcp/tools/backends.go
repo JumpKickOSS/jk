@@ -188,10 +188,13 @@ type Run struct {
 	Findings []Finding `json:"findings,omitempty"`
 }
 
-// A Finding is one located problem of a run: its file (absolute), line and message's first line.
+// A Finding is one located problem of a run: its file (absolute), line, 1-based byte column (0: not
+// said) and message's first line, and whether it is an error.
 type Finding struct {
 	File    string `json:"file"`
 	Line    int    `json:"line"`
+	Col     int    `json:"col,omitempty"`
+	Error   bool   `json:"error,omitempty"`
 	Message string `json:"message"`
 }
 

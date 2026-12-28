@@ -529,10 +529,10 @@ func seededProject(t *testing.T, name string, n int, heavy bool) string {
 	for name, body := range tsModules(n, heavy) {
 		files[name] = body
 	}
-	write(t, dir, files)
 	if err := linkTree(modules, filepath.Join(dir, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
+	write(t, dir, files)
 	return dir
 }
 

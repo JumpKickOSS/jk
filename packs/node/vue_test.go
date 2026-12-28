@@ -178,6 +178,9 @@ func TestTSHostVueWithoutTooling(t *testing.T) {
 	for _, c := range tsCompilers {
 		t.Run(c.name, func(t *testing.T) {
 			dir := seededProject(t, c.fixture, 1, false)
+			if major, _ := compilerOf(t, dir); major < 5 {
+				t.Skip("vueFixture's moduleResolution is TypeScript 5's")
+			}
 			files := maps.Clone(vueFixture)
 			files["src/main.ts"] += "import Gone from './components/Gone.vue';\nexport const gone = Gone;\n"
 			write(t, dir, files)

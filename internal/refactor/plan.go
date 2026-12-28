@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -51,9 +53,6 @@ type Candidate struct {
 	// Bare marks a type's name written in a string as a word alone, neither qualified nor called:
 	// listed after the spellings written as a use.
 	Bare bool `json:"bare,omitempty"`
-	// Named marks a template use read off a value named for the renamed member's type
-	// (${account.owner} for Account.owner): taken with the planned edits.
-	Named bool `json:"named,omitempty"`
 	// at is where the renamed name begins in New: past the start when the use is a pun written
 	// apart (puns.go).
 	at int
@@ -96,12 +95,15 @@ type Plan struct {
 	// written apart, puns.go) and by how many bytes.
 	nameAt map[string]map[site]int
 	count  map[string]int
-	decls  int
-	// docs counts the edits of a declaration's own doc comment that opens with its name; named
-	// are the template uses taken with the planned edits (Candidate.Named).
+	// through are the files that use one of those members by a declaration a build wrote: they read
+	// its new id only once that build has run again, whether or not they spell the type.
+	through []string
+	decls   int
+	// docs counts the edits of a declaration's own doc comment that opens with its name.
 	docs  int
-	named []Candidate
 	rules *protocol.RefactorRules
+	// asked are the candidates the person chose (also), edited with the planned uses.
+	asked []Candidate
 	// Left are the parameters and locals named for a renamed field that did not go with it, each
 	// with why (companions with Assigned).
 	Left []LeftLocal
@@ -124,7 +126,11 @@ type Plan struct {
 // LeftLocal is a parameter or local a rename left as it is: Name in In, for Why.
 type LeftLocal struct {
 	Name, In, Why string
+	byName        bool // a use that may be of what is renamed, which no compiler says
 }
+
+// same reports whether c and x are one place.
+func (c Candidate) same(x Candidate) bool { return c.Path == x.Path && c.Span == x.Span }
 
 // Rename is one symbol a plan renames.
 type Rename struct {
@@ -140,11 +146,51 @@ type refusal struct {
 	msg    string
 	undone restored   // what undoing its write left; msg says it
 	run    *tools.Run // the build that failed after its write, when one did
+	blind  []string   // the files without exact facts it is for (blindRefusal)
 }
 
 func (r *refusal) Error() string { return r.msg }
 
 func refuse(format string, a ...any) error { return &refusal{msg: fmt.Sprintf(format, a...)} }
+
+// notCompiled is why a file a build compiles has no exact facts, unless its pack's own pass failed
+// (passFailed).
+const notCompiled = "it did not compile, or changed since the build. Fix or build it, then ask again."
+
+// blindRefusal refuses a plan for the files, a build's, that may use address and have no exact
+// facts: head opens it ("Nothing was edited").
+func blindRefusal(head, address string, files []string) error {
+	slices.Sort(files)
+	files = slices.Compact(files)
+	one := len(files) == 1
+	return &refusal{blind: files, msg: fmt.Sprintf("%s: %d file%s that may use %s %s no exact facts for %s content (%s): %s",
+		head, len(files), plural(len(files)), address, map[bool]string{true: "has", false: "have"}[one], map[bool]string{true: "its", false: "their"}[one],
+		strings.Join(firstN(files, 5), ", "), notCompiled)}
+}
+
+// passFailed is err, but for a blindRefusal over a file of a member whose exact pass failed: the
+// project may well compile, so the refusal says what failed, in the pass's own words.
+func passFailed(v graphsvc.View, err error) error {
+	var r *refusal
+	if !errors.As(err, &r) {
+		return err
+	}
+	for _, p := range r.blind {
+		if d := memberDir(v.Members, p); v.Failed[d] != "" {
+			return &refusal{blind: r.blind, msg: strings.Replace(r.msg, notCompiled,
+				fmt.Sprintf("jk's own reading of %s with its type checker failed, which says nothing of whether the project compiles: %s.", memberLabel(d), strings.TrimRight(v.Failed[d], ".\n ")), 1)}
+		}
+	}
+	return err
+}
+
+// memberLabel is how an answer names member d.
+func memberLabel(d string) string {
+	if d == "." {
+		return "the workspace's root member"
+	}
+	return "member " + d
+}
 
 // files reads workspace files, once each.
 type files struct {
@@ -325,6 +371,20 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	}
 	if to == name {
 		return nil, refuse("Nothing was edited: %s is already named %s.", address, to)
+	}
+	if len(nodes) == 1 {
+		if sets := query.Sets(g, nodes[0]); len(sets) > 0 {
+			then := "which the workspace does not declare"
+			if i := slices.IndexFunc(sets, func(id string) bool { n, ok := g.Node(id); return ok && n.Declared() }); i >= 0 {
+				n, _ := g.Node(sets[i])
+				then = "so it has no name of its own; rename that: " + form.Rename(n.Label(), to)
+				if _, _, local := graph.ParseLocalNodeID(n.ID); local {
+					then = fmt.Sprintf("a member of a type with no name (%s:%d); rename both by hand", n.File, n.Span.Start.Line)
+				}
+			}
+			return nil, refuse("Nothing was edited: %s (%s:%d) sets %s by its name, %s.",
+				address, nodes[0].File, nodes[0].Span.Start.Line, query.DeclaredLabels(g, sets), then)
+		}
 	}
 
 	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, nameAt: map[string]map[site]int{}, count: map[string]int{}, rules: r, form: form}
@@ -656,14 +716,15 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			text, _ := fs.text(e.File, e.Span)
 			line, _ := fs.line(e.File, e.Span.Start.Line)
 			c := Candidate{Path: e.File, Span: e.Span, Grade: e.Grade, Symbol: rn.Old, Line: line, Old: oldText, New: rn.To}
-			if q, ok := templateUse(e.Context); ok {
+			if templateUse(e.Context) {
 				// A template reads a property by its name, its accessors by theirs (owner for getOwner).
 				if text != oldText {
+					var ok bool
 					if c.Old, c.New, ok = propertyForm(p.rules, text, oldText, rn.To); !ok {
 						continue
 					}
 				}
-				c.Where, c.Named = inTemplate, q != "" && strings.EqualFold(q, ownerName(g, n))
+				c.Where = inTemplate
 				p.Candidates = append(p.Candidates, c)
 				continue
 			}
@@ -705,16 +766,18 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 					continue
 				}
 				p.count[m.ID] = len(exactSites(g, m.ID)) // as prove counts them
+				for _, e := range g.Occurrences(m.ID) {
+					if e.Context == graph.UseBuilt && !slices.Contains(p.through, e.File) {
+						p.through = append(p.through, e.File)
+					}
+				}
 				walk(m.ID)
 			}
 		}
 		walk(primary.ID)
 	}
 	if len(blind) > 0 {
-		slices.Sort(blind)
-		blind = slices.Compact(blind)
-		return refuse("Nothing was edited: %d file%s that may use %s %s no exact facts for %s content (%s): it did not compile, or changed since the build. Fix or build it, then ask again.",
-			len(blind), plural(len(blind)), p.Address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
+		return blindRefusal("Nothing was edited", p.Address, blind)
 	}
 	numberCandidates(p.Candidates)
 	p.unlisted(g)

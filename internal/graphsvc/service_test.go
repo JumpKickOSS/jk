@@ -74,10 +74,13 @@ type fakeSource struct {
 	also []string
 	// silent are the files no answer covers, whatever the call names.
 	silent []string
+	// beside are the files every answer says it was read from (ExtractResult.Beside).
+	beside []string
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
-	w := Workspace{Root: f.root, Members: []Member{{Dir: ".", Packs: []string{"go"}}}, SkipDirs: map[string][]string{"go": {"vendor"}}, Syntax: f.syntax}
+	w := Workspace{Root: f.root, Members: []Member{{Dir: ".", Packs: []string{"go"}}}, SkipDirs: map[string][]string{"go": {"vendor"}}, Syntax: f.syntax,
+		Installed: map[string][]string{"go": {"vendor/tool/VERSION"}}}
 	if f.exact {
 		w.Extract = f.extract
 		w.ExactPacks = []string{"go"}
@@ -102,7 +105,7 @@ func (f *fakeSource) extract(ctx context.Context, pack string, p protocol.Extrac
 		return protocol.ExtractResult{}, err
 	}
 	r, err := graphwire.Result(frags, diags)
-	r.Partial = partial
+	r.Partial, r.Beside = partial, f.beside
 	if err == nil && f.byDigest {
 		var sent []json.RawMessage
 		for _, raw := range r.Fragments {

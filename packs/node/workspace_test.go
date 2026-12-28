@@ -60,7 +60,7 @@ func TestWorkspaceMembers(t *testing.T) {
 	}
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"package.json": `{"workspaces": [`})
-	if res, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Root: dir, File: "package.json"}); err != nil || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityError {
+	if res, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Root: dir, File: "package.json"}); err != nil || len(res.Diagnostics) != 1 || res.Diagnostics[0].Severity != protocol.SeverityError || res.Diagnostics[0].Location.Line != 1 {
 		t.Fatalf("a broken package.json: %+v %v", res, err)
 	}
 	if _, err := workspaceMembers(context.Background(), protocol.WorkspaceMembersParams{Root: dir, File: "go.work"}); err == nil {

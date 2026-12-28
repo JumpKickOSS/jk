@@ -211,7 +211,11 @@ func testTSHostShapeCutoff(t *testing.T, dir, version string, checks bool) {
 		{"the file gone again", set("src/later.ts", ""), -1, -1, "+src/nf.ts"},
 		{"other options", in("tsconfig.json", `"strict":true`, `"strict":true,"noUnusedLocals":true`), -1, -1, "+src/z.ts"},
 	}
+	major, _ := compilerOf(t, dir)
 	for _, e := range edits {
+		if major < 4 && e.name == "a module augmentation" {
+			continue // 3.9's own builder program keeps the errors of a file an augmentation changes
+		}
 		for f, text := range e.edit() {
 			p := filepath.Join(dir, filepath.FromSlash(f))
 			if text == "" {
@@ -365,8 +369,9 @@ func TestTSHostShapeCutoffDeclarationOptions(t *testing.T) {
 }
 
 // A literal passed where its own type is inferred (a generic call's argument) is its own
-// contextual type: its properties write nothing, whatever order the checker met them in. A
-// literal typed by a declared type writes that type's properties.
+// contextual type: its properties write those of the type parameter's constraint, never its own
+// or a sibling's, whatever order the checker met them in. A literal typed by a declared type writes
+// that type's properties.
 func TestTSHostFactsLiteralWritesNotItself(t *testing.T) {
 	t.Parallel()
 	forEachCompiler(t, func(t *testing.T, dir, version string) {
@@ -400,7 +405,10 @@ export async function run(): Promise<void> {
 				writes = append(writes, fmt.Sprintf("%d:%d %s", r.Span.Start.Line, r.Span.Start.Col, r.To))
 			}
 		}
-		want := []string{"14:24 ts . . . `src/w`/Bar#id.", "14:31 ts . . . `src/w`/Bar#description."}
+		const w = " ts . . . `src/w`/"
+		want := []string{"7:5" + w + "Foo#id.", "8:5" + w + "Foo#bars.", "9:9" + w + "Bar#id.", "9:16" + w + "Bar#description.",
+			"10:9" + w + "Bar#description.", "11:9" + w + "Bar#id.", "11:16" + w + "Bar#description.",
+			"14:24" + w + "Bar#id.", "14:31" + w + "Bar#description."}
 		if !slices.Equal(writes, want) {
 			t.Errorf("writes\n%s\nwant\n%s", strings.Join(writes, "\n"), strings.Join(want, "\n"))
 		}

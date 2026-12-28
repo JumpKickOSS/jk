@@ -172,10 +172,7 @@ func planPullUp(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		}
 	}
 	if len(blind) > 0 {
-		slices.Sort(blind)
-		blind = slices.Compact(blind)
-		return nil, refuse("Nothing was pulled up: %d file%s that may use %s %s no exact facts (%s): it did not compile, or changed since the build.",
-			len(blind), plural(len(blind)), address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
+		return nil, blindRefusal("Nothing was pulled up", address, blind)
 	}
 	if len(hazards) > 0 {
 		slices.Sort(hazards)
@@ -205,7 +202,7 @@ func (e *call) pullUp(ctx context.Context, r tools.RefactorRequest) (string, err
 	}
 	p, err := planPullUp(v.Graph, v.Root, v.Refactor, r.Address, r.To, builtMembers(v))
 	if err != nil {
-		return "", err
+		return "", passFailed(v, err)
 	}
 	pr, err := e.proven(ctx, r, p.changes(), false, check{v: v, what: "the pull up", names: []string{p.src.Name, bareNames(p.Address, "")[0]}, planned: p.planned})
 	if err != nil {

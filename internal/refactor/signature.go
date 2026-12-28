@@ -249,7 +249,7 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 		return rulesFor(v.Refactor, id)
 	}, r.Propagate, r.KeepUncalled, callform.Of(ctx))
 	if err != nil {
-		return "", err
+		return "", passFailed(v, err)
 	}
 	var seeds, names []string
 	for _, n := range p.family {
@@ -822,8 +822,6 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 		}
 	}
 	if len(blind) > 0 {
-		slices.Sort(blind)
-		blind = slices.Compact(blind)
 		blamed := -1
 		for ti := range p.targets {
 			if blindBy[ti] && !p.targets[ti].threaded {
@@ -837,8 +835,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 		if blamed >= 0 {
 			return nil, blame(blamed, refuse("Nothing was edited: a file that uses it has no exact facts (%s).", strings.Join(firstN(blind, 5), ", ")))
 		}
-		return nil, refuse("Nothing was edited: %d file%s that may use %s %s no exact facts for %s content (%s): it did not compile, or changed since the build. Fix or build it, then ask again.",
-			len(blind), plural(len(blind)), p.address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
+		return nil, blindRefusal("Nothing was edited", p.address, blind)
 	}
 
 	paths := make([]string, 0, len(work))

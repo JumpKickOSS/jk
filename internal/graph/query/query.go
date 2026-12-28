@@ -126,11 +126,19 @@ func (gp *gaps) noteUnlisted(g *graph.Graph, ns []graph.Node, listed []graph.Edg
 // unlistedLines name the first of them, by why each is not listed.
 func (gp *gaps) unlistedLines() []string {
 	var out []string
-	for _, starts := range []bool{false, true} {
+	const byValue, byStart, built = 0, 1, 2
+	for _, why := range []int{byValue, byStart, built} {
 		n := 0
 		var at []string
 		for _, e := range gp.unlisted {
-			if e.StartsOnly() != starts {
+			is := byValue
+			switch {
+			case e.Context == graph.UseBuilt:
+				is = built
+			case e.StartsOnly():
+				is = byStart
+			}
+			if is != why {
 				continue
 			}
 			if n++; n <= sample {
@@ -141,8 +149,11 @@ func (gp *gaps) unlistedLines() []string {
 			continue
 		}
 		s := count(n, "use") + " by name on a value whose type is not known may be of it, and the declarations of the name are too many to list it under each: "
-		if starts {
+		switch why {
+		case byStart:
 			s = count(n, "use") + " by a name made at run time may be of it: "
+		case built:
+			s = count(n, "use") + " through a declaration of the name that a build wrote may be of it, for which source it was made from is not known: "
 		}
 		s += strings.Join(at, ", ")
 		if n > sample {
@@ -1619,13 +1630,12 @@ func (r UsagesResult) Text(budget int) string {
 			lines = append(lines, r.stringLines()...)
 		} else if len(r.satisfies) > 0 {
 			lines = append(lines, "No use found, but it implements "+someOf(r.satisfies)+": without it, or under another name, its type does not satisfy that, which a check at run time does not say.")
-		} else if len(r.gaps.hidden)+len(r.gaps.unlisted)+len(r.gaps.outside)+len(r.gaps.shapes)+len(r.gaps.unseen) > 0 {
-			lines = append(lines, "No use found.")
 		} else {
-			lines = append(lines, "Nothing uses it.")
+			line := r.unused("Nothing uses it") + "."
 			if r.entered {
-				lines[len(lines)-1] = "No code uses it: the runtime or a test runner calls it."
+				line = r.unused("No code uses it") + ": the runtime or a test runner calls it."
 			}
+			lines = append(lines, line)
 		}
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
 	}
@@ -1813,6 +1823,15 @@ func someOf(names []string) string {
 	return strings.Join(names, ", ")
 }
 
+// unused is said of a declaration with no use found: said, where the answer is complete; else a use
+// may be in what the answer says was missed.
+func (r UsagesResult) unused(said string) string {
+	if r.Tally.CompleteOver(r.Coverage) && !r.gaps.doubted() {
+		return said
+	}
+	return "No use found"
+}
+
 // stringLines are the answer's lines for types no code uses that strings name, by file.
 func (r UsagesResult) stringLines() []string {
 	n := count(len(r.Strings), "string")
@@ -1820,7 +1839,7 @@ func (r UsagesResult) stringLines() []string {
 		n = "more than " + n
 	}
 	verb := map[bool]string{true: "names", false: "name"}[len(r.Strings) == 1 && !r.MoreStrings]
-	lines := []string{"No code uses it, but " + n + " " + verb + " it (reflection, configuration or a message; nothing checks these):"}
+	lines := []string{r.unused("No code uses it") + ", but " + n + " " + verb + " it (reflection, configuration or a message; nothing checks these):"}
 	for i := 0; i < len(r.Strings); {
 		f := r.Strings[i].File
 		var at []int
@@ -3103,7 +3122,11 @@ func (r ImpactResult) Text(budget int) string {
 	}
 	lines := []string{head, r.Completeness()}
 	if len(r.Dependents) == 0 {
-		return strings.Join(append(lines, "Nothing depends on it."), "\n")
+		none := "No dependent found."
+		if r.Tally.CompleteOver(r.Coverage) && !r.gaps.doubted() {
+			none = "Nothing depends on it."
+		}
+		return strings.Join(append(lines, none), "\n")
 	}
 	labels := map[string]string{}
 	for _, s := range r.Seeds {

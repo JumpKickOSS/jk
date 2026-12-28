@@ -69,6 +69,8 @@ type packResult struct {
 	stale map[string]bool
 	// bases are, by file, the basis the answer said its facts were read from (ExtractResult.Bases).
 	bases map[string]string
+	// beside are the files outside every source tree the answer was read from (ExtractResult.Beside).
+	beside []string
 }
 
 // decodeNew decodes r's fragments except those byte-identical to a fragment of the member's last
@@ -308,7 +310,7 @@ func (st *wsState) exactLoop(ctx context.Context) {
 						r, pr.err = w.Extract(ctx, pack, params)
 						t1 := time.Now()
 						if pr.err == nil {
-							pr.diags, pr.partial = r.Diagnostics, r.Partial
+							pr.diags, pr.partial, pr.beside = r.Diagnostics, r.Partial, r.Beside
 							pr.err = st.decodeNew(pack, r, j.heldFrom[pack], &pr)
 						}
 						inPack, decoding = inPack+t1.Sub(t0), decoding+time.Since(t1)
@@ -523,6 +525,9 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			continue
 		}
 		setEnvKey(m, pr.pack, j.key[pr.pack])
+		if !pr.partial {
+			st.noteBeside(m, pr.pack, pr.beside)
+		}
 		for _, d := range pr.diags {
 			if d.Severity == protocol.SeverityError || d.Severity == protocol.SeverityWarning {
 				if diags == 0 {

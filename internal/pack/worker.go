@@ -492,7 +492,8 @@ type WorkerError struct {
 	// Process names the process that died when it is not the worker's own (the serving host).
 	Process string
 	// Stale: the worker was gone before the execution reached it (its serving host restarted
-	// since it was leased), so nothing ran and the execution may run again on a fresh worker.
+	// since it was leased), or asked to be ended before it ran anything (ExtractResult.Retire), so
+	// nothing ran and the execution may run again on a fresh worker.
 	Stale bool
 }
 

@@ -20,6 +20,9 @@ func write(t *testing.T, dir string, files map[string]string) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		if filepath.Base(p) == "tsconfig.json" {
+			body = configFor(t, dir, body)
+		}
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -596,6 +599,32 @@ func TestNoCheckDefault(t *testing.T) {
 	for _, k := range StepKinds {
 		if k.CheckDefault {
 			t.Errorf("%s is declared planned by every check", k.Kind)
+		}
+	}
+}
+
+// A package.json that is none is the member's own problem, named where it is, not a failed request.
+func TestMemberReadOfABrokenPackageJSON(t *testing.T) {
+	for name, c := range map[string]struct {
+		text      string
+		line, col int
+		why       string
+	}{
+		"a comma too many":  {"{\n  \"name\": \"x\",,\n}\n", 2, 15, "invalid character ','"},
+		"cut short":         {"{\n  \"name\": \"x\",\n", 0, 0, "unexpected end"},
+		"empty":             {"", 0, 0, "unexpected end"},
+		"another structure": {"{\n  \"scripts\": [1]\n}\n", 2, 0, `"scripts" holds a JSON array`},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"package.json": c.text})
+		res, err := New(Options{}).memberRead(context.Background(), protocol.MemberReadParams{Root: dir, Member: ".", Dir: dir})
+		if err != nil || len(res.Diagnostics) != 1 {
+			t.Errorf("%s: %+v %v", name, res, err)
+			continue
+		}
+		d := res.Diagnostics[0]
+		if d.Severity != protocol.SeverityError || !strings.Contains(d.Message, c.why) || d.Location.File != filepath.Join(dir, "package.json") || c.line > 0 && d.Location.Line != c.line || c.col > 0 && d.Location.Col != c.col {
+			t.Errorf("%s: %+v %+v", name, d, d.Location)
 		}
 	}
 }

@@ -412,6 +412,28 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Cached warnings and reports name the checkout you are in.** A build that took a compile, lint or test result
   from the cache named the files of the checkout that made it, in the terminal and in
   `target/compile-diagnostics.jsonl`. Results kept before still do: delete `~/.jk/cache` to be rid of them.
+- **`jk code rename` no longer edits what only has the same name.** With `create(u: NewUser = {})`, a rename of
+  `NewUser.name` also changed the unrelated `JSON.stringify({ name: "shop" })` and said nothing was left.
+  A TypeScript object literal is now followed through every type the compiler reads it by: defaults, optional
+  parameters, unions, generics, arrays, spreads, `satisfies`, returns and JSX attributes. In every language,
+  a use matched by name only is edited unasked only where the compiler refuses the change at that very
+  place; otherwise it is listed, and `--also` takes it. So template expressions and uses of an environment
+  variable are listed too, where failing tests once had them edited.
+- **`rename` of a property that a value written in place only sets (`const base: Options = { port: 1 }`) is refused**
+  with the one to rename, `Options.port`. `usages` said of it "Nothing uses it".
+- **Exact answers on every TypeScript from 3.9 to 7.** On 7.0.2 jk's reading failed on a function that release
+  does not have, `usages` fell back to matching names, and `rename` said that the project did not compile.
+  When jk's own reading fails, the refusal now says so. A TypeScript installed anew counts at once, with
+  no `jk daemon restart`.
+- **A use of a workspace package through its `dist/*.d.ts` is a use of its source.** `usages` said "0 sites … Nothing
+  uses it", and `rename` and `delete` broke the package that used it. jk follows a declaration map, the
+  package's `tsconfig.json` or a bundled declaration file back to the source, and a rename edits both
+  packages and checks them after a rebuild. Where the source cannot be told, the answer names the use and
+  is not complete, and `delete` refuses.
+- **A package whose script is `tsc -b`, or is composite or incremental, builds whole after an edit.** Its `dist` lost
+  the files that had not changed, and packages using it failed with "Could not find a declaration file".
+- **A malformed `package.json` is named with its line and column**, not `rpc error -32000 (request-failed)`.
+- **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
 
 ## 0.75.0
 

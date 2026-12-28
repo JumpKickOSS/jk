@@ -255,6 +255,32 @@ func TestExactPassDeathsAreRetried(t *testing.T) {
 	})
 }
 
+// A worker that cannot load the tool installed since it loaded its own answers so (retire): jkd ends
+// it and a fresh one answers the pass, with nothing said of it.
+func TestExactPassOnAReplacedTool(t *testing.T) {
+	pools := NewPools()
+	w := newWS(t, []string{"toy"}, withConfig(func(c *Config) { c.Pools = pools }), withEnv("JK_TOY_GRAPH_WORKER=1"))
+	w.member("lib", "toy", `{}`, nil)
+	var pids []string
+	for _, ask := range []string{"lib/a", "replaced", "lib/a"} {
+		r, err := w.extract(context.Background(), "lib", ask)
+		if err != nil {
+			t.Fatalf("%s: %v", ask, err)
+		}
+		info, said := extractDiag(t, r)
+		if len(said) > 0 {
+			t.Errorf("%s: said %q", ask, said)
+		}
+		pids = append(pids, field(info, "pid"))
+	}
+	if pids[0] == "" || pids[1] == "" || pids[1] == pids[0] || pids[2] != pids[1] {
+		t.Errorf("answered by processes %q: want another for the second, which stays", pids)
+	}
+	if idle, busy := pools.Workers(); idle+busy != 1 {
+		t.Errorf("%d workers after the passes, want the fresh one alone", idle+busy)
+	}
+}
+
 // An answer whose fragments together pass the framing's line bound (64 MiB; a project of about
 // 6,500 files of ordinary density answers that, JK-1X0FS) arrives whole: the worker sends them in
 // fragments events ahead of its result (packsdk), and jkd puts them first, in order.

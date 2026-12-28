@@ -120,7 +120,7 @@ func punRefusal(name, path string, line int, why string) error {
 
 // punLeft is a use matched by name only left as it is, the parse unable to place it.
 func punLeft(name, path string, line int, why string) LeftLocal {
-	return LeftLocal{Name: name, In: fmt.Sprintf("%s:%d", path, line), Why: "not taken: whether it is a shorthand for a property and its value is unknown, " + why}
+	return LeftLocal{Name: name, In: fmt.Sprintf("%s:%d", path, line), Why: "not taken: whether it is a shorthand for a property and its value is unknown, " + why, byName: true}
 }
 
 // punHazard is why a move cannot qualify the use e: it is a pun (a qualifier would name the

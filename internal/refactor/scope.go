@@ -19,6 +19,7 @@ import (
 type buildScope struct {
 	members []string // nil: every member
 	names   []string // the names whose spelling chose them
+	through bool     // with those that use what a renamed type holds without spelling it
 }
 
 // describe is how an answer names the scope after "build #n".
@@ -26,7 +27,27 @@ func (s buildScope) describe() string {
 	if s.members == nil {
 		return ""
 	}
-	return " (of the " + count(len(s.members), "member") + " whose files spell " + strings.Join(quoteAll(s.names), " or ") + ")"
+	return " (of the " + count(len(s.members), "member") + " whose files spell " + strings.Join(quoteAll(s.names), " or ") + map[bool]string{true: " or use what it holds"}[s.through] + ")"
+}
+
+// with is s and the members dirs, of a workspace of all members.
+func (s buildScope) with(dirs []string, all int) buildScope {
+	if s.members == nil {
+		return s
+	}
+	ms := slices.Clone(s.members)
+	for _, d := range dirs {
+		if !slices.Contains(ms, d) {
+			ms = append(ms, d)
+			s.through = true
+		}
+	}
+	if len(ms) >= all {
+		return buildScope{}
+	}
+	slices.Sort(ms)
+	s.members = ms
+	return s
 }
 
 func count(n int, noun string) string {

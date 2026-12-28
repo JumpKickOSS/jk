@@ -92,7 +92,7 @@ func TestFindJobSaysWhatRan(t *testing.T) {
 	if !slices.Equal(run.Ran, []string{"a:build"}) {
 		t.Errorf("ran %v, want [a:build]", run.Ran)
 	}
-	if want := []tools.Finding{{File: filepath.Join(ws, "a", "a.go"), Line: 3, Message: "unreachable code"}, {File: filepath.Join(ws, "b.go"), Line: 1, Message: "bad"}}; !slices.Equal(run.Findings, want) {
+	if want := []tools.Finding{{File: filepath.Join(ws, "a", "a.go"), Line: 3, Message: "unreachable code"}, {File: filepath.Join(ws, "b.go"), Line: 1, Error: true, Message: "bad"}}; !slices.Equal(run.Findings, want) {
 		t.Errorf("findings %+v, want %+v", run.Findings, want)
 	}
 }

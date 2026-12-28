@@ -1,7 +1,9 @@
 package nodepack
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -16,6 +18,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/protocol"
 )
 
 // PackageJSON is what the pack reads of a package.json.
@@ -425,6 +428,42 @@ type packageFile struct {
 	err   error
 }
 
+// A manifestError is a package.json that is no package's: why, and where when that is known.
+type manifestError struct {
+	line, col int // from 1; 0 when not known
+	why       string
+}
+
+func (e *manifestError) Error() string { return "package.json: " + e.why }
+
+// badPackageJSON is err, which reading b gave, with its place in b.
+func badPackageJSON(b []byte, err error) error {
+	out := &manifestError{why: err.Error()}
+	at := int64(0)
+	var syntax *json.SyntaxError
+	var typed *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax):
+		at = syntax.Offset
+	case errors.As(err, &typed):
+		at, out.why = typed.Offset, fmt.Sprintf("%q holds a JSON %s, which it cannot", typed.Field, typed.Value)
+	}
+	if at > 0 && at <= int64(len(b)) {
+		before := b[:at-1] // the offset is past the byte that is wrong
+		out.line, out.col = 1+bytes.Count(before, []byte("\n")), len(before)-bytes.LastIndexByte(before, '\n')
+	}
+	return out
+}
+
+// packageJSONProblem is the diagnostic of dir's package.json that could not be read.
+func packageJSONProblem(dir string, err error) protocol.Diagnostic {
+	d := protocol.Diagnostic{Severity: protocol.SeverityError, Code: "node:package", Message: err.Error(), Location: &protocol.Location{File: filepath.Join(dir, filePackageJSON)}}
+	if bad := (*manifestError)(nil); errors.As(err, &bad) {
+		d.Location.Line, d.Location.Col = bad.line, bad.col
+	}
+	return d
+}
+
 // readPackageJSON is dir's package.json. The answer is shared: a caller changes nothing in it.
 func readPackageJSON(dir string) (*PackageJSON, error) {
 	file := filepath.Join(dir, filePackageJSON)
@@ -445,7 +484,7 @@ func readPackageJSON(dir string) (*PackageJSON, error) {
 	}
 	f = packageFile{stamp: st, pj: &PackageJSON{}}
 	if err := json.Unmarshal(b, f.pj); err != nil {
-		f.pj, f.err = nil, fmt.Errorf("package.json: %v", err)
+		f.pj, f.err = nil, badPackageJSON(b, err)
 	}
 	if !st.RacyNow(taken) {
 		packageFiles.Lock()

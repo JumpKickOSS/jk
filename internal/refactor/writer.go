@@ -514,17 +514,6 @@ func (u *undoRec) spelled(f undoFile) bool {
 	return slices.ContainsFunc(ents, func(e fs.DirEntry) bool { return e.Name() == path.Base(f.Path) })
 }
 
-// intact reports whether every file still reads as the write left it; changed names those that
-// do not.
-func (u *undoRec) intact() (changed []string, ok bool) {
-	for _, f := range u.Files {
-		if st, _ := u.look(f); st != asWritten {
-			changed = append(changed, f.name())
-		}
-	}
-	return changed, len(changed) == 0
-}
-
 // restored is how an undo ended: the files it left, each with why, and the directory keeping the
 // texts before the write. The zero value is a whole undo.
 type restored struct {

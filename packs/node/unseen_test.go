@@ -164,7 +164,7 @@ func testUnseenUses(t *testing.T, dir, _ string) {
 		"table.m.":      {"may-use key 26 0"},
 		"Marked#n.":     {"may-use tag 29 0"},
 		"Named#":        nil,
-		"Named#o.":      {"read 34", "reference 34 inferred"},
+		"Named#o.":      {"read 34", "read 34"},
 		"Named#added.":  nil,
 		"Param#price.":  nil,
 		"inBody().req.": nil,

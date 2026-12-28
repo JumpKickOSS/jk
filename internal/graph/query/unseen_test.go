@@ -40,6 +40,9 @@ func TestUnseenUses(t *testing.T) {
 		{"what its type satisfies by it", graph.KindField, []graph.Ref{{From: a + "x.", To: i, Rel: graph.RelSatisfies, Span: at(3)}}, "through it its type satisfies o.I,"},
 		{"an interface that asks for more", graph.KindProperty, []graph.Ref{usedI}, ""},
 		{"some of an interface's members asked for", graph.KindProperty, []graph.Ref{usedI, may(i, graph.MayPart)}, "another type asks for"},
+		{"set in place of a type's own", graph.KindProperty, []graph.Ref{{From: a, To: i + "x.", Rel: graph.RelWrite, Span: graph.SpanOn(2, 1, 2)}}, "it sets I.x, by which its value is read"},
+		{"another place that sets a type's own", graph.KindProperty, []graph.Ref{{From: a, To: i + "x.", Rel: graph.RelWrite, Span: graph.SpanOn(3, 1, 2)}}, ""},
+		{"a field at the place of a write", graph.KindField, []graph.Ref{{From: a, To: i + "x.", Rel: graph.RelWrite, Span: graph.SpanOn(2, 1, 2)}}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := frag("o/all.x", graph.Exact, "code")

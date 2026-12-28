@@ -10,10 +10,11 @@ import (
 )
 
 // The uses no compiler checks, on the agent bench's trap renames (e2e/agentbench/tasks.toml): a Go
-// template's action reading the renamed method is a candidate the edited package's test needs, so
-// the rename takes it in one call; the declaration's doc comment opening with the old name follows
-// it; another type's method of the same name stays. The task's hidden tests then pass.
-func TestGoRenameTakesTheTemplateItsTestNeeds(t *testing.T) {
+// template's action reading the renamed method may read any type's, so the rename lists it, runs the
+// package's test, which fails without it, and edits it when asked (also); the declaration's doc
+// comment opening with the old name follows it; another type's method of the same name stays. The
+// task's hidden tests then pass.
+func TestGoRenameListsTheTemplateItsTestNeeds(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short")
 	}
@@ -27,9 +28,13 @@ func TestGoRenameTakesTheTemplateItsTestNeeds(t *testing.T) {
 	t.Logf("rename (%d bytes):\n%s", len(r.stdout), r.stdout)
 	if r.code != 0 || !containsInOrder(r.stdout,
 		"Renamed Statement.Total to Balance:", "1 doc comment opening with the name",
-		"Edited by name only (1): report/templates/statement.tmpl:3 (", "; without them the tests of",
-		"Checked by JumpKick:", "passed") || strings.Contains(r.stdout, "Not done") {
+		"Matched by name only, not edited (1):", "  c1 ambiguous template report/templates/statement.tmpl:3",
+		"Checked by JumpKick:", "The tests ran, as uses matched by name only remain", "failed (the rename is kept", "Not done: ") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	}
+	r = e.jk(dir, "code", "rename", "Statement.Total", "Balance", "--also", "c1")
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1 of the rename of Statement.Total to Balance", " passed") {
+		t.Fatalf("also=c1: %s\n%s", r, e.jkdLogTail())
 	}
 	for p, want := range map[string][]string{
 		"report/templates/statement.tmpl": {"Closing balance: {{.Balance}}"},
@@ -50,8 +55,8 @@ func TestGoRenameTakesTheTemplateItsTestNeeds(t *testing.T) {
 }
 
 // A field renamed with its accessors on the smoke fixture: the Thymeleaf template reading it off
-// a value named for its type (${account.owner}) is edited in the same call, by name; its message
-// key (#{owner.label}) and the SQL column stay. A method's rename lists the comments naming it
+// a value named for its type (${account.owner}), which no compiler reads, is listed and edited when
+// asked; its message key (#{owner.label}) and the SQL column stay. A method's rename lists the comments naming it
 // (Ledger.post, ledger.post) apart, edits none of them, and leaves the same-named Journal.post; a
 // second call with also=comments applies them.
 func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
@@ -66,21 +71,22 @@ func TestJavaRenameFollowsItsTemplateAndListsComments(t *testing.T) {
 	t.Logf("rename Account.owner (%d bytes):\n%s", len(r.stdout), r.stdout)
 	if r.code != 0 || !containsInOrder(r.stdout, "Renamed Account.owner to holder:", "getHolder (accessor)",
 		"Left as they are: owner in Statement.line(Account,Ledger) (named like it, outside Account).",
-		`src/main/resources/templates/statement.html:1  <p th:text="${account.holder}">owner</p>`,
-		"Edited by name only (1): src/main/resources/templates/statement.html:1 (inferred template); each in a template read off a value named for its type.",
-		"Checked by JumpKick:",
-		// What a grep for owner, either case, finds after it is in the answer, each with why it
-		// stayed (the task keeps the column; agents grepped for it, r82).
-		"Still spelled owner (7 places, first letter in either case), none a use of Account.owner: "+
-			"src/main/java/com/acme/ledger/Statement.java:7,8 (another declaration, a local of Statement.line(Account,Ledger)); "+
-			"src/main/resources/db/schema.sql:2 (anchor column:accounts.owner); "+
-			"src/main/resources/templates/statement.html:1,2 (text, not proven a use of it).") || strings.Contains(r.stdout, "Not done") {
+		"Matched by name only, not edited (1):", `  c1 inferred template src/main/resources/templates/statement.html:1  <p th:text="${account.owner}">owner</p>`,
+		"Checked by JumpKick:", "Not done: ") || strings.Contains(r.stdout, "Nothing is left") {
 		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
-	// The template's line is listed once, as it now reads: listed again with the old text, the
-	// answer read as if the rename had left it.
-	if strings.Contains(r.stdout, "${account.owner}") {
-		t.Errorf("the answer quotes the template's old text:\n%s", r.stdout)
+	r2 := e.jk(dir, "code", "rename", "Account.owner", "holder", "--also", "c1")
+	if r2.code != 0 || !strings.Contains(r2.stdout, "Applied c1 of the rename of Account.owner to holder") {
+		t.Fatalf("also=c1: %s\n%s", r2, e.jkdLogTail())
+	}
+	if !containsInOrder(r.stdout,
+		// What a grep for owner, either case, finds after it is in the answer, each with why it
+		// stayed (the task keeps the column; agents grepped for it, r82).
+		"Still spelled owner (6 places, first letter in either case), none a use of Account.owner: "+
+			"src/main/java/com/acme/ledger/Statement.java:7,8 (another declaration, a local of Statement.line(Account,Ledger)); "+
+			"src/main/resources/db/schema.sql:2 (anchor column:accounts.owner); "+
+			"src/main/resources/templates/statement.html:2 (text, not proven a use of it).") {
+		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 	}
 	if b := read(t, src("resources/templates/statement.html")); !strings.Contains(b, "${account.holder}") || !strings.Contains(b, "#{owner.label}") {
 		t.Errorf("statement.html:\n%s", b)

@@ -49,7 +49,13 @@ func (e *Engine) packProof(ctx context.Context, dir, member, pack, what string, 
 	case pr.Verdict == protocol.ProofProven:
 		return proof{ok: true, checked: pr.Said}, true
 	case pr.Verdict == protocol.ProofRefuted:
-		return proof{fail: failure{why: "after " + what + " " + pr.Why}}, true
+		f := failure{why: "after " + what + " " + pr.Why}
+		for _, d := range pr.Errors {
+			if d.Location != nil {
+				f.at = append(f.at, place{path: d.Location.File, line: d.Location.Line, col: d.Location.Col})
+			}
+		}
+		return proof{fail: f}, true
 	default:
 		e.log.Info("refactor: the pack cannot prove the change, building", "pack", pack, "why", pr.Why)
 	}

@@ -137,39 +137,53 @@ func TestRenameDone(t *testing.T) {
 	searched := &Plan{Renames: rs, prose: true, strs: true}
 	const none = "Nothing is left: the compiler finds no use of the old name, and no string or comment writes it as one"
 	const unsearched = " Not searched: names built at run time, files jk does not read."
+	byName := []Candidate{{ID: "c1", Path: "src/b.ts"}}
 	for _, c := range []struct {
-		name string
-		g    *graph.Graph
-		p    *Plan
-		want string
+		name  string
+		g     *graph.Graph
+		p     *Plan
+		want  string
+		taken []Candidate
 	}{
-		{"none left", g(), searched, none + "." + unsearched},
-		{"no graph", nil, searched, none + "." + unsearched},
+		{"none left", g(), searched, none + "." + unsearched, nil},
+		{"no graph", nil, searched, none + "." + unsearched, nil},
 		{"one other, no text read", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}), &Plan{Renames: rs},
-			"Nothing is left: the compiler finds no use of the old name; 1 other declaration named read keeps it (src/b.ts)."},
+			"Nothing is left: the compiler finds no use of the old name; 1 other declaration named read keeps it (src/b.ts).", nil},
 		{"three others in three files, no text read", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}, [2]string{"src/c.ts", "lang . . . src/c#C#read()."}, [2]string{"src/d.ts", "lang . . . src/d#D#read()."}), &Plan{Renames: rs},
-			"; 3 other declarations named read keep it (src/b.ts, src/c.ts, …)."},
+			"; 3 other declarations named read keep it (src/b.ts, src/c.ts, …).", nil},
 		{"text read: the places still writing it say the other declarations", g([2]string{"src/b.ts", "lang . . . src/b#B#read()."}), searched,
-			none + ". Still spelled read (1 place, …)." + unsearched},
-		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), searched, none + "." + unsearched},
-		{"a parameter of the old name is not another declaration", gk(graph.KindParameter, [2]string{"src/b.ts", "lang . . . src/b#B#set().(read)"}), searched, none + "." + unsearched},
+			none + ". Still spelled read (1 place, …)." + unsearched, nil},
+		{"the renamed one itself is not another", g([2]string{"src/a.ts", "lang . . . src/a#A#read()."}), searched, none + "." + unsearched, nil},
+		{"a parameter of the old name is not another declaration", gk(graph.KindParameter, [2]string{"src/b.ts", "lang . . . src/b#B#set().(read)"}), searched, none + "." + unsearched, nil},
 		{"a function: strings read, comments not", g(), &Plan{Renames: rs, strs: true},
-			"Nothing is left: the compiler finds no use of the old name, and no string writes it as one. Not searched: comments, names built at run time, files jk does not read."},
+			"Nothing is left: the compiler finds no use of the old name, and no string writes it as one. Not searched: comments, names built at run time, files jk does not read.", nil},
 		{"a local: neither read", g(), &Plan{Renames: rs},
-			"Nothing is left: the compiler finds no use of the old name. Not searched: strings, comments, names built at run time, files jk does not read."},
+			"Nothing is left: the compiler finds no use of the old name. Not searched: strings, comments, names built at run time, files jk does not read.", nil},
 		{"files whose strings jk does not parse", g(), &Plan{Renames: rs, prose: true, strs: true, unread: []string{"a.kt", "b.kt", "c.kt"}},
-			none + ". Not searched: names built at run time, strings in 3 files jk does not parse (a.kt, b.kt, …), files jk does not read."},
+			none + ". Not searched: names built at run time, strings in 3 files jk does not parse (a.kt, b.kt, …), files jk does not read.", nil},
 		{"another type's member its values may be passed for", g(), &Plan{Renames: rs, prose: true, strs: true, fits: []string{"B.read (src/b.ts:2)"}},
-			"Left to check by hand: B.read (src/b.ts:2), of a type whose values may be passed as the renamed one's or the other way, which no build refuses. The compiler finds no use of the old name, and no string or comment writes it as one."},
+			"Left to check by hand: B.read (src/b.ts:2), of a type whose values may be passed as the renamed one's or the other way, which no build refuses. The compiler finds no use of the old name, and no string or comment writes it as one.", nil},
 		{"read by names made at run time", g(), &Plan{Renames: rs, prose: true, strs: true, unseen: []string{"a member of its type is read by a name made at run time (src/b.ts:2)"}},
-			"Not searched: names built at run time (a member of its type is read by a name made at run time (src/b.ts:2)), files"},
+			"Not searched: names built at run time (a member of its type is read by a name made at run time (src/b.ts:2)), files", nil},
+		{"a use edited where the compiler pointed", g(), searched,
+			"Left to check by hand: the 1 use edited by name only, which no compiler says is this one's. The compiler finds no use of the old name", byName},
+		{"uses edited as asked, and one taken", g(), &Plan{Renames: rs, prose: true, strs: true, asked: []Candidate{{ID: "c2"}}},
+			"Left to check by hand: the 2 uses edited by name only, which no compiler says are this one's.", byName},
+		{"a use left by name", g(), &Plan{Renames: rs, prose: true, strs: true, Left: []LeftLocal{{Name: "read", In: "src/b.ts:2", Why: "x", byName: true}}},
+			"Left to check by hand: the uses by name left above, which may be this one's.", nil},
+		{"a local that keeps its name is none", g(), &Plan{Renames: rs, prose: true, strs: true, Left: []LeftLocal{{Name: "read", In: "f()", Why: "not assigned"}}},
+			none + "." + unsearched, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			lo := ""
 			if strings.Contains(c.want, "Still spelled") {
 				lo = "Still spelled read (1 place, …)."
 			}
-			if got := renameDone(c.g, c.p, lo); !strings.Contains(got, c.want) {
+			got := renameDone(c.g, c.p, c.taken, lo)
+			if strings.HasPrefix(c.want, "Left to check") && strings.Contains(got, "Nothing is left") {
+				t.Errorf("says nothing is left: %s", got)
+			}
+			if !strings.Contains(got, c.want) {
 				t.Errorf("got  %s\nwant %s", got, c.want)
 			}
 		})

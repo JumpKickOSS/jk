@@ -45,6 +45,7 @@ type anchorPlan struct {
 	planned      map[string][]Edit // Edits before any candidate was taken: the sites the proof requires
 	defs, uses   int
 	Candidates   []Candidate
+	asked        []Candidate // the candidates the person chose (also)
 	// Left are the uses matched by name only not taken, each with why (a pun the parse cannot place).
 	Left []LeftLocal
 }
@@ -247,6 +248,9 @@ func (p *anchorPlan) lines(edited []string) []string {
 	n := p.defs + p.uses
 	out := []string{fmt.Sprintf("Renamed %s to %s: %d edit%s in %d file%s (%d where it is set, %d where it is read).",
 		p.Address, p.To, n, plural(n), len(p.Edits), plural(len(p.Edits)), p.defs, p.uses)}
+	if len(p.asked) > 0 {
+		out = append(out, byNameLine(p.asked, "as asked"))
+	}
 	if len(p.Left) > 0 {
 		out = append(out, leftLine(p.Left))
 	}
@@ -293,7 +297,7 @@ func (e *call) renameAnchor(ctx context.Context, r tools.RefactorRequest, id str
 		p.Candidates = slices.DeleteFunc(p.Candidates, func(c Candidate) bool {
 			return slices.ContainsFunc(chosen, func(x Candidate) bool { return x.ID == c.ID })
 		})
-		p.Edits = withTaken(p.Edits, chosen)
+		p.Edits, p.asked = withTaken(p.Edits, chosen), chosen
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, cands: p.Candidates,
 		check: check{v: v, what: "the edits", unbuilt: "no build: no compiler reads the name",
@@ -305,16 +309,17 @@ func (e *call) renameAnchor(ctx context.Context, r tools.RefactorRequest, id str
 	if err != nil {
 		return "", err
 	}
-	if len(out.taken) > 0 {
-		p.Candidates = nil
-	}
 	p.Candidates = settled(root, p.Candidates, out.edits, nil)
 	said := p.lines(out.edited)
 	if err := e.pend(e.stateDir(root), &pending{Address: id, To: p.To, Candidates: p.Candidates, Said: said, At: time.Now(), Anchor: true}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	const unsearched = " Not searched: names built at run time, files jk does not read."
+	done := "Nothing is left: no file jk reads sets, reads or spells the old name."
+	if n := len(chosen) + len(p.Left); n > 0 {
+		done = "Left to check by hand: the uses edited or left by name only above. No other place jk reads sets, reads or spells the old name."
+	}
 	return out.render(said, p.Candidates, start,
 		"Not done: the places listed above as c… name it in text only and were not edited; apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
-		"Nothing is left: no file jk reads sets, reads or spells the old name."+unsearched), nil
+		done+unsearched), nil
 }

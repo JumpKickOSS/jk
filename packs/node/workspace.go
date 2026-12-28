@@ -32,7 +32,7 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 	case filePackageJSON:
 		pj, err := readPackageJSON(in.Root)
 		if err != nil {
-			out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Code: "node:workspace", Message: err.Error(), Location: &protocol.Location{File: filepath.Join(in.Root, in.File)}})
+			out.Diagnostics = append(out.Diagnostics, packageJSONProblem(in.Root, err))
 			return out, nil
 		}
 		patterns = pj.workspacePatterns()

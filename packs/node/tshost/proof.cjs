@@ -31,6 +31,9 @@ const path = require('node:path');
 
 const { resolvedOf: importsOf } = require('./facts.cjs');
 
+// maxErrors bounds the errors a refuted change's answer lists.
+const maxErrors = 500;
+
 // proveChange answers p (p.prove: {edits, moves}) through the host's own functions h:
 // compilerFor, isNative, program, nearestConfig, projectOf.
 //
@@ -128,6 +131,11 @@ function proveChange(p, h) {
 
   const held = new Set(); // the files of the programs after
   const changed = new Set(); // the files the programs after hold anew
+  const errors = []; // the new errors, each at its place after the change
+  const refuse = (sf, e) => {
+    if (errors.length >= maxErrors) return;
+    errors.push({ severity: 'error', code: `ts${e.code}`, message: e.text, location: { file: rel(sf.fileName), line: e.line, col: e.col } });
+  };
   let checked = 0;
   let files = 0;
   let imports = 0;
@@ -193,10 +201,15 @@ function proveChange(p, h) {
       const left = be.map((e) => e.key);
       for (const e of ae) {
         const i = left.indexOf(e.key);
-        if (i < 0) return answer('refuted', { why: `${rel(sf.fileName)}:${e.line} has an error it did not have: ${e.text}` });
-        left.splice(i, 1);
+        if (i < 0) refuse(sf, e);
+        else left.splice(i, 1);
       }
     }
+  }
+  if (errors.length > 0) {
+    const first = errors[0];
+    const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : '';
+    return answer('refuted', { why: `${first.location.file}:${first.location.line} has an error it did not have: ${first.message}${more}`, errors });
   }
   for (const [k, t] of touched) {
     if (t.dir || configs.some((cfg) => canon(cfg) === k)) continue;
@@ -326,9 +339,11 @@ function errorsOf(ts, prog, kept, sf, lines) {
   const sem = Array.isArray(k) ? k.concat(programDiagnostics(prog, sf)) : prog.getSemanticDiagnostics(sf);
   const ds = prog.getSyntacticDiagnostics(sf).concat(sem);
   return ds.filter((d) => d.category === ts.DiagnosticCategory.Error).map((d) => {
-    const line = d.start === undefined ? 0 : sf.getLineAndCharacterOfPosition(d.start).line + 1;
+    const at = d.start === undefined ? undefined : sf.getLineAndCharacterOfPosition(d.start);
+    const line = at ? at.line + 1 : 0;
+    const col = at ? Buffer.byteLength(sf.text.slice(d.start - at.character, d.start), 'utf8') + 1 : 0;
     const text = ts.flattenDiagnosticMessageText(d.messageText, ' ').replace(/\s+/g, ' ').trim().replace(/\.$/, '');
-    return { key: `${d.code}:${lines(line)}`, line, text };
+    return { key: `${d.code}:${lines(line)}`, code: d.code, line, col, text };
   });
 }
 

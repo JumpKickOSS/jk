@@ -250,7 +250,8 @@ func UnlistedID(scheme, name string) string {
 // whose name is made at run time names no declaration but the start of its name, "get*": on a value of
 // any type under [UnlistedID], on one of a type or a type below it as that type's member of that
 // name, which a pack writes for a member of n's type or of one above it. A use in a file whose
-// members and n's run in no program together ([Graph.WithApart]) is none.
+// members and n's run in no program together ([Graph.WithApart]) is none. A use bound to a
+// declaration of n's name that a build wrote ([UseBuilt]) and no file here declares is one.
 func (g *Graph) Unlisted(n Node) []Edge {
 	s, err := ParseSymbol(n.ID)
 	if n.Type != SymbolNode || !n.Declared() || err != nil || s.Local != "" {
@@ -266,6 +267,16 @@ func (g *Graph) Unlisted(n Node) []Edge {
 		}
 	}
 	add(UnlistedID(s.Scheme, n.Name))
+	for _, id := range g.builtNames()[n.Name] {
+		if x, err := ParseSymbol(id); err != nil || x.Scheme != s.Scheme {
+			continue
+		}
+		for _, e := range g.Occurrences(id) {
+			if e.Context == UseBuilt {
+				out = append(out, e)
+			}
+		}
+	}
 	last := len(s.Descriptors) - 1
 	if last < 1 || s.Descriptors[last-1].Kind != Type || n.Kind == KindConstructor ||
 		s.Descriptors[last].Kind != Term && s.Descriptors[last].Kind != Method {
@@ -281,6 +292,40 @@ func (g *Graph) Unlisted(n Node) []Edge {
 		}
 	}
 	return out
+}
+
+// builtNames are the symbols, by name, that a use reads through a declaration a build wrote
+// ([UseBuilt]) and no file here declares.
+func (g *Graph) builtNames() map[string][]string {
+	return g.Memo("built", func() any {
+		out := map[string][]string{}
+		seen := map[string]bool{}
+		scan := func(x *Graph) {
+			ctx, ok := x.strIndex(UseBuilt)
+			if !ok {
+				return // most graphs: no edge is read
+			}
+			for i := range x.edges {
+				if x.edges[i].Ctx != ctx {
+					continue
+				}
+				id := x.str(x.nodes[x.edges[i].To].ID)
+				if seen[id] {
+					continue
+				}
+				id = strings.Clone(id)
+				seen[id] = true
+				if n, ok := g.Node(id); ok && !n.Declared() {
+					out[strings.Clone(n.Name)] = append(out[n.Name], id)
+				}
+			}
+		}
+		scan(g)
+		if g.ov != nil {
+			scan(g.ov.seg)
+		}
+		return out
+	}).(map[string][]string)
 }
 
 // StartsOnly reports whether the edge, one of [Graph.Unlisted]'s, is of a use whose name is made at run time.

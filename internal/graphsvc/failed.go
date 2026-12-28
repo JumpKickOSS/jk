@@ -16,9 +16,9 @@ import (
 // A member whose exact pass failed answers from syntactic facts, and the answer says so first,
 // with the pass's reason. What runs the pass again is what could change its outcome:
 //
-//   - an edit under the member, a new member shape or another asker's environment: the refresh
-//     makes the member pending whatever its last pass did (state.go, env.go), so the pass runs on
-//     the changed inputs;
+//   - an edit under the member, a new member shape, another asker's environment or other tools
+//     installed: the refresh makes the member pending whatever its last pass did (state.go, env.go,
+//     installed.go), so the pass runs on the changed inputs;
 //   - a build that passed in the workspace since the pass was taken: it may have bound or
 //     installed the toolchain, or written what the pass lacked (dependencies, generated sources);
 //   - another daemon than the one it failed in: its packs, and the compilers they find, may be new.
