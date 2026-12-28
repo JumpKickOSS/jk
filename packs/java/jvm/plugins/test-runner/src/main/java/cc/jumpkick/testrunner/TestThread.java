@@ -6,14 +6,15 @@ import java.lang.invoke.LambdaMetafactory;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayDeque;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
-import java.util.concurrent.BlockingQueue;
+import java.util.Queue;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -93,23 +94,40 @@ final class TestThread {
         }
     }
 
-    /** What the tests' thread runs, one after the other, until {@link #end}. */
+    /**
+     * What the tests' thread runs, one after the other, until {@link #end}. It waits on a monitor: a
+     * {@code BlockingQueue}'s wait is a {@code Condition}'s, which starts the JVM's common pool, and
+     * the width a test class sets for that as it loads would come too late.
+     */
     static final class Tasks implements Iterator<Runnable> {
         private static final Runnable END = () -> {};
 
-        private final BlockingQueue<Runnable> queue = new LinkedBlockingQueue<>();
+        private final Queue<Runnable> queue = new ArrayDeque<>();
         private @Nullable Runnable next;
         volatile boolean ended;
 
         Future<?> submit(Runnable task) {
             FutureTask<?> f = new FutureTask<>(task, null);
-            queue.add(f);
+            add(f);
             return f;
         }
 
         void end() {
             ended = true;
-            queue.add(END);
+            add(END);
+        }
+
+        private synchronized void add(Runnable task) {
+            queue.add(task);
+            notifyAll();
+        }
+
+        private synchronized Runnable take() throws InterruptedException {
+            while (true) {
+                Runnable head = queue.poll();
+                if (head != null) return head;
+                wait();
+            }
         }
 
         /** Waits for the next task; an interrupt a test left on the thread is not one to end on. */
@@ -117,7 +135,7 @@ final class TestThread {
         public boolean hasNext() {
             while (next == null) {
                 try {
-                    next = queue.take();
+                    next = take();
                 } catch (InterruptedException left) {
                     // cleared by the throw
                 }
@@ -238,12 +256,24 @@ final class TestThread {
         if (t != null && !t.ended) return t;
         Thread runner = Thread.currentThread();
         if (NAME.equals(runner.getName())) runner.setName(RUNNER_NAME);
+        reopenZone();
         t = new Tasks();
         tests = newThread(looping(t));
         tests.start();
         thread = t;
         release(t, runner);
         return t;
+    }
+
+    /**
+     * Forget the default time zone the JVM worked out by itself, so that a {@code user.timezone} the
+     * project's code sets as its first class loads is still read. The flight recorder that lists what
+     * a suite reads asks for the zone as it starts and again on a thread of its own as it writes. A
+     * zone the project set already (a launcher listener's) is not the one the property names, and stays.
+     */
+    static void reopenZone() {
+        String derived = System.getProperty("user.timezone");
+        if (derived != null && derived.equals(TimeZone.getDefault().getID())) TimeZone.setDefault(null);
     }
 
     /**
