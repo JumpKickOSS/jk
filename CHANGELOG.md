@@ -104,6 +104,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   error now. A wrapper before Gradle 7.3 runs on a JDK 8 or 11 that jk finds or fetches, a dynamic
   version (`6.+`) is written as the one Gradle resolves, tests may declare the main module again, and a
   JUnit older than Jupiter 5.8, which `jk test` cannot run, is named.
+- **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
+  Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
+  such a project again. Levels and arguments that differ between them are named, and any member whose
+  `include-src` and `exclude-src` leave out every source it has gets a warning.
 - **A BOM's exclusions hold for a package that has exclusions of its own.** Maven applies both, jk applied
   the package's alone, and jars that Maven leaves out were on the class path. `jk lock` drops those jars
   from the lock and names the BOM in `excluded-by`: run it in a project with a BOM.

@@ -15,6 +15,7 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.SafeUri;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Jlink;
 import cc.jumpkick.model.Project;
@@ -136,7 +137,7 @@ final class ShipOps {
         Path jar = x.output("jar");
         List<Path> sources = new ArrayList<>();
         List<Path> skip = paths(spec, "skip");
-        JavaSources.Filter filter = new JavaSources.Filter(J.strs(spec, "include"), J.strs(spec, "exclude"));
+        SourceFilter filter = new SourceFilter(J.strs(spec, "include"), J.strs(spec, "exclude"));
         for (Path root : paths(spec, "roots")) {
             if (!Files.isDirectory(root)) continue;
             PathUtil.forEachRegularFile(root, (p, attrs) -> {

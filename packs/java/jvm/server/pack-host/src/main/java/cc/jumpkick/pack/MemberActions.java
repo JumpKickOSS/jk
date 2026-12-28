@@ -11,6 +11,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
@@ -250,7 +251,7 @@ final class MemberActions {
         return JavaSources.inputs(
                 "source",
                 root,
-                JavaSources.Filter.of(m.build().build(), false),
+                SourceFilter.of(m.build().build(), false),
                 descriptor == null ? List.of() : List.of(descriptor));
     }
 
@@ -323,6 +324,7 @@ final class MemberActions {
         List<String> extraMain = new ArrayList<>(b.build().extraSrc());
         extraMain.addAll(PluginRoots.of(m, false));
         List<Object> outsideMain = extraSources(ins, extraMain, false);
+        sayNoneTaken(mainRoot(l.mainSources()), extraMain, false);
         Resources mainRes = Resources.main(m, l, BuildInfoFiles.of(m, seams.picked(), diags));
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
@@ -638,11 +640,14 @@ final class MemberActions {
             List<Object> out)
             throws IOException {
         List<Object> ins = new ArrayList<>();
-        JavaSources.Filter testFilter = JavaSources.Filter.of(b.build(), true);
+        SourceFilter testFilter = SourceFilter.of(b.build(), true);
         ins.addAll(JavaSources.inputs("source", l.testRoot(), testFilter));
         for (String root : suiteRoots) ins.addAll(JavaSources.inputs("source", root, testFilter));
         ins.addAll(testGenerated);
         List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc(), true);
+        List<String> beside = new ArrayList<>(suiteRoots);
+        beside.addAll(b.build().testExtraSrc());
+        sayNoneTaken(l.testRoot(), beside, true);
         Resources testRes = Resources.test(m, l);
         testRes.addInputs(ins);
         Planner.classpath(ins, compile, "classes", true);
@@ -839,6 +844,17 @@ final class MemberActions {
         return null;
     }
 
+    /** Warns when the declared source globs leave out every Java source there is ({@link JavaSources#noneTaken}). */
+    private void sayNoneTaken(String root, List<String> extras, boolean test) {
+        SourceFilter filter = SourceFilter.of(b.build(), test);
+        if (filter.isAll()) return;
+        Set<String> roots = new LinkedHashSet<>(List.of(root));
+        roots.addAll(extras);
+        for (String r : roots) seams.picked().readRoot(m.dir(), r);
+        String said = JavaSources.noneTaken(m.dir(), roots, filter, test ? null : versionedDescriptor(m), test);
+        if (said != null) diags.add(diagnostic("warning", "java:no-sources", m.name() + ": " + said));
+    }
+
     /**
      * {@code [java.build] extra-src} or {@code [java.test] extra-src} entries as source inputs: a glob for
      * one under the member; for one outside it (jkd takes inputs under the member only), each Java
@@ -847,7 +863,7 @@ final class MemberActions {
     private List<Object> extraSources(List<Object> ins, List<String> extras, boolean test) throws IOException {
         List<Object> outside = new ArrayList<>();
         Path dir = SiblingGraph.norm(m.dir());
-        JavaSources.Filter filter = JavaSources.Filter.of(b.build(), test);
+        SourceFilter filter = SourceFilter.of(b.build(), test);
         for (String extra : extras) {
             Path p = SiblingGraph.norm(dir.resolve(extra));
             if (p.startsWith(dir)) {

@@ -12,6 +12,7 @@ import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.layout.Languages;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -153,7 +154,7 @@ final class Langs {
         List<Object> out = new ArrayList<>();
         // The Java beside a Kotlin, Groovy or Scala compile is what javac takes (JavaSources).
         // The fixtures' Java has no filter of its own to read ([java.build], [java.test]).
-        JavaSources.Filter java = JavaSources.Filter.of(m.build().build(), part == Part.TESTS);
+        SourceFilter java = SourceFilter.of(m.build().build(), part == Part.TESTS);
         for (String r : roots(m, part)) {
             if (ext.equals(".java") && part != Part.FIXTURES) out.addAll(JavaSources.inputs(role, r, java));
             else out.add(J.obj("role", role, "glob", r + "/**/*" + ext));
