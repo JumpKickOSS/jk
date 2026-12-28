@@ -73,7 +73,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   not read it says "Not proven in" and its directory.
 - **A moved Go file, package or type takes its importers in every module of the repository with it.** One in a
   module below that no build covers kept the old import and stopped compiling, and the answer said "Nothing
-  is left". Every refactoring now goes through one check, which such a module is part of.
+  is left". Every refactoring now goes through one check, which such a module is part of. A type of a
+  `type ( … )` group can be moved too.
 - **A Go module replaced by one that declares another path is one module.** With
   `replace ex.com/lib => ../lib`, whose `go.mod` says `ex.com/lib/v2`, `usages` and `rename` missed the
   uses under the other path, and `delete` said there was no such declaration.

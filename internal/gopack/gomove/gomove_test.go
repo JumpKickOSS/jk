@@ -369,6 +369,10 @@ func (i *Inventory) All() []catalog.SKU {
 			"inventory/doc.go": "package inventory\n\n// Kind says what [Inventory] and [Inventory.Reserve] are, and [New].\nconst Kind = \"ledger\"\n",
 		}), mv: typeMove("stock.Inventory"),
 			want: map[string][]string{"inventory/doc.go": {"[example.com/shop/stock.Inventory]", "[example.com/shop/stock.Inventory.Reserve]", "[example.com/shop/stock.New]"}}},
+		{name: "a type of a group", tree: with(shop, map[string]string{
+			"inventory/group.go": "package inventory\n\ntype (\n\t// Bin holds.\n\tBin struct{ N int }\n\n\t// Rack holds bins.\n\tRack struct{ Bins []Bin }\n\n\tshelf int\n)\n",
+		}), mv: move{symbol: "go gomod example.com/shop . `example.com/shop/inventory`/Rack#", file: "inventory/group.go", to: "example.com/shop/racks.Rack"},
+			want: map[string][]string{"racks/rack.go": {"// Rack holds bins.\ntype Rack struct{ Bins []inventory.Bin }"}, "inventory/group.go": {"Bin struct{ N int }", "shelf int"}}},
 		{name: "a moved file that imports another package of its old one's name", tree: with(shop, map[string]string{
 			"other/inventory-go/i.go": "package inventory\n\n// Zero is none.\nconst Zero = 0\n",
 			"inventory/count.go":      "package inventory\n\nimport inventory \"example.com/shop/other/inventory-go\"\n\n// Max is the most.\nconst Max = inventory.Zero + 9\n",

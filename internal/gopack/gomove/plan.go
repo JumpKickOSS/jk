@@ -393,6 +393,9 @@ func (j *job) typeMoveSet(pu *unit, obj *types.TypeName) error {
 						j.extents[fn] = append(j.extents[fn], declSpan(m.tf(f), src, d.Doc, d))
 					} else {
 						j.extents[fn] = append(j.extents[fn], declSpan(m.tf(f), src, ts.Doc, ts))
+						// One of a type ( … ) group: alone, it needs the word.
+						at := m.tf(f).Offset(ts.Pos())
+						j.edits[fn] = append(j.edits[fn], tedit{at, at, "type "})
 					}
 					files[fn] = true
 				}
