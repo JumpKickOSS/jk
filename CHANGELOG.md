@@ -32,6 +32,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   no longer shipped because another one brings it (Mockito in a war), a Gradle war leaves out all that
   `providedRuntime` brings, and `<excludes>` of Boot's Maven plugin are kept. A library that jk ships
   newer than Maven did is named in the report, with both versions. Import again to have it.
+- **A JDK installed while the daemon runs is used** by the next build that needs one of its line. It took a restart.
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.
 - **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs
