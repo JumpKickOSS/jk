@@ -285,6 +285,8 @@ record GradleModel(
             List<OutputDir> outputs,
             List<String> includes,
             List<String> excludes,
+            /** The directories tasks of the build generate sources into for its compile, beside its roots. */
+            List<String> generated,
             /** Null where Gradle has no Java compile for it, or could not say. */
             @Nullable Compile compile) {
 
@@ -638,6 +640,7 @@ record GradleModel(
                     outputs,
                     Jsonl.strArray(s, JAVA_INCLUDES),
                     Jsonl.strArray(s, JAVA_EXCLUDES),
+                    strings(s, "generated"),
                     compile(Jsonl.nested(s, "compile"))));
         }
         List<Configuration> configurations = new ArrayList<>();

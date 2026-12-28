@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -353,7 +354,9 @@ public final class ProjectImport {
                 if (rDir != null) OwnerOnlyFiles.createDirectories(rDir);
                 MarkdownReports.write(reportTarget, importReport.renderMarkdown(source.toString()));
             }
+            // What stops the build comes before what may only differ.
             List<String> issues = importReport.issues().stream()
+                    .sorted(Comparator.comparing(i -> i.severity() != ImportReport.Severity.ERROR))
                     .map(ImportReport.Issue::message)
                     .toList();
             return new Outcome(0, issues, null, w.wrote(), reportTarget);

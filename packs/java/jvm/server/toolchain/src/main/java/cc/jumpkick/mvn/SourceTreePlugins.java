@@ -338,16 +338,19 @@ final class SourceTreePlugins {
             if (artifactId == null
                     || PluginFacts.MAPPED_PLUGINS.contains(artifactId)
                     || consumedPlugins.contains(artifactId)) continue;
-            String message = artifactId + " not imported";
+            ImportReport.Issue generator = SourceGenerators.row(plugin);
+            String message = generator != null ? generator.message() : artifactId + " not imported";
+            ImportReport.Severity severity = generator != null ? generator.severity() : ImportReport.Severity.WARNING;
             boolean own = InheritedRows.declaresPlugin(em.raw(), artifactId, em.activeProfiles());
             if (inherited == null || (!isRoot && own)) {
-                report.warning(message);
+                if (severity == ImportReport.Severity.ERROR) report.error(message);
+                else report.warning(message);
             } else if (isRoot) {
-                inherited.declaredByRoot(ImportReport.Severity.WARNING, message);
+                inherited.declaredByRoot(severity, message);
             } else {
                 inherited.inherited(
                         inherited.declaredBy(em, raw -> InheritedRows.declaresPlugin(raw, artifactId)),
-                        ImportReport.Severity.WARNING,
+                        severity,
                         message);
             }
         }
