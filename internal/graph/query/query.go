@@ -1029,8 +1029,39 @@ func isLocal(id string) bool {
 // "Owner#member", a qualified name — matched against declarations' display
 // labels and qualified names; overloads all match. Local symbols match only
 // by id. Closest is a few names near it when nothing matches.
+//
+// An address written with a name imports give a module that is another's ([graph.RelAlias]) is the
+// one's.
 func Resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 	q = strings.TrimSpace(q)
+	if nodes, closest = resolve(g, q); len(nodes) == 0 {
+		if as := unaliased(g, q); as != "" {
+			if ns, _ := resolve(g, as); len(ns) > 0 {
+				return ns, nil
+			}
+		}
+	}
+	return nodes, closest
+}
+
+// unaliased is q with the name an import gives a module, which it starts with, as the module's own;
+// "" when it starts with none.
+func unaliased(g *graph.Graph, q string) string {
+	want := strings.ReplaceAll(q, "#", ".")
+	for i := len(want); i > 0; i = strings.LastIndexByte(want[:i], '.') {
+		ns, _ := g.Find(want[:i], 0)
+		for _, n := range ns {
+			for _, e := range g.Incoming(n.ID, graph.RelAlias) {
+				if s, err := graph.ParseSymbol(e.Context); err == nil && s.Qualified() != want[:i] {
+					return s.Qualified() + want[i:]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 	if n, ok := g.Node(q); ok {
 		return []graph.Node{n}, nil
 	}
@@ -2837,7 +2868,7 @@ type ImpactResult struct {
 // impactRels are the relations a dependency follows: every one but
 // containment, an anchor's definition and what is no use.
 func impactRel(rel string) bool {
-	return rel != graph.RelContains && rel != graph.RelDefines && rel != graph.RelSatisfies && rel != graph.RelMayUse
+	return rel != graph.RelContains && rel != graph.RelDefines && rel != graph.RelSatisfies && rel != graph.RelMayUse && rel != graph.RelAlias
 }
 
 // Impact is every node that reaches, over use edges (not containment), any

@@ -3,6 +3,7 @@ package gograph
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -27,6 +28,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
@@ -253,11 +255,19 @@ func (f *modFacts) kinRelations(mods []*modFacts) []crossRef {
 }
 
 // modFingerprint hashes what a module's answer depends on inside the workspace: the wanted
-// files' paths and contents, the module's go.mod, go.sum and go.work, and the environment. ok
-// is false when go.mod replaces a module with a local directory (whose files would also count).
+// files' paths and contents, the module's go.mod and go.sum, and the environment. ok is false when
+// go.mod replaces a module with a local directory or a workspace file uses this one (the files of
+// others would also count).
 func (m *Member) modFingerprint(mod string, want map[string]bool) (fp [32]byte, ok bool) {
+	if w, err := gomod.Work(m.env(), mod); err != nil {
+		return fp, false
+	} else if w != "" {
+		if apart, err := gomod.Apart(m.env(), mod); err != nil || len(apart) == 0 {
+			return fp, false
+		}
+	}
 	h := newKey("module", strings.Join(append(slices.Clone(m.Env), m.hostFlags()...), "\x00"), strings.Join(m.Platforms, ","))
-	for _, name := range []string{"go.mod", "go.sum", "go.work"} {
+	for _, name := range []string{"go.mod", "go.sum"} {
 		b, err := os.ReadFile(filepath.Join(mod, name))
 		if err != nil {
 			h.add(name, "")
@@ -296,7 +306,7 @@ func (m *Member) modStamps(mod string, want map[string]bool, dir string) []fstam
 	if mod == dir {
 		return nil
 	}
-	paths := []string{filepath.Join(mod, "go.mod"), filepath.Join(mod, "go.sum"), filepath.Join(mod, "go.work")}
+	paths := []string{filepath.Join(mod, "go.mod"), filepath.Join(mod, "go.sum")}
 	for _, p := range slices.Sorted(maps.Keys(want)) {
 		paths = append(paths, filepath.Join(m.Root, filepath.FromSlash(p)))
 	}
@@ -647,6 +657,15 @@ func (m *Member) env(extra ...string) []string {
 	return golist.CommandEnv(m.GoBin, append(env, extra...))
 }
 
+// apart is what the go command needs beside env to read the module at mod: the member's own is
+// read as its builds are, a nested one no workspace file uses without that file (gomod.Apart).
+func (m *Member) apart(mod string) ([]string, error) {
+	if dir := cmp.Or(m.Dir, m.Root); mod == dir {
+		return nil, nil
+	}
+	return gomod.Apart(m.env(), mod)
+}
+
 // hostFlags are the host pass's build flags: BuildFlags and the member's tags.
 func (m *Member) hostFlags() []string {
 	flags := slices.Clone(m.BuildFlags)
@@ -673,7 +692,7 @@ func (m *Member) list(ctx context.Context, dir string, mode packages.LoadMode, e
 func targetsOf(roots []*packages.Package) ([]target, map[string]*packages.Package) {
 	byPath := map[string]*packages.Package{}
 	packages.Visit(roots, nil, func(p *packages.Package) {
-		if prev := byPath[p.PkgPath]; prev == nil || !strings.Contains(p.ID, " ") {
+		if prev := byPath[p.PkgPath]; prev == nil || !strings.Contains(p.ID, " ") && !(prev.Module != nil && prev.Module.Main) {
 			byPath[p.PkgPath] = p
 		}
 	})
@@ -883,11 +902,15 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	if len(patterns) == 0 {
 		return &modFacts{}, nil
 	}
-	env := m.env()
-	roots, err := m.list(ctx, mod, listMode|packages.NeedCompiledGoFiles|packages.NeedExportFile, env, m.hostFlags(), patterns)
+	apart, err := m.apart(mod)
 	if err != nil {
 		return nil, err
 	}
+	roots, err := m.list(ctx, mod, listMode|packages.NeedCompiledGoFiles|packages.NeedExportFile, m.env(apart...), m.hostFlags(), patterns)
+	if err != nil {
+		return nil, err
+	}
+	declared := declarePaths(roots, mod)
 	stat.List = time.Since(start)
 	targets, byPath := targetsOf(roots)
 	stat.Packages = len(targets)
@@ -914,7 +937,7 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			return nil, err
 		}
 	}
-	envKey := strings.Join(append(slices.Clone(m.Env), m.hostFlags()...), "\x00")
+	envKey := strings.Join(append(append(slices.Clone(m.Env), m.hostFlags()...), declared), "\x00")
 	if listed != nil {
 		built := map[string]bool{}
 		rs := &runState{root: m.Root}
@@ -1301,13 +1324,13 @@ func (ld *exportLoader) loadLocked(p *packages.Package) {
 		for _, ip := range m {
 			if !seen[ip.ID] {
 				seen[ip.ID] = true
-				view[ip.PkgPath] = ld.placeholder(ip)
+				view[listedPath(ip)] = ld.placeholder(ip)
 				visit(ip.Imports)
 			}
 		}
 	}
 	visit(p.Imports)
-	view[p.PkgPath] = tp
+	view[listedPath(p)] = tp
 	f, err := os.Open(p.ExportFile)
 	if err != nil {
 		ld.errs[p.ID] = err
@@ -1319,7 +1342,7 @@ func (ld *exportLoader) loadLocked(p *packages.Package) {
 		ld.errs[p.ID] = fmt.Errorf("reading %s: %v", p.ExportFile, err)
 		return
 	}
-	if _, err := gcexportdata.Read(r, ld.fset, view, p.PkgPath); err != nil {
+	if _, err := gcexportdata.Read(r, ld.fset, view, listedPath(p)); err != nil {
 		ld.errs[p.ID] = fmt.Errorf("reading %s: %v", p.ExportFile, err)
 	}
 }
@@ -1430,6 +1453,8 @@ type otherPass struct {
 	files  map[string]bool // files assigned to this pass
 	want   map[string]bool // files the constraints predict it builds (planPasses)
 	named  []string        // a program's files, listed by name (planPasses)
+	// declared is the replaced modules its packages were renamed from (declarePaths).
+	declared string
 }
 
 // mainModule is the module go.mod in dir declares, as the go command describes a main module;
@@ -1498,10 +1523,11 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 		}
 	}
 	var passes []*otherPass
+	apart, apartErr := m.apart(mod)
 	for _, s := range planPasses(m.Root, remaining, plats, m.hostCgo(ctx), m.Tags) {
-		env := []string{"CGO_ENABLED=0"}
+		env := append(slices.Clone(apart), "CGO_ENABLED=0")
 		if s.cgo {
-			env[0] = "CGO_ENABLED=1"
+			env[len(env)-1] = "CGO_ENABLED=1"
 		}
 		if s.goos != runtime.GOOS {
 			env = append(env, "GOOS="+s.goos)
@@ -1532,7 +1558,11 @@ func (m *Member) listOthers(ctx context.Context, mod string, remaining map[strin
 			if patterns == nil {
 				patterns = packagePatterns(mod, m.Root, p.want)
 			}
+			if p.err = apartErr; p.err != nil {
+				return
+			}
 			p.roots, p.err = m.list(ctx, mod, p.mode(), m.env(p.env...), p.listFlags(), patterns)
+			p.declared = declarePaths(p.roots, mod)
 			if p.named != nil && p.err == nil {
 				p.err = asPackage(p.roots, mod, filepath.Dir(p.named[0]))
 			}
@@ -1641,7 +1671,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 	stat := PassStat{Module: relSlash(m.Root, mod), Pass: p.name, List: p.list}
 	targets, byPath := targetsOf(p.roots)
 	rs0 := &runState{root: m.Root}
-	envKey := strings.Join(append(append(slices.Clone(m.Env), p.env...), p.flags...), "\x00")
+	envKey := strings.Join(append(append(append(slices.Clone(m.Env), p.env...), p.flags...), p.declared), "\x00")
 	type job struct {
 		t      target
 		ck     string

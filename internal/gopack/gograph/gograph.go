@@ -32,7 +32,8 @@
 //	… `<import path>`/Type#Field.                                struct field
 //	… `<import path>`/Name.                                      package-level var or const
 //
-// The module is the package's module path ("std" for the standard library), the version its
+// The module is the package's module path ("std" for the standard library; for a replaced one, the
+// path the source that replaces it declares: replace.go), the version its
 // module version ("." for a workspace module or one replaced by a directory, whose version is
 // its source). The universe type error is "go gomod std . builtin/error#". Go has no
 // overloading, so methods carry no disambiguator. Local variables, parameters and labels are not symbols.
@@ -745,16 +746,18 @@ func (e *emitter) refs(file int, f *ast.File) {
 		} else {
 			obj = info.Implicits[imp]
 		}
+		path := strings.Trim(imp.Path.Value, "\"`")
 		var to string
 		if pn, ok := obj.(*types.PkgName); ok {
 			if s, ok := e.rs.symbolOf(pn); ok {
 				to = s.String()
+				if ip := e.cp.t.pkg.Imports[path]; ip != nil && ip.PkgPath != listedPath(ip) {
+					e.frag.Refs = append(e.frag.Refs, graph.Ref{To: aliasSymbol(path), Rel: graph.RelAlias, File: file, Span: e.span(imp.Path.Pos(), imp.Path.End()), Context: to})
+				}
 			}
 		}
 		if to == "" {
-			// Unresolved (a type error): still name the package by its path.
-			path := strings.Trim(imp.Path.Value, "\"`")
-			to = graph.Symbol{Scheme: "go", Manager: "gomod", Package: ".", Version: ".", Descriptors: []graph.Descriptor{{Kind: graph.Namespace, Name: path}}}.String()
+			to = aliasSymbol(path) // unresolved (a type error): still name the package by its path
 		}
 		e.frag.Refs = append(e.frag.Refs, graph.Ref{To: to, Rel: graph.RelImport, File: file, Span: e.span(imp.Path.Pos(), imp.Path.End())})
 	}

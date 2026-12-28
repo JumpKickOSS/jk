@@ -297,6 +297,9 @@ const (
 	// RelMayUse is a place that may have something the facts do not show use a declaration: the
 	// edge's context says how ([MayReflect] and its like). No use an answer counts.
 	RelMayUse = "may-use"
+	// RelAlias is an import's other name for a module or symbol (a path another module replaces) to
+	// what it is: a file to the name as it imports it, the edge's context the symbol. No use.
+	RelAlias = "alias"
 )
 
 // Contexts of a bound use that does not write the name of what it uses: its span has no width.
