@@ -58,7 +58,7 @@ final class PluginElements {
             testClassesDirectory""";
 
     private static final Map<String, Set<String>> READ =
-            parse("""
+            Map.copyOf(parse("""
             maven-compiler-plugin: release source target testRelease testSource testTarget compilerArgs compilerArgument
             compilerArguments parameters enablePreview failOnWarning proc annotationProcessorPaths
             includes excludes testIncludes testExcludes skip skipMain multiReleaseOutput compileSourceRoots
@@ -180,7 +180,7 @@ final class PluginElements {
             format dateFormat generateGitPropertiesFilename generateGitPropertiesFile failOnNoGitDirectory
             failOnUnableToExtractRepoInfo dotGitDirectory prefix=git useNativeGit offline skipPoms
             runOnlyOnce injectAllReactorProjects
-            """));
+            """)));
 
     /** Plugins whose mapping calls {@link #report} itself, once it knows that the module has what they work on. */
     private static final Set<String> REPORTED_WHERE_MAPPED =
@@ -215,7 +215,7 @@ final class PluginElements {
                 current.add(token);
             }
         }
-        return Map.copyOf(out);
+        return out;
     }
 
     /** The plugins the table has a line for. */
