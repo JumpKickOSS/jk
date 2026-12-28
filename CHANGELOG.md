@@ -174,6 +174,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   now on the class paths that compile and test the member that names it, and nowhere else. A member that used
   `lib` through another one's provided dependency no longer compiles: declare it there. Run `jk lock`: packages
   that come only from a provided member are locked as `provided`.
+- **`jk lock` names a dependency that a library's POM gives no version.** It was left out in silence, which
+  is how the AWS SDK lost its HTTP client.
 - **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
   Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
   such a project again. Levels and arguments that differ between them are named, and any member whose
