@@ -117,7 +117,9 @@ encoding/json.Marshaler.MarshalJSON(), declared outside the workspace: …". `jk
   names and signatures: generic interfaces (a type parameter stands for any type that fits
   throughout), constraints, interfaces written in place (`x.(interface{ Close() error })`) or inside a
   function, and those a dependency keeps to itself (`errors.Is` asks for `interface{ Is(error) bool }`).
-  A relation means "may satisfy", not that a value is ever passed.
+  A relation means "may satisfy", not that a value is ever passed. A type defined from another
+  (`type Cache a.Store`) has its methods and fields: a call through `Cache`, or through a type
+  defined from it or embedding it, is a use of what `Store` declares.
 - **Java, Kotlin and Groovy**: a method is related to every one it overrides, at any level up,
   `Object`'s `toString`, `equals` and `hashCode` among them.
 - **TypeScript and JavaScript**: a class or an interface is related to what its `implements` and

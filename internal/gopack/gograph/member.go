@@ -730,6 +730,8 @@ type reads struct {
 	stats   map[string]fstamp.Stamp
 	fset    *token.FileSet
 	parsed  map[parseKey]*parsed
+	written map[string]*writtenMembers // by path
+	lines   map[string][]string        // by path
 }
 
 type parseKey struct {
@@ -745,7 +747,8 @@ type parsed struct {
 }
 
 func newReads() *reads {
-	return &reads{digests: map[string]string{}, moved: map[string]bool{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{}}
+	return &reads{digests: map[string]string{}, moved: map[string]bool{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{},
+		written: map[string]*writtenMembers{}, lines: map[string][]string{}}
 }
 
 // digest is the content digest of path ("" when unreadable).
@@ -2015,7 +2018,7 @@ func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[
 	}
 	parallel(context.Background(), len(need), func(i int) {
 		j := need[i]
-		rs := &runState{root: m.Root, byPath: byPath}
+		rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, rd: rd}
 		j.c = &cached{key: j.key}
 		is := append(scopeInterfaces(rs, j.tp, true), hiddenInterfaces(rs, j.p, j.tp, writtenInterfaces)...)
 		var ts []typeSum

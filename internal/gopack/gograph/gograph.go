@@ -120,10 +120,12 @@ type runState struct {
 	fieldAt    map[string]*types.TypeName // fieldKey -> owner
 	scanned    map[*types.Package]bool
 	rd         *reads
-	// lits are the symbols of the interfaces declared below their package's scope, and of their
-	// methods: this package's by object, another workspace package's by where they are written.
-	lits  map[types.Object]graph.Symbol
-	litAt map[string]map[string]graph.Symbol // file -> "<line>:<name>" -> symbol
+	// lits are the symbols of the checked package's interfaces declared below its scope, and of
+	// their methods.
+	lits map[types.Object]graph.Symbol
+	own  *types.Package // the checked one, whose objects tell the type that declares them
+	// derived tells of other packages' types whether they are defined from another (defined).
+	derived map[*types.TypeName]bool
 }
 
 type checkedPkg struct {
@@ -245,6 +247,13 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 			if owner == nil {
 				return rs.litSymbol(o)
 			}
+			if types.IsInterface(owner.Type()) && owner.Pkg() != rs.own {
+				// Export data says an interface's method is of each type defined from the
+				// interface: it is of the one that writes it.
+				if s, ok := rs.declaring(o, owner); ok {
+					return s, true
+				}
+			}
 			ts, ok := rs.symbolOf(owner)
 			if !ok {
 				return graph.Symbol{}, false
@@ -259,8 +268,11 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 		o = o.Origin()
 		if o.IsField() {
 			owner := rs.ownerOf(o)
-			if owner == nil {
-				return graph.Symbol{}, false
+			if owner == nil || owner.Pkg() != rs.own && rs.defined(owner) {
+				// Of a type its package does not export, that one it exports is defined from.
+				if s, ok := rs.written(o); ok || owner == nil {
+					return s, ok
+				}
 			}
 			ts, ok := rs.symbolOf(owner)
 			if !ok {
@@ -279,6 +291,40 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 		return base.Child(graph.Descriptor{Kind: graph.Term, Name: o.Name()}), true
 	}
 	return graph.Symbol{}, false
+}
+
+// declaring is the symbol of interface method o, which export data gives owner, a type of another
+// package than the checked one, where owner is defined from the interface that declares it. False
+// where owner declares it itself, or nothing tells.
+func (rs *runState) declaring(o *types.Func, owner *types.TypeName) (graph.Symbol, bool) {
+	if owner.Pkg() == o.Pkg() && !rs.defined(owner) {
+		return graph.Symbol{}, false
+	}
+	if s, ok := rs.written(o); ok {
+		return s, true
+	}
+	// Not the workspace's source: the closest interface above it in its file that has it.
+	if rs.fset == nil || o.Pkg() == nil || !o.Pos().IsValid() {
+		return graph.Symbol{}, false
+	}
+	at := rs.fset.Position(o.Pos())
+	var best *types.TypeName
+	line := 0
+	scope := o.Pkg().Scope()
+	for _, name := range scope.Names() {
+		tn, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok || tn.IsAlias() || !types.IsInterface(tn.Type()) {
+			continue
+		}
+		if p := rs.fset.Position(tn.Pos()); p.Filename == at.Filename && p.Line <= at.Line && p.Line > line {
+			best, line = tn, p.Line
+		}
+	}
+	if best == nil || best == owner {
+		return graph.Symbol{}, false
+	}
+	s, ok := rs.symbolOf(best)
+	return s.Child(graph.Descriptor{Kind: graph.Method, Name: o.Name()}), ok
 }
 
 // recvTypeName is the named type a method's receiver (or an interface method's interface) names.
@@ -371,6 +417,7 @@ type emitter struct {
 // with imports, the summary has the interfaces it imports from outside the workspace.
 func (rs *runState) emit(cp *checkedPkg, imports bool) (*graph.Fragment, *summary, error) {
 	e := &emitter{rs: rs, cp: cp, fileOf: map[*token.File]int{}, declAt: map[types.Object]graph.Span{}, fileAt: map[types.Object]int{}, told: map[toldType]bool{}}
+	rs.own = cp.types
 	e.frag = &graph.Fragment{Unit: cp.t.unit, Tier: graph.Exact, Extractor: Name, Version: Version}
 	for i, f := range cp.files {
 		e.frag.Files = append(e.frag.Files, graph.File{Path: cp.paths[i], Digest: graph.Digest(cp.srcs[i]), Kind: "code"})

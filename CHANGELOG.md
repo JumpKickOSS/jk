@@ -444,6 +444,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Cached warnings and reports name the checkout you are in.** A build that took a compile, lint or test result
   from the cache named the files of the checkout that made it, in the terminal and in
   `target/compile-diagnostics.jsonl`. Results kept before still do: delete `~/.jk/cache` to be rid of them.
+- **A call through a Go type defined from an interface (`type Cache a.Store`) is a use of the interface's method**, and so
+  is one through a chain or an embedding of such types. `usages` said "Nothing uses it", and `rename` and
+  `signature` undid themselves. A field through a type defined from a type its package does not export counts too.
 - **`jk code rename` no longer edits what only has the same name.** With `create(u: NewUser = {})`, a rename of
   `NewUser.name` also changed the unrelated `JSON.stringify({ name: "shop" })` and said nothing was left.
   A TypeScript object literal is now followed through every type the compiler reads it by: defaults, optional
