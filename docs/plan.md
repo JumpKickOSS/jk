@@ -4417,8 +4417,8 @@ input the Java jk's `LockPipeline` gives `LockOrchestrator` against the pack hos
 five were missing, each confirmed by a fixture locked with jk 0.60.0 and the tree's pack, and now
 passed at the shared layer (`MemberSolve`): the member's `[java.resolve]` policies (`platform`,
 `unmapped`, `pom-repositories`: the pack solved at the defaults whatever the manifest said); the
-compiler versions (`LockPipeline.toolVersions`, now shared: a floating or below-floor `kotlin`
-resolved and floored, a platform's Kotlin family moved to the compiler's, the lock's `kotlin` and
+compiler versions (`LockPipeline.toolVersions`, now shared: a floating `kotlin`
+resolved to one release, a platform's Kotlin family moved to the compiler's, the lock's `kotlin` and
 `scala` fields written; Spring Boot 3.5's BOM had left kotlin-reflect 1.9.25 beside the 2.4.21
 stdlib); in a jkd workspace the root's `[java.repositories]` (with every member's, as the Java
 jk's one solve joined them) and the root's `[java.resolve]` for the keys a member does not write;

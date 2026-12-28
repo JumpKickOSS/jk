@@ -6,14 +6,13 @@ import cc.jumpkick.compat.ToolProgress;
 import cc.jumpkick.compat.ToolProvisioning;
 import cc.jumpkick.compat.ToolRegistry;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
-import cc.jumpkick.scala.ScalaResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.Consumer;
@@ -30,14 +29,14 @@ public final class CompileToolchain {
     /**
      * Pick the Kotlin compiler version to provision: the version pinned in {@code jk-lock.toml} (resolved
      * by {@code jk lock}) if present, else an exact {@code kotlin} pin, else {@code null}
-     * which falls back to the bundled default distribution. A version below jk's floor is the floor.
+     * which falls back to the bundled default distribution.
      */
     public static @Nullable String kotlinVersionFor(Lockfile lock, JkBuild project) {
         if (lock != null && lock.kotlin() != null && !lock.kotlin().isBlank()) {
-            return KotlinResolver.floored(lock.kotlin());
+            return lock.kotlin();
         }
         if (project != null && project.project().kotlin() instanceof VersionSelector.Exact exact) {
-            return KotlinResolver.floored(exact.version());
+            return exact.version();
         }
         return null;
     }
@@ -46,32 +45,40 @@ public final class CompileToolchain {
      * Pick the Groovy compiler version to provision, mirroring {@link #kotlinVersionFor}:
      * the locked {@code org.apache.groovy:groovy} runtime first — the compiler must match what
      * actually ships (caret/tilde pins and BOM-managed grails floats resolve here,
-     * else an exact {@code groovy} pin, else {@code null} (bundled default). A version below jk's
-     * floor is the floored compiler.
+     * else an exact {@code groovy} pin, else {@code null} (bundled default). A runtime
+     * older than the compilers jk drives, which only a platform or another library brings, is
+     * compiled for by {@link LanguageCompiler#advised}, and the build says so once.
      */
     public static @Nullable String groovyVersionFor(Lockfile lock, JkBuild project) {
-        if (lock != null) {
-            for (Lockfile.Artifact a : lock.artifacts()) {
-                String name = a.name();
-                if (name.equals("org.apache.groovy:groovy") || name.startsWith("org.apache.groovy:groovy:")) {
-                    return GroovyResolver.floored(a.version());
-                }
-            }
+        String runtime = groovyRuntime(lock);
+        if (runtime != null) {
+            return LanguageCompiler.GROOVY.belowFloor(runtime) ? LanguageCompiler.GROOVY.advised() : runtime;
         }
         if (project != null && project.project().groovy() instanceof VersionSelector.Exact exact) {
-            return GroovyResolver.floored(exact.version());
+            return exact.version();
+        }
+        return null;
+    }
+
+    /** The {@code org.apache.groovy:groovy} {@code lock} holds, null when it holds none. */
+    public static @Nullable String groovyRuntime(@Nullable Lockfile lock) {
+        if (lock == null) return null;
+        for (Lockfile.Artifact a : lock.artifacts()) {
+            String name = a.name();
+            if (name.equals("org.apache.groovy:groovy") || name.startsWith("org.apache.groovy:groovy:")) {
+                return a.version();
+            }
         }
         return null;
     }
 
     /**
      * Pick the Scala 3 compiler version: lock pin first, else the locked {@code scala3-library_3}
-     * artifact, else an exact {@code scala} pin, else {@code null} (bundled default). A version
-     * below jk's floor is the floored compiler.
+     * artifact, else an exact {@code scala} pin, else {@code null} (bundled default).
      */
     public static @Nullable String scalaVersionFor(@Nullable Lockfile lock, JkBuild project) {
         if (lock != null && lock.scala() != null && !lock.scala().isBlank()) {
-            return ScalaResolver.floored(lock.scala());
+            return lock.scala();
         }
         if (lock != null) {
             for (Lockfile.Artifact a : lock.artifacts()) {
@@ -83,7 +90,7 @@ public final class CompileToolchain {
             }
         }
         if (project != null && project.project().scala() instanceof VersionSelector.Exact exact) {
-            return ScalaResolver.floored(exact.version());
+            return exact.version();
         }
         return null;
     }

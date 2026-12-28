@@ -2,7 +2,6 @@
 package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.cache.Cas;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.PubGrubResolver;
@@ -12,8 +11,7 @@ import java.util.List;
 
 /**
  * What is Kotlin-specific about resolving the Kotlin Build Tools API impl closure: the root
- * coordinate, the {@value KotlinResolver#FLOOR_VERSION} floor a version below it is raised to, and
- * the version-matched stdlib. The resolve, fetch and CAS closure cache themselves are {@link
+ * coordinate and the version-matched stdlib. The resolve, fetch and CAS closure cache themselves are {@link
  * ToolClosure}, shared with {@link GroovyToolResolver}.
  */
 public final class KotlinBtaResolver {
@@ -30,25 +28,21 @@ public final class KotlinBtaResolver {
      *
      * @param repos the repositories to resolve against
      * @param cas the content-addressed store the jars land in
-     * @param kotlinVersion the exact Kotlin version to match (e.g. {@code 2.4.10}); one below the
-     *     floor resolves the floor's closure
+     * @param kotlinVersion the exact Kotlin version to match (e.g. {@code 2.5.0})
      */
     public static List<Path> resolveClasspath(RepoGroup repos, Cas cas, String kotlinVersion)
             throws IOException, InterruptedException {
-        String version = KotlinResolver.floored(kotlinVersion);
-        return ToolClosure.resolve(repos, cas, "kotlin-bta", "Kotlin Build Tools", BTA_IMPL_MODULE, version);
+        return ToolClosure.resolve(repos, cas, "kotlin-bta", "Kotlin Build Tools", BTA_IMPL_MODULE, kotlinVersion);
     }
 
     /**
      * Resolve (and fetch into the CAS) the version-matched {@code kotlin-stdlib} jar. It must go on
      * the <em>compilation</em> classpath: the plugin runs the compiler in-process with no Kotlin
      * distribution, so — unlike the old {@code kotlinc} — nothing auto-supplies the stdlib. The
-     * caller pairs this with {@code -no-stdlib}. A version below the floor pairs the floor's stdlib,
-     * the compiler's own.
+     * caller pairs this with {@code -no-stdlib}.
      */
     public static Path resolveStdlib(RepoGroup repos, Cas cas, String kotlinVersion)
             throws IOException, InterruptedException {
-        String version = KotlinResolver.floored(kotlinVersion);
-        return ToolClosure.single(repos, Coordinate.of("org.jetbrains.kotlin", "kotlin-stdlib", version));
+        return ToolClosure.single(repos, Coordinate.of("org.jetbrains.kotlin", "kotlin-stdlib", kotlinVersion));
     }
 }

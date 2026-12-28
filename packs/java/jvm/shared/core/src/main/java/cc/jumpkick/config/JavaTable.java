@@ -71,6 +71,11 @@ public final class JavaTable {
         return of(JkBuildParser.document(file));
     }
 
+    /** The language pack the manifest {@code file} names as its member's; this one when it names none. */
+    public static String pack(Path file) throws IOException {
+        return JkBuildParser.document(file).get(List.of("pack")) instanceof String pack ? pack : NAME;
+    }
+
     /** {@code [workspace.java]} of {@code root}, empty when absent. */
     static TomlTable ofWorkspace(TomlTable root) {
         return root.get(List.of("workspace")) instanceof TomlTable workspace

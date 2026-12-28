@@ -14,6 +14,8 @@ import cc.jumpkick.model.ProjectInherit;
 import cc.jumpkick.model.SourcesMode;
 import cc.jumpkick.model.ToolchainSpec;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.LanguageCompiler;
+import cc.jumpkick.version.VersionFloors;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -541,17 +543,20 @@ public final class ManifestProject {
 
     /**
      * {@code kotlin} is a Kotlin compiler version selector (string) in the dependency version
-     * grammar: bare {@code 2.3.21} pins, {@code ^2.3} floats within the line. Absent → {@code null}
+     * grammar: bare {@code 2.5.0} pins, {@code ^2.4} floats within the line. Absent → {@code null}
      * (a Java project).
      */
     static @Nullable VersionSelector parseKotlinVersion(TomlTable java) {
         if (!java.contains("kotlin")) return null;
         String raw = java.get(List.of("kotlin")) instanceof String s ? s : null;
         if (raw == null) {
-            throw new JkBuildParseException("java.kotlin must be a version string, e.g. \"2.3.21\"");
+            throw new JkBuildParseException("java.kotlin must be a version string, e.g. \"2.5.0\"");
         }
         if (raw.isBlank()) return null;
-        return ManifestSelectors.checked(VersionSelector.parse(raw), java, "kotlin", "java.kotlin");
+        return atLeastFloor(
+                ManifestSelectors.checked(VersionSelector.parse(raw), java, "kotlin", "java.kotlin"),
+                java,
+                LanguageCompiler.KOTLIN);
     }
 
     /**
@@ -566,7 +571,10 @@ public final class ManifestProject {
             throw new JkBuildParseException("java.groovy must be a version string, e.g. \"6.0.2\"");
         }
         if (raw.isBlank()) return null;
-        return ManifestSelectors.checked(VersionSelector.parse(raw), java, "groovy", "java.groovy");
+        return atLeastFloor(
+                ManifestSelectors.checked(VersionSelector.parse(raw), java, "groovy", "java.groovy"),
+                java,
+                LanguageCompiler.GROOVY);
     }
 
     /**
@@ -581,7 +589,19 @@ public final class ManifestProject {
             throw new JkBuildParseException("java.scala must be a version string, e.g. \"3.10.1\"");
         }
         if (raw.isBlank()) return null;
-        return ManifestSelectors.checked(VersionSelector.parse(raw), java, "scala", "java.scala");
+        return atLeastFloor(
+                ManifestSelectors.checked(VersionSelector.parse(raw), java, "scala", "java.scala"),
+                java,
+                LanguageCompiler.SCALA);
+    }
+
+    /** {@code selector}, refused at its key when every release it admits is older than jk's compile path drives. */
+    private static VersionSelector atLeastFloor(VersionSelector selector, TomlTable java, LanguageCompiler compiler) {
+        if (!VersionFloors.below(selector, compiler.floor())) return selector;
+        throw JkBuildParseException.at(
+                java,
+                compiler.key(),
+                "[" + JavaTable.NAME + "]." + compiler.key() + " = \"" + selector.raw() + "\"" + compiler.tooOld());
     }
 
     /**

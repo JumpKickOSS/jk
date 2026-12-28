@@ -99,7 +99,18 @@ under `## Unreleased`, which the commit that sets the version renames.
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.
 - **`jk export maven` and `jk export gradle` write builds that work.** The JUnit and the Kotlin runtime
   that jk adds are in them, Kotlin sources compile, and the tests are the ones `jk test` runs. What an
-  export leaves out is a warning that names it.
+  export leaves out is a warning that names it. A framework table's compiler options are written too
+  (`-parameters`, without which a Spring Boot endpoint could not read its parameters' names, and Kotlin's
+  `spring` and `jpa` plugins), Gradle's tests run the annotation processors, Groovy and Scala sources
+  have their compilers (Spock specs were left out in silence), and options that open a JDK package and
+  Java levels below 17 build. So do a Gradle workspace with several Kotlin members, multiplatform libraries
+  (Ktor) in Maven, and a project that names no Java level. A member another pack builds and a plugin's
+  own source folders (`grails-app`) are named; a Quarkus project has its Gradle plugin.
+- **A `kotlin`, `groovy` or `scala` older than jk compiles with is refused** at its line in `jk.toml`,
+  with the version to write; jk used another version in silence before. The oldest are Kotlin 2.4.10,
+  Groovy 5.0 and Scala 3.0. `jk import` writes a version jk accepts and reports the change, now for
+  Groovy and Scala too, from Maven and Gradle. A Groovy that only the dependencies bring still compiles
+  with a newer one, and a warning says so.
 - **A failed `jk add`, `jk remove` or `jk update` leaves `jk.toml` as it was.**
 - **A member that was not built no longer has a green tick,** and `jk flaky` lists only tests that passed
   and failed with nothing changed.

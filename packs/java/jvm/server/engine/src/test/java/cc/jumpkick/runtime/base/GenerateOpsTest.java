@@ -141,6 +141,155 @@ class GenerateOpsTest {
         assertThat(gradle.notes()).isEmpty();
     }
 
+    /** Specs in a module that names no groovy are compiled by jk, by the Groovy the lock holds. */
+    @Test
+    void groovy_sources_bring_their_compiler_and_another_packs_member_is_named() throws IOException {
+        write("jk.toml", """
+                name  = "root"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [workspace]
+                members = ["lib", "web"]
+                """);
+        write("lib/jk.toml", "name = \"lib\"\n");
+        write("lib/src/main/java/Lib.java", "class Lib {}\n");
+        write("lib/src/test/groovy/LibSpec.groovy", "class LibSpec {}\n");
+        write("web/jk.toml", "name = \"web\"\npack = \"node\"\n");
+        Lockfile held = new Lockfile(List.of(row("org.apache.groovy:groovy", "5.0.4", Scope.TEST)));
+        GeneratedFiles gradle = GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held);
+        assertThat(gradle.error()).isNull();
+        assertThat(String.join("\n", gradle.contents()))
+                .contains("    groovy\n")
+                .contains("(\"org.apache.groovy:groovy:5.0.4\")");
+        assertThat(gradle.notes()).contains("warning|web: pack = \"node\": what that pack builds dropped");
+        GeneratedFiles pom = GenerateOps.generate(dir, "export-maven", Map.of(), d -> held);
+        assertThat(String.join("\n", pom.contents())).contains("gmavenplus-plugin");
+        assertThat(pom.notes()).contains("warning|web: pack = \"node\": what that pack builds dropped");
+    }
+
+    /** Gradle reads the metadata that points a multiplatform library at its JVM artifact; Maven does not. */
+    @Test
+    void maven_names_a_multiplatform_librarys_jvm_artifact_and_every_export_a_java_level() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+
+                [java.dependencies]
+                ktor-server-core = "io.ktor:ktor-server-core:3.6.3"
+                """);
+        write("src/main/java/A.java", "class A {}\n");
+        Lockfile held = new Lockfile(List.of(
+                row("io.ktor:ktor-server-core", "3.6.3", Scope.MAIN),
+                row("io.ktor:ktor-server-core-jvm", "3.6.3", Scope.MAIN)));
+        assertThat(GenerateOps.generate(dir, "export-maven", Map.of(), d -> held)
+                        .contents()
+                        .getFirst())
+                .contains("<artifactId>ktor-server-core-jvm</artifactId>")
+                .contains("<release>25</release>");
+        assertThat(GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held)
+                        .contents()
+                        .get(1))
+                .contains("(\"io.ktor:ktor-server-core:3.6.3\")")
+                .contains("JavaLanguageVersion.of(25)");
+    }
+
+    /** Maven takes the platform a test engine names, however old, beside the launcher the lock holds. */
+    @Test
+    void maven_runs_the_junit_platform_the_lock_holds() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.test-dependencies]
+                spock-core = "org.spockframework:spock-core:2.4-groovy-5.0"
+                """);
+        write("src/main/java/A.java", "class A {}\n");
+        Lockfile held = new Lockfile(List.of(
+                row("org.spockframework:spock-core", "2.4-groovy-5.0", Scope.TEST),
+                row("org.junit.platform:junit-platform-engine", "6.1.3", Scope.TEST),
+                row("org.junit.platform:junit-platform-launcher", "6.1.3", Scope.TEST)));
+        String pom = GenerateOps.generate(dir, "export-maven", Map.of(), d -> held)
+                .contents()
+                .getFirst();
+        assertThat(pom.substring(pom.indexOf("<dependencyManagement>"), pom.indexOf("</dependencyManagement>")))
+                .contains("<artifactId>junit-platform-engine</artifactId>")
+                .contains("<version>6.1.3</version>");
+    }
+
+    /** jk asks JumpKick's own repository unasked; another tool has to be told of it. */
+    @Test
+    void jumpkicks_repository_is_written_for_a_project_that_uses_its_artifacts() throws IOException {
+        write("jk.toml", """
+                name  = "plug"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.dependencies]
+                jk-plugin-sdk = "cc.jumpkick:jk-plugin-sdk:0.75.0"
+                """);
+        Lockfile held = new Lockfile(List.of(row("cc.jumpkick:jk-plugin-sdk", "0.75.0", Scope.MAIN)));
+        assertThat(GenerateOps.generate(dir, "export-maven", Map.of(), d -> held)
+                        .contents()
+                        .getFirst())
+                .contains("<url>https://jumpkick.build/repo/</url>");
+        assertThat(GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held)
+                        .contents()
+                        .get(1))
+                .contains("maven { url = uri(\"https://jumpkick.build/repo/\") }");
+    }
+
+    /** Spring reads parameter names, and proxies classes Kotlin would write final: jk's compiles do both unasked. */
+    @Test
+    void what_a_framework_table_adds_to_the_compiles_is_written() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+                kotlin = "2.5.0"
+
+                [java.spring-boot]
+                version = "4.2.1"
+                """);
+        write("src/main/kotlin/App.kt", "fun main() {}\n");
+        Lockfile held = new Lockfile(List.of(
+                row("org.jetbrains.kotlin:kotlin-stdlib", "2.5.0", Scope.MAIN),
+                row("jakarta.persistence:jakarta.persistence-api", "3.2.0", Scope.MAIN)));
+
+        assertThat(GenerateOps.generate(dir, "export-maven", Map.of(), d -> held)
+                        .contents()
+                        .getFirst())
+                .contains("<arg>-parameters</arg>")
+                .contains("<javaParameters>true</javaParameters>")
+                .contains("<plugin>spring</plugin>")
+                .contains("<plugin>jpa</plugin>")
+                .contains("<artifactId>kotlin-maven-allopen</artifactId>")
+                .contains("<artifactId>kotlin-maven-noarg</artifactId>");
+        assertThat(GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held)
+                        .contents()
+                        .get(1))
+                .contains("options.compilerArgs.addAll(listOf(\"-parameters\"))")
+                .contains("javaParameters = true")
+                .contains("kotlin(\"plugin.spring\") version \"2.5.0\"")
+                .contains("kotlin(\"plugin.jpa\") version \"2.5.0\"");
+    }
+
     @Test
     void the_junit_jk_adds_beside_a_test_library_is_a_dependency_of_the_export() throws IOException {
         write("jk.toml", """

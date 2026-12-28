@@ -2,23 +2,27 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.config.EnvValues;
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.model.BuildBlock.KotlinPluginDecl;
+import cc.jumpkick.model.Project;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
-import cc.jumpkick.scala.ScalaResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.apache.maven.model.Dependency;
+import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
@@ -28,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * What the Kotlin, Groovy and Scala plugins say of their compiles. {@code kotlin-maven-plugin}'s
  * {@code <compilerPlugins>} are {@code [[java.kotlin-plugins]]}; the compiler arguments jk has no key
  * for are a row. A module with Groovy or Scala sources names the version it compiles with, the one
- * its library dependency pins, and one below jk's minimum is a row.
+ * its library dependency pins, or the one jk advises when that is below its minimum.
  */
 final class LanguagePlugins {
 
@@ -128,50 +132,111 @@ final class LanguagePlugins {
         }
     }
 
-    /** The Groovy the module's sources compile with; null without Groovy sources or a version for them. */
-    static @Nullable VersionSelector groovy(Model model, ImportReport.Builder report) {
-        String version = library(model, ".groovy", Set.of("org.apache.groovy", "org.codehaus.groovy"), "groovy");
-        if (version == null) return null;
-        if (GroovyResolver.belowFloor(version)) belowMinimum("Groovy", version, GroovyResolver.FLOOR_VERSION, report);
-        return VersionSelector.parse(version);
-    }
+    static final String GMAVENPLUS = "gmavenplus-plugin";
 
-    /** The Scala the module's sources compile with; null without Scala sources or a version for them. */
-    static @Nullable VersionSelector scala(Model model, ImportReport.Builder report) {
-        String version = library(model, ".scala", Set.of("org.scala-lang"), "scala");
-        if (version == null) return null;
-        if (ScalaResolver.belowFloor(version)) belowMinimum("Scala", version, ScalaResolver.FLOOR_VERSION, report);
-        return VersionSelector.parse(version);
-    }
+    static final String SCALA = "scala-maven-plugin";
 
-    private static void belowMinimum(String language, String version, String minimum, ImportReport.Builder report) {
-        report.warning(language + " " + version + " is below JumpKick's minimum " + minimum + "; written as "
-                + language.toLowerCase(Locale.ROOT) + " = \"" + version
-                + "\", and a newer compiler compiles it: move the sources and the libraries built for " + language + " "
-                + version + " to " + minimum + " or later, or keep this module's build in Maven");
-    }
+    /** {@link #SCALA} before 3.0. */
+    static final String SCALA_OLD = "maven-scala-plugin";
+
+    /** The goals of {@link #GMAVENPLUS} that compile; the others run scripts and shells. */
+    private static final List<String> GROOVY_COMPILES = List.of("compile", "compileTests");
+
+    /** The goals that set a compile up or clean up after it, which jk needs no key for. */
+    private static final Set<String> AROUND_A_COMPILE = Set.of(
+            "addSources", "addTestSources", "generateStubs", "generateTestStubs", "removeStubs", "removeTestStubs");
+
+    private static final List<String> GROOVY_LIBRARIES = List.of(
+            "org.apache.groovy:groovy",
+            "org.codehaus.groovy:groovy",
+            "org.apache.groovy:groovy-all",
+            "org.codehaus.groovy:groovy-all",
+            "org.apache.groovy:groovy-bom");
+
+    private static final List<String> SCALA_LIBRARIES =
+            List.of("org.scala-lang:scala3-library_3", "org.scala-lang:scala-library");
 
     /**
-     * The version of the {@code language}'s library among the dependencies, when the module has
-     * sources of it ({@code suffix}): {@code groovy} or {@code groovy-all}, {@code scala3-library_3} or
-     * {@code scala-library}.
+     * The Groovy the module's sources compile with: by {@link #GMAVENPLUS}, or by another plugin when the
+     * module has the library. Null without Groovy sources, or without a compile or a version for them.
      */
-    private static @Nullable String library(Model model, String suffix, Set<String> groups, String language) {
-        File dir = model.getProjectDirectory();
-        if (dir == null || !hasSources(dir.toPath(), suffix)) return null;
-        String found = null;
-        for (Dependency d : model.getDependencies()) {
-            if (!groups.contains(d.getGroupId())) continue;
-            String version = PluginFacts.usable(d.getVersion());
-            if (version == null) continue;
-            String artifact = d.getArtifactId();
-            // A Scala 3 module has the Scala 2 library too; its own names the compiler.
-            if (artifact.equals("scala3-library_3")) return version;
-            if (artifact.equals(language)
-                    || artifact.equals(language + "-all")
-                    || artifact.equals(language + "-library")) found = version;
+    static @Nullable VersionSelector groovy(Model model, ImportReport.Builder report) {
+        List<String> goals = PluginFacts.plugin(model, GMAVENPLUS).stream()
+                .flatMap(p -> p.getExecutions().stream())
+                .flatMap(e -> e.getGoals().stream())
+                .distinct()
+                .toList();
+        List<String> others = goals.stream()
+                .filter(g -> !GROOVY_COMPILES.contains(g) && !AROUND_A_COMPILE.contains(g))
+                .toList();
+        if (!others.isEmpty()) {
+            report.warning(GMAVENPLUS + " goals " + String.join(", ", others) + ": not imported");
         }
-        return found;
+        return compiler(
+                LanguageCompiler.GROOVY,
+                model,
+                ".groovy",
+                goals.stream().anyMatch(GROOVY_COMPILES::contains),
+                libraryVersion(model, GROOVY_LIBRARIES),
+                report);
+    }
+
+    /** The Scala the module's sources compile with, as {@link #groovy}; {@code <scalaVersion>} goes first. */
+    static @Nullable VersionSelector scala(Model model, ImportReport.Builder report) {
+        Optional<Plugin> plugin = Stream.of(SCALA, SCALA_OLD)
+                .flatMap(id -> PluginFacts.plugin(model, id).stream())
+                .findFirst();
+        String version = plugin.stream()
+                .flatMap(p -> PluginFacts.configurations(p).stream())
+                .map(c -> c.getChild("scalaVersion"))
+                .filter(Objects::nonNull)
+                .map(Xpp3Dom::getValue)
+                .map(PluginFacts::usable)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElseGet(() -> libraryVersion(model, SCALA_LIBRARIES));
+        return compiler(LanguageCompiler.SCALA, model, ".scala", plugin.isPresent(), version, report);
+    }
+
+    private static @Nullable VersionSelector compiler(
+            LanguageCompiler compiler,
+            Model model,
+            String suffix,
+            boolean compiled,
+            @Nullable String version,
+            ImportReport.Builder report) {
+        File dir = model.getProjectDirectory();
+        if (dir == null ? !compiled : !hasSources(dir.toPath(), suffix)) return null;
+        if (version != null) return ImportedCompiler.accepted(compiler, VersionSelector.parse(version), report);
+        return compiled ? ImportedCompiler.unnamed(compiler, report) : null;
+    }
+
+    /** The Groovy and Scala libraries of {@code deps} older than the compilers written for {@code project} move with them. */
+    static void raiseLibraries(
+            Project project, Map<Scope, List<cc.jumpkick.model.Dependency>> deps, ImportReport.Builder report) {
+        if (project.groovy() != null) {
+            ImportedCompiler.raiseLibraries(LanguageCompiler.GROOVY, deps, project.groovy(), report);
+        }
+        if (project.scala() != null) {
+            ImportedCompiler.raiseLibraries(LanguageCompiler.SCALA, deps, project.scala(), report);
+        }
+    }
+
+    /** The version of the first of {@code modules} the POM depends on or manages. */
+    private static @Nullable String libraryVersion(Model model, List<String> modules) {
+        DependencyManagement managed = model.getDependencyManagement();
+        for (String module : modules) {
+            Optional<String> version = Stream.concat(
+                            model.getDependencies().stream(),
+                            managed == null ? Stream.empty() : managed.getDependencies().stream())
+                    .filter(d -> module.equals(d.getGroupId() + ":" + d.getArtifactId()))
+                    .map(Dependency::getVersion)
+                    .map(PluginFacts::usable)
+                    .filter(Objects::nonNull)
+                    .findFirst();
+            if (version.isPresent()) return version.get();
+        }
+        return null;
     }
 
     private static boolean hasSources(Path dir, String suffix) {

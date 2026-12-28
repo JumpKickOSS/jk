@@ -121,7 +121,7 @@ class PomNamedDropsImportTest {
 
     /** awaitility's Groovy and Scala modules: the version its library pins, below what jk compiles with. */
     @Test
-    void groovy_and_scala_below_the_minimum_are_written_and_named(@TempDir Path tempDir) throws Exception {
+    void groovy_and_scala_below_the_minimum_are_raised_and_named(@TempDir Path tempDir) throws Exception {
         Path project = tempDir.resolve("project");
         Files.createDirectories(project.resolve("src/main/scala"));
         Files.writeString(project.resolve("src/main/scala/A.scala"), "class A\n");
@@ -135,8 +135,7 @@ class PomNamedDropsImportTest {
         JkBuild reparsed = JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()));
         assertThat(reparsed.project().groovy())
                 .isEqualTo(result.jkBuild().project().groovy());
-        assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("groovy   = \"4.0.19\"", "scala    = \"2.13.13\"");
+        assertThat(JkBuildRenderer.render(result.jkBuild())).contains("groovy   = \"6.0.2\"", "scala    = \"3.10.1\"");
         assertThat(TestImporters.messages(result))
                 .anyMatch(m -> m.startsWith("Groovy 4.0.19 is below JumpKick's minimum"))
                 .anyMatch(m -> m.startsWith("Scala 2.13.13 is below JumpKick's minimum"));

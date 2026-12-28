@@ -7,6 +7,7 @@ import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.LanguageCompiler;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,7 @@ class ImportedKotlinTest {
                         "kotlin-test", "org.jetbrains.kotlin:kotlin-test", VersionSelector.parse("1.9.20"))));
         ImportReport.Builder report = ImportReport.builder();
         VersionSelector declared = VersionSelector.parse("1.9.25");
-        VersionSelector wrote = ImportedKotlin.floored(declared, ImportReport.builder());
+        VersionSelector wrote = ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declared, ImportReport.builder());
 
         ImportedKotlin.raisePins(deps, declared, wrote, report);
 
@@ -57,7 +58,8 @@ class ImportedKotlinTest {
         assertThat(report.build().issues())
                 .extracting(ImportReport.Issue::message)
                 .containsExactly("kotlin-reflect, kotlin-stdlib 1.9.25 raised to " + KotlinResolver.OLDEST_API_STDLIB
-                        + ", the oldest the Kotlin " + KotlinResolver.FLOOR_VERSION + " compiler targets (-api-version "
+                        + ", the oldest the Kotlin " + LanguageCompiler.KOTLIN.floor()
+                        + " compiler targets (-api-version "
                         + KotlinResolver.OLDEST_API + ")");
     }
 
@@ -84,7 +86,7 @@ class ImportedKotlinTest {
         ImportedKotlin.raisePins(
                 deps,
                 declared,
-                ImportedKotlin.floored(declared, ImportReport.builder()),
+                ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declared, ImportReport.builder()),
                 report,
                 Map.of(
                         "org.jetbrains.kotlin:kotlin-stdlib", "2.2.0",
@@ -100,10 +102,10 @@ class ImportedKotlinTest {
                 .containsExactly(
                         "kotlin-reflect 1.9.25 raised to " + KotlinResolver.OLDEST_API_STDLIB
                                 + ", the oldest the Kotlin "
-                                + KotlinResolver.FLOOR_VERSION + " compiler targets (-api-version "
+                                + LanguageCompiler.KOTLIN.floor() + " compiler targets (-api-version "
                                 + KotlinResolver.OLDEST_API + ")",
                         "kotlin-stdlib 1.9.25 raised to 2.2.0, what the build's dependency graph resolves it to (the"
-                                + " Kotlin " + KotlinResolver.FLOOR_VERSION + " compiler targets "
+                                + " Kotlin " + LanguageCompiler.KOTLIN.floor() + " compiler targets "
                                 + KotlinResolver.OLDEST_API + " or later)");
     }
 
@@ -122,11 +124,11 @@ class ImportedKotlinTest {
         List<Dependency> compile = List.of(Dependency.of(
                 "kotlin-stdlib",
                 "org.jetbrains.kotlin:kotlin-stdlib",
-                VersionSelector.parse(KotlinResolver.FLOOR_VERSION)));
+                VersionSelector.parse(LanguageCompiler.KOTLIN.floor())));
         deps.put(Scope.MAIN, compile);
-        VersionSelector v = VersionSelector.parse(KotlinResolver.FLOOR_VERSION);
+        VersionSelector v = VersionSelector.parse(LanguageCompiler.KOTLIN.floor());
         ImportReport.Builder report = ImportReport.builder();
-        ImportedKotlin.raisePins(deps, v, ImportedKotlin.floored(v, report), report);
+        ImportedKotlin.raisePins(deps, v, ImportedCompiler.accepted(LanguageCompiler.KOTLIN, v, report), report);
         assertThat(deps.get(Scope.MAIN)).isEqualTo(compile);
         assertThat(report.build().issues()).isEmpty();
     }

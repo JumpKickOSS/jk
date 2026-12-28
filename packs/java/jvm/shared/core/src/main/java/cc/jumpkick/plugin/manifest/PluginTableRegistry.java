@@ -12,7 +12,7 @@ import cc.jumpkick.model.PluginDeclaration;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.run.SourceLocation;
 import cc.jumpkick.util.Suggest;
-import cc.jumpkick.version.Versions;
+import cc.jumpkick.version.VersionFloors;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -496,9 +496,8 @@ public final class PluginTableRegistry {
     }
 
     /**
-     * A {@code min-version} key's selector must be anchored at or above the floor: {@code 4.3.0}
-     * and {@code ^4} are refused under a floor of 27, a range is when it ends before the floor, and
-     * {@code latest}, which names no anchor, passes.
+     * A {@code min-version} key's selector must admit a release at or above the floor ({@link
+     * VersionFloors#below}): {@code 4.3.0} and {@code ^4} are refused under a floor of 27.
      */
     private static void checkMinVersion(
             TomlTable table, String tableName, PluginDescriptor.SchemaKey key, String value) {
@@ -507,14 +506,7 @@ public final class PluginTableRegistry {
         String where = "[" + tableName + "]." + key.name() + " = \"" + value + "\"";
         boolean older;
         try {
-            older = switch (VersionSelector.parse(value)) {
-                case VersionSelector.Exact e -> Versions.compare(e.version(), floor) < 0;
-                case VersionSelector.Caret c -> Versions.compare(c.version(), floor) < 0;
-                case VersionSelector.Tilde t -> Versions.compare(t.version(), floor) < 0;
-                case VersionSelector.Range r -> endsBefore(r.raw(), floor);
-                case VersionSelector.Latest l -> false;
-                case VersionSelector.Snapshot n -> false;
-            };
+            older = VersionFloors.below(VersionSelector.parse(value), floor);
         } catch (IllegalArgumentException e) {
             throw JkBuildParseException.at(table, key.name(), where + ": " + e.getMessage());
         }
@@ -524,17 +516,6 @@ public final class PluginTableRegistry {
                 key.name(),
                 where + " is older than " + floor + ", the oldest release jk supports here — set " + key.name()
                         + " = \"" + (key.example() != null ? key.example() : floor) + "\"");
-    }
-
-    /** Whether the last bound of {@code range} ({@code >=3,<4}, {@code [3,4)}) leaves out {@code floor} and all above it. */
-    private static boolean endsBefore(String range, String floor) {
-        String last = range.substring(range.lastIndexOf(',') + 1).trim();
-        boolean open = last.endsWith(")") || last.startsWith("<") && !last.startsWith("<=");
-        boolean closed = last.endsWith("]") || last.startsWith("<=");
-        String end = last.replaceAll("[\\[(<=)\\]\\s]", "");
-        if (end.isEmpty() || !open && !closed) return false;
-        int at = Versions.compare(end, floor);
-        return open ? at <= 0 : at < 0;
     }
 
     /** {@code key}'s value in {@code table}, coerced to its schema type; a value of the wrong shape is refused at the key. */

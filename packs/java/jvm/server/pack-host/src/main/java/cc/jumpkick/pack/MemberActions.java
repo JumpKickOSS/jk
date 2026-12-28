@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.compile.JavacDefaults;
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
@@ -22,6 +23,7 @@ import cc.jumpkick.model.Workspace;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.run.TaskNames;
+import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.KspResolver;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -962,11 +964,22 @@ final class MemberActions {
     private Langs.Tool compiler(String name, RepoGroup repos) throws IOException, InterruptedException {
         return switch (name) {
             case "Kotlin" -> Langs.kotlin(Langs.kotlinVersion(m, r), repos);
-            case "Groovy" -> Langs.groovy(Langs.groovyVersion(m, r), repos);
+            case "Groovy" -> groovy(repos);
             case "Scala" -> Langs.scala(m, r, repos);
             case "KSP" -> Langs.ksp(KspResolver.versionFor(m.build()), repos);
             default -> throw new IllegalArgumentException(name);
         };
+    }
+
+    /**
+     * The Groovy compiler, saying once a request when it is newer than the Groovy the member runs
+     * on: no manifest named that one, so only here can the person learn that jk went past it.
+     */
+    private Langs.Tool groovy(RepoGroup repos) throws IOException, InterruptedException {
+        String runtime = CompileToolchain.groovyRuntime(r.lock());
+        String raised = runtime == null ? null : Langs.groovyRaised(runtime);
+        if (raised != null) RunNotices.warnOnce("groovy-version:" + runtime, () -> raised);
+        return Langs.groovy(Langs.groovyVersion(m, r), repos);
     }
 
     /**

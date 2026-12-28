@@ -183,7 +183,7 @@ class WorkspaceClasspathTest {
         workspace(root, "core", "mid", "app");
         module(root, "core", "");
         module(root, "mid", """
-                kotlin = "2.0.21"
+                kotlin = "2.5.0"
 
                 [java.export-dependencies]
                 core = { workspace = true }

@@ -180,7 +180,7 @@ class GradleExporterTest {
                 [java]
                 group = "com.example"
                 version = 25
-                kotlin = "2.3.21"
+                kotlin = "2.5.0"
 
                 [java.application]
                 main       = "com.example.Main"
@@ -192,9 +192,168 @@ class GradleExporterTest {
 
         String kts = GradleExporter.export(b, Map.of()).buildFiles().get("");
 
-        assertThat(kts).contains("kotlin(\"jvm\") version \"2.3.21\"");
+        assertThat(kts).contains("kotlin(\"jvm\") version \"2.5.0\"");
         assertThat(kts).contains("id(\"com.gradleup.shadow\")");
         assertThat(kts).contains("id(\"org.graalvm.buildtools.native\")");
+    }
+
+    /** jk's compile-test runs the main compile's processors; Gradle's reads testAnnotationProcessor alone. */
+    @Test
+    void the_tests_run_the_main_processors_unless_they_inherit_none() {
+        String manifest = """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
+                lombok = "1.18.48"
+
+                [java.test-processor-dependencies]
+                picocli-codegen = "4.7.7"
+                """;
+        assertThat(GradleExporter.export(parse(manifest), Map.of()).buildFiles().get(""))
+                .contains("    annotationProcessor(\"org.projectlombok:lombok:1.18.48\")")
+                .contains("    testAnnotationProcessor(\"org.projectlombok:lombok:1.18.48\")")
+                .contains("    testAnnotationProcessor(\"info.picocli:picocli-codegen:4.7.7\")");
+        assertThat(GradleExporter.export(parse(manifest + "inherit = false\n"), Map.of())
+                        .buildFiles()
+                        .get(""))
+                .contains("    annotationProcessor(\"org.projectlombok:lombok:1.18.48\")")
+                .doesNotContain("testAnnotationProcessor(\"org.projectlombok");
+    }
+
+    /** Without a compiler for them the sources are skipped, and the build is green with no tests. */
+    @Test
+    void groovy_and_scala_sources_have_their_compilers() {
+        String groovy = GradleExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 17
+                jdk = { version = "25" }
+                groovy = "6.0.2"
+
+                [java.javac]
+                args = ["-parameters"]
+                """), Map.of()).buildFiles().get("");
+        assertThat(groovy)
+                .contains("    groovy\n")
+                .contains("tasks.withType<GroovyCompile>()")
+                .contains("targetCompatibility = \"17\"")
+                .contains("groovyOptions.isParameters = true")
+                .contains("disableAutoTargetJvm()");
+
+        String scala = GradleExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+                scala = "3.10.1"
+                """), Map.of()).buildFiles().get("");
+        assertThat(scala).contains("    scala\n").contains("scalaVersion = \"3.10.1\"");
+    }
+
+    /** javac refuses to open a package of the JDK beside --release. */
+    @Test
+    void options_that_open_the_jdk_are_compiled_by_source_and_target() {
+        String built = GradleExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 11
+
+                [java.javac]
+                args = ["--add-exports", "java.base/sun.reflect.annotation=ALL-UNNAMED"]
+                """), Map.of()).buildFiles().get("");
+        assertThat(built)
+                .contains("JavaLanguageVersion.of(25)")
+                .contains("sourceCompatibility = \"11\"")
+                .contains("targetCompatibility = \"11\"")
+                .contains("--add-exports")
+                .doesNotContain("options.release");
+    }
+
+    @Test
+    void what_is_provided_is_on_the_tests_class_path() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.provided-dependencies]
+                servlet = "jakarta.servlet:jakarta.servlet-api:6.1.0"
+                """);
+
+        assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
+                .contains("    compileOnly(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")")
+                .contains("    testImplementation(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")");
+    }
+
+    /** A Quarkus test asks the Gradle plugin for its application, and fails without it. */
+    @Test
+    void a_quarkus_project_has_its_gradle_plugin_at_the_boms_version() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.platform-dependencies]
+                quarkus = "io.quarkus.platform:quarkus-bom:4.0.2.1"
+                """);
+
+        assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
+                .contains("    id(\"io.quarkus\") version \"4.0.2.1\"\n");
+    }
+
+    /** Gradle refuses a build whose subprojects each load the Kotlin plugin. */
+    @Test
+    void a_workspace_loads_kotlin_once_in_its_root() {
+        String member = """
+                name  = "%s"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+                kotlin = "%s"
+                """;
+        JkBuild root = parse("""
+                name  = "root"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [workspace]
+                members = ["a", "b"]
+                """);
+        GradleExporter.Result r = GradleExporter.export(
+                root,
+                Map.of("a", parse(member.formatted("a", "2.4.21")), "b", parse(member.formatted("b", "2.5.0"))),
+                Map.of());
+
+        assertThat(r.buildFiles().get("")).contains("    kotlin(\"jvm\") version \"2.5.0\" apply false\n");
+        assertThat(r.buildFiles().get("a")).contains("    kotlin(\"jvm\")\n").doesNotContain("2.4.21");
+        assertThat(r.buildFiles().get("b")).contains("    kotlin(\"jvm\")\n");
+        assertThat(r.report().issues())
+                .anyMatch(i -> i.message()
+                        .equals("[java] kotlin: 2.4.21, 2.5.0 written as 2.5.0; a Gradle build has one" + " Kotlin"));
     }
 
     @Test

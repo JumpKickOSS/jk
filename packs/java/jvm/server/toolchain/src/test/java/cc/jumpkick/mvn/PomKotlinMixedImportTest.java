@@ -5,9 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.LanguageCompiler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -116,9 +116,9 @@ class PomKotlinMixedImportTest {
                 tempDir, pom(KOTLIN_PLUGIN.replace("test-compile", "compile").replace("2.4.20", "2.2.21")));
 
         assertThat(Objects.requireNonNull(result.jkBuild().project().kotlin()).raw())
-                .isEqualTo(KotlinResolver.FLOOR_VERSION);
+                .isEqualTo(LanguageCompiler.KOTLIN.floor());
         assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("\nkotlin   = \"" + KotlinResolver.FLOOR_VERSION + "\"\n");
+                .contains("\nkotlin   = \"" + LanguageCompiler.KOTLIN.floor() + "\"\n");
         assertThat(TestImporters.messages(result))
                 .anySatisfy(m -> assertThat(m).contains("Kotlin 2.2.21 is below JumpKick's minimum"));
     }

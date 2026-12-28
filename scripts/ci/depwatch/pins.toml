@@ -57,16 +57,16 @@ from = "npm:vue-tsc"
 
 # What the Java pack uses when a project names no version.
 [[pin]]
-file = "packs/java/jvm/shared/toolchain-jdk/src/main/java/cc/jumpkick/kotlin/KotlinResolver.java"
-match = 'DEFAULT_VERSION = "([^"]+)"'
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/version/LanguageCompiler.java"
+match = 'KOTLIN\("kotlin", "[^"]+", "([^"]+)"'
 from = "maven:org.jetbrains.kotlin:kotlin-compiler-embeddable"
 [[pin]]
-file = "packs/java/jvm/shared/toolchain-jdk/src/main/java/cc/jumpkick/groovy/GroovyResolver.java"
-match = 'DEFAULT_VERSION = "([^"]+)"'
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/version/LanguageCompiler.java"
+match = 'GROOVY\("groovy", "[^"]+", "([^"]+)"'
 from = "maven:org.apache.groovy:groovy"
 [[pin]]
-file = "packs/java/jvm/shared/toolchain-jdk/src/main/java/cc/jumpkick/scala/ScalaResolver.java"
-match = 'DEFAULT_VERSION = "([^"]+)"'
+file = "packs/java/jvm/shared/core/src/main/java/cc/jumpkick/version/LanguageCompiler.java"
+match = 'SCALA\("scala", "[^"]+", "([^"]+)"'
 from = "maven:org.scala-lang:scala3-compiler_3"
 [[pin]]
 file = "packs/java/jvm/server/engine/src/main/java/cc/jumpkick/runtime/base/KspResolver.java"

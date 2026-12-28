@@ -15,10 +15,13 @@ import cc.jumpkick.model.PomRepositoriesPolicy;
 import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.UnmappedPolicy;
 import cc.jumpkick.model.VersionSelector;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -48,7 +51,7 @@ class JkBuildParserProjectTest {
     void platform_policy_survives_kotlin_plugins_rebuild() {
         // Folding [[java.kotlin-plugins]] into the build block keeps every other field.
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                kotlin = "2.1.0"
+                kotlin = "2.5.0"
 
                 [java.resolve]
                 platform = "floor"
@@ -63,7 +66,7 @@ class JkBuildParserProjectTest {
     @Test
     void resolve_unmapped_parses_and_survives_kotlin_plugins_rebuild() {
         JkBuild parsed = JkBuildParser.parse(PROJECT + """
-                kotlin = "2.1.0"
+                kotlin = "2.5.0"
 
                 [java.resolve]
                 unmapped = "strict"
@@ -226,6 +229,32 @@ class JkBuildParserProjectTest {
         JkBuild parsed = JkBuildParser.parse(PROJECT.replace("version  = 25", "groovy   = \"5.0.4\""));
         assertThat(parsed.project().isGroovy()).isTrue();
         assertThat(parsed.project().groovy()).isEqualTo(new VersionSelector.Exact("5.0.4", "5.0.4"));
+    }
+
+    /** A compiler older than jk drives is refused at the key with the version to write, never replaced by a newer one. */
+    @Test
+    void a_compiler_below_jks_floor_is_refused_at_its_line_with_the_version_to_write(@TempDir Path dir)
+            throws Exception {
+        refused(dir, "kotlin", "2.1.21", "2.4.10", "2.4.10");
+        refused(dir, "kotlin", "~2.3", "2.4.10", "2.4.10");
+        refused(dir, "groovy", "4.0.24", "5.0", "6.0.2");
+        refused(dir, "scala", "2.13.16", "3.0", "3.10.1");
+        assertThat(JkBuildParser.parse(PROJECT + "kotlin = \"^2.2\"\n")
+                        .project()
+                        .kotlin())
+                .as("a range that reaches the floor resolves to a release jk drives")
+                .isNotNull();
+    }
+
+    private static void refused(Path dir, String key, String declared, String floor, String write) throws Exception {
+        Path file = dir.resolve("jk.toml");
+        Files.writeString(
+                file, "name = \"widget\"\nversion = \"1.0.0\"\n\n[java]\n" + key + " = \"" + declared + "\"\n");
+        assertThatThrownBy(() -> JkBuildParser.parse(file))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageContaining("jk.toml:5")
+                .hasMessageEndingWith("[java]." + key + " = \"" + declared + "\" is older than " + floor
+                        + ", the oldest release jk supports here — set " + key + " = \"" + write + "\"");
     }
 
     @Test

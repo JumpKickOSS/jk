@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
@@ -31,6 +32,7 @@ import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
 import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.resolver.stall.StallWatch;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -336,8 +338,13 @@ public final class PomImporter {
         ImportedJUnit.tooOld(byScope, Map.of(), report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
-            ImportedKotlin.raisePins(byScope, from, ImportedKotlin.floored(from, ImportReport.builder()), report);
+            ImportedKotlin.raisePins(
+                    byScope,
+                    from,
+                    ImportedCompiler.accepted(LanguageCompiler.KOTLIN, from, ImportReport.builder()),
+                    report);
         });
+        LanguagePlugins.raiseLibraries(project, byScope, report);
         ProfileMapping.Mapped profiles =
                 ProfileMapping.map(em, report, PomDependencies.profileBoms(resolver, report), aggregators);
         var renamedHandles = OptionalProfileDeps.add(byScope, profiles.optionalDeps(), profiles.optionalDepFeatures());
@@ -1037,7 +1044,7 @@ public final class PomImporter {
             report.warning("kotlin-maven-plugin: no version found; kotlin = latest, pinned by jk lock");
             return VersionSelector.parse("latest");
         }
-        return ImportedKotlin.floored(VersionSelector.parse(version), report);
+        return ImportedCompiler.accepted(LanguageCompiler.KOTLIN, VersionSelector.parse(version), report);
     }
 
     /**

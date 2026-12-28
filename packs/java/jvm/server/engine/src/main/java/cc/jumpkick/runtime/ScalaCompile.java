@@ -8,7 +8,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.base.CompileToolchain;
 import cc.jumpkick.runtime.base.ScalaToolResolver;
-import cc.jumpkick.scala.ScalaResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -29,7 +29,7 @@ public final class ScalaCompile {
     /** The Scala version the module compiles with: the lock's, an exact pin, else the bundled default. */
     public static String version(JkBuild project, @Nullable Lockfile lock) {
         String version = CompileToolchain.scalaVersionFor(lock, project);
-        return version == null || version.isBlank() ? ScalaResolver.DEFAULT_VERSION : version;
+        return version == null || version.isBlank() ? LanguageCompiler.SCALA.standard() : version;
     }
 
     /**

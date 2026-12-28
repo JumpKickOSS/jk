@@ -4,10 +4,10 @@ package cc.jumpkick.gradle;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportReport;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.version.LanguageCompiler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -217,12 +217,12 @@ class GradleImporterPropertiesTest {
         GradleImporter.Result result = GradleImporter.importFrom(tmp.resolve("build.gradle.kts"));
 
         assertThat(Objects.requireNonNull(result.jkBuild().project().kotlin()).raw())
-                .isEqualTo(KotlinResolver.FLOOR_VERSION);
+                .isEqualTo(LanguageCompiler.KOTLIN.floor());
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .anySatisfy(m -> assertThat(m)
                         .contains("Kotlin 2.2.21 is below JumpKick's minimum")
-                        .contains("kotlin = \"" + KotlinResolver.FLOOR_VERSION + "\""));
+                        .contains("kotlin = \"" + LanguageCompiler.KOTLIN.floor() + "\""));
     }
 
     @Test

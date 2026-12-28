@@ -7,12 +7,13 @@ import static org.assertj.core.api.Assertions.tuple;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.LanguageCompiler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -753,7 +754,7 @@ class GradleModelImporterTest {
                 GradleModelImporter.importModel(model, Path.of("/tmp/shop"), RefreshVersions.NONE);
 
         JkBuild core = module(result, "core");
-        assertThat(Objects.requireNonNull(core.project().kotlin()).raw()).isEqualTo(KotlinResolver.FLOOR_VERSION);
+        assertThat(Objects.requireNonNull(core.project().kotlin()).raw()).isEqualTo(LanguageCompiler.KOTLIN.floor());
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .anySatisfy(m -> assertThat(m).contains("Kotlin 2.2.21 is below JumpKick's minimum"));
@@ -1046,6 +1047,40 @@ class GradleModelImporterTest {
                 .isEqualTo("5.0.2");
         assertThat(result.root().project().java()).isEqualTo(21);
         assertThat(messages(result.report())).noneMatch(m -> m.contains("groovy: no version found"));
+    }
+
+    /** Compilers jk does not drive are written as the versions it advises, their libraries with them, and each has a row. */
+    @Test
+    void a_groovy_and_a_scala_below_jks_floor_are_written_as_versions_jk_takes(@TempDir Path dir) throws Exception {
+        String model = """
+                {"gradle":"9.8.0","rootName":"g","settingsRepositories":[],"projects":[
+                  {"path":":","projectName":"g","dir":"","group":"com.acme","version":"1.0",
+                   "plugins":["java","groovy","scala"],"pluginClasses":[],"pluginVersions":{},
+                   "java":{"sourceCompatibility":"21","targetCompatibility":"21"},"bootBuildInfo":false,"repositories":[],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"org.codehaus.groovy","artifact":"groovy-json","version":"3.0.25","excludes":[]},
+                     {"kind":"module","group":"org.scala-lang","artifact":"scala-library","version":"2.13.16","excludes":[]}],"constraints":[]}],
+                   "resolved":["org.codehaus.groovy:groovy@3.0.25","org.scala-lang:scala-library@2.13.16"],
+                   "tasks":[]}]}
+                """;
+
+        GradleBuildImport.Result result = GradleModelImporter.importModel(model, dir, RefreshVersions.NONE);
+
+        JkBuild read = JkBuildParser.parse(JkBuildRenderer.render(result.root()));
+        assertThat(read.project().groovy()).isEqualTo(VersionSelector.parse("6.0.2"));
+        assertThat(read.project().scala()).isEqualTo(VersionSelector.parse("3.10.1"));
+        assertThat(read.dependencies().of(Scope.MAIN))
+                .extracting(d -> d.module() + ":" + d.version().raw())
+                .containsExactlyInAnyOrder(
+                        "org.apache.groovy:groovy-json:6.0.2", "org.scala-lang:scala-library:3.10.1");
+        assertThat(messages(result.report()))
+                .contains(
+                        "Groovy 3.0.25 is below JumpKick's minimum 5.0; wrote groovy = \"6.0.2\". Check for new compiler"
+                                + " warnings and errors",
+                        "org.codehaus.groovy:groovy-json 3.0.25 raised to 6.0.2, the Groovy that compiles the module",
+                        "Scala 2.13.16 is below JumpKick's minimum 3.0; wrote scala = \"3.10.1\". Check for new compiler"
+                                + " warnings and errors",
+                        "org.scala-lang:scala-library 2.13.16 raised to 3.10.1, the Scala that compiles the module");
     }
 
     /**

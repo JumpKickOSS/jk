@@ -7,7 +7,6 @@ import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.PluginDeclaration;
-import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.model.Variants;
@@ -32,7 +31,8 @@ public enum ExportTarget {
             "LATEST, which Maven 3 deprecates",
             "LATEST, which Maven 3 deprecates",
             "LATEST",
-            "LATEST"),
+            "LATEST",
+            "kapt"),
     GRADLE(
             "Gradle",
             "includeBuild a local checkout",
@@ -42,7 +42,8 @@ public enum ExportTarget {
             "latest.integration",
             "latest.release",
             // Gradle's own name for the same intent: newest, pre-releases included.
-            "latest.integration");
+            "latest.integration",
+            "kapt or KSP");
 
     private final String tool;
     private final String gitFix;
@@ -52,6 +53,7 @@ public enum ExportTarget {
     private final String snapshotSaid;
     private final String latest;
     private final String snapshot;
+    private final String kotlinProcessors;
 
     ExportTarget(
             String tool,
@@ -61,7 +63,8 @@ public enum ExportTarget {
             String latestSaid,
             String snapshotSaid,
             String latest,
-            String snapshot) {
+            String snapshot,
+            String kotlinProcessors) {
         this.tool = tool;
         this.gitFix = gitFix;
         this.pathFix = pathFix;
@@ -70,6 +73,7 @@ public enum ExportTarget {
         this.snapshotSaid = snapshotSaid;
         this.latest = latest;
         this.snapshot = snapshot;
+        this.kotlinProcessors = kotlinProcessors;
     }
 
     /**
@@ -138,6 +142,21 @@ public enum ExportTarget {
     }
 
     /**
+     * Whether {@code jk} compiles by {@code -source} and {@code -target}: it says so, or its options
+     * open a package of the JDK, which javac refuses beside {@code --release}.
+     */
+    public static boolean sourceTarget(JkBuild jk) {
+        return jk.build().javac().sourceTarget()
+                || jk.build().javac().args().stream()
+                        .anyMatch(a -> a.startsWith("--add-exports") || a.startsWith("--add-reads"));
+    }
+
+    /** A Java level in the form every compiler takes: {@code 1.8}, then {@code 9} and up. */
+    public static String level(int release) {
+        return release == 8 ? "1.8" : String.valueOf(release);
+    }
+
+    /**
      * Warn about every {@code jk.toml} concern the exported build leaves out, by its table or key, so
      * nobody takes a build that lacks it for the whole project.
      */
@@ -150,6 +169,12 @@ public enum ExportTarget {
         }
         for (Scope s : new Scope[] {Scope.DEV, Scope.TEST_DEV}) {
             if (!jk.dependencies().of(s).isEmpty()) report.warning("[" + s.tomlTable() + "] dropped");
+        }
+        if (jk.project().kotlin() != null
+                && !(jk.dependencies().of(Scope.PROCESSOR).isEmpty()
+                        && jk.dependencies().of(Scope.TEST_PROCESSOR).isEmpty())) {
+            report.warning(
+                    "[java.processor-dependencies] run on the Java sources alone; Kotlin's need " + kotlinProcessors);
         }
         BuildBlock.War war = jk.build().war();
         if (war != null && (war.name() != null || !BuildBlock.War.DEFAULT_WEBAPP.equals(war.webapp()))) {
@@ -166,16 +191,12 @@ public enum ExportTarget {
         BiConsumer<Boolean, String> when = (set, name) -> {
             if (set) out.add(name);
         };
-        Project p = jk.project();
-        when.accept(p.isGroovy(), "[java] groovy: the Groovy sources and their compiler");
-        when.accept(p.isScala(), "[java] scala: the Scala sources and their compiler");
         for (String plugin : jk.javac().plugins().keySet()) {
             boolean nullness = b.nullness() != null && plugin.equals(NullnessConfig.PLUGIN);
             out.add((nullness ? "[java.nullness]" : "[java.javac.plugins." + plugin + "]") + ": its checks are");
         }
         when.accept(b.javac().test() != null, "[java.javac.test]");
-        when.accept(b.javac().sourceTarget(), "[java.javac] source-target");
-        when.accept(!b.kotlinPlugins().isEmpty(), "[[java.kotlin-plugins]]");
+        for (String id : ExportKotlin.of(jk).unknown()) out.add("[[java.kotlin-plugins]] " + id);
         when.accept(!b.kspOptions().isEmpty() || b.kspVersion() != null, "[java.build] KSP settings");
         when.accept(!b.extraSrc().isEmpty(), "[java.build] extra-src");
         when.accept(!b.testExtraSrc().isEmpty(), "[java.test] extra-src");
@@ -203,7 +224,8 @@ public enum ExportTarget {
         when.accept(jk.publish() != null, "[publish]");
         when.accept(!jk.image().equals(ImageTable.EMPTY), "[image]");
         when.accept(!jk.variants().equals(Variants.EMPTY), "[java.variants]");
-        for (String id : jk.pluginConfigs().keySet()) out.add("[java." + id + "]: what the plugin does is");
+        for (String id : jk.pluginConfigs().keySet())
+            out.add("[java." + id + "]: the plugin's build steps, which its tests may need, are");
         for (PluginDeclaration d : jk.plugins()) out.add("[java.plugins] " + d.alias() + ": what the plugin does is");
         return out;
     }

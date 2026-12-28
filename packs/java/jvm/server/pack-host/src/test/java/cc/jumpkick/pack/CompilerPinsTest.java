@@ -8,7 +8,6 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.JkConfig;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.ClosureJar;
@@ -20,6 +19,7 @@ import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.PubGrubResolver;
+import cc.jumpkick.version.LanguageCompiler;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -102,7 +102,7 @@ class CompilerPinsTest {
      */
     @Test
     void a_compilers_closure_is_pinned_and_held_to_the_lock(@TempDir Path dir) throws Exception {
-        String v = GroovyResolver.floored(GroovyResolver.DEFAULT_VERSION);
+        String v = LanguageCompiler.GROOVY.standard();
         Path repo = dir.resolve("repo");
         byte[] bytes = "groovy's bytes".getBytes(StandardCharsets.UTF_8);
         Path d = Files.createDirectories(repo.resolve("org/apache/groovy/groovy/" + v));
@@ -171,7 +171,7 @@ class CompilerPinsTest {
      */
     @Test
     void a_compilers_closure_jars_are_fetched_at_once(@TempDir Path dir) throws Exception {
-        String v = GroovyResolver.floored(GroovyResolver.DEFAULT_VERSION);
+        String v = LanguageCompiler.GROOVY.standard();
         Path repo = dir.resolve("repo");
         artifact(repo, "org.apache.groovy", "groovy", v, """
                 <dependencies>
@@ -251,7 +251,7 @@ class CompilerPinsTest {
      */
     @Test
     void offline_a_compilers_closure_is_pinned_whole_or_not_at_all(@TempDir Path dir) throws Exception {
-        String v = GroovyResolver.floored(GroovyResolver.DEFAULT_VERSION);
+        String v = LanguageCompiler.GROOVY.standard();
         Path repo = dir.resolve("repo");
         artifact(repo, "org.apache.groovy", "groovy", v, """
                 <dependencies>
@@ -387,6 +387,15 @@ class CompilerPinsTest {
     }
 
     /** A member that compiles Groovy, at jk's default Groovy. */
+    /** A Groovy only the dependencies bring may be older than jk drives: the person is told which compiler runs. */
+    @Test
+    void a_groovy_the_dependencies_bring_below_the_floor_is_said() {
+        assertThat(Langs.groovyRaised("4.0.29"))
+                .isEqualTo("Groovy 4.0.29, which the dependencies bring, is older than 5.0, the oldest release jk"
+                        + " supports here, so 6.0.2 compiles the Groovy sources — set groovy = \"6.0.2\" under [java]");
+        assertThat(Langs.groovyRaised("5.0.4")).isNull();
+    }
+
     private static Members.Member groovyMember(Path dir) throws Exception {
         Path m0 = Files.createDirectories(dir.resolve("g"));
         Files.createDirectories(m0.resolve("src/main/groovy"));
