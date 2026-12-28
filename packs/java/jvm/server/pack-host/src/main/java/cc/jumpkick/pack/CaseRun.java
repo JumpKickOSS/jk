@@ -81,6 +81,9 @@ final class CaseRun {
     /** Set once a test JVM's output was given up before its end ({@link OutputDrain}). */
     private volatile boolean cut;
 
+    /** What the run was to run and has not. */
+    private final Owed owed = new Owed();
+
     private final LastLines tail = new LastLines();
     /** The open nodes a reported case sits directly under. */
     private final CaseIds.Parents parentsOfCases = new CaseIds.Parents();
@@ -223,6 +226,7 @@ final class CaseRun {
                 return new PackWorkerMain.Outcome("failed", 1, List.of(), 0);
             }
             queue = listing.classes();
+            owed.guessed(listing.guessed());
         }
         if (queue != null && !settled.isEmpty()) {
             List<String> kept = new ArrayList<>(queue);
@@ -273,7 +277,9 @@ final class CaseRun {
             // for more or fit in what the suite already held.
             if (climbedTo > 0) x.childCeiling.set(want * TestJvms.perJvm(climbedTo));
         }
-        if (split) exit = apart.rerun(exit, jvms, anyHung || unrun || lost, again);
+        if (split) exit = apart.rerun(exit, jvms, anyHung || unrun || lost || owed.any(), again);
+        for (Map<String, Object> c : owed.cases()) spool().add(c);
+        owed.emptyRun(warnings::event);
         long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
         warnings.left.remember(wallsFile);
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
@@ -717,6 +723,7 @@ final class CaseRun {
                             + (unmarked.getAndSet(false) ? " (it left no heap mark: read from its last words)" : ""));
             heapOverride = next;
             climbedTo = next;
+            owed.again(split ? new HashSet<>(again) : null);
             if (!split && kept.isEmpty()) spool().clear();
             else if (!split) spool().dropClassesExcept(kept);
             else spool().dropClasses(new HashSet<>(again));
@@ -1073,11 +1080,12 @@ final class CaseRun {
         if (kind.equals("started")) titles.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
         if (kind.equals("started") && type.contains("TEST"))
             watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
-        else if (kind.equals("started")) watch.begun();
-        else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
+        else if (kind.equals("started")) watch.opened(J.str(e, "uniqueId", ""), J.str(e, "display"));
+        else if (kind.equals("finished") || kind.equals("skipped"))
+            watch.ended(J.str(e, "uniqueId", ""), J.str(e, "status", "").equals("SUCCESSFUL"));
         if (kind.equals("finished") && !type.contains("TEST"))
             recordWall(J.str(e, "uniqueId", ""), J.num(e, "duration_ms", 0));
-        if (warnings.took(e)) return;
+        if (warnings.took(e) || owed.took(e, pull == null ? null : pull.held)) return;
         if (!kind.equals("finished") && !kind.equals("skipped")) return;
         String status = J.str(e, "status", "");
         String uid = J.str(e, "uniqueId", "");

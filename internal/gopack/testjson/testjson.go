@@ -83,6 +83,11 @@ type testState struct {
 	// finished, and not running then.
 	cut     *cutTest
 	stopped bool
+	// program: its last line of output is go test's "ok" of its package, so the action after it is
+	// the package's.
+	program bool
+	// early: its program ended with status 0 before it did.
+	early bool
 }
 
 type pkgState struct {
@@ -224,6 +229,8 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 		case "output":
 			ev.Output = ev.local(member)
 			t.output.WriteString(ev.Output)
+			// go test's line for the package, read as this test's: the program ended while it ran.
+			t.program = strings.Contains(ev.Output, "ok  \t"+ev.Package+"\t")
 			switch ev.OutputType {
 			case "frame":
 			case "error", "error-continue":
@@ -235,6 +242,9 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 			t.action = ev.Action
 			t.elapsed = ev.Elapsed
 		}
+	}
+	for _, p := range pkgOrder {
+		endedEarly(p)
 	}
 	if err := sc.Err(); err != nil {
 		return res, err
@@ -289,6 +299,11 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 			}
 			res.Diagnostics = append(res.Diagnostics, d)
 		}
+		if p.action == "pass" && len(p.roots) == 0 && !p.noTests && !strings.Contains(p.output.String(), "PASS\n") {
+			// testing prints it when it has run what there is: this TestMain never called m.Run.
+			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Key: "go:test:" + p.path,
+				Message: "package " + p.path + " ran no test: its TestMain ended the program without a call of m.Run", Test: &protocol.TestID{Container: []string{p.path}}})
+		}
 		c.FromCache = p.cached
 		res.Containers = append(res.Containers, c)
 	}
@@ -334,7 +349,7 @@ func emit(res *Result, p *pkgState, t *testState, container []string, pc *protoc
 		for _, ch := range t.children {
 			emit(res, p, ch, sub.Container, &sub, locate)
 		}
-		if outcome == protocol.TestFailed && sub.Failed == 0 {
+		if (outcome == protocol.TestFailed || outcome == protocol.TestAborted) && sub.Failed == 0 {
 			res.Cases = append(res.Cases, caseOf(t, container, leaf, outcome, locate))
 			sub.Tests++
 			sub.Failed++
@@ -355,6 +370,25 @@ func emit(res *Result, p *pkgState, t *testState, container []string, pc *protoc
 	}
 }
 
+// endedEarly gives a package whose program ended with status 0 while a test ran (os.Exit in C code,
+// syscall.Exit, a call to exit) its own final event, which go test -json writes as that test's: the
+// test, and every other one of the package without a final event, did not end.
+func endedEarly(p *pkgState) {
+	for _, t := range p.tests {
+		if p.action == "" && t.program && t.action == "pass" {
+			p.action, p.elapsed = t.action, t.elapsed
+			t.action, t.elapsed = "", 0
+			break
+		}
+	}
+	if p.action != "pass" {
+		return
+	}
+	for _, t := range p.tests {
+		t.early = t.action == ""
+	}
+}
+
 func outcomeOf(p *pkgState, t *testState) protocol.TestOutcome {
 	switch t.action {
 	case "pass", "bench":
@@ -371,9 +405,6 @@ func outcomeOf(p *pkgState, t *testState) protocol.TestOutcome {
 	}
 	if t.stopped {
 		return protocol.TestAborted
-	}
-	if p.action == "pass" {
-		return protocol.TestPassed
 	}
 	if p.action == "fail" {
 		return protocol.TestFailed
@@ -439,6 +470,8 @@ func caseOf(t *testState, container []string, leaf string, outcome protocol.Test
 			t.cut.apply(&r, in)
 		} else if t.stopped && r.Message == "" {
 			r.Message = "not finished: stopped when a test of its package hung"
+		} else if outcome == protocol.TestAborted && t.early {
+			r.Message, r.Location = "the test program ended with status 0 before this test did: something it ran exits the process", nil
 		}
 	case protocol.TestSkipped:
 		r.Message, r.Location = messageOf(t.logLines, in)

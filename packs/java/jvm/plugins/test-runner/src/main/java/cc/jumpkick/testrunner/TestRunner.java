@@ -182,7 +182,8 @@ public final class TestRunner {
                 continue;
             }
             String className = line.substring(4).trim();
-            LauncherPath.runClass(launcher, className, args.methods, args.tags, args.workerId, writer);
+            LauncherPath.runClass(
+                    launcher, args.scanClasspath, className, args.methods, args.tags, args.workerId, writer);
             LauncherPath.emitReady(writer, args.workerId);
             nudge.run();
         }

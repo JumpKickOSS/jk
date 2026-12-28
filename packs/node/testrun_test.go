@@ -180,6 +180,7 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		{"vitest that writes a file already", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "--outputFile=x.xml"}, []string{"--outputFile=x.xml", "-t", "adds"}},
 		{"vitest's benchmarks", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "bench"}, nil},
 		{"jest, before its --", []string{runnerJest}, []string{"node_modules/jest/bin/jest.js", "--ci", "--", "src"}, []string{"--ci", "--json", "--outputFile=REPORT.json", "-t", "adds", "--", "src"}},
+		{"what jest is asked for in place of a run", []string{runnerJest}, []string{"node_modules/jest/bin/jest.js", "--clearCache"}, nil},
 		{"ng test", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, []string{"test", "--reporters=default", "--reporters=junit", "--output-file=REPORT.xml"}},
 		{"ng test, not Vitest's builder", nil, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, nil},
 		{"ng build", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "build"}, nil},
@@ -207,8 +208,8 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 				}
 				return
 			}
-			if _, silent, err := reportFiles([]string{env["JK_NODE_TESTS"]}); err != nil || len(silent) != 1 {
-				t.Errorf("nothing says that the runner started: %v, %v", silent, err)
+			if _, silent, cut, err := reportFiles([]string{env["JK_NODE_TESTS"]}); err != nil || len(silent)+len(cut) != 1 || (len(cut) == 1) != (c.runners[0] == runnerJest) {
+				t.Errorf("what says that the runner started: %v, owed %v, %v", silent, cut, err)
 			}
 			if !slices.Equal(got.Argv, c.want) {
 				t.Errorf("argv %q\nwant %q", got.Argv, c.want)
@@ -244,7 +245,7 @@ func TestPlacedInNodeTest(t *testing.T) {
 			env := placeEnv(files, "", []string{runnerNode}, c.extra, true, false)
 			env["JK_NODE_TESTS"] = reports
 			node(t, dir, env, "--test")
-			found, _, err := reportFiles([]string{reports})
+			found, _, _, err := reportFiles([]string{reports})
 			if err != nil || len(found) != 1 {
 				t.Fatalf("reports %v (%v), want one", found, err)
 			}
@@ -294,7 +295,7 @@ test("never", {skip: "off"}, () => {});
 	if out, err := runNode(t, dir, env, "--test"); err == nil {
 		t.Fatalf("a run with failed tests passed:\n%s", out)
 	}
-	found, _, err := reportFiles([]string{reports})
+	found, _, _, err := reportFiles([]string{reports})
 	if err != nil || len(found) != 1 {
 		t.Fatalf("reports %v (%v), want one", found, err)
 	}
@@ -345,7 +346,7 @@ func TestCollectReportsKeepsEveryCase(t *testing.T) {
 	bad := `<testcase name="adds"><failure message="no"/></testcase>`
 	reports := t.TempDir()
 	write(t, reports, map[string]string{"1-1.xml": suite(`<testcase name="adds"/>`, bad, `<testcase name="adds (2)"/>`), "2-2.xml": suite(bad), "notes.txt": "x"})
-	files, _, err := reportFiles([]string{reports, filepath.Join(dir, "gone")})
+	files, _, _, err := reportFiles([]string{reports, filepath.Join(dir, "gone")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,6 +394,64 @@ func TestCollectSaysWhatIsKnown(t *testing.T) {
 		if said := len(res.Diagnostics) == 1 && res.Diagnostics[0].Code == codeNoReport && res.Diagnostics[0].Severity == c.severity; said != (c.severity != "") || (res.Uncacheable != "") != (c.severity == protocol.SeverityWarning) {
 			t.Errorf("%s: %+v", c.name, res)
 		}
+	}
+}
+
+// A runner that writes a report whatever its tests do, and ended with none, did not run them all: a
+// test that calls process.exit(0) leaves it green. So does a file of node:test in which none ran.
+func TestARunnerThatEndsBeforeItsTestsIsNoPass(t *testing.T) {
+	dir, p := relatedMember(t, "jest && vitest run")
+	ta := testOf(planTests(t, p, dir, nil))
+	report := `<testsuites><testsuite name="test/a.test.ts"><testcase name="adds"/></testsuite></testsuites>`
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		cut   string
+	}{
+		{"jest ended with one", map[string]string{"1-1.owed": "jest", "1-1.json": `{"testResults":[]}`, "2-2.run": "vitest", "2-2.xml": report}, ""},
+		{"jest ended with none, vitest passed", map[string]string{"1-1.owed": "jest", "2-2.run": "vitest", "2-2.xml": report}, "jest"},
+		{"node ended with none", map[string]string{"1-1.owed": "node"}, "node"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			reports := t.TempDir()
+			write(t, reports, c.files)
+			res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{reports}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cut := ""
+			for _, tc := range res.Cases {
+				if tc.Outcome == protocol.TestAborted {
+					cut += tc.Test.Container[len(tc.Test.Container)-1]
+				}
+			}
+			if cut != c.cut || len(res.Diagnostics) != 0 {
+				t.Errorf("cut %q, want %q; %+v", cut, c.cut, res.Diagnostics)
+			}
+		})
+	}
+
+	files, _ := p.testRunFiles()
+	if err := p.writeTestRun(); err != nil {
+		t.Fatal(err)
+	}
+	proj := t.TempDir()
+	write(t, proj, map[string]string{"package.json": `{"name":"app"}`, "test/helper.js": "module.exports = 1;\n",
+		"test/a.test.js": "const {test} = require('node:test');\ntest('adds', () => process.exit(0));\ntest('red', () => { throw 1 });\n"})
+	reports := t.TempDir()
+	env := placeEnv(files, "", []string{runnerNode}, nil, true, false)
+	env["JK_NODE_TESTS"] = reports
+	node(t, proj, env, "--test")
+	found, _, _, err := reportFiles([]string{reports})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := collectReports("app", proj, proj, found, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Cases) != 0 || len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].Message, "node passed test/a.test.js, which uses node:test") {
+		t.Errorf("%+v", res)
 	}
 }
 

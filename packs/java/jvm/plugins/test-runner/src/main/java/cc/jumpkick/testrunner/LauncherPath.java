@@ -127,7 +127,7 @@ final class LauncherPath {
             for (Listed l : found) seen.add(l.plan());
             launcher = LauncherFactory.create();
             for (Listed l : found) {
-                execute(launcher, l.plan(), l.request(), filter, methods, tags, launcherHooked, adapter);
+                execute(launcher, l.plan(), l.request(), filter, methods, tags, launcherHooked, scanClasspath, adapter);
             }
         }
         if (engines.vintage()) {
@@ -149,7 +149,7 @@ final class LauncherPath {
                 seen.add(plan);
                 if (launcher == null) launcher = LauncherFactory.create();
                 // One class's plan at a time: what it built is garbage once it ran.
-                execute(launcher, plan, request, filter, methods, tags, launcherHooked, adapter);
+                execute(launcher, plan, request, filter, methods, tags, launcherHooked, scanClasspath, adapter);
             }
         }
         adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
@@ -276,6 +276,7 @@ final class LauncherPath {
             List<MethodSelection> methods,
             TagFilters tags,
             boolean launcherHooked,
+            Path root,
             Adapter adapter) {
         if (!launcherHooked) {
             TestThread.execute(launcher, plan, adapter);
@@ -285,6 +286,7 @@ final class LauncherPath {
                         LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
                 for (var engines : request.getEngineFilters()) one.filters(engines);
                 narrow(one, filter, methods, tags, null);
+                adapter.asks(className, root);
                 TestThread.execute(launcher, one.build(), adapter);
             }
         } else {
@@ -337,7 +339,7 @@ final class LauncherPath {
         void add(TestPlan plan, @Nullable List<String> only) {
             for (String c : discoveredClasses(plan)) {
                 if (only != null && !only.contains(c)) continue;
-                if (classes.add(c) && adapter != null) adapter.emitDiscovered(c);
+                if (classes.add(c) && adapter != null) adapter.emitDiscovered(c, false);
             }
             tests += countTests(plan);
             anyTest |= hasTest(plan);
@@ -427,6 +429,7 @@ final class LauncherPath {
         ClassByClass.Engines engines =
                 ClassByClass.engines(Thread.currentThread().getContextClassLoader());
         Seen seen = new Seen(null);
+        Set<String> guessed = new HashSet<>();
         SuitesLeft left = new SuitesLeft(tags);
         Claims claims = new Claims();
         if (!engines.vintage() || !engines.others().isEmpty()) {
@@ -447,7 +450,7 @@ final class LauncherPath {
             List<String> names = VintageNames.of(scanClasspath, filter, shape);
             if (DiscoveryFailures.loading(scanClasspath, names, contextLoader()).report(System.err))
                 return Exit.SOFTWARE;
-            seen.classes.addAll(names);
+            for (String name : names) if (seen.classes.add(name)) guessed.add(name);
             seen.anyTest |= !names.isEmpty();
         } else if (engines.vintage()) {
             // Each class's plan is counted and let go: the list is the classes, never every runner at once.
@@ -467,7 +470,7 @@ final class LauncherPath {
                 seen.add(plan, batch);
             }
         }
-        for (String className : seen.classes) adapter.emitDiscovered(className);
+        for (String className : seen.classes) adapter.emitDiscovered(className, guessed.contains(className));
         adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
         adapter.emitLeft(left.of(scanClasspath, contextLoader()));
         warnIfEmptyPlan(scanClasspath, filter, seen.anyTest || claims.anyTest(), adapter);
@@ -788,11 +791,12 @@ final class LauncherPath {
     }
 
     /**
-     * Pull-mode: run one class through {@code launcher}, the worker's one. Returns whether any
-     * test failed; the caller merges that into its session failure bit.
+     * Pull-mode: run one class of those under {@code root} through {@code launcher}, the worker's
+     * one. Returns whether any test failed.
      */
     static boolean runClass(
             Launcher launcher,
+            Path root,
             String className,
             List<MethodSelection> methods,
             TagFilters tags,
@@ -803,6 +807,7 @@ final class LauncherPath {
                 LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
         applyMethodFilter(b, methods);
         applyTagFilters(b, tags, null);
+        adapter.asks(className, root);
         TestThread.execute(launcher, b.build(), adapter);
         adapter.warnWholeClasses();
         return adapter.hasFailures();
@@ -949,6 +954,26 @@ final class LauncherPath {
         return m;
     }
 
+    /** {@link #throwableMap} of what an engine failed by: the Platform's own wrapper names the engine alone. */
+    static Map<String, Object> engineThrowable(Throwable t) {
+        Throwable why = t;
+        while (why.getCause() != null && namesTheEngineAlone(String.valueOf(why.getMessage()))) why = why.getCause();
+        Map<String, Object> m = throwableMap(t);
+        m.put("class", why.getClass().getName());
+        m.put("message", capMessage(why.getMessage() == null ? "" : why.getMessage()));
+        return m;
+    }
+
+    private static boolean namesTheEngineAlone(String message) {
+        return message.startsWith("TestEngine with ID '") && message.contains("' failed to ")
+                || message.startsWith("Error executing tests for engine ");
+    }
+
+    /** Whether {@code id} is an engine's own node, at the top of a plan or under a suite. */
+    private static boolean isEngine(TestIdentifier id) {
+        return id.getUniqueIdObject().getLastSegment().getType().equals("engine");
+    }
+
     /** Stack lines sent from the top of a trace; past them only the {@code Caused by:} headers go. */
     private static final int MAX_STACK_LINES = 256;
 
@@ -1039,6 +1064,13 @@ final class LauncherPath {
         /** The plan executing now, for the tests under a container the Platform skips whole. */
         private volatile @Nullable TestPlan plan;
 
+        /** What the plan executing now is to run. */
+        private volatile @Nullable Due due;
+        /** The one class the next execution is asked to run, and the root its class file is under. */
+        private volatile @Nullable String asked;
+
+        private volatile @Nullable Path askedRoot;
+
         /** The classes the run names, and the methods it names of them. */
         private final ClassSelection selection;
 
@@ -1066,9 +1098,16 @@ final class LauncherPath {
             return failed.get();
         }
 
-        void emitDiscovered(String className) {
+        /** The next execution is to run {@code className}, whose class file is under {@code root}. */
+        void asks(String className, Path root) {
+            asked = className;
+            askedRoot = root;
+        }
+
+        void emitDiscovered(String className, boolean guessed) {
             Map<String, Object> p = new LinkedHashMap<>();
             p.put("class", className);
+            if (guessed) p.put("guessed", true);
             emit(EventType.DISCOVERED, p);
         }
 
@@ -1121,12 +1160,39 @@ final class LauncherPath {
         @Override
         public void testPlanExecutionStarted(TestPlan testPlan) {
             plan = testPlan;
+            due = new Due(testPlan);
             // Said of what runs, whatever the engine and however it was asked: no run that went past
             // its selection reads as one that ran what it names.
             selection.outside(testPlan).forEach((engine, strays) -> {
                 List<String> named = strays.stream().filter(s -> !s.isEmpty()).toList();
                 if (!named.isEmpty()) emitWarning(SELECTION_IGNORED, ClassSelection.ignoredMessage(engine, named));
             });
+        }
+
+        /** Says what was to run and did not ({@link EventType#UNRUN}). */
+        @Override
+        public void testPlanExecutionFinished(TestPlan testPlan) {
+            Due d = due;
+            String one = asked;
+            Path root = askedRoot;
+            asked = null;
+            if (d == null) return;
+            for (Due.Left l : d.left()) {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("class", l.name());
+                p.put("engine", l.engine());
+                emit(EventType.UNRUN, p);
+            }
+            if (one == null || root == null || !d.nothing()) return;
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("class", one);
+            p.put("test", new TestClassShape(root, contextLoader()).isTestClass(one));
+            emit(EventType.UNRUN, p);
+        }
+
+        private void ended(TestIdentifier id) {
+            Due d = due;
+            if (d != null) d.ended(id.getUniqueId());
         }
 
         /**
@@ -1177,6 +1243,7 @@ final class LauncherPath {
          */
         @Override
         public void executionSkipped(TestIdentifier id, String reason) {
+            ended(id);
             emitSkipped(id, reason);
             if (!id.isTest()) skipUnder(id, reason);
             names.close(id);
@@ -1222,6 +1289,7 @@ final class LauncherPath {
 
         @Override
         public void executionFinished(TestIdentifier id, TestExecutionResult result) {
+            ended(id);
             // Removed once read: a run of a million cases keeps none of them past its end.
             Long startedAt = startNanos.remove(id.getUniqueId());
             long started = startedAt == null ? Clock.SYSTEM.nanos() : startedAt;
@@ -1242,7 +1310,8 @@ final class LauncherPath {
             p.put("status", result.getStatus().name());
             if (skipped > 0) p.put("tests_skipped", skipped);
             p.put("duration_ms", durationMs);
-            result.getThrowable().ifPresent(t -> p.put("throwable", throwableMap(t)));
+            result.getThrowable()
+                    .ifPresent(t -> p.put("throwable", isEngine(id) ? engineThrowable(t) : throwableMap(t)));
             boolean failure = result.getStatus() == TestExecutionResult.Status.FAILED;
             if (id.isTest() && (failure || !methods.isEmpty())) {
                 TestIdentifier method = methodNode(id);

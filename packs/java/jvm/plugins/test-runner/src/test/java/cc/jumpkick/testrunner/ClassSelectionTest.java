@@ -140,7 +140,8 @@ class ClassSelectionTest {
                 .enableTestEngineAutoRegistration(false)
                 .addTestEngines(new DeafEngineFixture())
                 .build());
-        LauncherPath.runClass(launcher, "cc.jumpkick.testrunner.OneSpec", List.of(), TagFilters.NONE, 1, pulled);
+        LauncherPath.runClass(
+                launcher, Path.of(""), "cc.jumpkick.testrunner.OneSpec", List.of(), TagFilters.NONE, 1, pulled);
         assertThat(pulled.warnings())
                 .as("a pull worker's class")
                 .singleElement()

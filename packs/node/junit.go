@@ -1,6 +1,9 @@
 package nodepack
 
 import (
+	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,7 +51,15 @@ func collectJUnit(label, root, dir string, files []string, sel selectFunc) (prot
 			return out, err
 		}
 		for _, s := range suites {
-			if s.Cases = slices.DeleteFunc(s.Cases, func(c junit.Case) bool { return fileRun(c, dir) }); len(s.Cases)+len(s.Suites) == 0 {
+			s.Cases = slices.DeleteFunc(s.Cases, func(c junit.Case) bool {
+				none := fileRun(c, dir)
+				if none && holdsTests(c.File) {
+					out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNoTestRan,
+						Message: label + ": node passed " + shown(dir, c.File) + ", which uses node:test, but no test of it ran: it defines none, or ends its process first (process.exit)"})
+				}
+				return none
+			})
+			if len(s.Cases)+len(s.Suites) == 0 {
 				continue
 			}
 			if filepath.IsAbs(s.Name) && dir != "" {
@@ -83,4 +94,21 @@ func fileRun(c junit.Case, dir string) bool {
 	}
 	real, err := osfile.EvalLinks(dir) // the runner's working directory is the real one
 	return err == nil && filepath.Join(real, filepath.FromSlash(c.Name)) == file
+}
+
+// holdsTests reports whether file, a script a runner ran, uses node:test.
+func holdsTests(file string) bool {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	return bytes.Contains(b, []byte("node:test"))
+}
+
+// shown is file as the member's own path, when it is under dir.
+func shown(dir, file string) string {
+	if rel, ok := osfile.Below(dir, file); dir != "" && ok {
+		return filepath.ToSlash(rel)
+	}
+	return file
 }

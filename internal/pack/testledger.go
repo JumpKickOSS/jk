@@ -192,6 +192,7 @@ type testWatch struct {
 	reruns  []string
 	anyCase bool
 	spill   *ledgerSpill
+	unended unended // ranwhole.go
 }
 
 type outerRun struct {
@@ -199,6 +200,21 @@ type outerRun struct {
 	// aborted says a case of it has no result: the run broke before the case did, or lost what it
 	// said.
 	aborted bool
+	// red are the cases of it whose last result is a failure.
+	red map[string]bool
+}
+
+// settled notes the latest result of one of its cases.
+func (o *outerRun) settled(r protocol.TestResult) {
+	id := caseID(r.Test)
+	if r.Outcome != protocol.TestFailed {
+		delete(o.red, id)
+		return
+	}
+	if o.red == nil {
+		o.red = map[string]bool{}
+	}
+	o.red[id] = true
 }
 
 // ledgerSpill is the file a run's reports go to until it settles; opened on the first line.
@@ -317,6 +333,12 @@ func (w *testWatch) masked(e protocol.JobEvent) protocol.JobEvent {
 func (w *testWatch) Event(e protocol.JobEvent) {
 	e = w.masked(e)
 	switch ev := e.(type) {
+	case *protocol.DiagnosticEvent:
+		if ev.Diagnostic.Code == CodeReportLine && ev.Diagnostic.ReplayedFrom == 0 {
+			w.mu.Lock()
+			w.unended.unread = ev.Diagnostic.Message
+			w.mu.Unlock()
+		}
 	case *protocol.TestCase:
 		if len(ev.Result.Test.Container) > 0 && ev.Result.ReplayedFrom == 0 {
 			w.mu.Lock()
@@ -327,6 +349,8 @@ func (w *testWatch) Event(e protocol.JobEvent) {
 			kept.Output, kept.Stack = "", ""
 			w.spill.add(ev.Result.Test.Container[0], ledgerLine{Case: &kept})
 			w.anyCase = true
+			o.settled(ev.Result)
+			w.unended.settled(ev.Result)
 			switch ev.Result.Outcome {
 			case protocol.TestFailed:
 				o.failed = true

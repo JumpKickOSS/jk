@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -69,6 +71,9 @@ func (r *reportFile) read(br *bufio.Reader, final bool, skip func([]byte) bool, 
 	}
 	fi, err := os.Stat(r.path)
 	if err != nil {
+		if final && !errors.Is(err, fs.ErrNotExist) {
+			warnReport(emit, CodeReportLine, "the report cannot be read: "+err.Error())
+		}
 		return
 	}
 	if fi.Size() < r.off {
@@ -85,6 +90,9 @@ func (r *reportFile) read(br *bufio.Reader, final bool, skip func([]byte) bool, 
 	}
 	f, err := os.Open(r.path)
 	if err != nil {
+		if final {
+			warnReport(emit, CodeReportLine, "the report cannot be read: "+err.Error())
+		}
 		return
 	}
 	defer f.Close()

@@ -666,6 +666,12 @@ func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResul
 				continue
 			}
 			outcome, name, _ := strings.Cut(line, " ")
+			switch outcome {
+			case "tool-passes":
+				continue
+			case "unreadable":
+				return r, fmt.Errorf("%s: no report", rep)
+			}
 			container := p.Member
 			if c, k, ok := strings.Cut(name, "/"); ok {
 				container, name = c, k
@@ -683,6 +689,8 @@ func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResul
 			}
 			if outcome == "abort" {
 				res.Outcome = protocol.TestAborted
+				name, res.Message, _ = strings.Cut(name, ": ")
+				res.Test.Case = name
 				c.Failed++
 			}
 			c.Tests++
@@ -1021,7 +1029,9 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				if err := os.WriteFile(filepath.Join(dir, "report.txt"), []byte(lines+"\n"), 0o644); err != nil {
 					return res, err
 				}
-				if strings.Contains(lines, "fail ") || strings.Contains(lines, "abort ") {
+				// With "tool-passes" its tool says that all went well whatever the report holds, and with
+				// "unreadable" the report is none.
+				if !strings.Contains(lines, "tool-passes") && (strings.Contains(lines, "fail ") || strings.Contains(lines, "abort ")) {
 					res.Status = "failed"
 				}
 			case "live":

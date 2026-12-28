@@ -34,6 +34,9 @@ const ReportTests = "node-tests"
 // codeNoReport is the diagnostic of a test script whose cases jk cannot know.
 const codeNoReport = "node:cases-unknown"
 
+// codeNoTestRan is the diagnostic of a file of node:test that node passed with no test run.
+const codeNoTestRan = "node:no-test-ran"
+
 // placement is how the script's runner is given jk's reporter and jk test -S's selection.
 type placement string
 
@@ -201,15 +204,16 @@ func optionWord(s string) string {
 }
 
 // reportFiles are the report files in the directories given, in the order their runs ended, and the
-// runners that started and left none (place.cjs's .run files), each once: what they ran is unknown.
-func reportFiles(dirs []string) (reports, silent []string, _ error) {
+// runners that started and left none, each once: what they ran is unknown (silent, place.cjs's .run
+// files), or they ended before their tests did (cut, its .owed files).
+func reportFiles(dirs []string) (reports, silent, cut []string, _ error) {
 	for _, d := range dirs {
 		es, err := os.ReadDir(d)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		written := map[string]bool{}
 		var started []string
@@ -220,24 +224,29 @@ func reportFiles(dirs []string) (reports, silent []string, _ error) {
 			switch run, x := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), filepath.Ext(e.Name()); x {
 			case ".xml", ".json":
 				reports, written[run] = append(reports, filepath.Join(d, e.Name())), true
-			case ".run":
-				started = append(started, run)
+			case ".run", ".owed":
+				started = append(started, e.Name())
 			}
 		}
-		for _, run := range started {
-			if written[run] {
+		for _, f := range started {
+			x := filepath.Ext(f)
+			if written[strings.TrimSuffix(f, x)] {
 				continue
 			}
-			b, err := os.ReadFile(filepath.Join(d, run+".run"))
+			b, err := os.ReadFile(filepath.Join(d, f))
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
-			if name := string(b); !slices.Contains(silent, name) {
-				silent = append(silent, name)
+			to := &silent
+			if x == ".owed" {
+				to = &cut
+			}
+			if name := string(b); !slices.Contains(*to, name) {
+				*to = append(*to, name)
 			}
 		}
 	}
-	return reports, silent, nil
+	return reports, silent, cut, nil
 }
 
 // collectReports reads a run's report files into the neutral model (collectJUnit, collectJest). A
@@ -256,6 +265,7 @@ func collectReports(label, root, dir string, files []string, sel selectFunc) (pr
 			return out, err
 		}
 		out.Cases = append(out.Cases, r.Cases...)
+		out.Diagnostics = append(out.Diagnostics, r.Diagnostics...)
 		for _, c := range r.Containers {
 			i := slices.IndexFunc(out.Containers, func(o protocol.TestContainerResult) bool { return slices.Equal(o.Container, c.Container) })
 			if i < 0 {
