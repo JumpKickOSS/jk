@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/callform"
+	"jumpkick.build/jk/internal/secrets"
 
 	"jumpkick.build/jk/protocol"
 )
@@ -77,6 +78,10 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 // sits in a container of one level; else each failed case's outermost container is named whole,
 // as a selection crosses its containers with its cases. wider says they run cases that did not fail
 // too: the others of a container named whole, or of the template a failed invocation is of.
+//
+// The journal holds the run's events as they were masked. A name with a secret in it no longer selects
+// what it named, and the secret is not said: a case whose name holds one is run with its whole
+// container, and a container whose name does by nothing less than the same call.
 func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) (tests []string, wider bool) {
 	type sel struct{ container, cs string }
 	var sels []sel
@@ -103,6 +108,13 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) (tests []st
 				cs = ""
 				wider = true
 			}
+		}
+		if strings.Contains(container, secrets.Mask) {
+			unreached = true
+			return
+		}
+		if strings.Contains(cs, secrets.Mask) {
+			cs, wider = "", true
 		}
 		k := container + "#" + cs
 		if seen[k] {

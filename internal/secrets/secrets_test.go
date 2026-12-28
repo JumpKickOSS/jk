@@ -68,7 +68,8 @@ func TestLooksSecret(t *testing.T) {
 		"PAGERDUTY_ROUTING_KEY": true, "AZURE_STORAGE_PRIMARY_KEY": true, "COSMOS_PRIMARY_KEY": true, "ENCRYPTION_LOOKUP_KEY": true,
 		"REMOTE_CACHE_KEY": true, "remoteCacheKey": true, "AUTH_CACHE_KEY": true,
 		// auth, pwd and dsn count as words of their own.
-		"BASIC_AUTH": true, "npm_config__auth": true, "_auth": true, "DB_PASS": true, "GITHUB_PAT": true, "pass": true, "SSHPASS": true, "OAUTH": true, "basicAuth": true, "AUTH": true, "DB_PWD": true, "SENTRY_DSN": true,
+		"BASIC_AUTH": true, "npm_config__auth": true, "_auth": true, "DB_PASS": true, "DB_PW": true, "GCP_CREDS": true, "SIGNING_JWT": true, "PASSWORD_SALT": true, "WIFI_PSK": true, "ADMIN_PASSCODE": true,
+		"PINNED": false, "OTPIMIZE": false, "CREDITS": false, "SALTY": false, "GITHUB_PAT": true, "pass": true, "SSHPASS": true, "OAUTH": true, "basicAuth": true, "AUTH": true, "DB_PWD": true, "SENTRY_DSN": true,
 		"AUTHOR": false, "GIT_AUTHOR_NAME": false, "XAUTHORITY": false, "DSNAME": false, "PATH": false, "COMPASS": false, "PASSTHROUGH": false, "BYPASS": false, "PATTERN": false,
 		// Places.
 		"PWD": false, "OLDPWD": false, "SSH_AUTH_SOCK": false,
@@ -90,7 +91,7 @@ func TestDeclared(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(root, "NEXUS_TOKEN=file-default-value\nPORT=8080\n")
+	write(root, "NEXUS_TOKEN=file-default-value\nPORT=8080\nCOMPOSE_PROJECT_NAME=backend\nDB_PASSWORD=postgres\n")
 	write(member, "DB_URL=postgres://u:pw@db/x\n")
 	env := map[string]string{
 		"NEXUS_TOKEN": "ci-exported-value", // shadows the file: the shell's value is the secret
@@ -101,12 +102,11 @@ func TestDeclared(t *testing.T) {
 	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 	got := Declared([]string{root, member}, []string{"FOO_TOKEN", "FOO_MODE", "UNSET_TOKEN"}, lookup)
 	slices.Sort(got)
-	want := []string{"8080", "ci-exported-value", "postgres://u:pw@db/x", "s3cr3tvalue123"}
+	want := []string{"//u:pw@", "ci-exported-value", "postgres", "postgres://u:pw@", "s3cr3tvalue123"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Declared = %q, want %q", got, want)
 	}
-	// 8080 is declared but under the floor: New drops it.
-	if out := New(got...).String("8080 ci-exported-value file-default-value undeclared-token"); out != "8080 *** file-default-value undeclared-token" {
+	if out := New(got...).String("8080 backend/b.go ci-exported-value file-default-value undeclared-token"); out != "8080 backend/b.go *** file-default-value undeclared-token" {
 		t.Errorf("masked %q", out)
 	}
 }
@@ -235,7 +235,7 @@ func TestWithoutNamespace(t *testing.T) {
 // A .env file that says where the home is makes no path of the output a secret.
 func TestDeclaredLeavesPlacesOut(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("HOME=/srv/someone\nUserName=somebody\nDB=fake-value-1\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("HOME=/srv/someone\nUserName=somebody\nDB_PASS=fake-value-1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got := Declared([]string{dir}, nil, func(string) (string, bool) { return "", false })

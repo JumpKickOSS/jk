@@ -69,6 +69,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   none. Cases of `node --test` have their file on Node 20 and 22 too, and quotes in a name are right.
 - **A Node without corepack says how to get the pnpm or Yarn that `packageManager` pins:** Node 25 and
   later come without it.
+- **An ordinary value in a `.env` file is not masked any more.** `COMPOSE_PROJECT_NAME=backend` made `***`
+  of paths and test names. Masked are the values of names that say so (`API_KEY`, `DB_PASSWORD`), and
+  what looks like a secret under any other name: a URL's password, a private key, a token, a random string.
+  Where such a value is part of a failed test's name, the command jk gives to run it again takes in the
+  test's whole container, or everything, and works.
 - **Renaming a type that others implement works** in every language: an override of its member was
   counted as a use the rename had lost. In Kotlin and Groovy the type is renamed in locals, type
   arguments, results and casts as well; before, the rename failed and was undone.
