@@ -26,6 +26,9 @@ type tsSettings struct {
 	paths          []string // the targets of compilerOptions.paths, as written
 	pathsDir       string   // the directory of the file that has them
 	baseURL        string   // absolute, "" for none: what paths are relative to when it is set
+
+	outDir, rootDir, buildInfo string // absolute, "" for none
+	noEmit, incremental        bool
 }
 
 // tsconfig is one file as written.
@@ -37,8 +40,14 @@ type tsconfig struct {
 		Path string `json:"path"`
 	} `json:"references"`
 	CompilerOptions struct {
-		BaseURL *string         `json:"baseUrl"`
-		Paths   json.RawMessage `json:"paths"`
+		BaseURL         *string         `json:"baseUrl"`
+		Paths           json.RawMessage `json:"paths"`
+		OutDir          *string         `json:"outDir"`
+		RootDir         *string         `json:"rootDir"`
+		TSBuildInfoFile *string         `json:"tsBuildInfoFile"`
+		NoEmit          *bool           `json:"noEmit"`
+		Composite       *bool           `json:"composite"`
+		Incremental     *bool           `json:"incremental"`
 	} `json:"compilerOptions"`
 }
 
@@ -137,9 +146,12 @@ func settingsOf(f string, within []string) tsSettings {
 		if base.paths != nil {
 			s.paths, s.pathsDir = base.paths, base.pathsDir
 		}
-		if base.baseURL != "" {
-			s.baseURL = base.baseURL
+		for _, v := range []struct{ to, from *string }{{&s.baseURL, &base.baseURL}, {&s.outDir, &base.outDir}, {&s.rootDir, &base.rootDir}, {&s.buildInfo, &base.buildInfo}} {
+			if *v.from != "" {
+				*v.to = *v.from
+			}
 		}
+		s.noEmit, s.incremental = base.noEmit, base.incremental
 	}
 	if tc.Include != nil {
 		s.include = fromDirAll(dir, jsonStrings(tc.Include))
@@ -150,10 +162,58 @@ func settingsOf(f string, within []string) tsSettings {
 	if tc.CompilerOptions.Paths != nil {
 		s.paths, s.pathsDir = nonNil(jsonStrings(tc.CompilerOptions.Paths)), dir
 	}
-	if b := tc.CompilerOptions.BaseURL; b != nil {
-		s.baseURL = fromDir(dir, *b)
+	o := tc.CompilerOptions
+	for _, v := range []struct{ to, from *string }{{&s.baseURL, o.BaseURL}, {&s.outDir, o.OutDir}, {&s.rootDir, o.RootDir}, {&s.buildInfo, o.TSBuildInfoFile}} {
+		if v.from != nil {
+			*v.to = fromDir(dir, strings.Replace(*v.from, "${configDir}", ".", 1))
+		}
+	}
+	for _, v := range []struct{ to, from *bool }{{&s.noEmit, o.NoEmit}, {&s.incremental, o.Incremental}, {&s.incremental, o.Composite}} {
+		if v.from != nil && (v.from != o.Composite || *v.from) { // composite is incremental, whatever that says
+			*v.to = *v.from
+		}
 	}
 	return s
+}
+
+// buildInfos are the files, relative to the member and outside its output directory, in which
+// TypeScript notes what it has written there (tsc -b, composite, incremental). They belong to that
+// output: jk empties the directory before a build, and a compiler that still found its notes would
+// write only what changed since, and leave the rest missing.
+func buildInfos(m *member) []string {
+	builds := false // a script says tsc -b, which notes what it wrote whatever the configuration says
+	for _, s := range m.pj.Scripts {
+		builds = builds || strings.Contains(s, "tsc -b") || strings.Contains(s, "tsc --build")
+	}
+	var out []string
+	for _, f := range followTSConfigs(m.dir).files {
+		if in, ok := relIn(m.dir, f); !ok || !strings.HasSuffix(in, ".json") {
+			continue
+		}
+		s := settingsOf(f, nil)
+		if s.noEmit || !s.incremental && !builds {
+			continue
+		}
+		at := s.buildInfo
+		if at == "" {
+			name := strings.TrimSuffix(f, ".json") + ".tsbuildinfo"
+			switch rel, err := filepath.Rel(s.rootDir, name); {
+			case s.outDir == "":
+				at = name
+			case s.rootDir != "" && err == nil:
+				at = filepath.Join(s.outDir, rel)
+			default:
+				at = filepath.Join(s.outDir, filepath.Base(name))
+			}
+		}
+		rel, ok := relIn(m.dir, at)
+		elsewhere := func(d string) bool { return rel == d || strings.HasPrefix(rel, d+"/") }
+		if !ok || slices.Contains(out, rel) || elsewhere(m.out.Dir) || slices.ContainsFunc(m.nested, elsewhere) || slices.Contains(strings.Split(rel, "/"), "node_modules") {
+			continue
+		}
+		out = append(out, rel)
+	}
+	return out
 }
 
 // sources are the directories the settings lead to: the part of a pattern before its first
