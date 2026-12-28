@@ -1007,6 +1007,9 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                  dependencies: c.dependencies.collect { describeDependency(p, it, root) },
                  constraints: constraintsOf(p, c).each { reportRejected(p, it.versionConstraint, "$it.group:$it.name") }.collect { [module: it.group + ':' + it.name, version: constraintVersion(p, it)] }]
             }
+    // Of a class path alone: a plugin's own tools (Dokka's) ask for much.
+    def onPaths = classPaths(p).collectMany { it.hierarchy } as Set
+    p.configurations.toList().findAll { onPaths.contains(it) }.each { c -> c.dependencies.each { otherwiseAsked(p, it) } }
     def dm = p.extensions.findByName('dependencyManagement')
     if (dm != null) {
         read(p, "the versions dependencyManagement gives") {
@@ -1885,7 +1888,6 @@ def describeDependency(Project p, Dependency d, Project root) {
         if (!d.transitive) r.intransitive = true
         r.excludes = d.excludeRules.collect { pattern(it) }
         otherCapabilities(d).each { notCarried(p, "the capability $it asked of $r.projectPath") }
-        otherwiseAsked(p, d, r.projectPath)
         return r
     }
     if (d instanceof ExternalModuleDependency) {
@@ -1908,7 +1910,6 @@ def describeDependency(Project p, Dependency d, Project root) {
         if (requestsTestFixtures(d)) notCarried(p, "the test fixtures asked of $d.group:$d.name")
         // The Kotlin plugin asks for the framework's variant of kotlin-test, which the resolved versions name.
         otherCapabilities(d).findAll { !it.startsWith('kotlin-test-framework') }.each { notCarried(p, "the capability $it asked of $d.group:$d.name") }
-        otherwiseAsked(p, d, "$d.group:$d.name")
         return r
     }
     if (d instanceof FileCollectionDependency) {
@@ -1919,7 +1920,9 @@ def describeDependency(Project p, Dependency d, Project root) {
 }
 
 // What an edge asks for by a configuration's name or an attribute, which picks another variant.
-def otherwiseAsked(Project p, Dependency d, Object of) {
+def otherwiseAsked(Project p, Dependency d) {
+    if (!(d instanceof ProjectDependency || d instanceof ExternalModuleDependency)) return
+    def of = d instanceof ExternalModuleDependency ? "$d.group:$d.name" : answers(d, 'getPath') ? d.path : d.dependencyProject.path
     if (d.targetConfiguration && d.targetConfiguration != 'default') notCarried(p, "the configuration $d.targetConfiguration asked of $of, for which its main jar is written")
     if (!answers(d, 'getAttributes')) return
     d.attributes.keySet().collect { it.name }.findAll { !(it in ['org.gradle.category', 'org.gradle.component.category']) }

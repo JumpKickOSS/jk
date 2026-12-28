@@ -240,6 +240,7 @@ class GradleClassPathNetworkTest {
                 plugins { id 'java' }
                 repositories { mavenCentral() }
                 configurations {
+                    ownTool
                     implementation.withDependencies { it.add(project.dependencies.create('commons-io:commons-io:2.11.0')) }
                     all { resolutionStrategy {
                         dependencySubstitution { substitute project(':lib') using module('commons-lang:commons-lang:2.6') }
@@ -258,6 +259,7 @@ class GradleClassPathNetworkTest {
                     implementation('org.apache.httpcomponents:httpclient:4.5.13') {
                         attributes { attribute(Attribute.of('x.kind', String), 'thin') }
                     }
+                    ownTool('commons-io:commons-io:2.11.0') { attributes { attribute(Attribute.of('x.tool', String), 'y') } }
                     testImplementation platform('org.apache.logging.log4j:log4j-bom:2.24.3')
                     testImplementation platform('org.springframework.boot:spring-boot-dependencies:3.5.8')
                 }
@@ -266,6 +268,7 @@ class GradleClassPathNetworkTest {
         assertThat(excluded(Objects.requireNonNull(r.modules().get("app")), Scope.MAIN))
                 .as("what withDependencies { } adds is there once the configuration is resolved")
                 .containsKey("commons-io");
+        assertThat(rows(r)).as("a tool's own configuration is on no class path").noneMatch(m -> m.contains("x.tool"));
         assertThat(rows(r))
                 .anyMatch(m -> m.contains("Gradle puts commons-lang:commons-lang 2.6 in the place of project :lib"
                         + " (a substitution rule)"))
