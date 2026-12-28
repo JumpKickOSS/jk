@@ -29,6 +29,17 @@ func Origin(u *url.URL) string {
 	return scheme + "://" + host
 }
 
+// WithoutLogin is raw without its user information. net/http sends a URL's as a login; jk sends the
+// logins it was given for an origin and no other.
+func WithoutLogin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	u.User = nil
+	return u.String()
+}
+
 // Redact is raw without its user information, query and fragment (each may carry a secret).
 func Redact(raw string) string {
 	u, err := url.Parse(raw)

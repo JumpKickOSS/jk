@@ -320,6 +320,8 @@ finds as the Java-only jk did: the repository's inline credential in your user c
 `JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`,
 `settings.xml`'s `<server>`, the forge's token (over https only). A name-keyed login is sent only when
 something the project does not control binds the id to the repository's address.
+A login written into a repository's URL (`https://user:password@…`) is sent nowhere: `jk lock` and `jk publish`
+ignore it and say so. A login found and not sent is named, with what sends it, when the repository refuses.
 
 A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without
 it. A stored login that cannot be used (its file open to other users, say) is an error naming the

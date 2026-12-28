@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -14,7 +15,7 @@ import (
 // A text is not decoded and searched: which escapes made it, and in what order, is not known, and a
 // secret may itself read as one (`a\nb`, `a%20b`). Instead the secret's characters are matched one after
 // the other, each in any of its spellings (spellings): as it is, as JSON, XML, a URL, Java, Go, JavaScript
-// or a shell escapes it, and each of those escaped again, maxNested deep. A match is made of whole
+// or a shell escapes it, a space as Go names a subtest with it, and each of those escaped again, maxNested deep. A match is made of whole
 // spellings, so what is left of a document around one still reads.
 //
 // Looking for that at every character would cost too much. No format escapes a letter or a digit, so the
@@ -81,6 +82,21 @@ func plain(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// starts reports whether text, whose next byte is c, may start with a spelling of secret's next
+// character.
+func starts(c byte, secret string) bool {
+	return c == secret[0] || startsEscape(c) || c == '_' && space(secret) > 0
+}
+
+// space is how many bytes of secret, at its start, are a white space character: Go's test runner writes
+// one as `_` in a subtest's name.
+func space(secret string) int {
+	if r, n := utf8.DecodeRuneInString(secret); unicode.IsSpace(r) {
+		return n
+	}
+	return 0
+}
+
 // startsEscape reports whether a spelling of more than the character itself may start with c.
 func startsEscape(c byte) bool {
 	switch c {
@@ -128,7 +144,7 @@ func (v *value) spans(r *reading, spans [][2]int) [][2]int {
 	text := r.string
 	try := func(from, to int) {
 		for at := from; at < to; at++ {
-			if text[at] != v.text[0] && !startsEscape(text[at]) {
+			if !starts(text[at], v.text) {
 				continue
 			}
 			if end := r.match(at, v.text); end > at {
@@ -160,7 +176,7 @@ func (h *held) partBefore(text string) int {
 	for i := range h.values {
 		v := h.values[i].text
 		for at := max(0, len(text)-len(v)*longestSpelling); at < first; at++ {
-			if (text[at] == v[0] || startsEscape(text[at])) && r.endsWithin(at, v) {
+			if starts(text[at], v) && r.endsWithin(at, v) {
 				first = at
 			}
 		}
@@ -177,7 +193,7 @@ func (h *held) partAfter(r *reading, from int) int {
 	for i := range h.values {
 		v := h.values[i].text
 		for k := 1; k < len(v); k++ {
-			if v[k] == text[from] || startsEscape(text[from]) {
+			if starts(text[from], v[k:]) {
 				last = max(last, r.match(from, v[k:]))
 			}
 		}
@@ -271,6 +287,8 @@ func (r *reading) walk(at int, secret string, reached func(state) bool) bool {
 		if !startsEscape(text[s.at]) {
 			if text[s.at] == secret[s.done] {
 				todo = append(todo, state{s.done + 1, s.at + 1})
+			} else if n := space(secret[s.done:]); n > 0 && text[s.at] == '_' {
+				todo = append(todo, state{s.done + n, s.at + 1})
 			}
 			continue
 		}

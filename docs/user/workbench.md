@@ -80,8 +80,8 @@ They are masked in:
 A value is found as it is, as JSON, XML, Java, Go, a shell or a URL writes it, in one of these inside another
 (JSON in a JSON string), and when a program printed a line in parts. jk shortens a long text after it has
 masked it; where a test runner had to shorten one first, `...[cut]` stands there, and the part of a value
-beside it is masked too. These files are readable by you alone, on Windows too wherever the project lies
-(there, the Administrators and the system can read them as well). A cached result whose
+beside it is masked too. These files are readable by you alone, on Windows too wherever the project
+and the jk home lie (there, the Administrators and the system can read those in your profile as well). A cached result whose
 report holds what is a secret now is not used: the step runs again.
 
 Not masked, so keep secrets out of them:

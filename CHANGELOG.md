@@ -74,6 +74,16 @@ under `## Unreleased`, which the commit that sets the version renames.
   and `-Dstdout.encoding` or `-Dsun.stdout.encoding` in `jvm-args` wins.
 - **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
   Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
+- **A login in a repository's URL is ignored by `jk publish` too.** It said so and sent it. Use `jk repo login`, or the
+  other ways `docs/user/java/dependencies.md` lists.
+- **A repository that refuses jk names the login that was not sent.** With a user name and password in
+  `JK_REPO_<ID>_*` or `settings.xml` and nothing that binds them to the repository, `jk publish` said that there was
+  no login. It now says which one was held back and what sends it, and `jk lock` warns once, not once a file, naming the
+  variables that are set. A login added after a refusal is found by the next command, not a minute later.
+- **On Windows a jk home outside your profile is yours alone.** Everyone who can log in could read the history and
+  change `bin\jk.exe`. The next start of the daemon closes such a home, once (some seconds for a large one).
+- **A secret with a space in it is masked in a Go subtest's name**, where Go writes the space as `_`.
+- **A failing parameterized test is named whole**, `p(java.lang.String).p "abc"`, not `String).p "abc"`.
 - **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said
   so. `jk flaky` lists such a test once, and `jk flaky show`, `issue` and `release` find it by either name.
 - **`jk self update` and `jk self rollback` name the daemons they leave on their version**: on Windows, from an

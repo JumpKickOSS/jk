@@ -246,9 +246,11 @@ func testName(id *protocol.TestID) string {
 	return c + "." + id.Case
 }
 
-// simpleName is the part after the last '.' or '/'.
+// simpleName is the part after the last '.' or '/', of a name with parameters (`a.b.c(x.Y)`) the last
+// before them.
 func simpleName(s string) string {
-	if i := strings.LastIndexAny(s, "./"); i >= 0 {
+	name, _, _ := strings.Cut(s, "(")
+	if i := strings.LastIndexAny(name, "./"); i >= 0 {
 		return s[i+1:]
 	}
 	return s

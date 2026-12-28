@@ -129,6 +129,9 @@ func spawnAndWait(ctx context.Context, o DialOptions, p DaemonPaths, kind string
 	if err != nil {
 		return nil, err
 	}
+	if err := ensureHome(p.Home); err != nil {
+		return nil, fmt.Errorf("transport: the jk home %s: %w", p.Home, err)
+	}
 	if err := ensurePrivateDir(p.Dir); err != nil {
 		return nil, fmt.Errorf("transport: daemon directory: %w", err)
 	}

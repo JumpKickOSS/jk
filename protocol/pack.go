@@ -1217,6 +1217,9 @@ type CredsLookupResult struct {
 	Scheme   string `json:"scheme,omitempty"`
 	Username string `json:"username,omitempty"`
 	Secret   string `json:"secret,omitempty"`
+	// Unsent is, with no Scheme, the login the pack found and did not answer with: which, why, and
+	// what sends it, never the login. The registry's refusal then says it (creds/lookup).
+	Unsent string `json:"unsent,omitempty"`
 }
 
 // String names the scheme only, so a login printed by mistake leaks nothing.

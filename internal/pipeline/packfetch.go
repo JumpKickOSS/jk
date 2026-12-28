@@ -28,7 +28,7 @@ import (
 // registry. The credential is jkd's (creds.Store.Lookup: the realm's login bound to the URL's
 // origin, else the host's, else the pack's own lookup), sent only to that origin (webreq.Redirect); the proxy is the asker's (netproxy); a 404 or 410 is
 // NotFound so the pack can ask its next repository. The body is written to a new file in dir,
-// which the pack owns from then on. No credential reaches an error, a log line or the pack.
+// which the pack owns from then on. A login in the URL itself is not sent. No credential reaches an error, a log line or the pack.
 type registryFetch struct {
 	logins logins
 	client *http.Client
@@ -126,6 +126,8 @@ type fetchError struct {
 	refused error
 	// elsewhere is the origins the realm's stored login is for, when none of them is this URL's.
 	elsewhere string
+	// unsent is the login the pack found and did not send, and why, in its words.
+	unsent string
 	// signed: the pack signed the request itself, so there is no login to speak of.
 	signed bool
 	code   string    // the store's own word for refusing it
@@ -164,6 +166,8 @@ func (e *fetchError) LoginSaid() string {
 		return fmt.Sprintf("the login stored for it was not used: %v", e.refused)
 	case e.elsewhere != "":
 		return fmt.Sprintf("the login stored for %s is for %s and was not sent; if the repository moved, log in again", e.realm, e.elsewhere)
+	case e.unsent != "":
+		return fmt.Sprintf("realm %s: %s", e.realm, e.unsent)
 	case e.realm != "":
 		return fmt.Sprintf("realm %s: %s", e.realm, noLogin(e.realm, e.url))
 	}
@@ -233,6 +237,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 			phases.Mark("fetch.get", t0, "url", webreq.Redact(p.URL), "bytes", res.SizeBytes, "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
 		}()
 	}
+	p.URL = webreq.WithoutLogin(p.URL)
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return protocol.FetchResult{}, fmt.Errorf("fetch/get: %s is not an http(s) URL", webreq.Redact(p.URL))
@@ -267,6 +272,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 		fe.sent = cred.Scheme()
 	} else {
 		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
+		fe.unsent = f.logins.asker.unsent(ctx, p.Realm, p.URL)
 	}
 	for attempt := 0; ; attempt++ {
 		if until := f.net.coolUntil(u.Host); !until.IsZero() {
@@ -514,6 +520,7 @@ func RegistryFetch(credsDir string, log *slog.Logger) func(context.Context, stri
 // page's 302): nothing was stored, and the error names where it led. One the pack signed itself is
 // sent once and with no login, and every answer to it is the result.
 func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
+	p.URL = webreq.WithoutLogin(p.URL)
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return protocol.PutResult{}, fmt.Errorf("fetch/put: %s is not an http(s) URL", webreq.Redact(p.URL))
@@ -554,6 +561,7 @@ func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol
 		fe.sent = cred.Scheme()
 	} else {
 		fe.elsewhere = f.logins.store.Elsewhere(p.Realm, p.URL)
+		fe.unsent = f.logins.asker.unsent(ctx, p.Realm, p.URL)
 	}
 	for attempt := 0; ; attempt++ {
 		status, answer, err := f.putOnce(ctx, method, p, fi.Size(), func(r *http.Request) {
