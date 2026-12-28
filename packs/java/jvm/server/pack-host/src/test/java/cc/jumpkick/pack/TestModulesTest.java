@@ -79,14 +79,20 @@ class TestModulesTest {
     void tests_that_declare_the_main_module_again_are_patched_with_its_classes() throws IOException {
         Path lib = automaticJar("junit-4.13.2.jar", "junit");
         Path main = compiledModule("classes", "module org.ex {}");
-        Path tests = compiledModule("test-classes", "module org.ex { requires junit; }", lib);
-        List<String> cp = List.of(tests.toString(), main.toString(), lib.toString());
+        Path jackson = automaticJar("jackson.jar", "jackson");
+        Path tests = compiledModule(
+                "test-classes", "module org.ex { requires junit; requires static jackson; }", lib, jackson);
+        List<String> cp = List.of(tests.toString(), main.toString(), lib.toString(), jackson.toString());
 
         TestModules.Launch launch = TestModules.of(tests, cp);
         assertThat(launch).isNotNull();
-        assertThat(launch.modulePath()).containsExactly(tests.toString(), lib.toString());
-        assertThat(launch.classPath()).as("the module's classes are in it once").isEmpty();
-        assertThat(TestModules.launchArgs(cp)).containsSequence("--patch-module", "org.ex=" + main);
+        assertThat(launch.modulePath()).containsExactly(tests.toString(), lib.toString(), jackson.toString());
+        assertThat(launch.classPath())
+                .as("for the resources of packages the module does not open")
+                .containsExactly(tests.toString(), main.toString());
+        assertThat(TestModules.launchArgs(cp))
+                .containsSequence("--add-modules", "ALL-MODULE-PATH")
+                .containsSequence("--patch-module", "org.ex=" + main);
 
         Path descriptor = tmp.resolve("src-test-classes/module-info.java");
         assertThat(TestModules.patched(List.of("-parameters"), List.of(descriptor), List.of(main, lib)))

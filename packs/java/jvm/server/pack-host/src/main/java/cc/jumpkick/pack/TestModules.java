@@ -96,8 +96,10 @@ final class TestModules {
             ModuleDescriptor d = descriptors.get(name);
             for (ModuleDescriptor.Requires r : d.requires()) {
                 // A static requirement is the module's to satisfy at compile time only; a module of
-                // the platform (java.sql) is the JDK's, never an entry.
-                if (r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC)) continue;
+                // the platform (java.sql) is the JDK's, never an entry. Main's module declared again
+                // runs as under Gradle, which resolves every module it finds: junit-pioneer opens a
+                // package to Jackson, which it requires static.
+                if (patches.isEmpty() && r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC)) continue;
                 if (descriptors.containsKey(r.name())) todo.add(r.name());
             }
         }
@@ -106,7 +108,10 @@ final class TestModules {
         Set<String> moduleEntries = new LinkedHashSet<>();
         for (String name : onPath) moduleEntries.add(entries.get(name));
         for (String entry : classpath) {
-            if (!patches.contains(entry)) (moduleEntries.contains(entry) ? modulePath : rest).add(entry);
+            (moduleEntries.contains(entry) ? modulePath : rest).add(entry);
+            // Their classes are the module's. A resource in a package it does not open is found on the
+            // class path alone, where Gradle has the resources.
+            if (!patches.isEmpty() && Path.of(entry).equals(testClasses)) rest.add(entry);
         }
         List<String> exports = new ArrayList<>();
         for (String name : onPath) {
@@ -133,7 +138,8 @@ final class TestModules {
                     "--module-path",
                     String.join(Classpaths.SEPARATOR, modules.modulePath()),
                     "--add-modules",
-                    modules.module()));
+                    // What is required static is on the path and resolved by no one's requires.
+                    modules.patches().isEmpty() ? modules.module() : "ALL-MODULE-PATH"));
             if (!modules.patches().isEmpty()) args.addAll(patch(modules.module(), modules.patches()));
             for (String e : modules.exports()) args.addAll(List.of("--add-exports", e));
         }
