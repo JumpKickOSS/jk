@@ -17,6 +17,7 @@ import cc.jumpkick.testing.LoopbackHttp;
 import cc.jumpkick.testing.MavenStub;
 import java.nio.file.Path;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -205,6 +206,35 @@ class PlatformManagedExclusionsLockTest {
 
     private static Dependency starterRoot() {
         return Dependency.of("starter", "com.foo:starter", VersionSelector.parse("=1.0"));
+    }
+
+    /**
+     * What a main dependency excludes and the tests reach on a path of their own is the tests': the
+     * row the two share leads to it, or their class path would stop there, and main's has no row of it.
+     */
+    @Test
+    void what_main_excludes_the_tests_still_reach_on_their_own_path(@TempDir Path tempDir) throws Exception {
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.put(
+                Scope.MAIN,
+                List.of(Dependency.of("parent", "com.foo:parent", VersionSelector.parse("=1.0"))
+                        .withExclusions(List.of("com.foo:leaf"))));
+        byScope.put(Scope.TEST, List.of(Dependency.of("child", "com.foo:child", VersionSelector.parse("=1.0"))));
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .lock(new JkBuild(new Project("com.example", "test", "0.1.0", 25), new JkBuild.Dependencies(byScope)));
+
+        Map<String, Lockfile.Artifact> rows = new HashMap<>();
+        for (Lockfile.Artifact a : lock.artifacts()) rows.put(a.moduleArtifact(), a);
+        assertThat(rows.get("child")).isNotNull().satisfies(row -> {
+            assertThat(row.scopes()).containsExactlyInAnyOrder(Scope.MAIN, Scope.TEST);
+            assertThat(row.deps()).containsExactly("com.foo:leaf:jar:@1.0");
+        });
+        for (String test : List.of("leaf", "deep")) {
+            assertThat(rows.get(test))
+                    .isNotNull()
+                    .satisfies(row -> assertThat(row.scopes()).containsExactly(Scope.TEST));
+        }
     }
 
     private static List<String> keys(Lockfile lock) {

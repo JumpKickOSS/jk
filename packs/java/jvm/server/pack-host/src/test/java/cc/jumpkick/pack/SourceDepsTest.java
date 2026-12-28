@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -110,7 +111,7 @@ class SourceDepsTest {
         } else {
             assertThat(J.maps(r, "includes")).isEmpty();
             assertThat(J.strs(r, "dependsOn")).containsExactly("@lib");
-            assertThat(m.mainSiblings()).containsExactly("@lib");
+            assertThat(m.siblings()).isEqualTo(Map.of(Scope.MAIN, List.of("@lib")));
             assertThat(main).singleElement().satisfies(d -> {
                 assertThat(d.isWorkspace()).isTrue();
                 assertThat(d.workspaceName()).isEqualTo("lib");
@@ -160,13 +161,12 @@ class SourceDepsTest {
                 .singleElement()
                 .satisfies(d -> assertThat(d.workspaceName()).isEqualTo("lib"));
 
-        // One the graph reaches is a sibling in the scope that reaches it, and main wins.
+        // One the graph reaches is a sibling in the scopes that reach it.
         SourceDeps.Provider provider = new SourceDeps.Provider("org.lib:other", "@other", "other", "1.0");
-        assertThat(then.reach("app", Map.of(provider, Scope.PROVIDED)).providedSiblings())
-                .containsExactly("@other");
-        Members.Member main = then.reach("app", Map.of(provider, Scope.MAIN));
-        assertThat(main.mainSiblings()).containsExactly("@lib", "@other");
-        assertThat(main.providedSiblings()).isEmpty();
+        assertThat(then.reach("app", Map.of(provider, Set.of(Scope.PROVIDED))).siblings())
+                .isEqualTo(Map.of(Scope.MAIN, List.of("@lib"), Scope.PROVIDED, List.of("@other")));
+        assertThat(then.reach("app", Map.of(provider, Set.of(Scope.MAIN))).siblings(Set.of(Scope.MAIN)))
+                .containsExactly("@lib", "@other");
     }
 
     @Test

@@ -18,9 +18,14 @@ platform's BOM can manage it. Scopes: `main`, `test` (`[java.test-dependencies]`
 `provided`, `processor`, `dev` (`[java.dev-dependencies]`, `[java.test-dev-dependencies]`): beside
 the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. `provided` is for what the
 place the program runs in brings: on the class paths that compile and test the module, in nothing it
-ships, and not passed on to what depends on it. That holds for a workspace member as for a package
-(`[java.provided-dependencies]`, `name.workspace = true`). A workspace member may be a processor
+ships, and not passed on to what depends on it. `runtime` is where the program and the tests run and in
+what ships, and is not compiled against. A scope means the same for a workspace member
+(`name.workspace = true` in its table) as for a package. A workspace member may be a processor
 (`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
+
+**Exclusions of a workspace member.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` leaves
+those packages out of all that comes through `lib`, its own members' packages too. It names packages: a
+workspace member that `lib` depends on stays.
 
 **Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
 is out of the graph wherever that package comes in through another one, beside what the POM that asks for

@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.engine.http.ProjectModelJson;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Log;
@@ -389,31 +390,26 @@ final class IdeModels {
         }
 
         /**
-         * The siblings the module reaches, transitively (as jk's model lists them: the main
-         * closure, what the provided members add, then what only the tests add), each once.
+         * The siblings the module reaches, transitively, each once with the scope that stands for the
+         * class paths it is on: the compile's, the one {@code jk run} starts, or the tests' alone.
+         * An IDE has no scope for one the program and the tests' compile see and the main one does
+         * not: that is a compile one.
          */
         @Override
         public List<String[]> siblings(Path moduleDir, JkBuild module, Map<Path, JkBuild> modules) {
             Members.Member m = byDir.get(moduleDir);
             List<String[]> rows = new ArrayList<>();
             if (m == null) return rows;
-            List<String> added = new ArrayList<>();
-            added.add(m.id());
-            closure(m.mainSiblings(), IdeWireModel.SCOPE_COMPILE, added, rows);
-            closure(m.providedSiblings(), IdeWireModel.SCOPE_PROVIDED, added, rows);
-            closure(m.testSiblings(), IdeWireModel.SCOPE_TEST, added, rows);
-            return rows;
-        }
-
-        private void closure(List<String> start, String scope, List<String> added, List<String[]> rows) {
-            List<String> queue = new ArrayList<>(start);
-            for (int i = 0; i < queue.size(); i++) {
-                Members.Member s = members.get(queue.get(i));
-                if (s == null || added.contains(s.id())) continue;
-                added.add(s.id());
+            List<Members.Member> compiled = members.closure(m.id(), ClasspathResolver.COMPILE_MAIN);
+            List<Members.Member> testCompiled = members.closure(m.id(), ClasspathResolver.COMPILE_TEST);
+            List<Members.Member> run = members.closure(m.id(), ClasspathResolver.RUN);
+            for (Members.Member s : members.closure(m.id(), Members.EVERY)) {
+                String scope = !run.contains(s)
+                        ? compiled.contains(s) ? IdeWireModel.SCOPE_PROVIDED : IdeWireModel.SCOPE_TEST
+                        : testCompiled.contains(s) ? IdeWireModel.SCOPE_COMPILE : IdeWireModel.SCOPE_RUNTIME;
                 rows.add(new String[] {s.build().project().name(), scope});
-                queue.addAll(s.mainSiblings());
             }
+            return rows;
         }
     }
 

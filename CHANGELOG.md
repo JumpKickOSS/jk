@@ -176,6 +176,18 @@ under `## Unreleased`, which the commit that sets the version renames.
   that come only from a provided member are locked as `provided`.
 - **`jk lock` names a dependency that a library's POM gives no version.** It was left out in silence, which
   is how the AWS SDK lost its HTTP client.
+- **A development workspace member is not shipped, and a runtime one is not compiled against.** With
+  `tool.workspace = true` under `[java.dev-dependencies]`, `tool` and its packages were in the jar, the war, the
+  Spring Boot jar, `lib/` and the image, and on the compile and test class paths. They are now beside the program
+  `jk run` and `jk dev` start and nowhere else. A member under `[java.runtime-dependencies]` was on the compile
+  class path; it is now where the program and the tests run, and in what ships, as a package of that table is.
+  Code that names a class of such a member no longer compiles: declare it in `[java.dependencies]`. Run
+  `jk lock`: what comes only from a development member is locked as `dev`.
+- **`exclude` on a workspace member works.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` left
+  nothing out. It now leaves those packages out of all that comes through `lib`, for that dependent alone, and
+  `jk import` writes it for a POM's `<exclusions>` between modules, which it dropped. What a main dependency
+  excludes and the tests reach on a path of their own is on the tests' class path, which had lost it. Run
+  `jk lock`.
 - **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
   Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
   such a project again. Levels and arguments that differ between them are named, and any member whose

@@ -114,6 +114,26 @@ func TestJavaProvidedMemberIsNotShipped(t *testing.T) {
 		t.Errorf("direct's bill of materials names what is provided, or there is none: %s", sbom)
 	}
 
+	locked := lockedScopes(t, root)
+	for pkg, libs := range map[string]string{"org.apache.commons:commons-lang3": "main", "org.jspecify:jspecify": "runtime"} {
+		for member, want := range map[string][]string{"lib": {libs}, "mid": {"provided"}, "direct": {"provided"}, "app": nil} {
+			got := slices.DeleteFunc(slices.Clone(locked[pkg][member]), func(s string) bool { return s == "test" })
+			if !slices.Equal(got, want) {
+				t.Errorf("%s is locked %v in %s, want %v", pkg, locked[pkg][member], member, want)
+			}
+		}
+	}
+
+	writeFile(t, filepath.Join(root, "app/src/main/java/app/Main.java"),
+		"package app;\n\npublic final class Main {\n    public static void main(String[] args) { System.out.println(lib.Main.N); }\n}\n")
+	if r := e.jk(root, "build", "-m", "app"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "package lib does not exist") {
+		t.Errorf("app compiles against a member provided to mid: %s", r)
+	}
+}
+
+// lockedScopes is what the workspace's lock says of each package: its scopes in each member.
+func lockedScopes(t *testing.T, root string) map[string]map[string][]string {
+	t.Helper()
 	var lock struct {
 		Pack struct {
 			Java struct {
@@ -127,29 +147,11 @@ func TestJavaProvidedMemberIsNotShipped(t *testing.T) {
 	if err := toml.Unmarshal([]byte(read(t, filepath.Join(root, "jk-lock.toml"))), &lock); err != nil {
 		t.Fatal(err)
 	}
-	seen := 0
+	out := map[string]map[string][]string{}
 	for _, a := range lock.Pack.Java.Artifact {
-		libs := map[string]string{"org.apache.commons:commons-lang3:jar:": "main", "org.jspecify:jspecify:jar:": "runtime"}[a.Name]
-		if libs == "" {
-			continue
-		}
-		seen++
-		for member, want := range map[string][]string{"lib": {libs}, "mid": {"provided"}, "direct": {"provided"}, "app": nil} {
-			got := slices.DeleteFunc(slices.Clone(a.Members[member]), func(s string) bool { return s == "test" })
-			if !slices.Equal(got, want) {
-				t.Errorf("%s is locked %v in %s, want %v", a.Name, a.Members[member], member, want)
-			}
-		}
+		out[strings.TrimSuffix(a.Name, ":jar:")] = a.Members
 	}
-	if seen != 2 {
-		t.Errorf("the lock has %d of lib's two dependencies", seen)
-	}
-
-	writeFile(t, filepath.Join(root, "app/src/main/java/app/Main.java"),
-		"package app;\n\npublic final class Main {\n    public static void main(String[] args) { System.out.println(lib.Main.N); }\n}\n")
-	if r := e.jk(root, "build", "-m", "app"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "package lib does not exist") {
-		t.Errorf("app compiles against a member provided to mid: %s", r)
-	}
+	return out
 }
 
 // An included project's member that the graph reaches only through provided packages, two of them, is

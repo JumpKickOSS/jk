@@ -11,7 +11,6 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.UserConfigParseException;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.forge.ForgeTokens;
 import cc.jumpkick.host.Hashing;
@@ -62,6 +61,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -592,7 +592,7 @@ final class Resolutions {
         // itself has that runtime from its own solve, at its own compiler's version.
         LanguageRuntimes own = LanguageRuntimes.of(m.build(), m.dir());
         Set<String> reached = new HashSet<>();
-        for (Members.Member s : members.closure(m.id(), WorkspaceClasspath.TEST_SCOPES)) reached.add(s.id());
+        for (Members.Member s : members.closure(m.id(), Members.EVERY)) reached.add(s.id());
         List<JkBuild> siblings = new ArrayList<>();
         for (Members.Member s : members.all().values()) {
             if (s.id().equals(m.id())) continue;
@@ -678,7 +678,7 @@ final class Resolutions {
             said.forEach(told.warn());
             throw e;
         }
-        Map<SourceDeps.Provider, Scope> reached = reached(m, solved.lock());
+        Map<SourceDeps.Provider, Set<Scope>> reached = reached(m, solved.lock());
         if (!reached.isEmpty()) {
             // The graph reaches an included member through a published artifact: the member takes
             // it as a sibling (classes, dependencies) and resolves again with it. What this solve
@@ -978,7 +978,7 @@ final class Resolutions {
      */
     Map<String, String> siblingModules(Members.Member m) {
         Map<String, String> out = new LinkedHashMap<>();
-        for (Members.Member s : members.closure(m.id(), WorkspaceClasspath.TEST_SCOPES)) {
+        for (Members.Member s : members.closure(m.id(), Members.EVERY)) {
             String ga = coordinate(s);
             // As declared: a solve, and the lock it writes, is the same for a release and a snapshot.
             if (ga != null) out.putIfAbsent(ga, s.declaredVersion());
@@ -996,14 +996,14 @@ final class Resolutions {
     /**
      * The included members {@code lock}'s rows reach (an edge of a published artifact onto the
      * coordinate one stands in for) that {@code m} does not reach as a sibling yet, each with the
-     * strongest scope that reaches it: main, provided or test.
+     * scopes that reach it.
      */
-    private Map<SourceDeps.Provider, Scope> reached(Members.Member m, Lockfile lock) {
+    private Map<SourceDeps.Provider, Set<Scope>> reached(Members.Member m, Lockfile lock) {
         Map<String, SourceDeps.Provider> provides = members.providers(m.id());
-        Map<SourceDeps.Provider, Scope> out = new LinkedHashMap<>();
+        Map<SourceDeps.Provider, Set<Scope>> out = new LinkedHashMap<>();
         if (provides.isEmpty()) return out;
         Set<String> have = new HashSet<>();
-        for (Members.Member s : members.closure(m.id(), WorkspaceClasspath.TEST_SCOPES)) have.add(s.id());
+        for (Members.Member s : members.closure(m.id(), Members.EVERY)) have.add(s.id());
         // Its own dependencies (and those its siblings fold in) on a coordinate an include provides.
         for (Map.Entry<Scope, List<Dependency>> e :
                 applied(m).manifest().dependencies().byScope().entrySet()) {
@@ -1012,8 +1012,8 @@ final class Resolutions {
                 SourceDeps.Provider p = provides.get(d.module());
                 if (p == null || have.contains(p.member())) continue;
                 Scope sc = e.getKey();
-                if (sc == Scope.TEST || ClasspathResolver.RUNTIME.contains(sc) || sc == Scope.PROVIDED)
-                    out.merge(p, reachedIn(Set.of(sc)), Resolutions::stronger);
+                if (Members.EVERY.contains(sc))
+                    out.computeIfAbsent(p, k -> EnumSet.noneOf(Scope.class)).add(sc);
             }
         }
         for (Lockfile.Artifact a : lock.artifacts()) {
@@ -1022,20 +1022,24 @@ final class Resolutions {
                 if (parts.length < 2) continue;
                 SourceDeps.Provider p = provides.get(parts[0] + ":" + parts[1]);
                 if (p == null || have.contains(p.member())) continue;
-                out.merge(p, reachedIn(a.scopes()), Resolutions::stronger);
+                out.computeIfAbsent(p, k -> EnumSet.noneOf(Scope.class)).addAll(a.scopes());
             }
         }
+        out.replaceAll((p, scopes) -> edgesFor(scopes));
         return out;
     }
 
-    /** The scope a member reached in {@code scopes} is a sibling in: main, provided or test. */
-    private static Scope reachedIn(Collection<Scope> scopes) {
-        if (scopes.stream().anyMatch(ClasspathResolver.RUNTIME::contains)) return Scope.MAIN;
-        return scopes.contains(Scope.PROVIDED) ? Scope.PROVIDED : Scope.TEST;
-    }
-
-    private static Scope stronger(Scope a, Scope b) {
-        return reachedIn(List.of(a, b));
+    /**
+     * The scopes a member reached in {@code scopes} is a sibling in: main alone where that is on the
+     * class paths of the others, the tests' for one only a processor reaches.
+     */
+    private static Set<Scope> edgesFor(Set<Scope> scopes) {
+        if (scopes.contains(Scope.EXPORT)
+                || scopes.contains(Scope.MAIN)
+                || scopes.containsAll(Set.of(Scope.RUNTIME, Scope.PROVIDED))) return Set.of(Scope.MAIN);
+        Set<Scope> out = EnumSet.copyOf(scopes);
+        out.retainAll(Members.EVERY);
+        return out.isEmpty() ? Set.of(Scope.TEST) : out;
     }
 
     /**

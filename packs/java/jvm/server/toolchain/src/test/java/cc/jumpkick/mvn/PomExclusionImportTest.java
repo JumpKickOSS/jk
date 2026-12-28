@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
@@ -8,6 +9,7 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -105,6 +107,52 @@ class PomExclusionImportTest {
                         + " \"com.github.everit-org.json-schema:*\"] }");
         Dependency reparsed = only(JkBuildParser.parse(toml).dependencies().of(Scope.MAIN), "noisy");
         assertThat(reparsed.exclusions()).containsExactly("*:slf4j-simple", "org.demo:chatter");
+    }
+
+    /** javalin-testtools' shape: a module depends on another of the reactor and excludes what it brings. */
+    @Test
+    void exclusions_between_two_modules_land_on_the_workspace_edge(@TempDir Path root) throws Exception {
+        String module = """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent><groupId>org.demo</groupId><artifactId>parent</artifactId><version>1.0.0</version></parent>
+                  <artifactId>%s</artifactId>
+                  %s
+                </project>
+                """;
+        Files.writeString(root.resolve("pom.xml"), """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>org.demo</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0.0</version>
+                  <packaging>pom</packaging>
+                  <modules><module>web</module><module>kit</module></modules>
+                </project>
+                """);
+        Files.createDirectories(root.resolve("web"));
+        Files.writeString(root.resolve("web/pom.xml"), module.formatted("web", ""));
+        Files.createDirectories(root.resolve("kit"));
+        Files.writeString(root.resolve("kit/pom.xml"), module.formatted("kit", """
+                <dependencies>
+                  <dependency>
+                    <groupId>org.demo</groupId>
+                    <artifactId>web</artifactId>
+                    <version>1.0.0</version>
+                    <exclusions>
+                      <exclusion><groupId>org.eclipse.jetty</groupId><artifactId>*</artifactId></exclusion>
+                    </exclusions>
+                  </dependency>
+                </dependencies>
+                """));
+
+        JkBuild kit = requireNonNull(TestImporters.offline(root)
+                .importWorkspace(root.resolve("pom.xml"))
+                .modules()
+                .get("kit"));
+
+        assertThat(JkBuildRenderer.render(kit))
+                .contains("web = { workspace = true, exclude = [\"org.eclipse.jetty:*\"] }");
     }
 
     private static Dependency only(List<Dependency> deps, String library) {

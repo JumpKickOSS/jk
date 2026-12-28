@@ -5,10 +5,10 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compile.ClasspathResolver;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenRepo;
@@ -18,14 +18,20 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class MembersTest {
 
@@ -299,67 +305,113 @@ class MembersTest {
         assertThat(J.strs(r, "dependsOn")).containsExactly("guava-testlib");
     }
 
+    /** What {@code consumer}, whose one table names lib, has on each class path: [lib, base], or nothing. */
+    static Stream<Arguments> scopedMembers() {
+        return Stream.of(
+                //            table       compile tests' compile, run ships  jk run  the POM's scope
+                Arguments.of("", true, true, true, true, true, Scope.MAIN),
+                Arguments.of("export-", true, true, true, true, true, Scope.EXPORT),
+                Arguments.of("runtime-", false, false, true, true, true, Scope.RUNTIME),
+                Arguments.of("provided-", true, true, true, false, false, Scope.PROVIDED),
+                Arguments.of("dev-", false, false, false, false, true, null),
+                Arguments.of("test-dev-", false, true, true, false, true, null),
+                Arguments.of("test-", false, true, true, false, false, null));
+    }
+
     /**
-     * A provided member is on the class paths its consumer compiles and tests with, with the main
-     * members below it, and on none it runs or ships with; what builds on that consumer has it
-     * nowhere, as Maven has a provided dependency. It is built first all the same, a main edge onto
-     * it wins, and the POM names it provided.
+     * A member is on the class paths of its consumer that hold a package of the same table, with the
+     * main and runtime members below it, and it is built first whichever they are. What builds on the
+     * consumer has it where main and runtime edges are passed on, as Maven has it.
      */
-    @Test
-    void aProvidedMemberIsItsConsumersToCompileAndTestWithAlone(@TempDir Path dir) throws Exception {
-        List<String> names = List.of("base", "lib", "mid", "app", "both");
+    @ParameterizedTest(name = "[java.{0}dependencies]")
+    @MethodSource("scopedMembers")
+    void aMemberIsOnTheClassPathsOfItsTable(
+            String table,
+            boolean compiles,
+            boolean compilesTests,
+            boolean tests,
+            boolean ships,
+            boolean runs,
+            @Nullable Scope pom,
+            @TempDir Path dir)
+            throws Exception {
+        Map<String, String> tables = new LinkedHashMap<>();
+        tables.put("base", "");
+        tables.put("extra", "");
+        tables.put(
+                "lib",
+                "[java.dependencies]\nbase.workspace = true\n[java.runtime-dependencies]\nextra.workspace = true\n");
+        tables.put("mid", "[java." + table + "dependencies]\nlib.workspace = true\n");
+        tables.put("app", "[java.dependencies]\nmid.workspace = true\n");
         Files.writeString(
                 dir.resolve("jk.toml"),
                 "name = \"ws\"\nversion = \"1.0\"\n[java]\ngroup = \"g\"\nversion = 21\n[workspace]\nmembers = [\""
-                        + String.join("\", \"", names) + "\"]\n");
-        Map<String, String> tables = Map.of(
-                "base", "",
-                "lib", "[java.dependencies]\nbase.workspace = true\n",
-                "mid", "[java.provided-dependencies]\nlib.workspace = true\n",
-                "app", "[java.dependencies]\nmid.workspace = true\n",
-                "both",
-                        "[java.provided-dependencies]\nlib.workspace = true\n[java.dependencies]\n"
-                                + "lib.workspace = true\n[java.test-dependencies]\nmid.workspace = true\n");
+                        + String.join("\", \"", tables.keySet()) + "\"]\n");
         List<Object> listed = new ArrayList<>();
-        for (String n : names) listed.add(J.obj("member", n, "name", n, "packs", List.of("java")));
+        for (String n : tables.keySet()) listed.add(J.obj("member", n, "name", n, "packs", List.of("java")));
         Members members = new Members(() -> "s");
         Map<String, List<String>> dependsOn = new TreeMap<>();
-        for (String n : names) {
+        for (Map.Entry<String, String> e : tables.entrySet()) {
+            String n = e.getKey();
             Path member = Files.createDirectories(dir.resolve(n));
             Files.writeString(
                     member.resolve("jk.toml"),
-                    "name = \"" + n + "\"\nversion = \"1.0\"\n[java]\ngroup = \"g\"\nversion = 21\n" + tables.get(n));
+                    "name = \"" + n + "\"\nversion = \"1.0\"\n[java]\ngroup = \"g\"\nversion = 21\n" + e.getValue());
             Map<String, Object> r =
                     members.read(J.obj("member", n, "dir", member.toString(), "version", "1.0", "workspace", listed));
             assertThat(J.maps(r, "diagnostics")).as(n).isEmpty();
             dependsOn.put(n, J.strs(r, "dependsOn"));
         }
         assertThat(dependsOn.get("mid")).containsExactly("lib");
-        assertThat(dependsOn.get("both")).containsExactly("lib", "mid");
-        assertThat(members.reaches("app", "base")).isTrue();
+        assertThat(members.reaches("app", "extra")).isTrue();
 
-        assertThat(closure(members, "mid", WorkspaceClasspath.COMPILE_SCOPES)).containsExactly("lib", "base");
-        assertThat(closure(members, "mid", WorkspaceClasspath.TEST_SCOPES)).containsExactly("lib", "base");
-        assertThat(closure(members, "mid", ClasspathResolver.RUNTIME)).isEmpty();
-        for (Set<Scope> scopes :
-                List.of(WorkspaceClasspath.COMPILE_SCOPES, WorkspaceClasspath.TEST_SCOPES, ClasspathResolver.RUNTIME)) {
-            assertThat(closure(members, "app", scopes)).as(scopes.toString()).containsExactly("mid");
-        }
-        assertThat(closure(members, "both", ClasspathResolver.RUNTIME)).containsExactly("lib", "base");
+        List<String> none = List.of();
+        List<String> compiled = List.of("lib", "base");
+        List<String> run = List.of("lib", "base", "extra");
+        assertThat(closure(members, "mid", ClasspathResolver.COMPILE_MAIN)).isEqualTo(compiles ? compiled : none);
+        assertThat(closure(members, "mid", ClasspathResolver.COMPILE_TEST)).isEqualTo(compilesTests ? compiled : none);
+        assertThat(closure(members, "mid", ClasspathResolver.TEST)).isEqualTo(tests ? run : none);
+        assertThat(closure(members, "mid", ClasspathResolver.RUNTIME)).isEqualTo(ships ? run : none);
+        assertThat(closure(members, "mid", ClasspathResolver.RUN)).isEqualTo(runs ? run : none);
+        assertThat(closure(members, "app", ClasspathResolver.COMPILE_MAIN))
+                .containsExactlyElementsOf(compiles && ships ? List.of("mid", "lib", "base") : List.of("mid"));
+        assertThat(closure(members, "app", ClasspathResolver.RUN))
+                .containsExactlyElementsOf(ships ? List.of("mid", "lib", "base", "extra") : List.of("mid"));
 
         SiblingGraph graph = new SiblingGraph(members);
         assertThat(graph.runtimeDeps(requireNonNull(members.get("mid")), List.of()))
-                .isEmpty();
-        assertThat(graph.runtimeDeps(requireNonNull(members.get("app")), List.of()))
-                .singleElement()
-                .asString()
-                .contains("mid:java:jar");
+                .hasSize(ships ? 3 : 0);
 
-        assertThat(members.shipped(requireNonNull(members.get("mid")))
-                        .dependencies()
-                        .of(Scope.PROVIDED))
-                .extracting(Dependency::module)
-                .containsExactly("g:lib");
+        JkBuild.Dependencies shipped =
+                members.shipped(requireNonNull(members.get("mid"))).dependencies();
+        for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED)) {
+            assertThat(shipped.of(scope))
+                    .as(scope.toString())
+                    .extracting(Dependency::module)
+                    .containsExactlyElementsOf(scope == pom ? List.of("g:lib") : List.of());
+        }
+    }
+
+    /** A member two tables name is on the class paths of both, once. */
+    @Test
+    void aMemberOfTwoTablesIsOnTheClassPathsOfBoth() {
+        Members.Member m = new Members.Member(
+                "m",
+                Path.of("m"),
+                JkBuild.builder(new Project("g", "m", "1.0", 21)).build(),
+                false,
+                "m",
+                "1.0",
+                Map.of(Scope.RUNTIME, List.of("lib"), Scope.TEST, List.of("lib", "kit")),
+                List.of(),
+                List.of(),
+                List.of(),
+                null);
+        assertThat(m.siblings(ClasspathResolver.COMPILE_MAIN)).isEmpty();
+        assertThat(m.siblings(ClasspathResolver.RUNTIME)).containsExactly("lib");
+        assertThat(m.siblings(ClasspathResolver.COMPILE_TEST)).containsExactly("lib", "kit");
+        assertThat(m.siblings(ClasspathResolver.TEST)).containsExactlyInAnyOrder("lib", "kit");
+        assertThat(m.dependsOn()).containsExactlyInAnyOrder("lib", "kit");
     }
 
     private static List<String> closure(Members members, String id, Set<Scope> scopes) {

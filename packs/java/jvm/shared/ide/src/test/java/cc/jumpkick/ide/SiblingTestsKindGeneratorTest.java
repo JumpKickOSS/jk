@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The  shape: a sibling that is both a main dep ([java.dependencies] widget-core.workspace=true)
@@ -65,23 +67,24 @@ class SiblingTestsKindGeneratorTest {
         assertThat(iml).doesNotContain("file://" + ws);
     }
 
-    /** A provided sibling compiles and tests the module and is not where it runs: IntelliJ's Provided. */
-    @Test
+    /** IntelliJ has a scope for a sibling the module only compiles with, and for one it only runs with. */
+    @ParameterizedTest
+    @ValueSource(strings = {IdeWireModel.SCOPE_PROVIDED, IdeWireModel.SCOPE_RUNTIME})
     // The null SDKs are deliberate: modules that declare none.
     @SuppressWarnings("NullAway")
-    void intellij_provided_sibling_is_provided_scoped(@TempDir Path ws) {
+    void intellij_writes_a_siblings_provided_or_runtime_scope(String scope, @TempDir Path ws) {
         Path appDir = ws.resolve("app");
         IdeModule app = module(appDir, "app");
         String iml = IntellijIdeGenerator.imlXml(
                 appDir,
                 app,
-                List.of(new ModuleRef("widget-core", IdeWireModel.SCOPE_PROVIDED)),
+                List.of(new ModuleRef("widget-core", scope)),
                 List.of(),
                 Map.of(appDir, app),
                 null,
                 null,
                 List.of());
-        assertThat(iml).contains("<orderEntry type=\"module\" module-name=\"widget-core\" scope=\"PROVIDED\" />");
+        assertThat(iml).contains("<orderEntry type=\"module\" module-name=\"widget-core\" scope=\"" + scope + "\" />");
     }
 
     @Test

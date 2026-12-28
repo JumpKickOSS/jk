@@ -29,6 +29,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,13 +61,29 @@ import org.jspecify.annotations.Nullable;
 final class Members {
 
     /**
-     * A member as read: its manifest model, directory, siblings it depends on. {@code
-     * providedSiblings} are on its own compile and test class paths alone: not where it runs, not in
-     * what it ships, and no consumer's, as Maven has a provided dependency. {@code
-     * assetSiblings} are members of another pack (a Node front end) whose static files the member
-     * carries under {@code static/}: a workspace dependency on one, or {@code [java.node] dir}.
-     * {@code processorSiblings} run as annotation processors in its compiles, and {@code
-     * testProcessorSiblings} in its tests' alone; they are on no class path of it.
+     * The scopes of the class paths a member's own code is compiled and run with, what it ships and
+     * what {@code jk run} starts: every one but its tests'.
+     */
+    static final Set<Scope> OWN = union(ClasspathResolver.COMPILE_MAIN, ClasspathResolver.RUN);
+
+    /** The scopes of every class path of a member. */
+    static final Set<Scope> EVERY = union(OWN, ClasspathResolver.TEST);
+
+    private static Set<Scope> union(Set<Scope> a, Set<Scope> b) {
+        Set<Scope> out = EnumSet.copyOf(a);
+        out.addAll(b);
+        return Collections.unmodifiableSet(out);
+    }
+
+    /**
+     * A member as read: its manifest model, directory, and the siblings it depends on, by the scope
+     * that names them ({@code siblings}). A class path is a set of scopes, so whoever builds one says
+     * which it wants ({@link #closure}): a provided sibling is where the member compiles and not
+     * where it runs, a runtime one the reverse, a development one only where {@code jk run} starts it.
+     * Those of {@link Scope#PROCESSOR} and {@link Scope#TEST_PROCESSOR} run as annotation processors
+     * and are on no class path. {@code assetSiblings} are members of another pack (a Node front end)
+     * whose static files the member carries under {@code static/}: a workspace dependency on one, or
+     * {@code [java.node] dir}.
      */
     record Member(
             String id,
@@ -74,32 +92,33 @@ final class Members {
             boolean simpleLayout,
             String name,
             String declaredVersion,
-            List<String> mainSiblings,
-            List<String> providedSiblings,
-            List<String> testSiblings,
+            Map<Scope, List<String>> siblings,
             List<String> assetSiblings,
             List<String> testOutputSiblings,
             List<String> fixtureSiblings,
-            List<String> processorSiblings,
-            List<String> testProcessorSiblings,
             @Nullable String rootGroup) {
+
+        /** The siblings the member's tables of {@code scopes} name, each once, in scope order. */
+        List<String> siblings(Set<Scope> scopes) {
+            Set<String> out = new LinkedHashSet<>();
+            siblings.forEach((scope, ids) -> {
+                if (scopes.contains(scope)) out.addAll(ids);
+            });
+            return List.copyOf(out);
+        }
+
         /** The members that run as processors in the main compile, or in the tests' ({@link ProcessorTables}). */
         List<String> processorSiblings(boolean tests) {
-            if (!tests) return processorSiblings;
-            if (!build.dependencies().testProcessorsInherit()) return testProcessorSiblings;
-            Set<String> all = new LinkedHashSet<>(processorSiblings);
-            all.addAll(testProcessorSiblings);
-            return List.copyOf(all);
+            if (!tests) return siblings(Set.of(Scope.PROCESSOR));
+            return siblings(
+                    build.dependencies().testProcessorsInherit()
+                            ? ClasspathResolver.PROCESSOR_PATH
+                            : Set.of(Scope.TEST_PROCESSOR));
         }
 
         /** Every member it is built after, but for a front end: each edge, whatever class path it is on. */
         List<String> dependsOn() {
-            Set<String> all = new LinkedHashSet<>(mainSiblings);
-            all.addAll(providedSiblings);
-            all.addAll(testSiblings);
-            all.addAll(processorSiblings);
-            all.addAll(testProcessorSiblings);
-            return List.copyOf(all);
+            return siblings(siblings.keySet());
         }
 
         Project project() {
@@ -126,14 +145,10 @@ final class Members {
                     simpleLayout,
                     name,
                     declaredVersion,
-                    mainSiblings,
-                    providedSiblings,
-                    testSiblings,
+                    siblings,
                     assetSiblings,
                     testOutputSiblings,
                     fixtureSiblings,
-                    processorSiblings,
-                    testProcessorSiblings,
                     rootGroup);
         }
 
@@ -488,11 +503,11 @@ final class Members {
 
     /**
      * Member {@code id} with workspace edges onto the included members its resolved graph reaches
-     * through a published artifact or its own dependencies ({@code reached}, by the scope it reaches
-     * each in: main, provided or test), as if it named them: their classes on its classpaths, their
+     * through a published artifact or its own dependencies ({@code reached}, by the scopes it
+     * reaches each in), as if it named them: their classes on its classpaths, their
      * dependencies in its solve. One that reaches {@code id} back is a cycle, refused naming it.
      */
-    synchronized Member reach(String id, Map<SourceDeps.Provider, Scope> reached) {
+    synchronized Member reach(String id, Map<SourceDeps.Provider, Set<Scope>> reached) {
         Member m = byId.get(id);
         for (SourceDeps.Provider p : reached.keySet()) {
             List<String> back = pathOf(p.member(), id);
@@ -506,21 +521,16 @@ final class Members {
         }
         Map<Scope, List<Dependency>> byScope =
                 new LinkedHashMap<>(m.build().dependencies().byScope());
-        Set<String> mainSiblings = new LinkedHashSet<>(m.mainSiblings());
-        Set<String> providedSiblings = new LinkedHashSet<>(m.providedSiblings());
-        Set<String> testSiblings = new LinkedHashSet<>(m.testSiblings());
-        reached.forEach((p, scope) -> {
-            List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(scope, List.of()));
-            ds.add(SourceDeps.workspaceEdge(p.name()));
-            byScope.put(scope, ds);
-            (switch (scope) {
-                        case MAIN -> mainSiblings;
-                        case PROVIDED -> providedSiblings;
-                        default -> testSiblings;
-                    })
-                    .add(p.member());
+        Map<Scope, Set<String>> siblings = new EnumMap<>(Scope.class);
+        m.siblings().forEach((scope, ids) -> siblings.put(scope, new LinkedHashSet<>(ids)));
+        reached.forEach((p, scopes) -> {
+            for (Scope scope : scopes) {
+                List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(scope, List.of()));
+                ds.add(SourceDeps.workspaceEdge(p.name()));
+                byScope.put(scope, ds);
+                siblings.computeIfAbsent(scope, k -> new LinkedHashSet<>()).add(p.member());
+            }
         });
-        strongest(mainSiblings, providedSiblings, testSiblings);
         Member out = new Member(
                 m.id(),
                 m.dir(),
@@ -528,14 +538,10 @@ final class Members {
                 m.simpleLayout(),
                 m.name(),
                 m.declaredVersion(),
-                List.copyOf(mainSiblings),
-                List.copyOf(providedSiblings),
-                List.copyOf(testSiblings),
+                listed(siblings),
                 m.assetSiblings(),
                 m.testOutputSiblings(),
                 m.fixtureSiblings(),
-                m.processorSiblings(),
-                m.testProcessorSiblings(),
                 m.rootGroup());
         byId.put(id, out);
         return out;
@@ -561,23 +567,22 @@ final class Members {
 
     /**
      * The members on a class path of {@code id}, nearest first, itself excluded: over its own edges
-     * of {@code scopes} (main; {@link WorkspaceClasspath#COMPILE_SCOPES} the provided ones too,
-     * {@link WorkspaceClasspath#TEST_SCOPES} the tests' as well), then main edges below it. What
-     * runs or ships reads {@link ClasspathResolver#RUNTIME}: a provided member is not in it.
+     * of {@code scopes} (a class path's: {@link ClasspathResolver#COMPILE_MAIN}, {@link
+     * ClasspathResolver#RUNTIME} for what ships, {@link ClasspathResolver#RUN}), then over what those
+     * pass on to such a class path ({@link WorkspaceClasspath#passedOn}).
      */
     List<Member> closure(String id, Set<Scope> scopes) {
         Set<String> seen = new LinkedHashSet<>();
         List<String> queue = new ArrayList<>();
         Member self = byId.get(id);
         if (self == null) return List.of();
-        if (scopes.contains(Scope.MAIN)) queue.addAll(self.mainSiblings());
-        if (scopes.contains(Scope.PROVIDED)) queue.addAll(self.providedSiblings());
-        if (scopes.contains(Scope.TEST)) queue.addAll(self.testSiblings());
+        queue.addAll(self.siblings(scopes));
+        Set<Scope> below = WorkspaceClasspath.passedOn(scopes);
         while (!queue.isEmpty()) {
             String next = queue.removeFirst();
             if (next.equals(id) || !seen.add(next)) continue;
             Member s = byId.get(next);
-            if (s != null) queue.addAll(s.mainSiblings());
+            if (s != null) queue.addAll(s.siblings(below));
         }
         List<Member> out = new ArrayList<>();
         for (String s : seen) {
@@ -761,10 +766,6 @@ final class Members {
         Edges edges = edges(id, p, local, catalog);
         List<Object> diags = edges.diags();
         diags.addAll(sources.diags());
-        Set<String> mainSiblings = edges.mainSiblings();
-        Set<String> providedSiblings = edges.providedSiblings();
-        Set<String> testSiblings = edges.testSiblings();
-        strongest(mainSiblings, providedSiblings, testSiblings);
         Set<String> assetSiblings = edges.assetSiblings();
         frontEndDir(id, p, dir, pack, assetSiblings, diags);
         // A front end is no package to resolve: its files ride in the classes (assetSiblings).
@@ -784,14 +785,10 @@ final class Members {
                 SourceLayout.isSimpleLayout(build.project(), dir),
                 name,
                 version,
-                List.copyOf(mainSiblings),
-                List.copyOf(providedSiblings),
-                List.copyOf(testSiblings),
+                listed(edges.siblings()),
                 List.copyOf(assetSiblings),
                 List.copyOf(edges.testOutputSiblings()),
                 List.copyOf(edges.fixtureSiblings()),
-                List.copyOf(edges.processorSiblings()),
-                List.copyOf(edges.testProcessorSiblings()),
                 rootGroup);
         byId.put(id, m);
         List<Object> dependsOn = new ArrayList<>(m.dependsOn());
@@ -922,30 +919,26 @@ final class Members {
         return s.isEmpty() ? "." : s;
     }
 
-    /** Leaves each sibling in the strongest scope that names it: main, then provided, then test. */
-    private static void strongest(Set<String> main, Set<String> provided, Set<String> test) {
-        provided.removeAll(main);
-        test.removeAll(main);
-        test.removeAll(provided);
+    /** {@code siblings} as a member holds them, in scope order: the same in every host. */
+    private static Map<Scope, List<String>> listed(Map<Scope, Set<String>> siblings) {
+        Map<Scope, List<String>> out = new EnumMap<>(Scope.class);
+        siblings.forEach((scope, ids) -> out.put(scope, List.copyOf(ids)));
+        return Collections.unmodifiableMap(out);
     }
 
     /** A member's edges as its own manifest states them: siblings and refusals. */
     private record Edges(
             List<Object> diags,
-            Set<String> mainSiblings,
-            Set<String> providedSiblings,
-            Set<String> testSiblings,
+            Map<Scope, Set<String>> siblings,
             Set<String> assetSiblings,
             Set<String> frontEndNames,
             Set<String> testOutputSiblings,
-            Set<String> fixtureSiblings,
-            Set<String> processorSiblings,
-            Set<String> testProcessorSiblings) {}
+            Set<String> fixtureSiblings) {}
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
-     * workspace reference): the Java members it reaches over main,
-     * provided and test edges, and a diagnostic for each edge the pack does not follow. {@code catalog} is the
+     * workspace reference): the Java members it reaches, by the
+     * scope that names each, and a diagnostic for each edge the pack does not follow. {@code catalog} is the
      * names of the workspace root's version catalog.
      */
     private static Edges edges(String id, Map<String, Object> p, JkBuild local, Set<String> catalog) {
@@ -962,17 +955,13 @@ final class Members {
         Set<String> assetSiblings = new LinkedHashSet<>();
         Set<String> frontEndNames = new LinkedHashSet<>();
         List<Object> diags = new ArrayList<>();
-        Set<String> mainSiblings = new LinkedHashSet<>();
-        Set<String> providedSiblings = new LinkedHashSet<>();
-        Set<String> testSiblings = new LinkedHashSet<>();
+        Map<Scope, Set<String>> siblings = new EnumMap<>(Scope.class);
         // kind = "tests": the siblings whose test classes the member's tests read (a Maven
         // test-jar, Mill's testModuleDeps), beside their main classes.
         Set<String> testOutputSiblings = new LinkedHashSet<>();
         // fixtures = true: the siblings whose test fixtures the member's tests read (Gradle's
         // testFixtures(project(...))), a direct edge only, as jk's WorkspaceClasspath reads it.
         Set<String> fixtureSiblings = new LinkedHashSet<>();
-        Set<String> processorSiblings = new LinkedHashSet<>();
-        Set<String> testProcessorSiblings = new LinkedHashSet<>();
         // In scope order: the model's map is an immutable copy, whose order differs from one JVM to
         // the next, and jkd replays a cached answer to a restarted host and compares the two.
         List<Map.Entry<Scope, List<Dependency>>> scopes =
@@ -988,12 +977,7 @@ final class Members {
                     String ref = d.workspaceName() != null ? d.workspaceName() : d.library();
                     String sibling = siblingByName.get(ref);
                     if (sibling != null) {
-                        (switch (e.getKey()) {
-                                    case PROVIDED -> providedSiblings;
-                                    case PROCESSOR -> processorSiblings;
-                                    case TEST_PROCESSOR -> testProcessorSiblings;
-                                    default -> test ? testSiblings : mainSiblings;
-                                })
+                        siblings.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>())
                                 .add(sibling);
                         if (test && d.kind() == DependencyKind.TESTS) testOutputSiblings.add(sibling);
                         if (test && d.fixtures()) fixtureSiblings.add(sibling);
@@ -1029,17 +1013,7 @@ final class Members {
                 }
             }
         }
-        return new Edges(
-                diags,
-                mainSiblings,
-                providedSiblings,
-                testSiblings,
-                assetSiblings,
-                frontEndNames,
-                testOutputSiblings,
-                fixtureSiblings,
-                processorSiblings,
-                testProcessorSiblings);
+        return new Edges(diags, siblings, assetSiblings, frontEndNames, testOutputSiblings, fixtureSiblings);
     }
 
     /** {@code b} without the workspace dependencies named {@code names}. */

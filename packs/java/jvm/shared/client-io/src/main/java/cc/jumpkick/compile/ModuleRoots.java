@@ -34,10 +34,6 @@ import org.jspecify.annotations.Nullable;
  */
 final class ModuleRoots {
 
-    private static final Set<Scope> INHERITED_COMPILE =
-            Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN));
-    private static final Set<Scope> INHERITED_RUNTIME =
-            Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME));
     private static final Set<Scope> TEST_SCOPES = Collections.unmodifiableSet(EnumSet.of(Scope.TEST, Scope.TEST_DEV));
 
     private ModuleRoots() {}
@@ -96,7 +92,7 @@ final class ModuleRoots {
      * The roots the workspace siblings {@code module} depends on through {@code scopes} pass on,
      * transitively over their own export and main edges: each sibling's non-optional
      * {@code [java.export-dependencies]} and {@code [java.dependencies]}, its {@code [java.runtime-dependencies]}
-     * as well when {@code scopes} is a runtime view ({@link #inheritedScopes}), the optional
+     * as well when {@code scopes} is a runtime view ({@link WorkspaceClasspath#passedOn}), the optional
      * dependencies its path dependencies' features activate, and its language runtime. Empty outside a workspace.
      */
     static Set<String> inherited(
@@ -108,7 +104,7 @@ final class ModuleRoots {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the workspace of " + moduleDir + ": " + e.getMessage(), e);
         }
-        Set<Scope> passed = inheritedScopes(scopes);
+        Set<Scope> passed = WorkspaceClasspath.passedOn(scopes);
         Set<String> roots = new LinkedHashSet<>();
         for (Map.Entry<Path, JkBuild> sibling : siblings.entrySet()) {
             JkBuild build = sibling.getValue();
@@ -124,28 +120,18 @@ final class ModuleRoots {
     }
 
     /**
-     * The scopes of a sibling's rows a consumer's classpath over {@code scopes} reads: export and
-     * main for a compile view, runtime as well for a view that runs — a test JVM, an application,
-     * an annotation processor.
-     */
-    static Set<Scope> inheritedScopes(Set<Scope> scopes) {
-        boolean runs = scopes.contains(Scope.RUNTIME) || ClasspathResolver.PROCESSOR_PATH.containsAll(scopes);
-        return runs ? INHERITED_RUNTIME : INHERITED_COMPILE;
-    }
-
-    /**
      * The scopes of the lock rows a sibling's roots are walked through in a view over {@code
-     * scopes}: those {@link #inheritedScopes} names, and the test rows too in a test view. A sibling
+     * scopes}: those {@link WorkspaceClasspath#passedOn} names, and the test rows too in a test view. A sibling
      * only the module's tests reach is in the module's test graph, so where the module has rows of
      * its own for that sibling's dependencies they are test rows; where a main row of the same
      * module is in the view, it is still the one read ({@link ClasspathResolver#selectPerModule}).
-     * The provided rows likewise in a view with the provided scope: what a provided sibling brings
-     * is locked provided.
+     * The provided and development rows likewise in a view with those scopes: what such a sibling
+     * brings is locked in the scope that names it.
      */
     static Set<Scope> inheritedRowScopes(Set<Scope> scopes) {
-        Set<Scope> passed = inheritedScopes(scopes);
+        Set<Scope> passed = WorkspaceClasspath.passedOn(scopes);
         Set<Scope> rows = EnumSet.copyOf(passed);
-        if (scopes.contains(Scope.PROVIDED)) rows.add(Scope.PROVIDED);
+        for (Scope scope : List.of(Scope.PROVIDED, Scope.DEV)) if (scopes.contains(scope)) rows.add(scope);
         if (scopes.contains(Scope.TEST) || scopes.contains(Scope.TEST_DEV)) rows.addAll(TEST_SCOPES);
         return rows;
     }

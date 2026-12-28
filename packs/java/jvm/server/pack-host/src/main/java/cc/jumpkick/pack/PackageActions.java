@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.JkBuild;
@@ -151,15 +152,18 @@ final class PackageActions {
                         a.diagnostic("warning", "java:dev-dependencies", a.m.name() + ": " + notLaunched(packaging)));
         }
         if (a.want.jar() && app != null && (app.assembly() || app.libDir() != null)) {
-            List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r);
+            List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r.runtime());
             if (app.assembly()) out.add(assemble(a, deps));
             if (app.libDir() != null) out.add(libDir(a, app.libDir(), deps));
         }
     }
 
-    /** Whether the member has packages of its development scopes, for its runs alone. */
+    /** Whether the member has packages or members of its development scopes, for its runs alone. */
     private static boolean develops(MemberActions a) {
-        return !a.r.launched().equals(a.r.runtime());
+        Members members = a.seams.members();
+        return !a.r.launched().equals(a.r.runtime())
+                || !members.closure(a.m.id(), ClasspathResolver.RUN)
+                        .equals(members.closure(a.m.id(), ClasspathResolver.RUNTIME));
     }
 
     /**
@@ -171,7 +175,7 @@ final class PackageActions {
     }
 
     private static String notLaunched(Plugins.Packaging packaging) {
-        return "jk run and jk dev start the program " + packaging.plugin() + " packages, which holds no package of"
+        return "jk run and jk dev start the program " + packaging.plugin() + " packages, which holds nothing of"
                 + " [java.dev-dependencies] or [java.test-dev-dependencies]: they are on no class path of it";
     }
 
@@ -188,7 +192,7 @@ final class PackageActions {
         List<Object> ins = new ArrayList<>();
         if (packaging == null) ins.add(J.obj("role", "jar", "action", a.prefix + "java:jar", "output", "jar"));
         else ins.add(J.obj("role", "classes", "action", a.classes, "output", "classes"));
-        ins.addAll(a.seams.graph().runtimeDeps(m, a.r.launched()));
+        ins.addAll(a.seams.graph().launchedDeps(m, a.r));
         // The JVM modules a carried plugin asks for (JvmModules: JavaFX's): laid into modules/
         // beside lib/, the module path of the program's arguments.
         List<JvmModules.Use> modules = JvmModules.of(a.b, m.dir());

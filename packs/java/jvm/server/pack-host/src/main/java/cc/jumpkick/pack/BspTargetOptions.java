@@ -273,8 +273,9 @@ final class BspTargetOptions {
                 String[] parts = row.split("\\|", 3);
                 if (parts.length < 3 || Integer.parseInt(parts[0]) != m) continue;
                 String scope = parts[2];
-                boolean main =
-                        scope.equals(IdeWireModel.SCOPE_COMPILE) || scope.equals(IdeWireModel.SCOPE_COMPILE_TEST_KIND);
+                boolean main = scope.equals(IdeWireModel.SCOPE_COMPILE)
+                        || scope.equals(IdeWireModel.SCOPE_RUNTIME)
+                        || scope.equals(IdeWireModel.SCOPE_COMPILE_TEST_KIND);
                 int j = model.names().indexOf(parts[1]);
                 if (j < 0 || !(main || ownTests)) continue;
                 boolean testsKind = scope.equals(IdeWireModel.SCOPE_TEST_KIND)
