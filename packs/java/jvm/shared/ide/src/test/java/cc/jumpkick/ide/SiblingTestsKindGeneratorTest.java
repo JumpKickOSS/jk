@@ -65,6 +65,25 @@ class SiblingTestsKindGeneratorTest {
         assertThat(iml).doesNotContain("file://" + ws);
     }
 
+    /** A provided sibling compiles and tests the module and is not where it runs: IntelliJ's Provided. */
+    @Test
+    // The null SDKs are deliberate: modules that declare none.
+    @SuppressWarnings("NullAway")
+    void intellij_provided_sibling_is_provided_scoped(@TempDir Path ws) {
+        Path appDir = ws.resolve("app");
+        IdeModule app = module(appDir, "app");
+        String iml = IntellijIdeGenerator.imlXml(
+                appDir,
+                app,
+                List.of(new ModuleRef("widget-core", IdeWireModel.SCOPE_PROVIDED)),
+                List.of(),
+                Map.of(appDir, app),
+                null,
+                null,
+                List.of());
+        assertThat(iml).contains("<orderEntry type=\"module\" module-name=\"widget-core\" scope=\"PROVIDED\" />");
+    }
+
     @Test
     // The null SDKs are deliberate: modules that declare none.
     @SuppressWarnings("NullAway")

@@ -168,6 +168,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   error now. A wrapper before Gradle 7.3 runs on a JDK 8 or 11 that jk finds or fetches, a dynamic
   version (`6.+`) is written as the one Gradle resolves, tests may declare the main module again, and a
   JUnit older than Jupiter 5.8, which `jk test` cannot run, is named.
+- **A provided workspace member is not shipped.** With `lib.workspace = true` under
+  `[java.provided-dependencies]`, the member and everything that depends on it had `lib` and its packages at
+  run time: in the assembled jar, the war, `lib/`, the image and the native executable. As in Maven, `lib` is
+  now on the class paths that compile and test the member that names it, and nowhere else. A member that used
+  `lib` through another one's provided dependency no longer compiles: declare it there. Run `jk lock`: packages
+  that come only from a provided member are locked as `provided`.
 - **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
   Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
   such a project again. Levels and arguments that differ between them are named, and any member whose

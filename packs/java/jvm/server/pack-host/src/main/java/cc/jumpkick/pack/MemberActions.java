@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.compile.JavacDefaults;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
@@ -818,7 +819,7 @@ final class MemberActions {
             String id = Objects.requireNonNull(e.member());
             List<Members.Member> trees = new ArrayList<>(
                     List.of(Objects.requireNonNull(seams.members().get(id))));
-            trees.addAll(seams.members().closure(id, false));
+            trees.addAll(seams.members().closure(id, ClasspathResolver.RUNTIME));
             for (Members.Member t : trees) {
                 String action = ClassesTransform.classesAction(t);
                 if (seen.add(action)) {

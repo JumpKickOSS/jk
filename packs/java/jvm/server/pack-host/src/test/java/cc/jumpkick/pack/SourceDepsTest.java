@@ -159,6 +159,14 @@ class SourceDepsTest {
         assertThat(then.get("app").build().dependencies().of(Scope.MAIN))
                 .singleElement()
                 .satisfies(d -> assertThat(d.workspaceName()).isEqualTo("lib"));
+
+        // One the graph reaches is a sibling in the scope that reaches it, and main wins.
+        SourceDeps.Provider provider = new SourceDeps.Provider("org.lib:other", "@other", "other", "1.0");
+        assertThat(then.reach("app", Map.of(provider, Scope.PROVIDED)).providedSiblings())
+                .containsExactly("@other");
+        Members.Member main = then.reach("app", Map.of(provider, Scope.MAIN));
+        assertThat(main.mainSiblings()).containsExactly("@lib", "@other");
+        assertThat(main.providedSiblings()).isEmpty();
     }
 
     @Test

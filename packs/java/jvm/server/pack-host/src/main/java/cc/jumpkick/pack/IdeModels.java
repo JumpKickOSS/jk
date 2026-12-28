@@ -390,7 +390,7 @@ final class IdeModels {
 
         /**
          * The siblings the module reaches, transitively (as jk's model lists them: the main
-         * closure, then what only the tests add), each once.
+         * closure, what the provided members add, then what only the tests add), each once.
          */
         @Override
         public List<String[]> siblings(Path moduleDir, JkBuild module, Map<Path, JkBuild> modules) {
@@ -400,6 +400,7 @@ final class IdeModels {
             List<String> added = new ArrayList<>();
             added.add(m.id());
             closure(m.mainSiblings(), IdeWireModel.SCOPE_COMPILE, added, rows);
+            closure(m.providedSiblings(), IdeWireModel.SCOPE_PROVIDED, added, rows);
             closure(m.testSiblings(), IdeWireModel.SCOPE_TEST, added, rows);
             return rows;
         }

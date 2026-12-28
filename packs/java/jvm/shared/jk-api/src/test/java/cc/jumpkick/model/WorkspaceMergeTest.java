@@ -1040,6 +1040,62 @@ class WorkspaceMergeTest {
         assertThat(p.dependencies().of(Scope.RUNTIME)).isEmpty();
     }
 
+    /**
+     * What a provided sibling brings is provided in the member that names it, its runtime externals
+     * too, as Maven folds them, and is not a consumer of that member's at all. A package that also
+     * comes through a main sibling is main; one a runtime edge brings as well is in both scopes,
+     * since neither class path holds the other's.
+     */
+    @Test
+    void a_provided_siblings_dependencies_are_provided_and_stay_with_the_member() {
+        JkBuild root = workspaceRoot("ws", List.of("lib", "base", "both", "late", "mid", "app"));
+        JkBuild base = newProject("base", Map.of(Scope.MAIN, List.of(dep("asm", "org.ow2.asm:asm", "9.9"))));
+        JkBuild lib = newProject(
+                "lib",
+                Map.of(
+                        Scope.MAIN,
+                                List.of(
+                                        dep("slf4j", "org.slf4j:slf4j-api", "2.0.18"),
+                                        dep("shared", "com.foo:shared", "1.0"),
+                                        workspacePlaceholder("base")),
+                        Scope.RUNTIME, List.of(dep("driver", "com.foo:driver", "1.0"))));
+        JkBuild both = newProject("both", Map.of(Scope.MAIN, List.of(dep("shared", "com.foo:shared", "1.0"))));
+        JkBuild mid = newProject(
+                "mid",
+                Map.of(
+                        Scope.PROVIDED, List.of(workspacePlaceholder("lib")),
+                        Scope.MAIN, List.of(workspacePlaceholder("both"))));
+        JkBuild late = newProject(
+                "late",
+                Map.of(
+                        Scope.PROVIDED, List.of(workspacePlaceholder("base")),
+                        Scope.RUNTIME, List.of(workspacePlaceholder("base"))));
+        JkBuild app = newProject("app", Map.of(Scope.MAIN, List.of(workspacePlaceholder("mid"))));
+        List<JkBuild> all = List.of(lib, base, both, late, mid, app);
+
+        JkBuild m = WorkspaceMerge.applyToModule(root, mid, all);
+        assertThat(m.dependencies().of(Scope.PROVIDED))
+                .extracting(Dependency::module)
+                .containsExactlyInAnyOrder("org.slf4j:slf4j-api", "org.ow2.asm:asm", "com.foo:driver");
+        assertThat(m.dependencies().of(Scope.MAIN))
+                .extracting(Dependency::module)
+                .containsExactly("com.foo:shared");
+        assertThat(m.dependencies().of(Scope.RUNTIME)).isEmpty();
+
+        JkBuild a = WorkspaceMerge.applyToModule(root, app, all);
+        assertThat(a.dependencies().byScope().values().stream().flatMap(List::stream))
+                .extracting(Dependency::module)
+                .containsExactly("com.foo:shared");
+
+        JkBuild l = WorkspaceMerge.applyToModule(root, late, all);
+        for (Scope scope : List.of(Scope.PROVIDED, Scope.RUNTIME)) {
+            assertThat(l.dependencies().of(scope))
+                    .as(scope.toString())
+                    .extracting(Dependency::module)
+                    .containsExactly("org.ow2.asm:asm");
+        }
+    }
+
     private static JkBuild newProject(String artifact, Map<Scope, List<Dependency>> depsByScope) {
         EnumMap<Scope, List<Dependency>> by = new EnumMap<>(Scope.class);
         depsByScope.forEach(by::put);

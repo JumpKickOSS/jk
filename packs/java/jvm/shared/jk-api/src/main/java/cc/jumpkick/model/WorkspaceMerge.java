@@ -74,8 +74,10 @@ public final class WorkspaceMerge {
 
         // First pass: resolve this module's own deps, strip sibling refs, and track which
         // siblings are direct dependencies (for export propagation) by their group:name — two
-        // siblings may share a name — apart by whether only the module's tests depend on them.
+        // siblings may share a name — apart by whether the module holds them provided, or only its
+        // tests depend on them.
         Set<String> mainSiblings = new LinkedHashSet<>();
+        Set<String> providedSiblings = new LinkedHashSet<>();
         Set<String> testSiblings = new LinkedHashSet<>();
         Map<Scope, List<Dependency>> resolvedByScope = new EnumMap<>(Scope.class);
         for (Scope scope : Scope.values()) {
@@ -83,7 +85,8 @@ public final class WorkspaceMerge {
             for (Dependency d : module.dependencies().of(scope)) {
                 Dependency r = resolve(d, siblingByArtifact, wsDeps);
                 if (internal.contains(r.module())) {
-                    (isTest(scope) ? testSiblings : mainSiblings).add(r.module());
+                    (isTest(scope) ? testSiblings : scope == Scope.PROVIDED ? providedSiblings : mainSiblings)
+                            .add(r.module());
                     continue;
                 }
                 resolved.add(r);
@@ -116,22 +119,29 @@ public final class WorkspaceMerge {
         // The non-optional externals of every sibling the member reaches, transitively over the
         // siblings' own edges, by scope as Maven folds a dependency's scopes: a sibling's main and
         // export externals into the member's main scope, its runtime externals (and everything of a
-        // sibling reached only through a runtime edge) into the member's runtime scope; into its test
-        // scope when only its test tables reach the sibling. A sibling's provided, optional, test and
-        // dev dependencies are its own. Main's walk runs first, then runtime's, then test's, so a
-        // sibling more than one reach is the first's. A sibling a processor table names is main's
-        // too: a processor path reads a sibling's closure off the main rows.
+        // sibling reached only through a runtime edge) into the member's runtime scope; everything of
+        // a provided sibling into its provided scope; into its test scope when only its test tables
+        // reach the sibling. A sibling's provided, optional, test and dev dependencies are its own.
+        // Main's walk runs first, and a sibling it reaches is no other walk's; runtime's and
+        // provided's each make their own, since neither class path holds the other's. A sibling a
+        // processor table names is main's too: a processor path reads a sibling's closure off the
+        // main rows.
         Set<String> runtimeSiblings = new LinkedHashSet<>();
         for (Dependency d : module.dependencies().of(Scope.RUNTIME)) {
             Dependency r = resolve(d, siblingByArtifact, wsDeps);
             if (internal.contains(r.module())) runtimeSiblings.add(r.module());
         }
-        Set<String> visited = new LinkedHashSet<>();
+        Set<String> inMain = new LinkedHashSet<>();
         Set<String> runtimeQueued = new LinkedHashSet<>();
-        for (Scope into : List.of(Scope.MAIN, Scope.RUNTIME, Scope.TEST)) {
+        for (Scope into : List.of(Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED, Scope.TEST)) {
+            Set<String> visited = into == Scope.MAIN ? inMain : new HashSet<>(inMain);
             ArrayDeque<String> queue = new ArrayDeque<>();
-            Set<String> starts =
-                    into == Scope.MAIN ? mainSiblings : into == Scope.RUNTIME ? runtimeQueued : testSiblings;
+            Set<String> starts = switch (into) {
+                case MAIN -> mainSiblings;
+                case RUNTIME -> runtimeQueued;
+                case PROVIDED -> providedSiblings;
+                default -> testSiblings;
+            };
             if (into == Scope.MAIN) {
                 for (String start : starts) {
                     if (runtimeSiblings.contains(start)) runtimeQueued.add(start);
@@ -148,8 +158,9 @@ public final class WorkspaceMerge {
                 addTable(platform, sibling.dependencies().of(Scope.PLATFORM), siblingByArtifact, wsDeps, internal);
                 addTable(managed, sibling.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
                 for (Scope scope : List.of(Scope.MAIN, Scope.EXPORT, Scope.RUNTIME)) {
-                    // A sibling's runtime edges reach the member's runtime, never its compile.
-                    Scope target = into == Scope.TEST ? Scope.TEST : scope == Scope.RUNTIME ? Scope.RUNTIME : into;
+                    // A sibling's runtime edges reach the member's runtime, never its compile; a
+                    // provided or test sibling's stay with it.
+                    Scope target = into == Scope.MAIN && scope == Scope.RUNTIME ? Scope.RUNTIME : into;
                     for (Dependency d : sibling.dependencies().of(scope)) {
                         // A sibling's optional dependency is its own, as a POM's optional edge is.
                         if (d.optional()) continue;
@@ -192,11 +203,15 @@ public final class WorkspaceMerge {
     /** The member's scopes whose entries its runtime classpath already carries. */
     private static final Set<Scope> RUNTIME_CLASSPATH = Set.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME);
 
+    /** The member's scopes whose entries its compile classpath already carries. */
+    private static final Set<Scope> COMPILE_CLASSPATH = Set.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED);
+
     /** Where an entry carried into {@code target} is already held. */
     private static Set<Scope> scopesHolding(Scope target) {
         return switch (target) {
             case MAIN -> MAIN_ONLY;
             case RUNTIME -> RUNTIME_CLASSPATH;
+            case PROVIDED -> COMPILE_CLASSPATH;
             default -> TEST_CLASSPATH;
         };
     }
@@ -244,7 +259,7 @@ public final class WorkspaceMerge {
      *
      * <p>This is the counterpart to {@link #applyToModule}, which exists for lock orchestration and
      * therefore drops sibling edges (they are not resolvable Maven coordinates) after folding their
-     * externals into MAIN, or TEST for a sibling only the module's tests depend on. That is right
+     * externals into MAIN, PROVIDED for a provided sibling, or TEST for one only its tests depend on. That is right
      * for locking and wrong for anything describing the module to the outside world: a published
      * POM must still declare the sibling, just by its real coordinate. Emitting the raw placeholder
      * produced {@code <groupId>workspace</groupId>} / {@code <version>LATEST</version>} POMs;

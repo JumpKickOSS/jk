@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -10,7 +11,8 @@ import java.util.Set;
 
 /**
  * How a member's actions reach its siblings' outputs: the sibling edges member/read found (main
- * edges for the compile, main and test edges for the tests), each the sibling action's output.
+ * and provided edges for the compile, those and test edges for the tests, main edges alone for what
+ * runs or ships), each the sibling action's output.
  */
 final class SiblingGraph {
 
@@ -26,9 +28,8 @@ final class SiblingGraph {
 
     /**
      * The sibling outputs a member's compile, test compile or test run reads: its classes trees
-     * ({@code jars} false) or what its tests run from ({@code jars} true), over main edges for
-     * {@code scopes} holding {@link Scope#MAIN}, main and test edges for {@link Scope#TEST}, none
-     * on a processor path.
+     * ({@code jars} false) or what its tests run from ({@code jars} true), over its edges of
+     * {@code scopes} ({@link Members#closure}).
      */
     List<Planner.SiblingOutput> siblings(Members.Member m, Set<Scope> scopes, boolean jars) {
         return siblings(m, scopes, jars, false);
@@ -43,9 +44,7 @@ final class SiblingGraph {
      */
     List<Planner.SiblingOutput> siblings(Members.Member m, Set<Scope> scopes, boolean jars, boolean packaged) {
         List<Planner.SiblingOutput> out = new ArrayList<>();
-        boolean test = scopes.contains(Scope.TEST);
-        if (!test && !scopes.contains(Scope.MAIN)) return out;
-        for (Members.Member s : members.closure(m.id(), test)) {
+        for (Members.Member s : members.closure(m.id(), scopes)) {
             if (jars && packaged)
                 out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
             // A test run reads the classes the sibling runs from (ClassesTransform); a compile, its own.
@@ -54,7 +53,7 @@ final class SiblingGraph {
         }
         // kind = "tests": the sibling's test classes too (MemberActions drops the edge to a
         // sibling that has no tests to compile).
-        if (test) {
+        if (scopes.contains(Scope.TEST)) {
             for (String id : m.testOutputSiblings()) {
                 Members.Member s = members.all().get(id);
                 if (s != null)
@@ -94,7 +93,7 @@ final class SiblingGraph {
                     "version",
                     k.version()));
         }
-        for (Members.Member s : members.closure(m.id(), false)) {
+        for (Members.Member s : members.closure(m.id(), ClasspathResolver.RUNTIME)) {
             deps.add(J.obj("role", "dependency", "action", Planner.prefix(s) + "java:jar", "output", "jar"));
         }
         return deps;

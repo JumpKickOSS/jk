@@ -4,6 +4,8 @@ package cc.jumpkick.pack;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -18,6 +20,7 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -294,6 +297,73 @@ class MembersTest {
                                 J.obj("member", "guava-testlib", "name", "guava-testlib", "packs", List.of("java")))));
         assertThat(J.maps(r, "diagnostics")).isEmpty();
         assertThat(J.strs(r, "dependsOn")).containsExactly("guava-testlib");
+    }
+
+    /**
+     * A provided member is on the class paths its consumer compiles and tests with, with the main
+     * members below it, and on none it runs or ships with; what builds on that consumer has it
+     * nowhere, as Maven has a provided dependency. It is built first all the same, a main edge onto
+     * it wins, and the POM names it provided.
+     */
+    @Test
+    void aProvidedMemberIsItsConsumersToCompileAndTestWithAlone(@TempDir Path dir) throws Exception {
+        List<String> names = List.of("base", "lib", "mid", "app", "both");
+        Files.writeString(
+                dir.resolve("jk.toml"),
+                "name = \"ws\"\nversion = \"1.0\"\n[java]\ngroup = \"g\"\nversion = 21\n[workspace]\nmembers = [\""
+                        + String.join("\", \"", names) + "\"]\n");
+        Map<String, String> tables = Map.of(
+                "base", "",
+                "lib", "[java.dependencies]\nbase.workspace = true\n",
+                "mid", "[java.provided-dependencies]\nlib.workspace = true\n",
+                "app", "[java.dependencies]\nmid.workspace = true\n",
+                "both",
+                        "[java.provided-dependencies]\nlib.workspace = true\n[java.dependencies]\n"
+                                + "lib.workspace = true\n[java.test-dependencies]\nmid.workspace = true\n");
+        List<Object> listed = new ArrayList<>();
+        for (String n : names) listed.add(J.obj("member", n, "name", n, "packs", List.of("java")));
+        Members members = new Members(() -> "s");
+        Map<String, List<String>> dependsOn = new TreeMap<>();
+        for (String n : names) {
+            Path member = Files.createDirectories(dir.resolve(n));
+            Files.writeString(
+                    member.resolve("jk.toml"),
+                    "name = \"" + n + "\"\nversion = \"1.0\"\n[java]\ngroup = \"g\"\nversion = 21\n" + tables.get(n));
+            Map<String, Object> r =
+                    members.read(J.obj("member", n, "dir", member.toString(), "version", "1.0", "workspace", listed));
+            assertThat(J.maps(r, "diagnostics")).as(n).isEmpty();
+            dependsOn.put(n, J.strs(r, "dependsOn"));
+        }
+        assertThat(dependsOn.get("mid")).containsExactly("lib");
+        assertThat(dependsOn.get("both")).containsExactly("lib", "mid");
+        assertThat(members.reaches("app", "base")).isTrue();
+
+        assertThat(closure(members, "mid", WorkspaceClasspath.COMPILE_SCOPES)).containsExactly("lib", "base");
+        assertThat(closure(members, "mid", WorkspaceClasspath.TEST_SCOPES)).containsExactly("lib", "base");
+        assertThat(closure(members, "mid", ClasspathResolver.RUNTIME)).isEmpty();
+        for (Set<Scope> scopes :
+                List.of(WorkspaceClasspath.COMPILE_SCOPES, WorkspaceClasspath.TEST_SCOPES, ClasspathResolver.RUNTIME)) {
+            assertThat(closure(members, "app", scopes)).as(scopes.toString()).containsExactly("mid");
+        }
+        assertThat(closure(members, "both", ClasspathResolver.RUNTIME)).containsExactly("lib", "base");
+
+        SiblingGraph graph = new SiblingGraph(members);
+        assertThat(graph.runtimeDeps(requireNonNull(members.get("mid")), List.of()))
+                .isEmpty();
+        assertThat(graph.runtimeDeps(requireNonNull(members.get("app")), List.of()))
+                .singleElement()
+                .asString()
+                .contains("mid:java:jar");
+
+        assertThat(members.shipped(requireNonNull(members.get("mid")))
+                        .dependencies()
+                        .of(Scope.PROVIDED))
+                .extracting(Dependency::module)
+                .containsExactly("g:lib");
+    }
+
+    private static List<String> closure(Members members, String id, Set<Scope> scopes) {
+        return members.closure(id, scopes).stream().map(Members.Member::id).toList();
     }
 
     /**

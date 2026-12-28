@@ -96,7 +96,7 @@ record Behind(
     /** The members {@code m} takes in one of {@code scopes}. */
     private static List<Members.Member> taken(Members members, Members.Member m, Set<Scope> scopes) {
         List<Members.Member> out = new ArrayList<>();
-        for (List<String> ids : List.of(m.mainSiblings(), m.testSiblings())) {
+        for (List<String> ids : List.of(m.mainSiblings(), m.providedSiblings(), m.testSiblings())) {
             for (String id : ids) {
                 Members.Member s = members.get(id);
                 if (s == null) continue;
@@ -105,7 +105,11 @@ record Behind(
                     if (deps.stream().anyMatch(d -> d.isWorkspace() && s.name().equals(name(d)))) in.add(scope);
                 });
                 // One the graph reaches through a published artifact is declared in no scope.
-                if (in.isEmpty()) in.add(ids == m.mainSiblings() ? Scope.MAIN : Scope.TEST);
+                if (in.isEmpty())
+                    in.add(
+                            ids == m.mainSiblings()
+                                    ? Scope.MAIN
+                                    : ids == m.providedSiblings() ? Scope.PROVIDED : Scope.TEST);
                 if (in.stream().anyMatch(scopes::contains)) out.add(s);
             }
         }

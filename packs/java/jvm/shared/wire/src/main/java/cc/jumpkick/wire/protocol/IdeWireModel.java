@@ -69,6 +69,9 @@ public record IdeWireModel(
     /** Sibling-ref scope: on the main (and thus test) classpath. */
     public static final String SCOPE_COMPILE = "COMPILE";
 
+    /** Sibling-ref scope: on the main and test compile classpaths and where tests run, not where the module runs. */
+    public static final String SCOPE_PROVIDED = "PROVIDED";
+
     /** Sibling-ref scope: on the test classpath only. */
     public static final String SCOPE_TEST = "TEST";
 

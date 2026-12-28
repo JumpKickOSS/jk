@@ -139,12 +139,14 @@ final class ModuleRoots {
      * only the module's tests reach is in the module's test graph, so where the module has rows of
      * its own for that sibling's dependencies they are test rows; where a main row of the same
      * module is in the view, it is still the one read ({@link ClasspathResolver#selectPerModule}).
+     * The provided rows likewise in a view with the provided scope: what a provided sibling brings
+     * is locked provided.
      */
     static Set<Scope> inheritedRowScopes(Set<Scope> scopes) {
         Set<Scope> passed = inheritedScopes(scopes);
-        if (!scopes.contains(Scope.TEST) && !scopes.contains(Scope.TEST_DEV)) return passed;
         Set<Scope> rows = EnumSet.copyOf(passed);
-        rows.addAll(TEST_SCOPES);
+        if (scopes.contains(Scope.PROVIDED)) rows.add(Scope.PROVIDED);
+        if (scopes.contains(Scope.TEST) || scopes.contains(Scope.TEST_DEV)) rows.addAll(TEST_SCOPES);
         return rows;
     }
 
