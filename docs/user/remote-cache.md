@@ -161,7 +161,8 @@ refuses your credential, the seed it issued before is no longer used; while it i
 - The value of any environment variable, in a record or a key. A record says which variables a step
   read and holds no value or digest of one, nor of a setting made of one (`[test] env = [{ URL =
   "db://${CI_X}" }]`). What a step itself writes is its output, and is shared as it is: an archive a build puts a
-  variable's value into holds it, and so does the report of a passing test that prints one.
+  variable's value into holds it, and so does the report of a passing test that prints one, unless the
+  value is a secret of the project: those are masked in reports ([Secrets](workbench.md#secrets)).
 - A key over a variable's value is shared only under a key seed. The value enters such a key as
   an HMAC under the seed, which the team holds and a reader of the service without it does not, so
   nobody can recover a short value from the key by trying candidates. With no seed, a result keyed
@@ -215,3 +216,7 @@ A result the service lacked is asked for again after five minutes: another machi
 A lookup with no answer in five seconds is a miss, and a transfer ends only when nothing of it has
 moved for ten. After a failure, or five lookups in a row that took more than five seconds together, the service is
 left alone for a minute.
+
+Uploads run behind the builds. After three have failed in a row jk uploads nothing for a minute, then
+tries again. What was built meanwhile is not uploaded later. The next command that would upload says
+so, once until uploads work again.

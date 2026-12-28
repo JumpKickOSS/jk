@@ -70,7 +70,8 @@ type RunOptions struct {
 	Env []string
 	// Secrets is what the job holds secret: key material that holds one of its values enters the
 	// record as a digest, and a result keyed on that or on a variable that is a credential
-	// (secrets.Set.Credential) stays on this machine.
+	// (secrets.Set.Credential) stays on this machine. What the actions print and report is kept with
+	// its values masked (masked.go).
 	Secrets  *secrets.Set
 	Packages PackageFetcher
 	// Force runs every action, storing the results, without consulting the cache.
@@ -442,6 +443,14 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	if err != nil || !ok {
 		return false, err
 	}
+	if fit, err := x.restoredReports(pa, outs); err != nil || !fit {
+		if !fit {
+			x.mu.Lock()
+			p.ranAgain = "its last run's report holds what is a secret now"
+			x.mu.Unlock()
+		}
+		return false, err
+	}
 	_ = c.PointAt(r)
 	x.setResults(pa.ID, outs)
 	if restored {
@@ -571,11 +580,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			// report is settled after the run (keptreports.go).
 			_ = os.RemoveAll(abs)
 		}
-		dir := filepath.Dir(abs)
-		if o.Kind == "dir" {
-			dir = abs
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := makeRoom(pa, o, abs); err != nil {
 			return err
 		}
 		x.layPrevious(ctx, pa, o, abs)
@@ -634,7 +639,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		x.mu.Lock()
 		p.fresh = x.opts.RerunTests || x.opts.Force || (len(prev.Failed) > 0 && prev.Fresh) || (lastRun.Red && lastRun.Fresh)
 		x.mu.Unlock()
-		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key)
+		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key, x.opts.Secrets)
 		defer watch.spill.remove()
 		ev.sink = watch
 		// What passed under this key before is not left out: a class may fail on what one before
@@ -659,6 +664,18 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	// What of a kept report is not this run's goes before anything reads or stores it.
 	keptFrom := ev.kept.settle()
+	why, merr := x.maskReports(pa, outs)
+	switch {
+	case merr != nil && err == nil:
+		err = fmt.Errorf("%s: %w", pa.ID, merr)
+	case merr != nil:
+		x.m.logf("action %s: %v", pa.ID, merr)
+	case why != "" && p.uncacheable == "":
+		p.uncacheable = why
+		if pa.Tests != nil && err == nil && cacheable(pa) {
+			x.infoDiag(pa, CodeTestNotCached, "test results not cached: "+why)
+		}
+	}
 	if kept := x.detachReports(pa, outs, err == nil && ctx.Err() == nil); len(kept) > 0 {
 		defer x.keepReports(ctx, pa, kept)
 	}
@@ -1622,6 +1639,21 @@ const staleRetries = 3
 // afterWorkerLease, set by tests, runs once an execution holds its worker.
 var afterWorkerLease func(*worker)
 
+// makeRoom makes the directory output o of pa, at abs, is written in: the output itself when it is one.
+// A directory of reports in jk's tree is its owner's alone, as a tool writes them before they are masked.
+func makeRoom(pa *PlannedAction, o protocol.OutputDecl, abs string) error {
+	if o.Kind != "dir" {
+		return os.MkdirAll(filepath.Dir(abs), 0o755)
+	}
+	if o.Base != "" && o.Base != protocol.BaseOut || !slices.ContainsFunc(pa.Reports, func(r protocol.Report) bool { return r.Output == o.Name }) {
+		return os.MkdirAll(abs, 0o755)
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	return os.MkdirAll(abs, 0o700)
+}
+
 // clearOutputs empties pa's outputs before a run, as Run does, but a store-digest or marked one,
 // which the tool that owns it updates in place.
 func (x *Executor) clearOutputs(pa *PlannedAction) error {
@@ -1633,11 +1665,7 @@ func (x *Executor) clearOutputs(pa *PlannedAction) error {
 		if !inPlace(o) {
 			_ = os.RemoveAll(abs) // a kept report too: a run that is run again must not find its own
 		}
-		dir := filepath.Dir(abs)
-		if o.Kind == "dir" {
-			dir = abs
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := makeRoom(pa, o, abs); err != nil {
 			return err
 		}
 		x.layPrevious(context.Background(), pa, o, abs)
@@ -2148,11 +2176,11 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		}
 		cp := captures[c.name]
 		if cp == nil {
-			f, err := os.Create(outs[c.name].Path)
+			f, err := os.OpenFile(outs[c.name].Path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, reportMode)
 			if err != nil {
 				return nil, proc.MemoryKill{}, 0, fmt.Errorf("%s: %w", pa.ID, err)
 			}
-			cp = &capture{f: f}
+			cp = &capture{f: f, secrets: x.opts.Secrets}
 			captures[c.name] = cp
 		}
 		*c.to = func(l string) { cp.line(l); ev.remember(l) }
@@ -2286,12 +2314,13 @@ func envName(n string) string {
 	return n
 }
 
-// capture writes a captured stream's lines to its declared output.
+// capture writes a captured stream's lines to its declared output, masked (masked.go).
 type capture struct {
-	mu  sync.Mutex
-	f   *os.File
-	w   *bufio.Writer
-	err error
+	secrets *secrets.Set
+	mu      sync.Mutex
+	f       *os.File
+	w       *bufio.Writer
+	err     error
 }
 
 func (c *capture) line(l string) {
@@ -2301,7 +2330,9 @@ func (c *capture) line(l string) {
 		c.w = bufio.NewWriterSize(c.f, 64<<10)
 	}
 	if c.err == nil {
-		_, c.err = c.w.WriteString(l + "\n")
+		if _, c.err = c.w.Write(c.secrets.Line([]byte(l))); c.err == nil {
+			c.err = c.w.WriteByte('\n')
+		}
 	}
 }
 

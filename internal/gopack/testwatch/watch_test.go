@@ -348,3 +348,41 @@ func TestMainRunsTheTestsFresh(t *testing.T) {
 		}
 	}
 }
+
+// A line of output go gives in pieces is one event, so that what reads the stream event by event sees a
+// word whole; one with no end waits for no more than the package's next event, or the stream's end.
+func TestWatchJoinsALineGivenInPieces(t *testing.T) {
+	out := func(test, text string) testjson.Event {
+		return testjson.Event{Action: "output", Package: "ex/a", Test: test, Output: text}
+	}
+	run := testjson.Event{Action: "run", Package: "ex/a", Test: "TestB"}
+	long := strings.Repeat("x", longestEvent-10) + " "
+	for _, c := range []struct {
+		name     string
+		in, want []testjson.Event
+	}{
+		{"whole lines", []testjson.Event{out("TestA", "a\n"), out("TestA", "b\n")}, []testjson.Event{out("TestA", "a\n"), out("TestA", "b\n")}},
+		{"pieces", []testjson.Event{out("TestA", "hunt"), out("TestA", "er-"), out("TestA", "22\n")}, []testjson.Event{out("TestA", "hunter-22\n")}},
+		{"another test", []testjson.Event{out("TestA", "a"), out("TestB", "b\n")}, []testjson.Event{out("TestA", "a"), out("TestB", "b\n")}},
+		{"no end", []testjson.Event{out("TestA", "a"), run}, []testjson.Event{out("TestA", "a"), run}},
+		{"the stream's end", []testjson.Event{out("TestA", "a")}, []testjson.Event{out("TestA", "a")}},
+		{"too long", []testjson.Event{out("TestA", long), out("TestA", "hunter-22-hunter\n")}, []testjson.Event{out("TestA", long), out("TestA", "hunter-22-hunter\n")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, got, _ := newTestWatch(nil, &fakeProcs{}, false)
+			for _, ev := range c.in {
+				b, _ := json.Marshal(ev)
+				w.line(append(b, '\n'))
+			}
+			w.finish()
+			var want bytes.Buffer
+			for _, ev := range c.want {
+				b, _ := json.Marshal(ev)
+				want.Write(append(b, '\n'))
+			}
+			if got.String() != want.String() {
+				t.Errorf("got\n%.300s\nwant\n%.300s", got, &want)
+			}
+		})
+	}
+}

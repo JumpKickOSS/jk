@@ -255,7 +255,7 @@ func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest
 		if err := os.MkdirAll(filepath.Dir(latest), 0o755); err != nil {
 			errs = append(errs, err)
 		} else {
-			errs = append(errs, cas.WriteFileAtomic(latest, body, 0o644))
+			errs = append(errs, cas.WriteFileAtomic(latest, body, 0o600))
 		}
 	}
 	if !held {

@@ -25,7 +25,6 @@ import (
 	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
-	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -41,7 +40,7 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	// fact, once. What a proxy's URL holds of a login is masked in all the job says.
 	held := job.Secrets()
 	if held == nil {
-		held = secrets.New()
+		held = p.cfg.Held.Part()
 	}
 	// A build waits between its plan's questions (a download, a lease) while other workspaces are
 	// served, and asks the packs again after its plan (a login).
@@ -52,6 +51,7 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if note != "" {
 		emit(&protocol.Note{Text: note})
 	}
+	defer func() { sayUploads(ctx, emit) }()
 	// The volume holding the home, read once a job (one statfs): low, the job carries a warning
 	// once per episode, and the next idle boundary prunes the cache to half its limit.
 	if d := p.spaceCheck(); d != nil {

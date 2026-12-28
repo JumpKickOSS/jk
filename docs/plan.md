@@ -1148,8 +1148,9 @@ memory within 768 MiB..2 GiB). A job's declared secrets (of what a `.env` file o
 member declares, the values of credential-named variables and what looks like a secret in the others, the `[env]` names that read the environment, what a manifest's credential-named
 settings take from it, values of 6 characters or more, no variable that says a place and no directory
 above the workspace or the homes) are masked as `***` where its events are appended (`internal/secrets`,
-`daemon.Job`), so clients, the journal's record, details and results never hold them; jkd's own
-log, a record's arguments and credentials jkd resolves itself are not masked. `/api/history`
+`daemon.Job`), so clients, the journal's record, details and results never hold them, and in what a step prints and
+reports before jk reads or stores it (`internal/pack/masked.go`; `docs/user/workbench.md` lists what is not
+covered), and in jkd's log; a record's arguments and credentials jkd resolves itself are not masked. `/api/history`
 reads pages until its limit of records match. 2a (delegating whole builds to the Java engine) was
 skipped. Not done: the explain forecast (why a past run's steps ran is done, branch `verbs`), credentials beyond jkd's host files, image
 build (the guards lane: branch `quality`, below); the self-host gate is met for this Go repository and for jk's Java tree (`jk build -S`, 64 of 65

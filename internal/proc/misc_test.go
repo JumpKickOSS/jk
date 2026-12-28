@@ -26,6 +26,9 @@ func TestReadLines(t *testing.T) {
 		{"unterminated last line", "a\nb", 0, []string{"a", "b"}},
 		{"empty lines kept", "\n\nx\n", 0, []string{"", "", "x"}},
 		{"long line in pieces", strings.Repeat("y", 10) + "\n", 4, []string{"yyyy", "yyyy", "yy"}},
+		{"a long line cut between words", "aaaaaaaaa secret-word bbb\n", 16, []string{"aaaaaaaaa ", "secret-word bbb"}},
+		{"a gathered line cut between words", strings.Repeat("g", 2*readBuffer-4) + " secret " + strings.Repeat("h", readBuffer) + "\n", 2 * readBuffer,
+			[]string{strings.Repeat("g", 2*readBuffer-4) + " ", "secret " + strings.Repeat("h", readBuffer)}},
 		{"nothing", "", 0, nil},
 		{"a line exactly the buffer's size", strings.Repeat("z", 16) + "\nnext\n", 16, []string{strings.Repeat("z", 16), "next"}},
 		// Bounds past the reader's own buffer: a line is gathered across reads.
