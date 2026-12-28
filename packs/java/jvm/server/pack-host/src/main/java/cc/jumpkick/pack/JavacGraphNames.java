@@ -546,7 +546,10 @@ final class JavacGraphNames implements References.Names {
         return holder(ff, path.getParentPath());
     }
 
-    /** Every supertype method {@code m} overrides, transitively; not Object's (every class has them). */
+    /**
+     * Every supertype method {@code m} overrides, transitively, {@code Object}'s too: string concatenation, a
+     * hash table and a log call {@code toString}, {@code hashCode} and {@code equals} where no source shows it.
+     */
     private void overrides(FileFacts ff, ExecutableElement m, String sym, String span) {
         if (m.getModifiers().contains(Modifier.STATIC) || m.getModifiers().contains(Modifier.PRIVATE)) return;
         if (!(m.getEnclosingElement() instanceof TypeElement owner)) return;
@@ -557,7 +560,6 @@ final class JavacGraphNames implements References.Names {
             TypeMirror t = todo.pop();
             if (!(t instanceof DeclaredType dt) || !(dt.asElement() instanceof TypeElement te) || !seen.add(te))
                 continue;
-            if (te.getQualifiedName().contentEquals("java.lang.Object")) continue;
             for (Element e : te.getEnclosedElements()) {
                 if (e.getKind() == ElementKind.METHOD
                         && e.getSimpleName().contentEquals(name)

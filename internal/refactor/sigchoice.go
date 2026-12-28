@@ -149,7 +149,7 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 		switch {
 		case len(outside) > 0:
 			// Its family is not all in the workspace: what is outside cannot change with it.
-			s.fixed = "it overrides or implements " + outsideLabels(outside) + ", which " + isAre(len(outside)) + " outside the workspace"
+			s.fixed = "it overrides or implements " + query.OutsideLabels(outside) + ", which " + isAre(len(outside)) + " outside the workspace"
 		case values > 0:
 			s.fixed = "passed as a value: what it is passed to fixes its parameters"
 		case n.Kind == graph.KindMethod && r != nil && r.ImplicitInterfaces:

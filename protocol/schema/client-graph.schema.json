@@ -253,6 +253,13 @@
             "$ref": "#/$defs/GraphSymbol"
           }
         },
+        "implements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphSymbol"
+          },
+          "description": "The methods the targets implement or override, one with no file declared outside the workspace: what calls one of them may run the target, and without the target its type no longer satisfies the interface."
+        },
         "sites": {
           "type": "array",
           "items": {

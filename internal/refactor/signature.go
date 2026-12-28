@@ -1430,27 +1430,9 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 		// (where the pack says interfaces are implicit): the change would compile, and the
 		// library would stop calling it.
 		return nil, refuse("Nothing was edited: %s overrides or implements %s, which %s outside the workspace; its parameters cannot change with it. Code there that calls it through that type would stop calling it, and where that is checked only at run time (an interface a type implements without naming it), nothing fails to build. If that is meant, change it by hand at each use:\nTry: %s",
-			labelOf(g, member), outsideLabels(outside), isAre(len(outside)), form.Usages(address))
+			labelOf(g, member), query.OutsideLabels(outside), isAre(len(outside)), form.Usages(address))
 	}
 	return t, nil
-}
-
-// outsideLabels names the declarations outside the workspace that ids are, shortest name first
-// (the more general), at most three and a count of the rest.
-func outsideLabels(ids []string) string {
-	names := make([]string, len(ids))
-	for i, id := range ids {
-		names[i] = outsideLabel(id)
-	}
-	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b)) })
-	names = slices.Compact(names)
-	if len(names) > 3 {
-		return strings.Join(names[:3], ", ") + fmt.Sprintf(" and %d more", len(names)-3)
-	}
-	if len(names) == 1 {
-		return names[0]
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // isAre is the verb for n declarations.
@@ -1459,29 +1441,6 @@ func isAre(n int) string {
 		return "is"
 	}
 	return "are"
-}
-
-// outsideLabel is a symbol outside the workspace by its namespace and its display
-// ("encoding/json.Marshaler.MarshalJSON()"), else id as it is.
-func outsideLabel(id string) string {
-	s, err := graph.ParseSymbol(id)
-	if err != nil || s.Local != "" {
-		return id
-	}
-	var ns []string
-	i := 0
-	for i < len(s.Descriptors) && s.Descriptors[i].Kind == graph.Namespace {
-		ns = append(ns, s.Descriptors[i].Name)
-		i++
-	}
-	if i == len(s.Descriptors) {
-		return strings.Join(ns, ".")
-	}
-	rest := graph.Symbol{Scheme: s.Scheme, Descriptors: s.Descriptors[i:]}.Display()
-	if len(ns) == 0 {
-		return rest
-	}
-	return strings.Join(ns, ".") + "." + rest
 }
 
 // newDecl is the new list's items' texts at declaration l, whose own parameters' texts text

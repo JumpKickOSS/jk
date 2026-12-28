@@ -73,6 +73,11 @@ type gaps struct {
 	// alike are the declarations a value of the answer's type may be written with, unseen by the
 	// checker ([Alike]).
 	alike []graph.Node
+	// shapes are members of types the answer's type may be passed as with nothing that says so.
+	shapes []graph.Node
+	// outside are the methods declared outside the workspace that the answer's satisfy or override:
+	// code there may call them through those.
+	outside []string
 	// unfollowed are the files with parts their extractor read but could not follow
 	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
 	// and every file of their series (the migrations that build a schema).
@@ -147,7 +152,7 @@ func (gp *gaps) unlistedLines() []string {
 
 // doubted reports whether uses may be missing whatever the edges and files say.
 func (gp *gaps) doubted() bool {
-	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0
+	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0 || len(gp.shapes) > 0 || len(gp.outside) > 0
 }
 
 // fileGaps are one file's gaps.
@@ -805,6 +810,18 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		why = append(why, fmt.Sprintf("%s of the same name on %s that may be passed as its type, which no check binds to it: %s",
 			count(n, "member"), map[bool]string{true: "a value", false: "values"}[n == 1], strings.Join(at, ", ")))
 	}
+	if n := len(gp.shapes); n > 0 {
+		var at []string
+		for _, s := range gp.shapes {
+			at = append(at, s.Label()+" "+location(s))
+		}
+		why = append(why, fmt.Sprintf("a value of its type has every member %s asks for and may be passed as one, so a use of that one may be a use of it: %s",
+			map[bool]string{true: "another type", false: "each of " + strconv.Itoa(n) + " other types"}[n == 1], someOf(at)))
+	}
+	if n := len(gp.outside); n > 0 {
+		why = append(why, fmt.Sprintf("it implements or overrides %s, declared outside the workspace: code there may call it through %s, which no file here shows",
+			OutsideLabels(gp.outside), map[bool]string{true: "that", false: "those"}[n == 1]))
+	}
 	if c.Unread > 0 {
 		s := fmt.Sprintf("%s that could %s %s not read at all", count(c.Unread, "file"), what, map[bool]string{true: "was", false: "were"}[c.Unread == 1])
 		if len(gp.unread) > 0 {
@@ -876,6 +893,64 @@ func plural(n int) string {
 }
 
 func count(n int, noun string) string { return fmt.Sprintf("%d %s%s", n, noun, plural(n)) }
+
+// OutsideLabels names the declarations outside the workspace that ids are, shortest name first
+// (the more general), at most three and a count of the rest.
+func OutsideLabels(ids []string) string {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = OutsideLabel(id)
+	}
+	return firstThree(names)
+}
+
+// DeclaredLabels is [OutsideLabels] for declarations of which g's workspace has some, those by
+// their short names.
+func DeclaredLabels(g *graph.Graph, ids []string) string {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = OutsideLabel(id)
+		if n, ok := g.Node(id); ok && n.Declared() {
+			names[i] = n.Label()
+		}
+	}
+	return firstThree(names)
+}
+
+func firstThree(names []string) string {
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b)) })
+	names = slices.Compact(names)
+	if len(names) > 3 {
+		return strings.Join(names[:3], ", ") + fmt.Sprintf(" and %d more", len(names)-3)
+	}
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// OutsideLabel is a symbol outside the workspace by its namespace and its display
+// ("encoding/json.Marshaler.MarshalJSON()"), else id as it is.
+func OutsideLabel(id string) string {
+	s, err := graph.ParseSymbol(id)
+	if err != nil || s.Local != "" {
+		return id
+	}
+	var ns []string
+	i := 0
+	for i < len(s.Descriptors) && s.Descriptors[i].Kind == graph.Namespace {
+		ns = append(ns, s.Descriptors[i].Name)
+		i++
+	}
+	if i == len(s.Descriptors) {
+		return strings.Join(ns, ".")
+	}
+	rest := graph.Symbol{Scheme: s.Scheme, Descriptors: s.Descriptors[i:]}.Display()
+	if len(ns) == 0 {
+		return rest
+	}
+	return strings.Join(ns, ".") + "." + rest
+}
 
 // mark is the grade mark an answer prints after a lead.
 func mark(g graph.Grade) string {
@@ -962,10 +1037,15 @@ func Resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 		leaf, owner = want[i+1:], want[:i]
 	}
 	// "Type.Type(…)" names Type's constructors, as Java and C# spell them.
+	// A member may have its type's name all the same (Render.Render of an interface).
 	cands, _ := g.Find(leaf, 0)
+	twin := ""
+	named := func(label, qual, want string) bool {
+		return label == want || qual == want || strings.HasSuffix(qual, "."+want) || strings.HasSuffix(qual, "/"+want)
+	}
 	if o := owner[strings.LastIndexByte(owner, '.')+1:]; o != "" && o == leaf {
 		// A constructor is declared under its class's name, its id's member is "<init>".
-		want = owner + ".<init>"
+		want, twin = owner+".<init>", want
 		more, _ := g.Find("<init>", 0)
 		cands = append(cands, more...)
 	}
@@ -983,7 +1063,7 @@ func Resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 		if err == nil {
 			qual = s.Qualified()
 		}
-		if label == want || n.Name == want && leaf == want || qual == want || strings.HasSuffix(qual, "."+want) || strings.HasSuffix(qual, "/"+want) {
+		if named(label, qual, want) || twin != "" && named(label, qual, twin) || n.Name == want && leaf == want {
 			if hasSig {
 				overloads = append(overloads, n)
 				if err != nil || len(s.Descriptors) == 0 || !signatureMatches(s.Descriptors[len(s.Descriptors)-1].Disambiguator, sig) {
@@ -1008,7 +1088,7 @@ func Resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 			if i := strings.IndexByte(label, '('); i >= 0 {
 				label = label[:i]
 			}
-			if qual := s.Qualified(); label == want || qual == want || strings.HasSuffix(qual, "."+want) || strings.HasSuffix(qual, "/"+want) {
+			if qual := s.Qualified(); named(label, qual, want) || twin != "" && named(label, qual, twin) {
 				nodes = append(nodes, n)
 			}
 		}
@@ -1144,6 +1224,10 @@ type UsagesResult struct {
 	// implementations are the declarations that override a target, as "Label file:line", by
 	// file.
 	implementations []string
+	// satisfies are the workspace's declarations a target implements or overrides that nothing
+	// calls, as "Label file:line" (the calls of the others are among Sites): a target gone no longer
+	// satisfies one, which is no compile error where a value's type is asked for it at run time.
+	satisfies []string
 	// Strings are, for types no code uses, the strings of the code that name one (textuse.Usages
 	// finds them: a query reads no file); MoreStrings says there were more than it lists.
 	Strings     []StringUse
@@ -1198,19 +1282,32 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		return strings.Compare(a[strings.LastIndexByte(a, ' ')+1:], b[strings.LastIndexByte(b, ' ')+1:])
 	})
 	via := map[string]bool{}
-	for _, t := range r.Targets {
-		for _, e := range g.Outgoing(t.ID, graph.RelOverrides) {
+	var outside []string
+	// Up every level: an override of an override runs for a call through the first.
+	up := make([]string, len(r.Targets))
+	for i, t := range r.Targets {
+		up[i] = t.ID
+	}
+	for i := 0; i < len(up); i++ {
+		for _, e := range g.Outgoing(up[i], graph.RelOverrides) {
 			if isTarget[e.To] || via[e.To] {
 				continue
 			}
 			if n, ok := g.Node(e.To); ok {
 				via[e.To] = true
+				up = append(up, e.To)
 				r.Through = append(r.Through, n)
+				called := len(r.Sites)
 				for _, u := range g.Occurrences(e.To) {
 					// Another type implementing the same method is not a use.
 					if u.Rel != graph.RelOverrides && u.Rel != graph.RelImplements {
 						r.Sites = append(r.Sites, u)
 					}
+				}
+				if !n.Declared() {
+					outside = append(outside, n.ID)
+				} else if called == len(r.Sites) {
+					r.satisfies = append(r.satisfies, n.Label()+" "+location(n))
 				}
 			}
 		}
@@ -1318,6 +1415,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.gaps.searchedLast = true
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
 	}
+	r.gaps.outside = outside
 	r.gaps.countMarked(g, r.Sites)
 	// Anchors are matched by literal names: no answer about one is complete.
 	r.gaps.hide(r.Targets)
@@ -1326,6 +1424,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		r.gaps.alike = append(r.gaps.alike, slices.DeleteFunc(Alike(g, t), func(n graph.Node) bool {
 			return isTarget[n.ID] || slices.ContainsFunc(r.gaps.alike, func(o graph.Node) bool { return o.ID == n.ID })
 		})...)
+		r.gaps.shapes = append(r.gaps.shapes, slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return isTarget[n.ID] || via[n.ID] })...)
 	}
 	r.Complete = len(r.Targets) > 0 && !r.gaps.doubted() && r.Tally.CompleteOver(r.Coverage)
 	return r
@@ -1467,7 +1566,9 @@ func (r UsagesResult) Text(budget int) string {
 	if len(r.Sites) == 0 {
 		if len(r.Strings) > 0 {
 			lines = append(lines, r.stringLines()...)
-		} else if len(r.gaps.hidden)+len(r.gaps.unlisted) > 0 {
+		} else if len(r.satisfies) > 0 {
+			lines = append(lines, "No use found, but it implements "+someOf(r.satisfies)+": without it, or under another name, its type does not satisfy that, which a check at run time does not say.")
+		} else if len(r.gaps.hidden)+len(r.gaps.unlisted)+len(r.gaps.outside)+len(r.gaps.shapes) > 0 {
 			lines = append(lines, "No use found.")
 		} else {
 			lines = append(lines, "Nothing uses it.")
@@ -1638,21 +1739,21 @@ func (r UsagesResult) declaredLine() string {
 		at = append(at, "…")
 	}
 	s := "Declared at " + strings.Join(at, ", ")
-	var impl []string
-	n := 0
-	for _, e := range r.implementations {
-		n++
-		if len(impl) < sample {
-			impl = append(impl, e)
-		}
+	if n := len(r.implementations); n > 0 {
+		s += fmt.Sprintf("; implemented by %d: %s", n, someOf(r.implementations))
 	}
-	if n > 0 {
-		if n > len(impl) {
-			impl = append(impl, "…")
-		}
-		s += fmt.Sprintf("; implemented by %d: %s", n, strings.Join(impl, ", "))
+	if len(r.satisfies) > 0 && len(r.Sites) > 0 {
+		s += "; implements " + someOf(r.satisfies)
 	}
 	return s + "."
+}
+
+// someOf lists the first of names.
+func someOf(names []string) string {
+	if len(names) > sample {
+		return strings.Join(names[:sample], ", ") + ", …"
+	}
+	return strings.Join(names, ", ")
 }
 
 // stringLines are the answer's lines for types no code uses that strings name, by file.
@@ -1936,9 +2037,13 @@ func (r UsagesResult) anchorText(budget int) string {
 		lines = append(append(lines, "before a later migration renamed or dropped it (history):"), past...)
 	}
 	if uses == 0 {
-		lines = append(lines, "Nothing uses it: "+r.read.noUseLine()+".")
+		no := r.read.noUseLine()
+		lines = append(lines, strings.ToUpper(no[:1])+no[1:]+".")
 	} else {
 		lines = append(append(lines, "used:"), used...)
+	}
+	if l := unreadQueries(graph.AnchorKindOf(t.ID)); l != "" {
+		lines = append(lines, l)
 	}
 	if len(dropped) > 0 {
 		lines = append(append(lines, "dropped or renamed away:"), dropped...)
@@ -1947,6 +2052,15 @@ func (r UsagesResult) anchorText(budget int) string {
 		lines = append(lines, "An inferred use was matched by text and nothing checked it; declared ones are read from annotations and definition files.")
 	}
 	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or narrow the question.")
+}
+
+// unreadQueries says which uses of a kind of anchor no extractor reads: a table's or a column's
+// ("" for the other kinds).
+func unreadQueries(kind string) string {
+	if kind != graph.AnchorTable && kind != graph.AnchorColumn {
+		return ""
+	}
+	return "Queries written in code (a string, a query builder, a mapped class) and in a routine's body are not read, and SELECT * names no column: search the text for the name before you remove or rename it."
 }
 
 func joinLines(ls []int) string {
@@ -2107,7 +2221,7 @@ func find(g *graph.Graph, pattern string, given []graph.Node, kinds []graph.Decl
 		}
 		switch n.Type {
 		case graph.SymbolNode:
-			if !n.Declared() || len(kinds) > 0 && !slices.Contains(kinds, n.Kind) {
+			if !n.Declared() || len(kinds) > 0 && !slices.Contains(kinds, n.Kind) || n.Subkind == literalInterface {
 				return false
 			}
 			if globMatch(glob, graph.Fold(n.Name)) {
@@ -2477,7 +2591,7 @@ func FileOutline(g *graph.Graph, p string) OutlineResult {
 		}
 	}
 	for _, d := range decls {
-		if isLocal(d.ID) {
+		if isLocal(d.ID) || inBody(d, in) {
 			continue
 		}
 		r.Rows = append(r.Rows, OutlineRow{Node: d, Depth: depth(d)})
@@ -2485,6 +2599,24 @@ func FileOutline(g *graph.Graph, p string) OutlineResult {
 	r.Coverage, r.gaps = coverageOf(g, []string{p})
 	r.Complete = r.Tally.CompleteOver(r.Coverage)
 	return r
+}
+
+// literalInterface is the subkind of an interface written in place, where a type is asked for: it
+// has no name to look for, and is a symbol for the uses of its methods.
+const literalInterface = "interface-literal"
+
+// inBody reports whether d, one of a file's declarations in, is an interface written in place or
+// inside a function, or a member of one: no part of what the file declares.
+func inBody(d graph.Node, in map[string]graph.Node) bool {
+	for n, ok := d, true; ok; n, ok = in[n.Parent] {
+		if n.Subkind == literalInterface {
+			return true
+		}
+		if p := in[n.Parent]; n.Kind == graph.KindInterface && (p.Kind == graph.KindFunction || p.Kind == graph.KindMethod) {
+			return true
+		}
+	}
+	return false
 }
 
 // Completeness is the answer's completeness line, as UsagesResult's: why the graph
@@ -2705,6 +2837,7 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	}
 	r := ImpactResult{Query: qs, MaxHops: maxHops}
 	seed := map[string]bool{}
+	var asked []string // the declarations named, not their members
 	var addTree func(n graph.Node)
 	addTree = func(n graph.Node) {
 		if seed[n.ID] {
@@ -2732,6 +2865,7 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 		nodes, closest := Resolve(g, q)
 		r.Closest = append(r.Closest, closest...)
 		for _, n := range nodes {
+			asked = append(asked, n.ID)
 			addTree(n)
 		}
 	}
@@ -2754,7 +2888,8 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 			// on it too: the interface method stands beside it at its distance (not itself a
 			// dependent), and its uses are the next hop.
 			var through []string
-			for _, id := range frontier {
+			for up := slices.Clone(frontier); len(up) > 0; up = up[1:] {
+				id := up[0]
 				for _, e := range g.Outgoing(id, graph.RelOverrides) {
 					if limit.Stronger(e.Grade) {
 						continue
@@ -2763,6 +2898,7 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 						dist[e.To], via[e.To] = dist[id], id
 						dispatch[e.To] = true
 						through = append(through, e.To)
+						up = append(up, e.To)
 					}
 				}
 			}
@@ -2827,6 +2963,13 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 			strings.Compare(a.Node.ID, b.Node.ID))
 	})
 	r.Coverage, r.gaps = codeCoverage(g)
+	for _, m := range asked {
+		for _, e := range g.Outgoing(m, graph.RelOverrides) {
+			if n, ok := g.Node(e.To); ok && !n.Declared() {
+				r.gaps.outside = append(r.gaps.outside, e.To)
+			}
+		}
+	}
 	for _, s := range r.Seeds {
 		r.gaps.anchors = r.gaps.anchors || s.Type == graph.AnchorNode
 		r.gaps.dispatch = r.gaps.dispatch || s.Kind == graph.KindMethod

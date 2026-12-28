@@ -229,6 +229,23 @@ class GraphFactsTest {
                 .containsExactly("src/a/A.java", "src/a/B.java");
     }
 
+    /** A class's own {@code toString} is one the language calls: it overrides {@code Object}'s; an overload does not. */
+    @Test
+    void aMethodOfObjectIsOverridden() throws IOException {
+        Path a = source("src/a/A.java", """
+                package a;
+
+                class A {
+                    @Override public String toString() { return "a"; }
+                    public String toString(int n) { return "a"; }
+                    @Override public boolean equals(Object o) { return o == this; }
+                }
+                """);
+        String facts = compile(List.of(a), dir.resolve("state")).getFirst();
+        assertThat(facts).contains("java/lang/Object#toString().").contains("java/lang/Object#equals(Object).");
+        assertThat(facts.split("\"rel\":\"overrides\"", -1)).hasSize(3);
+    }
+
     /**
      * The last report's lines of other languages' facts (appended after javac's) leave an
      * incremental compile incremental; a missing report, or a javac line of another version, makes
