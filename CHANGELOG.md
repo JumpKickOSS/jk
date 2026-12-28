@@ -21,6 +21,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **Tests that use a socket which is not connected, or is closed meanwhile, see what Java says on JDK 17 to 21.**
+  The recording that tells jk what a test reads made the JDK throw `NullPointerException` for
+  `NotYetConnectedException` and `ClosedChannelException` for `AsynchronousCloseException` (Java-WebSocket). jk
+  now learns there which hosts a test connects to without those events.
 - **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs
   `junit:junit` or TestNG left the tests without an engine: "no tests discovered". `jk lock` now adds the
   engine from what the test class path holds, in imported and hand-written projects, and `kotlin-test`

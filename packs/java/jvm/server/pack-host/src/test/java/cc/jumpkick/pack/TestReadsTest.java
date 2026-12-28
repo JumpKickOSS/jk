@@ -8,6 +8,7 @@ import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteReads;
+import cc.jumpkick.testrunner.env.SocketPeers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -178,12 +179,23 @@ class TestReadsTest {
                 .isNull();
     }
 
+    /** A JVM whose sockets could not be watched may have reached anything, so its suite is not cached. */
+    @Test
+    void thePeersTheProbeSawAreHostsUnlessTheyAreThisOne(@TempDir Path dir) throws Exception {
+        assertThat(TestReads.peers(dir.resolve("none"))).isEmpty();
+        Files.writeString(dir.resolve("101.peers"), "localhost\t127.0.0.1\nrepo.example\t192.0.2.7\n");
+        Files.writeString(dir.resolve("102.peers"), "");
+        assertThat(TestReads.peers(dir)).containsExactly("repo.example");
+        Files.writeString(dir.resolve("103.peers"), SocketPeers.UNWATCHED + "\n");
+        assertThat(TestReads.peers(dir)).containsExactly(SocketPeers.UNWATCHED, "repo.example");
+    }
+
     @Test
     void theRecordingStartsWithoutItsStartUpNote(@TempDir Path dir) throws Exception {
         // A suite defining the probe's own package runs without the probe: the recording alone.
         Path classes = dir.resolve("classes");
         Files.createDirectories(classes.resolve("cc/jumpkick/testrunner/env"));
-        List<String> flags = TestReads.start(dir.resolve("run"), dir.resolve("runner.jar"), classes)
+        List<String> flags = TestReads.start(dir.resolve("run"), dir.resolve("runner.jar"), classes, 25)
                 .flags();
         assertThat(flags).hasSize(2);
         assertThat(flags.get(0)).startsWith("-XX:StartFlightRecording=");

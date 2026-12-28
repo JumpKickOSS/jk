@@ -29,13 +29,20 @@ public final class EnvProbeJar {
     private static final String PACKAGE = "cc/jumpkick/testrunner/env/";
     private static final String AGENT = "cc.jumpkick.testrunner.env.EnvProbe";
 
+    /** The agent's own word for it ({@code EnvProbe.SOCKETS}), before the directory. */
+    private static final String SOCKETS = "sockets:";
+
     private EnvProbeJar() {}
 
-    /** The {@code -javaagent} flag that records into {@code recordDir}, cutting the jar into {@code cacheDir} when needed. */
-    public static String flag(Path runnerJar, Path cacheDir, Path recordDir) throws IOException {
+    /**
+     * The {@code -javaagent} flag that records into {@code recordDir}, cutting the jar into {@code
+     * cacheDir} when needed; {@code sockets}: the connections the JVM makes and takes too.
+     */
+    public static String flag(Path runnerJar, Path cacheDir, Path recordDir, boolean sockets) throws IOException {
         // Absolute: the test JVM resolves the agent against its own working directory, the module,
         // so a cache directory given relative (as a build root can be) would name no jar there.
-        return "-javaagent:" + jar(runnerJar, cacheDir).toAbsolutePath() + "=" + recordDir.toAbsolutePath();
+        return "-javaagent:" + jar(runnerJar, cacheDir).toAbsolutePath() + "=" + (sockets ? SOCKETS : "")
+                + recordDir.toAbsolutePath();
     }
 
     /** The manifest of the probe's jar, the jar named {@code name} on its own boot class path. */
@@ -45,12 +52,14 @@ public final class EnvProbeJar {
         main.put(Attributes.Name.MANIFEST_VERSION, "1.0");
         main.putValue("Premain-Class", AGENT);
         main.putValue("Boot-Class-Path", name);
+        // For a JDK socket class that another agent had the JVM load before this one started.
+        main.putValue("Can-Retransform-Classes", "true");
         return manifest;
     }
 
     static Path jar(Path runnerJar, Path cacheDir) throws IOException {
         // The manifest's shape is part of the name: a jar cut before it changed is never taken for one after.
-        String name = "env-probe-3-" + FileHashMemo.contentHash(runnerJar).substring(0, 16) + ".jar";
+        String name = "env-probe-4-" + FileHashMemo.contentHash(runnerJar).substring(0, 16) + ".jar";
         Path jar = cacheDir.resolve(name);
         if (Files.isRegularFile(jar)) {
             Files.setLastModifiedTime(jar, FileTime.fromMillis(Clock.SYSTEM.millis()));

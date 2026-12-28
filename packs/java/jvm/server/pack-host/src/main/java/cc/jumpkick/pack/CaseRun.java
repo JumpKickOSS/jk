@@ -176,7 +176,8 @@ final class CaseRun {
         // What the suite reads, recorded as jk's engine records it: files through JFR, the
         // caller's variables through the environment probe; every JVM of the run records there.
         String runner = codeSource(TestRunner.class);
-        TestReads reads = TestReads.start(scratch.resolve("reads"), Path.of(runner), testClasses.get(0));
+        TestReads reads = TestReads.start(
+                scratch.resolve("reads"), Path.of(runner), testClasses.get(0), Planner.feature(javaHome));
         // The temp root is the sandbox's (outside the project) when jk's test environment names
         // one: a test may assume its @TempDir is not under the working directory.
         // Each run's own and empty: what an earlier run left in the sandbox's is no input of this
@@ -1195,7 +1196,7 @@ final class CaseRun {
         warnings.left.writeTo(results.resolve(CaseReport.FILE));
     }
 
-    private static String codeSource(Class<?> c) {
+    static String codeSource(Class<?> c) {
         try {
             return Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI())
                     .toString();

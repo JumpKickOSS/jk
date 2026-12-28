@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jdk.SupportedJdk;
+import cc.jumpkick.orchestrator.DiscoveryRules;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
@@ -103,7 +104,7 @@ class RecordingCompatTest {
         for (Map.Entry<Integer, Path> jdk : jdks.entrySet()) {
             Path dir = Files.createDirectories(tmp.resolve("jdk-" + jdk.getKey()));
             Path recordings = Files.createDirectories(dir.resolve("rec"));
-            String flag = SuiteReads.prepare(recordings);
+            String flag = SuiteReads.prepare(recordings, jdk.getKey());
             Path log = dir.resolve("run.log");
             Process p = new ProcessBuilder(
                             JdkFingerprint.java(jdk.getValue()).toString(),
@@ -138,9 +139,12 @@ class RecordingCompatTest {
                     .as("JDK " + jdk.getKey() + " recorded every kind of event")
                     .anyMatch(l -> l.startsWith("jdk.FileRead ") && l.contains("ünï"))
                     .anyMatch(l -> l.startsWith("jdk.FileWrite "))
-                    .anyMatch(l -> l.startsWith("jdk.ProcessStart "))
-                    .anyMatch(l -> l.startsWith("jdk.SocketRead "))
-                    .anyMatch(l -> l.startsWith("jdk.SocketWrite "));
+                    .anyMatch(l -> l.startsWith("jdk.ProcessStart "));
+            for (String event : List.of("jdk.SocketRead ", "jdk.SocketWrite ")) {
+                assertThat(baseline.stream().anyMatch(l -> l.startsWith(event)))
+                        .as("JDK " + jdk.getKey() + " recorded " + event)
+                        .isEqualTo(DiscoveryRules.socketEvents(jdk.getKey()));
+            }
             checked.add(jdk.getKey() + " " + jdk.getValue().getFileName());
         }
         Files.writeString(tmp.resolve("checked.txt"), String.join("\n", checked));

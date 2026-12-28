@@ -31,7 +31,7 @@ class EnvProbeJarTest {
             }
         }
 
-        String flag = EnvProbeJar.flag(runner, tmp.resolve("cache"), tmp.resolve("records"));
+        String flag = EnvProbeJar.flag(runner, tmp.resolve("cache"), tmp.resolve("records"), false);
         Path agent = Path.of(flag.substring("-javaagent:".length(), flag.indexOf('=')));
 
         assertThat(flag).endsWith("=" + tmp.resolve("records").toAbsolutePath());
@@ -45,7 +45,7 @@ class EnvProbeJarTest {
             assertThat(main.getValue("Boot-Class-Path"))
                     .isEqualTo(agent.getFileName().toString());
         }
-        assertThat(EnvProbeJar.flag(runner, tmp.resolve("cache"), tmp.resolve("records")))
+        assertThat(EnvProbeJar.flag(runner, tmp.resolve("cache"), tmp.resolve("records"), false))
                 .as("cut once per runner content")
                 .isEqualTo(flag);
     }
@@ -61,9 +61,10 @@ class EnvProbeJarTest {
         }
         Path relativeCache = Path.of("").toAbsolutePath().relativize(tmp.resolve("cache"));
 
-        String flag = EnvProbeJar.flag(runner, relativeCache, tmp.resolve("reads"));
+        String flag = EnvProbeJar.flag(runner, relativeCache, tmp.resolve("reads"), true);
 
         String jar = flag.substring("-javaagent:".length(), flag.indexOf('='));
         assertThat(Path.of(jar)).isAbsolute().exists();
+        assertThat(flag).as("asked for the sockets").endsWith("=sockets:" + tmp.resolve("reads"));
     }
 }
