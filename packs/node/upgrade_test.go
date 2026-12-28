@@ -40,10 +40,11 @@ func TestTSHostTakesAnotherTypeScript(t *testing.T) {
 		}
 	}
 	h := startTSHost(t, 512)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
 	pass := func() (string, protocol.ExtractResult) {
 		t.Helper()
+		// Each pass has its own limit: copying the installs between them takes a slow disk minutes.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
 		res, err := h.extract(ctx, dir, "src/shapes.ts")
 		if err != nil {
 			t.Fatal(err)
