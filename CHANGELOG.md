@@ -40,6 +40,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`delete` refuses a constant whose place gives others their values**, in Go and in a TypeScript enum, and
   names them. It also refuses one name of `A, B int`, where it removed both.
 - **A Go type is renamed with the fields that embed it.** Every use by the field's name failed the rename.
+- **Renaming a Go interface leaves a type of its name that implements it** (`mem.File` and `afero.File`), which
+  the rename took along and then failed. An example function (`ExampleLogger_Check`) is renamed with what
+  it is an example of, as `go vet` asks.
 - **A rename or a delete that reaches a Go module of its own below the project is checked there too.** The
   check build does not cover such a module; an error there now undoes the edit, and an answer that could
   not read it says "Not proven in" and its directory.
