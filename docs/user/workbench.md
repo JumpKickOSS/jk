@@ -202,6 +202,14 @@ releases share the build and vet steps (their keys admit any Go, since the go co
 keys the exact compiler) but not links, tests or installed binaries, whose keys hold the exact
 version.
 
+**Paths in a program.** Go writes where a program's sources lie into it (`runtime.Caller`, panics and
+debuggers name them), and where Go itself does. So a build that makes executables, and a link, are keyed on
+those directories: another checkout, or a machine where they differ, builds its own. `[go] trimpath = true`
+makes the program without them, and then checkouts and machines share it, over a
+[remote cache](remote-cache.md) too. A package whose `#cgo` line writes its own directory into the program
+(`-Wl,-rpath,${SRCDIR}/lib`) stays keyed on it. Steps that keep no program (vet, tests, a library's build)
+are shared either way.
+
 **Version control stamps.** jk builds executables with `-buildvcs=false`: go's stamp
 (`vcs.revision`, `vcs.modified`, the main module's version from its tag) changes with every commit
 though nothing the program is built from did, so a binary answered from the cache named an older

@@ -62,6 +62,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   well; Gradle's are not, since Gradle would run its tests again. A cached result whose report holds what
   is a secret now runs again. Delete `~/.jk/cache` and the projects' `target` to be rid of what was kept
   before; `docs/user/workbench.md` ("Secrets") says what is not covered.
+- **A Go program built in one checkout is no longer the answer in another.** A Go executable holds the paths of
+  its sources and of Go itself, and a second checkout or a teammate's machine got the first one's from the
+  cache: panics, debuggers and `runtime.Caller` named files that are not there. Without `[go] trimpath = true` a
+  build that makes executables, and a link, now runs again where those paths differ; with it the program holds none
+  and is shared as before. Tests, vet and libraries replay in every checkout.
 - **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
   Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
 - **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said

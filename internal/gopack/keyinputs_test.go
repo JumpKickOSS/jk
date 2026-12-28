@@ -1,6 +1,7 @@
 package gopack
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/pack/packtest"
 	"jumpkick.build/jk/internal/treekey"
 	"jumpkick.build/jk/protocol"
@@ -244,6 +246,8 @@ func TestGoKeyInputs(t *testing.T) {
 	}{
 		{"a build tag", "key tags", job{}, job{tables: `{"go":{"tags":["x"]}}`}},
 		{"trimpath", "key trimpath", job{}, job{tables: `{"go":{"trimpath":true}}`}},
+		{"the GOROOT", "key goroot", job{}, job{goenv: map[string]string{"GOROOT": "/elsewhere/go"}}},
+		{"the module cache", "key modcache", job{goenv: map[string]string{"GOMODCACHE": filepath.FromSlash("/mod")}}, job{goenv: map[string]string{"GOMODCACHE": filepath.FromSlash("/mod/ex")}}},
 		{"cgo", "key cgo", job{tables: `{"go":{"cgo":false}}`}, job{tables: `{"go":{"cgo":true}}`}},
 		{"a target", "target", job{}, job{tables: `{"go":{"targets":["linux/arm64"]}}`}},
 		{"the go environment", "key goenv", job{}, job{goenv: map[string]string{"GOEXPERIMENT": "x"}}},
@@ -261,6 +265,17 @@ func TestGoKeyInputs(t *testing.T) {
 			items := func(j job) packtest.Items {
 				t.Helper()
 				r, mod := newReplay(t)
+				// The program uses a module of the module cache.
+				uses := bytes.Replace(r.data, []byte("\"example.com/plan/lib\"\n"), []byte("\"example.com/plan/lib\",\n\"ex/dep\"\n"), 1)
+				if bytes.Equal(uses, r.data) {
+					t.Fatal("the fixture's program has no dependencies")
+				}
+				dep, err := json.Marshal(golist.Package{ImportPath: "ex/dep", Name: "dep", Dir: filepath.FromSlash("/mod/ex/dep@v1.0.0"), DepOnly: true,
+					Module: &golist.Module{Path: "ex/dep", Version: "v1.0.0", Dir: filepath.FromSlash("/mod/ex/dep@v1.0.0")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.data = append(uses, dep...)
 				out := packtest.Items{}
 				for _, verb := range []string{"build", "run", "test"} {
 					res := planJob(t, r, mod, verb, j.req, j.tables, j.env, j.goenv, cmp.Or(j.toolchain, Token("1.27.3", linuxAmd64)))
@@ -271,6 +286,22 @@ func TestGoKeyInputs(t *testing.T) {
 			kinds.Moved(t, items(c.before), items(c.after), c.kind)
 		}) && whole
 	}
+	whole = t.Run("where the checkout is", func(t *testing.T) {
+		p, inst := realPack(t)
+		items := func() packtest.Items {
+			t.Helper()
+			root := t.TempDir()
+			dir := filepath.Join(root, "app")
+			writeAll(t, root, replaced)
+			res, err := p.plan(context.Background(), protocol.PlanParams{Root: root, Verb: "run",
+				Members: []protocol.PlanInput{{Member: "app", Dir: dir}}, Platform: *inst.Platform})
+			if err != nil || len(res.Diagnostics) > 0 {
+				t.Fatalf("%v %+v", err, res.Diagnostics)
+			}
+			return packtest.Keyed{Root: root, Dir: dir}.KeyItems(t, res.Actions...)
+		}
+		kinds.Moved(t, items(), items(), "key source directories")
+	}) && whole
 	kinds.Cover(t, "app output") // an image's layer reads the linked program: jkd's step (internal/pipeline TestImage…)
 	if whole {
 		kinds.Done(t)
@@ -375,5 +406,108 @@ func TestTestKeyLeavesOutJksOwn(t *testing.T) {
 		if !slices.Contains(vars, n) {
 			t.Errorf("%s is not keyed: %v", n, vars)
 		}
+	}
+}
+
+// TestExecutablesAreKeyedOnTheirPaths: a step that keeps an executable replays in another checkout only
+// when the executable does not name the first. What the go command links in two checkouts is read:
+// without -trimpath it names the sources' directory, with it only where a #cgo line writes it in. The compile log and the tests' results hold
+// no path of the kind and always replay.
+func TestExecutablesAreKeyedOnTheirPaths(t *testing.T) {
+	plain := map[string]string{
+		"app/go.mod":    "module ex/app\n\ngo 1.25\n",
+		"app/main.go":   "package main\n\nimport \"runtime\"\n\nfunc main() { _, f, _, _ := runtime.Caller(0); print(f) }\n",
+		"app/x_test.go": "package main\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n",
+	}
+	rpath := maps.Clone(plain)
+	rpath["app/main.go"] = "package main\n\n// #cgo LDFLAGS: -L${SRCDIR}/lib -Wl,-rpath,${SRCDIR}/lib\n// int g(void);\nimport \"C\"\n\nfunc main() { print(C.g()) }\n"
+	rpath["app/g.c"] = "int g(void) { return 7; }\n"
+	searched := maps.Clone(rpath)
+	searched["app/main.go"] = strings.Replace(rpath["app/main.go"], " -Wl,-rpath,${SRCDIR}/lib", "", 1)
+	const trim, off = `{"go":{"trimpath":true}}`, `{"go":{"cgo":false}}`
+	for _, c := range []struct {
+		name, tables string
+		tree         map[string]string
+		env          map[string]string
+		cc, shared   bool
+	}{
+		{name: "as written", tree: plain, tables: off},
+		{name: "no symbols", tree: plain, tables: off, env: map[string]string{"GOFLAGS": "-ldflags=-s -ldflags=-w"}},
+		{name: "trimpath", tree: plain, tables: trim, shared: true},
+		{name: "GOFLAGS=-trimpath", tree: plain, tables: off, env: map[string]string{"GOFLAGS": "-trimpath"}, shared: true},
+		{name: "GOFLAGS=-trimpath=false", tree: plain, tables: off, env: map[string]string{"GOFLAGS": "-trimpath=false"}},
+		{name: "trimpath and a directory to search", tree: searched, tables: trim, cc: true, shared: true},
+		{name: "trimpath and a run path", tree: rpath, tables: trim, cc: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.cc {
+				if _, err := exec.LookPath("gcc"); err != nil || runtime.GOOS != "linux" {
+					t.Skip("needs gcc on Linux")
+				}
+			}
+			p, inst := realPack(t)
+			env := maps.Clone(c.env)
+			if env == nil {
+				env = map[string]string{}
+			}
+			for _, n := range []string{"PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "SystemRoot", "GOCACHE", "GOENV"} {
+				if v := os.Getenv(n); v != "" {
+					env[n] = v
+				}
+			}
+			type made struct {
+				key             string
+				kept, namesHere bool
+			}
+			make := func(verb, root string) map[string]made {
+				t.Helper()
+				dir := filepath.Join(root, "app")
+				if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Root: root, Member: "app", Dir: dir, Tables: json.RawMessage(c.tables)}); err != nil {
+					t.Fatal(err)
+				}
+				res, err := p.plan(context.Background(), protocol.PlanParams{Root: root, Verb: verb, Env: env,
+					Members: []protocol.PlanInput{{Member: "app", Dir: dir}}, Platform: *inst.Platform})
+				if err != nil || len(res.Diagnostics) > 0 {
+					t.Fatalf("%v %+v", err, res.Diagnostics)
+				}
+				out := map[string]made{}
+				for _, a := range res.Actions {
+					m := made{key: keyOf(t, &a, dir)}
+					if i := slices.IndexFunc(a.Outputs, func(o protocol.OutputDecl) bool { return o.Name == "bin" }); i >= 0 {
+						to := map[string]string{"log": filepath.Join(t.TempDir(), "log"), "bin": filepath.Join(t.TempDir(), "bin")}
+						if code, text := runExec(t, a, inst.Home, dir, to); code != 0 {
+							t.Fatalf("%s: %s", a.ID, text)
+						}
+						if a.Outputs[i].Kind == "dir" {
+							to["bin"] = filepath.Join(to["bin"], exeName("app"))
+						}
+						text, err := os.ReadFile(to["bin"])
+						if err != nil {
+							t.Fatal(err)
+						}
+						// Past the links and short names a temporary directory's path may have.
+						here := filepath.Join(filepath.Base(filepath.Dir(root)), filepath.Base(root), "app")
+						m.kept, m.namesHere = true, bytes.Contains(text, []byte(here)) || bytes.Contains(text, []byte(filepath.ToSlash(here)))
+					}
+					out[a.Kind] = m
+				}
+				return out
+			}
+			one, two := t.TempDir(), t.TempDir()
+			writeAll(t, one, c.tree)
+			writeAll(t, two, c.tree)
+			for _, verb := range []string{"build", "run", "compile", "test"} {
+				a, b := make(verb, one), make(verb, two)
+				for kind := range a {
+					names := a[kind].namesHere && b[kind].namesHere
+					if want := a[kind].kept && !c.shared; names != want {
+						t.Errorf("jk %s, %s: the executable names its checkout: %v, want %v", verb, kind, names, want)
+					}
+					if same := a[kind].key == b[kind].key; same == names {
+						t.Errorf("jk %s, %s: one key %v, want %v\n%s\n%s", verb, kind, same, !names, a[kind].key, b[kind].key)
+					}
+				}
+			}
+		})
 	}
 }
