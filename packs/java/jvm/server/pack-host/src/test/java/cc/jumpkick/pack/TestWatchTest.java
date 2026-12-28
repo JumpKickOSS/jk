@@ -62,6 +62,9 @@ class TestWatchTest {
         assertThat(TestWatch.budgetMs(0, true)).isGreaterThanOrEqualTo(TestWatch.DEFAULT_PULL_MS);
         assertThat(TestWatch.words(3_000)).isEqualTo("3 s");
         assertThat(TestWatch.words(10 * 60_000)).isEqualTo("10 minutes");
+        assertThat(new TestWatch(3_000).silence())
+                .as("the setting is a key of [test], where every pack's tests have it")
+                .contains("raise [test] idle-timeout");
     }
 
     @Test

@@ -19,6 +19,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   was green and silent. A cached run says it again.
 - **A JUnit 4 parameterized test and a Spock feature are named as the framework names them**: `[n=2]`, not
   `%5Bn=2%5D`, and `sum of #x`, not `$spock_feature_0_0`.
+- **The message about a hung test names the right setting**, `[test] idle-timeout`.
 - **`jk` just updated no longer answers "text file busy" now and then**, nor does a tool jk just
   installed: a process started while the program was written still held it for a moment.
 - **"Failed to store" a dependency says why**, in place of advice about disk space.
