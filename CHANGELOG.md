@@ -55,8 +55,17 @@ under `## Unreleased`, which the commit that sets the version renames.
   gets the runner's flags and fails. `jk test -S` selects within such a script; a script that sets
   `NODE_OPTIONS` itself runs whole and says that its cases are unknown. A script finds a pnpm or Yarn that
   corepack starts, and two tests of one title are two cases.
+- **A test script at the root of a Node workspace runs.** It did not, so a monorepo that tests from its
+  root was green with no test. One that only starts its packages' scripts (`pnpm -r test`) is left to them.
+- **A Node test runner that wrote no report is named, and its cases are called unknown,** never counted as
+  none. Cases of `node --test` have their file on Node 20 and 22 too, and quotes in a name are right.
+- **A Node without corepack says how to get the pnpm or Yarn that `packageManager` pins:** Node 25 and
+  later come without it.
 - **Renaming a type that others implement works** in every language: an override of its member was
-  counted as a use the rename had lost.
+  counted as a use the rename had lost. In Kotlin and Groovy the type is renamed in locals, type
+  arguments, results and casts as well; before, the rename failed and was undone.
+- **`jk code move` of an interface's static method to a class in another package** writes the `public` that
+  the interface implied.
 - **A failed script says its error, not the package manager's lines about it**, in the verdict, the
   results and the details.
 - **A TypeScript property is no longer called complete while an object literal, or another type that fits,
