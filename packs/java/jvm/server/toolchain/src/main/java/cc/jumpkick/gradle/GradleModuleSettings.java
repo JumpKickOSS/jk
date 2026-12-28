@@ -163,7 +163,7 @@ final class GradleModuleSettings {
             String a = args.get(i);
             if (JK_OWNED_WITH_VALUE.contains(a)) {
                 i++;
-            } else if (!a.startsWith("--release=") && !a.startsWith("-Xlint:-options")) {
+            } else if (!a.startsWith("--release=")) {
                 out.add(a);
             }
         }

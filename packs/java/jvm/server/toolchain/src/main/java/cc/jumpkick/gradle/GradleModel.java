@@ -4,6 +4,7 @@ package cc.jumpkick.gradle;
 import cc.jumpkick.compat.RelocationRules;
 import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.version.LanguageCompiler;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -27,7 +28,15 @@ record GradleModel(
         String rootName,
         List<Repository> settingsRepositories,
         List<IncludedBuild> includedBuilds,
-        List<Project> projects) {
+        List<Project> projects,
+        /** What of the settings the init script could not read. */
+        List<Unread> unread) {
+
+    /** Something of the build the init script could not read, and the failure in one line. */
+    record Unread(String what, String why) {}
+
+    /** The {@code war} task: its file's name and the directory of its web application, null where it names none. */
+    record War(@Nullable String name, @Nullable String webapp) {}
 
     /** A build the settings include ({@code includeBuild}); {@code dir} is root-relative. None of its projects is here. */
     record IncludedBuild(String name, String dir) {}
@@ -123,7 +132,13 @@ record GradleModel(
             /** The arguments the Kotlin compiles are given, in kotlinc's spelling. */
             List<String> kotlinArgs,
             /** Per Kotlin compiler plugin id, the options the build gives it, {@code key=value}. */
-            Map<String, List<String>> kotlinPlugins) {
+            Map<String, List<String>> kotlinPlugins,
+            /** The {@code war} task's file name and web application; null without the task. */
+            @Nullable War war,
+            /** What of the project the init script could not read. */
+            List<Unread> unread,
+            /** What it read and this model has no field for, in the report's words. */
+            List<String> notCarried) {
 
         boolean isRoot() {
             return dir.isEmpty();
@@ -247,10 +262,22 @@ record GradleModel(
             List<String> java,
             List<String> resources,
             List<String> kotlin,
+            List<String> groovy,
+            List<String> scala,
             List<String> classes,
             List<OutputDir> outputs,
             List<String> includes,
-            List<String> excludes) {}
+            List<String> excludes) {
+
+        /** The roots a language that compiles with Java's reads: {@code groovy} or {@code scala}. */
+        List<String> rootsOf(LanguageCompiler compiler) {
+            return switch (compiler) {
+                case GROOVY -> groovy;
+                case SCALA -> scala;
+                case KOTLIN -> kotlin;
+            };
+        }
+    }
 
     /** A source set's registered output directory: the Copy tasks writing into it, and any other task. */
     record OutputDir(String dir, List<Copy> copies, List<Task> tasks) {}
@@ -308,6 +335,27 @@ record GradleModel(
 
         String module() {
             return group + ":" + artifact;
+        }
+
+        /** This dependency on another artifact of its group. */
+        Dependency withArtifact(String other) {
+            return new Dependency(
+                    kind,
+                    group,
+                    other,
+                    version,
+                    strict,
+                    required,
+                    prefer,
+                    category,
+                    intransitive,
+                    excludes,
+                    classifier,
+                    type,
+                    projectPath,
+                    fixtures,
+                    files,
+                    text);
         }
 
         /** The version to write: the strict one, else the required one, else the declared or preferred one. */
@@ -507,7 +555,18 @@ record GradleModel(
                 Jsonl.str(json, ROOT_NAME) == null ? "" : Jsonl.requiredStr(json, ROOT_NAME),
                 repositories(json, SETTINGS_REPOSITORIES),
                 included,
-                projects);
+                projects,
+                unread(json));
+    }
+
+    private static List<Unread> unread(String json) {
+        List<Unread> out = new ArrayList<>();
+        for (String u : Jsonl.objectArray(json, "unread")) out.add(new Unread(str(u, "what"), str(u, "why")));
+        return out;
+    }
+
+    private static @Nullable War war(@Nullable String json) {
+        return json == null ? null : new War(Jsonl.str(json, NAME), Jsonl.str(json, "webapp"));
     }
 
     private static List<Repository> repositories(String json, String key) {
@@ -554,6 +613,8 @@ record GradleModel(
                     Jsonl.strArray(s, JAVA),
                     Jsonl.strArray(s, RESOURCES),
                     Jsonl.strArray(s, KOTLIN),
+                    strings(s, "groovy"),
+                    strings(s, "scala"),
                     Jsonl.strArray(s, CLASSES),
                     outputs,
                     Jsonl.strArray(s, JAVA_INCLUDES),
@@ -647,7 +708,10 @@ record GradleModel(
                 otherTests(p),
                 contents(p),
                 strings(p, "kotlinArgs"),
-                kotlinPlugins(Jsonl.nested(p, "kotlinPlugins")));
+                kotlinPlugins(Jsonl.nested(p, "kotlinPlugins")),
+                war(Jsonl.nested(p, "war")),
+                unread(p),
+                strings(p, "notCarried"));
     }
 
     private static List<String> strings(String json, String key) {

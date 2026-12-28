@@ -6,6 +6,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
+import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.config.UserConfigEditor;
@@ -47,6 +48,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -76,6 +78,12 @@ final class GradleModelImporter {
             "scala",
             "java-platform",
             "java-test-fixtures",
+            "java-gradle-plugin",
+            "antlr",
+            "codenarc",
+            "ear",
+            "ivy-publish",
+            "signing",
             "eclipse",
             "idea",
             "maven-publish",
@@ -110,6 +118,7 @@ final class GradleModelImporter {
             "java",
             "java-library",
             "application",
+            "war",
             "maven-publish",
             "jacoco",
             "eclipse",
@@ -286,6 +295,7 @@ final class GradleModelImporter {
             report.warning("includeBuild " + b.dir() + ": not imported; run jk import in it for the modules it holds."
                     + " Plugins it gives this build have no jk form");
         }
+        for (GradleModel.Unread u : model.unread()) unread(u, report);
         for (GradleModel.Repository r : model.settingsRepositories()) repository(r);
         if (members.isEmpty()) {
             for (GradleModel.Repository r : root.repositories()) repository(r);
@@ -303,10 +313,13 @@ final class GradleModelImporter {
             modules.put(p.dir(), memberBuild(p, name, p.dir(), List.of()));
         }
         ImportReport.Builder rootRows = ImportReport.builder();
-        if (root.hasJvmSources() || declaresDependencies(root)) {
-            rootRows.warning("root project " + root.name() + " has its own sources or dependencies; move them into a"
-                    + " module");
+        boolean sources = holdsSources(root);
+        if (sources || declaresDependencies(root)) {
+            rootRows.warning("root project " + root.name() + " has its own "
+                    + (!sources ? "dependencies" : declaresDependencies(root) ? "sources and dependencies" : "sources")
+                    + ": not imported; move them into a module");
         }
+        for (GradleModel.Unread u : root.unread()) unread(u, rootRows);
         reportPlugins(root, new LinkedHashSet<>(root.plugins()), importRules, rootRows);
         GradleOutputDirs.reportTasks(root, rootRows, Set.of());
         for (GradleModel.Repository r : root.repositories()) repository(r);
@@ -317,6 +330,11 @@ final class GradleModelImporter {
                 .repositories(declaredRepositories())
                 .build();
         return new GradleBuildImport.Result(rootBuild, modules, finish(), machineCredentials, true);
+    }
+
+    /** What the init script could not read is said; it may be what makes the imported build another one. */
+    private static void unread(GradleModel.Unread u, ImportReport.Builder local) {
+        local.warning("could not read " + u.what() + " (" + u.why() + "), so it is not imported; compare it by hand");
     }
 
     private ImportReport finish() {
@@ -399,6 +417,8 @@ final class GradleModelImporter {
         ImportReport.Builder local = ImportReport.builder();
         Map<Scope, List<Dependency>> deps = new EnumMap<>(Scope.class);
         boolean platformed = bomPlatforms(p, applied, deps, local);
+        for (GradleModel.Unread u : p.unread()) unread(u, local);
+        for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
@@ -444,6 +464,7 @@ final class GradleModelImporter {
         reportSourceSets(p, local);
 
         int toolchain = toolchainMajor(p);
+        ImportedLombok.tooOld(deps, p.resolved(), toolchain, local);
         int java = javaRelease(p);
         GradleModuleSettings.reportOldToolchain(p, local);
         String kotlin = p.kotlinVersion();
@@ -473,7 +494,7 @@ final class GradleModelImporter {
         String mainClass = p.mainClass() != null ? p.mainClass() : manifest.remove("Main-Class");
         manifest.remove("Main-Class");
         BuildBlock build = carried.into(BuildBlock.EMPTY.withFixtures(fixturesRoot(p, applied, local)));
-        if (applied.contains("war")) build = build.withWar(new BuildBlock.War(null, BuildBlock.War.DEFAULT_WEBAPP));
+        if (applied.contains("war")) build = build.withWar(warOf(p, name));
         if (p.bootBuildInfo() || applied.contains(GradleImporter.GIT_PROPERTIES_PLUGIN)) {
             build = build.withBuildInfo(BuildBlock.BuildInfo.DEFAULT);
             if (p.bootBuildInfo()) BuildInfoPlugins.reportBoot(report);
@@ -524,12 +545,20 @@ final class GradleModelImporter {
         return jkBuild;
     }
 
+    /** {@code [java.war]}: the {@code war} task's file name where it is not jk's own, and its web application. */
+    private static BuildBlock.War warOf(GradleModel.Project p, String name) {
+        GradleModel.War war = p.war();
+        String file = war == null || war.name() == null ? null : war.name().replaceFirst("\\.war$", "");
+        String version = versionOf(p.version());
+        if (version == null ? p.name().equals(file) : (name + "-" + version).equals(file)) file = null;
+        return new BuildBlock.War(file, war == null || war.webapp() == null ? "" : war.webapp());
+    }
+
     /**
      * The {@code [java.test] fixtures} root of a project that applies {@code java-test-fixtures}: its
      * {@code testFixtures} source set's Java root, read where it is. {@code null} without the plugin.
      */
-    private static @Nullable String fixturesRoot(
-            GradleModel.Project p, Set<String> applied, ImportReport.Builder local) {
+    private @Nullable String fixturesRoot(GradleModel.Project p, Set<String> applied, ImportReport.Builder local) {
         if (!applied.contains("java-test-fixtures")) return null;
         GradleModel.SourceSet fixtures = p.sourceSets().stream()
                 .filter(s -> s.name().equals("testFixtures"))
@@ -542,6 +571,14 @@ final class GradleModelImporter {
         }
         if (fixtures != null && !fixtures.kotlin().stream().allMatch(java::contains)) {
             local.warning("testFixtures: Kotlin sources not imported");
+        }
+        if (fixtures != null) {
+            for (LanguageCompiler language : List.of(LanguageCompiler.GROOVY, LanguageCompiler.SCALA)) {
+                for (String dir : fixtures.rootsOf(language)) {
+                    if (holdsFiles(buildRoot.resolve(p.dir()).resolve(dir)))
+                        local.warning("testFixtures: sources of " + dir + " not imported");
+                }
+            }
         }
         return root;
     }
@@ -584,13 +621,15 @@ final class GradleModelImporter {
     }
 
     /**
-     * The version of the compiler a {@code groovy} or {@code scala} plugin runs, null when {@code p}
-     * does not apply it: the one of {@code libraries} the classpaths resolve, else the one a
+     * The version of the compiler a {@code groovy} or {@code scala} plugin runs over the main sources,
+     * null when {@code p} does not apply it or has none there: the language of the tests alone
+     * (Spock's) compiles with the version on their class path, and {@code [java]} naming it would put
+     * its runtime in what the module ships. It is the one of {@code libraries} the classpaths resolve, else the one a
      * dependency declares; failing both the version jk compiles with when none is named, with a row.
      * One older than jk drives is written as the version it advises, its libraries in {@code deps}
      * with it.
      */
-    private static @Nullable VersionSelector compilerOf(
+    private @Nullable VersionSelector compilerOf(
             GradleModel.Project p,
             Set<String> applied,
             LanguageCompiler compiler,
@@ -609,10 +648,33 @@ final class GradleModelImporter {
                         .filter(v -> !v.isBlank())
                         .findFirst())
                 .orElse(null);
+        if (!holdsSources(p, compiler, true)) {
+            if (version != null && holdsSources(p, compiler, false))
+                ImportedCompiler.raiseTestLibraries(compiler, deps, VersionSelector.parse(version), local);
+            return null;
+        }
         if (version == null) return ImportedCompiler.unnamed(compiler, local);
         VersionSelector wrote = ImportedCompiler.accepted(compiler, VersionSelector.parse(version), local);
         ImportedCompiler.raiseLibraries(compiler, deps, wrote, local);
         return wrote;
+    }
+
+    /** Whether {@code compiler}'s language has files in {@code p}'s main source set, or in another one. */
+    private boolean holdsSources(GradleModel.Project p, LanguageCompiler compiler, boolean main) {
+        Path dir = buildRoot.resolve(p.dir());
+        return p.sourceSets().stream()
+                .filter(s -> s.name().equals("main") == main)
+                .flatMap(s -> s.rootsOf(compiler).stream())
+                .anyMatch(root -> Languages.anySourceUnder(dir.resolve(root), "." + compiler.key()));
+    }
+
+    /** Whether any source set of {@code p} holds a file. */
+    private boolean holdsSources(GradleModel.Project p) {
+        Path dir = buildRoot.resolve(p.dir());
+        return p.sourceSets().stream()
+                .flatMap(s -> Stream.of(s.java(), s.kotlin(), s.groovy(), s.scala(), s.resources()))
+                .flatMap(List::stream)
+                .anyMatch(root -> holdsFiles(dir.resolve(root)));
     }
 
     /** One table per plugin, the keys of every config for it in order. */
@@ -736,6 +798,9 @@ final class GradleModelImporter {
             for (String use : List.of("Implementation", "Api", "CompileOnly", "RuntimeOnly")) {
                 if (c.name().equals(s.name() + use)) return Scope.TEST;
             }
+            if (c.name().equals(s.name() + "AnnotationProcessor")) return Scope.TEST_PROCESSOR;
+            // me.champeau.jmh's own: JMH, which it puts on the class path of src/jmh.
+            if (c.name().equals(JMH) && s.name().equals(JMH)) return Scope.TEST;
         }
         return null;
     }
@@ -748,7 +813,7 @@ final class GradleModelImporter {
         if (Set.of("main", "test", "testFixtures").contains(s.name())) return null;
         Path dir = buildRoot.resolve(p.dir());
         List<String> suites = TestSuites.discover(dir, false);
-        for (List<String> roots : List.of(s.java(), s.kotlin())) {
+        for (List<String> roots : List.of(s.java(), s.kotlin(), s.groovy(), s.scala())) {
             for (String root : roots) {
                 Matcher suite = SUITE_ROOT.matcher(root);
                 if (suite.matches()
@@ -759,7 +824,13 @@ final class GradleModelImporter {
         return null;
     }
 
-    private static final Pattern SUITE_ROOT = Pattern.compile("src/([^/]+)/(?:java|kotlin)");
+    private static final Pattern SUITE_ROOT = Pattern.compile("src/([^/]+)/(?:java|kotlin|groovy|scala)");
+
+    /** The source set and the configuration of the {@code me.champeau.jmh} plugin. */
+    private static final String JMH = "jmh";
+
+    /** What that plugin writes a benchmark's harness with, after the compile: a tool's, never the tests'. */
+    private static final String JMH_GENERATORS = "org.openjdk.jmh:jmh-generator-";
 
     /** Whether {@code p} declares a dependency on a configuration jk maps — tool configurations do not count. */
     private static boolean declaresDependencies(GradleModel.Project p) {
@@ -895,7 +966,9 @@ final class GradleModelImporter {
             local.error(d.module() + " lacks a group or artifact; dropped");
             return;
         }
+        if (scope == Scope.TEST && d.module().startsWith(JMH_GENERATORS)) return;
         Scope target = d.isPlatform() ? Scope.PLATFORM : scope;
+        if (scope == Scope.TEST) d = kotlinTest(p, d);
         String module = d.module();
         // jk has one platform table for every scope: a BOM each configuration imports is one row.
         if (target == Scope.PLATFORM
@@ -956,6 +1029,24 @@ final class GradleModelImporter {
         List<Dependency> declared = deps.computeIfAbsent(target, s -> new ArrayList<>());
         if (!declared.contains(dep)) declared.add(dep);
     }
+
+    /**
+     * {@code kotlin("test")} as the library Gradle resolved it to. The Kotlin plugin asks
+     * {@code kotlin-test} for the variant of the framework the test task runs, {@code kotlin.test.Test}
+     * is in that one ({@code kotlin-test-junit5}), and Maven's metadata, which jk reads, has no variants.
+     */
+    private static GradleModel.Dependency kotlinTest(GradleModel.Project p, GradleModel.Dependency d) {
+        if (!d.module().equals(KOTLIN_TEST) || d.isPlatform()) return d;
+        List<String> variants = Stream.of("-junit5", "-junit", "-testng")
+                .filter(v -> p.resolved().containsKey(KOTLIN_TEST + v))
+                .toList();
+        boolean declared = p.configurations().stream()
+                .flatMap(c -> c.dependencies().stream())
+                .anyMatch(o -> variants.stream().anyMatch(v -> o.module().equals(KOTLIN_TEST + v)));
+        return variants.isEmpty() || declared ? d : d.withArtifact(d.artifact() + variants.getFirst());
+    }
+
+    private static final String KOTLIN_TEST = "org.jetbrains.kotlin:kotlin-test";
 
     /** Whether the dependency-management plugin manages {@code module} at a version above {@code version}. */
     private static boolean managedAbove(GradleModel.Project p, String module, String version) {
@@ -1038,6 +1129,12 @@ final class GradleModelImporter {
                 if (!dir.equals(prefix + "java") && !dir.equals(avroOut) && !writtenByMapped(p, dir)) odd.add(dir);
             for (String dir : s.kotlin())
                 if (!dir.equals(prefix + "kotlin") && !dir.equals(prefix + "java")) odd.add(dir);
+            for (LanguageCompiler language : List.of(LanguageCompiler.GROOVY, LanguageCompiler.SCALA)) {
+                for (String dir : s.rootsOf(language))
+                    if (!dir.equals(prefix + language.key())
+                            && !odd.contains(dir)
+                            && !s.java().contains(dir)) odd.add(dir);
+            }
             for (String dir : s.resources()) if (!dir.equals(prefix + "resources")) odd.add(dir);
             if (!odd.isEmpty()) {
                 local.warning("source set " + s.name() + " reads "
@@ -1060,12 +1157,11 @@ final class GradleModelImporter {
         Path dir = buildRoot.resolve(p.dir());
         for (GradleModel.SourceSet s : p.sourceSets()) {
             if (!s.name().equals("test") && suiteRoot(p, s) == null) continue;
-            for (List<String> roots : List.of(s.java(), s.kotlin())) {
+            for (List<String> roots : List.of(s.java(), s.kotlin(), s.groovy(), s.scala())) {
                 for (String root : roots) if (holdsFiles(dir.resolve(root))) return true;
             }
         }
-        // Groovy and Scala have source directory sets of their own, under src/test.
-        return holdsFiles(dir.resolve("src/test/groovy")) || holdsFiles(dir.resolve("src/test/scala"));
+        return false;
     }
 
     /** Whether a regular file sits anywhere under {@code dir}. */

@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What {@code processResources}, {@code processTestResources} and {@code jar} do beside copying the
+ * What {@code processResources}, {@code processTestResources}, {@code jar} and {@code war} do beside copying the
  * source sets' own files. An {@code expand} is {@code [java.resources] filtered} where jk's filter gives every
  * file of the root the bytes Gradle gave it; all else is a row, for the jar would hold something else.
  */
@@ -35,11 +35,13 @@ final class GradleContents {
 
     static JkBuild apply(GradleModel.Project p, Path dir, JkBuild build, ImportReport.Builder report) {
         for (GradleModel.Contents c : p.contents()) {
-            boolean jar = c.task().equals("jar");
+            boolean war = c.task().equals("war");
+            boolean jar = war || c.task().equals("jar");
             if (!c.adds().isEmpty()) {
                 report.warning(c.task() + " adds " + String.join(", ", c.adds()) + ": not imported, so "
-                        + (jar ? "the jar is" : "the classes directory is")
-                        + " without it; put what it must hold under src/" + c.sourceSet() + "/resources");
+                        + (jar ? "the " + c.task() + " is" : "the classes directory is")
+                        + " without it; put what it must hold under "
+                        + (war ? "the web application's directory" : "src/" + c.sourceSet() + "/resources"));
             }
             List<String> lost = new ArrayList<>(c.other());
             if (!c.expanded().isEmpty()) {

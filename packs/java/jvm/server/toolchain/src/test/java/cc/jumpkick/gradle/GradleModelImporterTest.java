@@ -993,10 +993,10 @@ class GradleModelImporterTest {
     /**
      * junit-multiple-engines: Kotlin and Groovy plugins over Java test sources, {@code --release}
      * set on every JavaCompile. The module declares java at that release so its Java compiles, and
-     * Kotlin and Groovy side by side, as Gradle compiles them.
+     * no Groovy: the tests have it on their class path, and the module would ship what it declares.
      */
     @Test
-    void a_kotlin_and_groovy_project_with_java_sources_declares_all_three(@TempDir Path dir) throws Exception {
+    void a_kotlin_and_groovy_project_with_java_sources_declares_java_and_kotlin(@TempDir Path dir) throws Exception {
         Path test = dir.resolve("src/test/java/junit/JupiterTests.java");
         Files.createDirectories(test.getParent());
         Files.writeString(test, "package junit; class JupiterTests {}");
@@ -1020,7 +1020,7 @@ class GradleModelImporterTest {
         JkBuild build = result.root();
         assertThat(build.project().java()).isEqualTo(17);
         assertThat(Objects.requireNonNull(build.project().kotlin()).raw()).isEqualTo("2.4.20");
-        assertThat(Objects.requireNonNull(build.project().groovy()).raw()).isEqualTo("5.1.2");
+        assertThat(build.project().groovy()).isNull();
         assertThat(messages(result.report())).noneSatisfy(m -> assertThat(m).contains("groovy: no version found"));
     }
 
@@ -1030,11 +1030,13 @@ class GradleModelImporterTest {
         Path source = dir.resolve("src/main/java/a/A.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "package a; class A {}");
+        write(dir, "src/main/groovy/a/G.groovy");
         String model = """
                 {"gradle":"9.8.0","rootName":"g","settingsRepositories":[],"projects":[
                   {"path":":","projectName":"g","dir":"","group":"com.acme","version":"1.0",
                    "plugins":["java","groovy"],"pluginClasses":[],"pluginVersions":{},
                    "java":{"sourceCompatibility":"21","targetCompatibility":"21"},"bootBuildInfo":false,"repositories":[],
+                   "sourceSets":[{"name":"main","java":["src/main/java"],"resources":[],"kotlin":[],"groovy":["src/main/groovy"]}],
                    "configurations":[{"name":"implementation","dependencies":[
                      {"kind":"module","group":"org.apache.groovy","artifact":"groovy","version":"","excludes":[]}],"constraints":[]}],
                    "resolved":["org.apache.groovy:groovy@5.0.2"],
@@ -1052,11 +1054,14 @@ class GradleModelImporterTest {
     /** Compilers jk does not drive are written as the versions it advises, their libraries with them, and each has a row. */
     @Test
     void a_groovy_and_a_scala_below_jks_floor_are_written_as_versions_jk_takes(@TempDir Path dir) throws Exception {
+        write(dir, "src/main/groovy/a/G.groovy");
+        write(dir, "src/main/scala/a/S.scala");
         String model = """
                 {"gradle":"9.8.0","rootName":"g","settingsRepositories":[],"projects":[
                   {"path":":","projectName":"g","dir":"","group":"com.acme","version":"1.0",
                    "plugins":["java","groovy","scala"],"pluginClasses":[],"pluginVersions":{},
                    "java":{"sourceCompatibility":"21","targetCompatibility":"21"},"bootBuildInfo":false,"repositories":[],
+                   "sourceSets":[{"name":"main","java":["src/main/java"],"resources":[],"kotlin":[],"groovy":["src/main/groovy"],"scala":["src/main/scala"]}],
                    "configurations":[{"name":"implementation","dependencies":[
                      {"kind":"module","group":"org.codehaus.groovy","artifact":"groovy-json","version":"3.0.25","excludes":[]},
                      {"kind":"module","group":"org.scala-lang","artifact":"scala-library","version":"2.13.16","excludes":[]}],"constraints":[]}],
@@ -1240,5 +1245,11 @@ class GradleModelImporterTest {
 
     private static List<String> messages(ImportReport report) {
         return report.issues().stream().map(ImportReport.Issue::message).toList();
+    }
+
+    private static void write(Path dir, String source) throws Exception {
+        Path at = dir.resolve(source);
+        Files.createDirectories(at.getParent());
+        Files.writeString(at, "package a\n");
     }
 }

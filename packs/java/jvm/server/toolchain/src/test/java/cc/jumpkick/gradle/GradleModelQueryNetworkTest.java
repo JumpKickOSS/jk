@@ -40,7 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @Tag("network")
 class GradleModelQueryNetworkTest {
 
-    private static GradleModelQuery query(Path tmp) {
+    static GradleModelQuery query(Path tmp) {
         return GradleModelQuery.provisioning(
                 JkDirs.tools(),
                 new Http(),
@@ -263,6 +263,9 @@ class GradleModelQueryNetworkTest {
         Path source = app.resolve("src/test/java/ws/WsTest.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "package ws; class WsTest {}");
+        Path groovy = app.resolve("src/main/groovy/ws/Ws.groovy");
+        Files.createDirectories(groovy.getParent());
+        Files.writeString(groovy, "package ws\nclass Ws {}\n");
         GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = gradle.importBuild(root.resolve("settings.gradle.kts"), ImportProgress.NONE);
