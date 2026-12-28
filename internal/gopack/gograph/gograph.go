@@ -50,15 +50,19 @@
 // type), write (assigned or incremented), read (other uses of vars and consts), reference (other
 // uses of functions), import (an import spec, from the file).
 //
-// Relations: implements (a named type, or its pointer, to every non-empty interface declared in
-// the package, its direct imports, the other packages of the run, every package the run depends
-// on (the standard library included: encoding/json's Marshaler, fmt's Stringer, which a library
-// checks only at run time) and error, that it satisfies; Member decides the packages it does not
-// import by exported method signatures, which also finds pairs go/packages' types.Implements
-// misses when two packages see different instances of a shared dependency),
+// Relations: implements (a named type, or its pointer, to every interface asking for methods that
+// it may satisfy: of the workspace's packages, whatever the types' package imports, generic ones
+// and those written in a function or a signature included; of the packages the run depends on, the
+// standard library included, which a library may check only at run time; and error; satisfy.go),
 // overrides (the method that satisfies an interface method, to that method), embeds (a struct or
 // interface to a type it embeds) and promotes (a type to a method its method set gains through
 // embedding).
+//
+// An interface written where a type is (x.(interface{ Copy() T }), a parameter's, a constraint's),
+// or declared in a function, is a symbol below the declaration it is in, named "interface" (the
+// second "interface2") or by its own name:
+//
+//	… `<import path>`/Name().interface#Method().
 package gograph
 
 import (
@@ -85,7 +89,7 @@ import (
 // Name and Version identify the extractor in fragments.
 const (
 	Name    = "go/types"
-	Version = "1"
+	Version = "2"
 )
 
 // Result is what one extraction produced.
@@ -158,6 +162,11 @@ type runState struct {
 	fieldOwner map[*types.Var]*types.TypeName
 	fieldAt    map[string]*types.TypeName // fieldKey -> owner
 	scanned    map[*types.Package]bool
+	rd         *reads
+	// lits are the symbols of the interfaces declared below their package's scope, and of their
+	// methods: this package's by object, another workspace package's by where they are written.
+	lits  map[types.Object]graph.Symbol
+	litAt map[string]map[string]graph.Symbol // file -> "<line>:<name>" -> symbol
 }
 
 type checkedPkg struct {
@@ -249,8 +258,13 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 		return graph.Symbol{}, false
 	}
 	if obj.Pkg() == nil {
-		if tn, ok := obj.(*types.TypeName); ok && tn.Name() == "error" {
+		switch {
+		case obj == types.Universe.Lookup("error"):
 			return errorSymbol, true
+		case obj.Name() == "Error":
+			if _, ok := obj.(*types.Func); ok {
+				return errorSymbol.Child(graph.Descriptor{Kind: graph.Method, Name: "Error"}), true
+			}
 		}
 		return graph.Symbol{}, false
 	}
@@ -260,8 +274,8 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 	case *types.PkgName:
 		return rs.modulePrefix(o.Imported()), true
 	case *types.TypeName:
-		if !pkgLevel || o.IsAlias() && o.Pkg() == nil {
-			return graph.Symbol{}, false
+		if !pkgLevel {
+			return rs.litSymbol(o)
 		}
 		return base.Child(graph.Descriptor{Kind: graph.Type, Name: o.Name()}), true
 	case *types.Func:
@@ -270,7 +284,7 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 		if sig != nil && sig.Recv() != nil {
 			owner := recvTypeName(sig.Recv().Type())
 			if owner == nil {
-				return graph.Symbol{}, false
+				return rs.litSymbol(o)
 			}
 			ts, ok := rs.symbolOf(owner)
 			if !ok {
@@ -279,7 +293,7 @@ func (rs *runState) symbolOf(obj types.Object) (graph.Symbol, bool) {
 			return ts.Child(graph.Descriptor{Kind: graph.Method, Name: o.Name()}), true
 		}
 		if !pkgLevel {
-			return graph.Symbol{}, false
+			return rs.litSymbol(o) // export data gives a literal's method no receiver
 		}
 		return base.Child(graph.Descriptor{Kind: graph.Method, Name: o.Name()}), true
 	case *types.Var:
@@ -378,28 +392,11 @@ func (rs *runState) fieldKey(f *types.Var) string {
 	return fmt.Sprintf("%s\x00%s\x00%s:%d:%d", f.Pkg().Path(), f.Name(), p.Filename, p.Line, p.Column)
 }
 
-func interfacesOf(pkg *types.Package) []*types.TypeName {
-	if pkg == nil {
-		return nil
-	}
-	var out []*types.TypeName
-	scope := pkg.Scope()
-	for _, name := range scope.Names() {
-		tn, ok := scope.Lookup(name).(*types.TypeName)
-		if !ok || tn.IsAlias() {
-			continue
-		}
-		if it, ok := tn.Type().Underlying().(*types.Interface); ok && it.NumMethods() > 0 && !it.IsComparable() && it.IsMethodSet() {
-			out = append(out, tn)
-		}
-	}
-	return out
-}
-
 // ---- emission ----
 
 type emitter struct {
 	rs     *runState
+	lits   []litType // the interfaces the package declares below its scope
 	cp     *checkedPkg
 	frag   *graph.Fragment
 	fileOf map[*token.File]int
@@ -407,9 +404,9 @@ type emitter struct {
 	fileAt map[types.Object]int
 }
 
-// emit is the fragment of a checked package, and with summarize its method-set summary
-// (cross-package implements, see member.go).
-func (rs *runState) emit(cp *checkedPkg, runIfaces []*types.TypeName, summarize bool) (*graph.Fragment, *summary, error) {
+// emit is the fragment of a checked package and the summary of its types and interfaces (relate);
+// with imports, the summary has the interfaces it imports from outside the workspace.
+func (rs *runState) emit(cp *checkedPkg, imports bool) (*graph.Fragment, *summary, error) {
 	e := &emitter{rs: rs, cp: cp, fileOf: map[*token.File]int{}, declAt: map[types.Object]graph.Span{}, fileAt: map[types.Object]int{}}
 	e.frag = &graph.Fragment{Unit: cp.t.unit, Tier: graph.Exact, Extractor: Name, Version: Version}
 	for i, f := range cp.files {
@@ -418,21 +415,18 @@ func (rs *runState) emit(cp *checkedPkg, runIfaces []*types.TypeName, summarize 
 	}
 	e.packageDecl()
 	for i, f := range cp.files {
+		e.literals(i, f)
 		e.decls(i, f)
 	}
 	for i, f := range cp.files {
 		e.refs(i, f)
 	}
-	e.relations(runIfaces)
+	e.relations()
 	if err := e.frag.Validate(); err != nil {
 		return nil, nil, fmt.Errorf("fragment %s: %w", cp.t.unit, err)
 	}
 	e.frag.Canonicalize()
-	var sum *summary
-	if summarize {
-		sum = e.summarize()
-	}
-	return e.frag, sum, nil
+	return e.frag, e.summarize(imports), nil
 }
 
 // generated reports whether obj is declared in a file of this package that is not one of its
@@ -531,7 +525,11 @@ func (e *emitter) addDecl(file int, id *ast.Ident, node ast.Node, kind graph.Dec
 }
 
 func signature(obj types.Object, q types.Qualifier) string {
-	s := types.ObjectString(obj, q)
+	return clip(types.ObjectString(obj, q))
+}
+
+// clip is a type's or object's text on one line, cut to a length an answer can show.
+func clip(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i] + " …"
 	}
@@ -627,7 +625,7 @@ func (e *emitter) decls(file int, f *ast.File) {
 					case *ast.InterfaceType:
 						for _, m := range t.Methods.List {
 							for _, n := range m.Names {
-								e.addDecl(file, n, m, graph.KindMethod, "abstract", tsym, m.Doc)
+								e.addDecl(file, n, m, graph.KindMethod, "interface-method", tsym, m.Doc)
 							}
 						}
 					}
@@ -840,30 +838,13 @@ func (e *emitter) defSymbol(id *ast.Ident) string {
 	return ""
 }
 
-// relations emits implements, overrides, embeds and promotes for the package's named types.
-func (e *emitter) relations(runIfaces []*types.TypeName) {
+// relations emits embeds and promotes for the package's named types; what they implement and
+// override is told from every package's summary together (relate).
+func (e *emitter) relations() {
 	pkg := e.cp.types
 	if pkg == nil {
 		return
 	}
-	// Candidate interfaces: this package's, its direct imports', the run's, and error.
-	seen := map[*types.TypeName]bool{}
-	var ifaces []*types.TypeName
-	add := func(list []*types.TypeName) {
-		for _, tn := range list {
-			if !seen[tn] {
-				seen[tn] = true
-				ifaces = append(ifaces, tn)
-			}
-		}
-	}
-	add(interfacesOf(pkg))
-	for _, imp := range pkg.Imports() {
-		add(interfacesOf(imp))
-	}
-	add(runIfaces)
-	add([]*types.TypeName{types.Universe.Lookup("error").(*types.TypeName)})
-
 	scope := pkg.Scope()
 	for _, name := range scope.Names() {
 		tn, ok := scope.Lookup(name).(*types.TypeName)
@@ -904,43 +885,8 @@ func (e *emitter) relations(runIfaces []*types.TypeName) {
 			}
 			continue // interfaces implement nothing here
 		}
-		if named.TypeParams().Len() > 0 {
-			continue // an uninstantiated generic type has no method set to check
-		}
-		ptr := types.NewPointer(named)
-		for _, it := range ifaces {
-			if it == tn {
-				continue
-			}
-			iface, _ := it.Type().Underlying().(*types.Interface)
-			if iface == nil || !(types.Implements(named, iface) || types.Implements(ptr, iface)) {
-				continue
-			}
-			isym, ok := e.rs.symbolOf(it)
-			if !ok {
-				continue
-			}
-			e.frag.Refs = append(e.frag.Refs, graph.Ref{From: tsym.String(), To: isym.String(), Rel: graph.RelImplements, File: file, Span: sp})
-			for i := 0; i < iface.NumMethods(); i++ {
-				im := iface.Method(i)
-				obj, _, _ := types.LookupFieldOrMethod(ptr, false, im.Pkg(), im.Name())
-				m, ok := obj.(*types.Func)
-				if !ok || m.Pkg() != pkg {
-					continue
-				}
-				msp, ok := e.declAt[m]
-				if !ok {
-					continue
-				}
-				ms, ok1 := e.rs.symbolOf(m)
-				ims, ok2 := e.rs.symbolOf(im)
-				if ok1 && ok2 {
-					e.frag.Refs = append(e.frag.Refs, graph.Ref{From: ms.String(), To: ims.String(), Rel: graph.RelOverrides, File: e.fileAt[m], Span: msp})
-				}
-			}
-		}
 		// promotes: methods the type's method set gains through embedding.
-		ms := types.NewMethodSet(ptr)
+		ms := types.NewMethodSet(types.NewPointer(instance(named)))
 		for i := 0; i < ms.Len(); i++ {
 			sel := ms.At(i)
 			if len(sel.Index()) < 2 {

@@ -122,7 +122,12 @@ type GraphUsagesParams struct {
 type GraphUsagesResult struct {
 	Query   string        `json:"query"`
 	Targets []GraphSymbol `json:"targets,omitempty"`
-	Sites   []GraphSite   `json:"sites,omitempty"`
+	// Implements are the methods the targets implement or override, one with no file declared
+	// outside the workspace: what calls one of them may run the target, and without the target, or
+	// with it renamed, its type no longer satisfies the interface, which a check made at run time
+	// does not say.
+	Implements []GraphSymbol `json:"implements,omitempty"`
+	Sites      []GraphSite   `json:"sites,omitempty"`
 	// Strings are, for types no code uses, the strings of the code that name one (at most 40):
 	// reflection, configuration or a message, which nothing checks.
 	Strings []GraphStringUse `json:"strings,omitempty"`

@@ -61,7 +61,7 @@ type Extractor struct {
 }
 
 // Version changes with the parser module and with what this package emits.
-var extractorVersion = "5+" + pgwasm.ModuleSum()[:12]
+var extractorVersion = "6+" + pgwasm.ModuleSum()[:12]
 
 func (x *Extractor) Name() string     { return "sql" }
 func (x *Extractor) Version() string  { return extractorVersion }
@@ -75,7 +75,8 @@ func (x *Extractor) parse() *pgwasm.Parser {
 }
 
 // Extract emits, per statement, the tables and columns it creates (defines), changes
-// (alters), removes or renames away (drops) and names as a foreign key's target (uses). Exact
+// (alters), removes or renames away (drops) and names in a query or as a foreign key's target (uses; in a migration a query's are alters: it
+// ran once, and a later rename is no reason to change it). Exact
 // facts are declared; the floor's are inferred. A file that undoes a migration defines
 // nothing: what it names, it alters. The file's place in its series of migrations is its
 // order, and each statement it could not follow is a gap: the file is not read whole.
@@ -85,6 +86,7 @@ func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 	lines := lineStarts(text)
 	undo := Undoes(p)
 	in := newInterp(&catalog.Catalog{}, true)
+	in.once = undo || Order(p) != "" && !repeats(p)
 	type key struct {
 		rel, kind, name, from string
 		at                    int
@@ -116,11 +118,18 @@ func (x *Extractor) Extract(p string, src []byte) (*graph.Fragment, error) {
 				rel = RelAlters
 			}
 		}
+		if e.lead && in.once {
+			rel = RelAlters
+		}
 		k := key{rel, e.Kind, e.Name, from, e.At}
 		if seen[k] {
 			return
 		}
 		seen[k] = true
+		if e.lead {
+			b.Mention(graph.Mention{Kind: graph.MentionAnchor, AnchorKind: e.Kind, Text: e.Name, Rel: rel, Span: spanAt(text, lines, e.At, e.Len)})
+			return
+		}
 		grade := graph.Declared
 		if e.floor {
 			grade = graph.Inferred

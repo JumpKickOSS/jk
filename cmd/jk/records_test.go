@@ -341,6 +341,7 @@ var records = map[string]record{
 	"graph-usages": {doc: "jk code usages' answer, after its sites.", v: struct {
 		Query        string                 `json:"query"`
 		Targets      []protocol.GraphSymbol `json:"targets,omitempty"`
+		Implements   []protocol.GraphSymbol `json:"implements,omitempty"`
 		Sites        int                    `json:"sites"`
 		Tally        protocol.GraphTally    `json:"tally"`
 		Coverage     protocol.GraphCoverage `json:"coverage"`

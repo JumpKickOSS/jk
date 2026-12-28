@@ -269,7 +269,7 @@ A use marked (inferred) was matched by text and nothing checked it.
 		}
 	}
 	got := Usages(g, "route:GET /api/unused").Text(0)
-	if !strings.Contains(got, "Nothing uses it: no use found in the 4 files the graph read (3 code).") {
+	if !strings.Contains(got, "No use found in the 4 files the graph read (3 code).") {
 		t.Errorf("an anchor nothing uses:\n%s", got)
 	}
 	got = Usages(g, "route:GET /api/orders").Text(0)

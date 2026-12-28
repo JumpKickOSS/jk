@@ -48,6 +48,13 @@ func Undoes(p string) bool {
 	return m != nil && m[1] == "U" && m[2] != ""
 }
 
+// repeats reports whether the file at p is a migration run again whenever its text changes (Flyway's
+// R__<desc>.sql): what it names has to stand now.
+func repeats(p string) bool {
+	m := flywayRE().FindStringSubmatch(path.Base(p))
+	return m != nil && m[1] == "R" && m[2] == ""
+}
+
 // Layouts finds the schema layouts among a workspace's slash-separated relative paths: per
 // directory, Flyway's V<version>__<desc>.sql (then R__ repeatables by name), golang-migrate's
 // <n>_<name>.up.sql, Prisma's migrations/<ts>_<name>/migration.sql, else the directory's .sql

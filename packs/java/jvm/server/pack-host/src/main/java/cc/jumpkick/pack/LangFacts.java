@@ -99,7 +99,7 @@ final class LangFacts {
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "7";
+    static final String VERSION = "8";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -1124,7 +1124,11 @@ final class LangFacts {
         }
 
         private void overridesOf(String owner, String name, String desc, String sym, Tok t) {
-            for (Shape s : cls.supertypes(owner)) {
+            List<Shape> supers = new ArrayList<>(cls.supertypes(owner));
+            // Object's too: string templates, a hash table and a log call its methods where no source shows it.
+            Shape object = cls.shape("java/lang/Object");
+            if (object != null) supers.add(object);
+            for (Shape s : supers) {
                 for (MethodNode sm : s.methods()) {
                     if (!sm.name.equals(name) || !sm.desc.equals(desc)) continue;
                     if ((sm.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;

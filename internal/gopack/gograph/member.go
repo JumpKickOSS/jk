@@ -2,6 +2,7 @@ package gograph
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -61,12 +62,10 @@ import (
 // cgo sources are checked in the host pass through the files cgo writes for them (their //line
 // directives give the sources' positions), where cgo runs; elsewhere with import "C" opaque.
 //
-// Facts: as the package documentation says, except implements to interfaces of packages the
-// type's package does not import (the run's, and those of every package of the host pass's
-// dependency closure), which are computed from per-package method-set summaries (exported methods,
-// by signature) so a package checked earlier keeps its share without being checked again; a
-// dependency's interfaces are kept by its export data's identity. Platform and tag passes relate
-// to their packages' own and imported interfaces only.
+// Facts: as the package documentation says. What a type implements is told last, over the
+// summaries of every package of every pass and module (satisfy.go), so a package checked earlier
+// keeps its share without being checked again, and a type of one platform's file is related to
+// another's interfaces; a dependency's interfaces are kept by its export data's identity.
 //
 // Type-checker state is dropped when a call returns; the Member keeps per target its key, its
 // fragment in binary form and its summary.
@@ -116,8 +115,140 @@ type Member struct {
 // modAnswer is a module's last answer with the fingerprint of its inputs (modFingerprint).
 type modAnswer struct {
 	fp    [32]byte
+	facts *modFacts
+}
+
+// modFacts are what a module's passes read, before what its types satisfy is told (join).
+type modFacts struct {
 	frags []*graph.Fragment
 	diags []protocol.Diagnostic
+	// sums are its packages' summaries, each pass's, and deps those of the packages they depend on.
+	sums, deps []*summary
+	// kin are, of deps, the packages of other modules of the workspace, whose own facts do not know
+	// this module's interfaces (kinRelations).
+	kin []*summary
+	// reach tells, for each of kin, the packages it depends on: its own facts know theirs.
+	reach map[string]map[string]bool
+	// pkgs are the import paths of the packages of its programs: its own and their dependencies.
+	pkgs map[string]bool
+	// rels are the relations of its types as last told, and joined its fragments with them.
+	rels   []crossRef
+	joined []*graph.Fragment
+}
+
+// join is the module's fragments with rels, each on the file it names: the last ones again when
+// rels are the same.
+func (f *modFacts) join(rels []crossRef) []*graph.Fragment {
+	if f.joined != nil && slices.Equal(f.rels, rels) {
+		return f.joined
+	}
+	type place struct{ frag, file int }
+	at := map[string]place{}
+	out := slices.Clone(f.frags)
+	for i, fr := range out {
+		if len(fr.Decls) == 0 {
+			continue // never built, or not asked about: files alone
+		}
+		c := *fr
+		c.Refs = slices.Clone(fr.Refs)
+		out[i] = &c
+		for j, file := range c.Files {
+			at[file.Path] = place{i, j}
+		}
+	}
+	touched := map[int]bool{}
+	for _, x := range rels {
+		if p, ok := at[x.path]; ok {
+			x.ref.File = p.file
+			out[p.frag].Refs = append(out[p.frag].Refs, x.ref)
+			touched[p.frag] = true
+		}
+	}
+	for i := range touched {
+		out[i].Canonicalize()
+	}
+	f.rels, f.joined = rels, out
+	return out
+}
+
+// satisfied tells, per module, what its types satisfy among the interfaces of every module: those
+// of its own packages and their dependencies, and those of a module whose programs hold both.
+func satisfied(mods []*modFacts) [][]crossRef {
+	out := make([][]crossRef, len(mods))
+	for i, m := range mods {
+		ifaces := []ifaceSum{errorInterface()}
+		for _, s := range slices.Concat(m.sums, m.deps) {
+			ifaces = append(ifaces, s.ifaces...)
+		}
+		out[i] = relate(m.sums, ifaces, nil)
+		var others []ifaceSum
+		for j, o := range mods {
+			if j != i {
+				for _, s := range o.sums {
+					others = append(others, s.ifaces...)
+				}
+			}
+		}
+		if len(others) > 0 {
+			more := relate(m.sums, others, func(typ, iface string) bool {
+				return slices.ContainsFunc(mods, func(o *modFacts) bool { return o.pkgs[typ] && o.pkgs[iface] })
+			})
+			known := map[crossRef]bool{}
+			for _, x := range out[i] {
+				known[x] = true
+			}
+			out[i] = append(out[i], slices.DeleteFunc(more, func(x crossRef) bool { return known[x] })...)
+		}
+		out[i] = append(out[i], m.kinRelations(mods)...)
+	}
+	return out
+}
+
+// kinRelations are the overrides edges from the methods of another member's types to the
+// interfaces this module declares: that member is read without this module (a go.work's modules
+// each depend one way), so the edge is told here, at the interface; one to an interface of a third
+// member, where neither of the two depends on the other, at this module's first file.
+func (f *modFacts) kinRelations(mods []*modFacts) []crossRef {
+	here := map[string]bool{}
+	for _, m := range mods {
+		for _, s := range m.sums {
+			here[s.pkg] = true
+		}
+	}
+	var out []crossRef
+	for _, s := range f.sums {
+		at := map[string]ifaceSum{}
+		for _, it := range s.ifaces {
+			for _, m := range it.methods {
+				at[m.sym] = it
+			}
+		}
+		for _, x := range relate(f.kin, s.ifaces, func(typ, iface string) bool { return !here[typ] && !f.reach[typ][iface] }) {
+			it, ok := at[x.ref.To]
+			if !ok || x.ref.Rel != graph.RelOverrides || it.file == "" {
+				continue
+			}
+			x.ref.Span, x.path = it.span, it.file
+			out = append(out, x)
+		}
+	}
+	i := slices.IndexFunc(f.frags, func(fr *graph.Fragment) bool { return len(fr.Decls) > 0 })
+	if len(f.kin) < 2 || i < 0 {
+		return out
+	}
+	var theirs []ifaceSum
+	for _, s := range f.kin {
+		theirs = append(theirs, s.ifaces...)
+	}
+	for _, x := range relate(f.kin, theirs, func(typ, iface string) bool {
+		return !(here[typ] && here[iface]) && !f.reach[typ][iface] && !f.reach[iface][typ]
+	}) {
+		if x.ref.Rel == graph.RelOverrides {
+			x.ref.Span, x.path = graph.LineSpan(1), f.frags[i].Files[0].Path
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // modFingerprint hashes what a module's answer depends on inside the workspace: the wanted
@@ -321,8 +452,7 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 	}
 	slices.Sort(mods)
 	type modResult struct {
-		frags   []*graph.Fragment
-		diags   []protocol.Diagnostic
+		facts   *modFacts
 		partial bool
 		err     error
 	}
@@ -347,7 +477,7 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 			at := m.modStamps(mod, byModule[mod], dir)
 			fp, ok := m.modFingerprint(mod, byModule[mod])
 			if a := prev[mod]; ok && a != nil && a.fp == fp && mod != dir {
-				r.frags, r.diags = a.frags, a.diags
+				r.facts = a.facts
 				m.keepModule(mod)
 				amu.Lock()
 				m.mods[mod] = a
@@ -358,20 +488,27 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 				r.partial = true // left for a call a question asks for (ExtractBuilt)
 				return
 			}
-			r.frags, r.diags, r.partial, r.err = m.module(ctx, mod, byModule[mod], hostOnly)
+			r.facts, r.partial, r.err = m.module(ctx, mod, byModule[mod], hostOnly)
 			// The member's own module changes with every edit, and a partial answer is no answer
 			// to reuse: neither is kept. Nor is one a file was written during: its facts may be of
 			// a text the fingerprint does not name.
 			if r.err == nil && ok && mod != dir && !r.partial && slices.Equal(at, m.modStamps(mod, byModule[mod], dir)) {
 				amu.Lock()
-				m.mods[mod] = &modAnswer{fp: fp, frags: r.frags, diags: r.diags}
+				m.mods[mod] = &modAnswer{fp: fp, facts: r.facts}
 				amu.Unlock()
 			}
 		}()
 	}
 	wg.Wait()
+	var facts []*modFacts
+	for _, r := range results {
+		if r.facts != nil {
+			facts = append(facts, r.facts)
+		}
+	}
+	rels := satisfied(facts)
 	for i, mod := range mods {
-		frags, diags, err := results[i].frags, results[i].diags, results[i].err
+		err := results[i].err
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -382,8 +519,10 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 			res.Diagnostics = append(res.Diagnostics, warn(fmt.Sprintf("exact facts of %s (host): %v", relSlash(m.Root, mod), err), nil))
 			continue
 		}
-		res.Fragments = append(res.Fragments, frags...)
-		res.Diagnostics = append(res.Diagnostics, diags...)
+		if f := results[i].facts; f != nil {
+			res.Fragments = append(res.Fragments, f.join(rels[slices.Index(facts, f)])...)
+			res.Diagnostics = append(res.Diagnostics, f.diags...)
+		}
 		res.Partial = res.Partial || results[i].partial
 	}
 	for k, c := range m.cache {
@@ -397,7 +536,7 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 
 // module runs the passes of one module; hostOnly runs the host pass alone, partial when it left
 // files for the others.
-func (m *Member) module(ctx context.Context, mod string, want map[string]bool, hostOnly bool) (_ []*graph.Fragment, _ []protocol.Diagnostic, partial bool, _ error) {
+func (m *Member) module(ctx context.Context, mod string, want map[string]bool, hostOnly bool) (_ *modFacts, partial bool, _ error) {
 	remaining := make(map[string]bool, len(want))
 	for f := range want {
 		remaining[f] = true
@@ -408,9 +547,10 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 	// host pass is done, so the two passes' types and syntax are not in memory at once.
 	var wg sync.WaitGroup
 	var more []*graph.Fragment
+	var moreSums []*summary
 	var warns []protocol.Diagnostic
 	hostDone := make(chan struct{})
-	frags, diags, err := m.hostPass(ctx, mod, remaining, rd, func(left map[string]bool) {
+	facts, err := m.hostPass(ctx, mod, remaining, rd, func(left map[string]bool) {
 		if hostOnly {
 			// The listings compile what the other platforms' passes import (the standard library
 			// for each, on a cold cache): started now, beside the host's type-checking as in a
@@ -422,15 +562,17 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			more, warns = m.otherPasses(ctx, mod, left, rd, hostDone)
+			more, moreSums, warns = m.otherPasses(ctx, mod, left, rd, hostDone)
 		}()
 	})
 	close(hostDone)
 	wg.Wait()
 	if err != nil {
-		return nil, nil, false, err
+		return nil, false, err
 	}
-	frags = append(frags, more...)
+	facts.frags = append(facts.frags, more...)
+	facts.sums = append(facts.sums, moreSums...)
+	facts.diags = append(facts.diags, warns...)
 	// A file no configuration of this toolchain builds (one that requires the ignore tag, the go
 	// command's convention for a file that is not part of its package, or a fallback for older
 	// Go versions): never built, as files under testdata are.
@@ -448,9 +590,9 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 		}
 	}
 	if nb := NeverBuilt(m.Root, never); nb != nil {
-		frags = append(frags, nb)
+		facts.frags = append(facts.frags, nb)
 	}
-	return frags, append(diags, warns...), partial, nil
+	return facts, partial, nil
 }
 
 // warm starts the other platforms' listings of mod's files left, unless some are running. They
@@ -733,17 +875,17 @@ func (m *Member) cacheKey(pass, mod string, t target) string {
 // hostPass runs the host pass over remaining, deleting the files it read. listed, when some files
 // are left that no host target builds, is called with them (a map of its own) once the listing
 // is in.
-func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]bool, rd *reads, listed func(left map[string]bool)) ([]*graph.Fragment, []protocol.Diagnostic, error) {
+func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]bool, rd *reads, listed func(left map[string]bool)) (*modFacts, error) {
 	start := time.Now()
 	stat := PassStat{Module: relSlash(m.Root, mod), Pass: "host"}
 	patterns := packagePatterns(mod, m.Root, remaining)
 	if len(patterns) == 0 {
-		return nil, nil, nil
+		return &modFacts{}, nil
 	}
 	env := m.env()
 	roots, err := m.list(ctx, mod, listMode|packages.NeedCompiledGoFiles|packages.NeedExportFile, env, m.hostFlags(), patterns)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	stat.List = time.Since(start)
 	targets, byPath := targetsOf(roots)
@@ -768,7 +910,7 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		// answers with a package that has no files and the error. Say so rather than answer
 		// nothing as if there were nothing to read.
 		if err := listFailure(roots); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
 	envKey := strings.Join(append(slices.Clone(m.Env), m.hostFlags()...), "\x00")
@@ -859,21 +1001,21 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			if cp == nil {
 				return
 			}
-			rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
-			j.frag, j.sum, j.err = rs.emit(cp, nil, true)
+			rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, rd: rd, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
+			j.frag, j.sum, j.err = rs.emit(cp, false)
 		})
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		for _, j := range need {
 			if j.err != nil {
-				return nil, nil, j.err
+				return nil, j.err
 			}
 			c := &cached{key: j.key, sum: j.sum, diags: j.diag}
 			if j.frag != nil {
 				b, err := j.frag.MarshalBinary()
 				if err != nil {
-					return nil, nil, err
+					return nil, err
 				}
 				c.frag = b
 			}
@@ -884,35 +1026,29 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		}
 	}
 
-	// Cross-package implements over every target's summary, then the answer.
-	var sums []*summary
-	for _, j := range jobs {
-		if j.sum != nil {
-			sums = append(sums, j.sum)
+	out := &modFacts{deps: m.depInterfaces(mod, envKey, targets, byPath, rd, ld), pkgs: map[string]bool{}}
+	for p := range byPath {
+		out.pkgs[p] = true
+	}
+	out.reach = map[string]map[string]bool{}
+	deps := &runState{root: m.Root, byPath: byPath}
+	for _, s := range out.deps {
+		if deps.workspace(s.pkg) {
+			out.kin = append(out.kin, s)
+			out.reach[s.pkg] = reached(byPath[s.pkg])
 		}
 	}
-	deps := m.depInterfaces(mod, envKey, targets, byPath, rd, ld)
-	cross := crossRelations(append(sums, deps...))
-	var out []*graph.Fragment
-	var diags []protocol.Diagnostic
 	read := map[string]bool{}
 	for _, j := range jobs {
-		diags = append(diags, j.diag...)
+		out.diags = append(out.diags, j.diag...)
+		if j.sum != nil {
+			out.sums = append(out.sums, j.sum)
+		}
 		if j.frag == nil {
 			continue
 		}
-		f := j.frag
-		if extra := cross[j.t.unit]; len(extra) > 0 {
-			for _, x := range extra {
-				if i := slices.IndexFunc(f.Files, func(fl graph.File) bool { return fl.Path == x.path }); i >= 0 {
-					x.ref.File = i
-					f.Refs = append(f.Refs, x.ref)
-				}
-			}
-			f.Canonicalize()
-		}
-		if g := Restrict(f, remaining); g != nil {
-			out = append(out, g)
+		if g := Restrict(j.frag, remaining); g != nil {
+			out.frags = append(out.frags, g)
 			for _, file := range g.Files {
 				read[file.Path] = true
 			}
@@ -922,12 +1058,12 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		delete(remaining, p)
 	}
 	if f := Unasked(m.Root, unasked); f != nil {
-		out = append(out, f)
+		out.frags = append(out.frags, f)
 	}
 	stat.Files = len(read)
 	stat.Wall = time.Since(start)
 	m.addStat(stat)
-	return out, diags, nil
+	return out, nil
 }
 
 // decodeFrag is a cached fragment; nil for a target that had no facts.
@@ -1365,7 +1501,7 @@ func (p *otherPass) listFlags() []string {
 	return append(slices.Clone(p.flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
 }
 
-func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic) {
+func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []*summary, []protocol.Diagnostic) {
 	m.warmed(ctx, mod)
 	passes := m.listOthers(ctx, mod, remaining)
 	var diags []protocol.Diagnostic
@@ -1404,6 +1540,7 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 	sem := make(chan struct{}, limit)
 	cpu := make(chan struct{}, runtime.GOMAXPROCS(0))
 	results := make([][]*graph.Fragment, len(passes))
+	sums := make([][]*summary, len(passes))
 	problems := make([][]protocol.Diagnostic, len(passes))
 	stats := make([]PassStat, len(passes))
 	var wg sync.WaitGroup
@@ -1416,7 +1553,7 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			results[i], problems[i], stats[i] = m.sourcePass(ctx, mod, p, rd, cpu)
+			results[i], sums[i], problems[i], stats[i] = m.sourcePass(ctx, mod, p, rd, cpu)
 		}()
 	}
 	wg.Wait()
@@ -1434,13 +1571,13 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 		}
 		m.addStat(stats[i])
 	}
-	return out, diags
+	return out, slices.Concat(sums...), diags
 }
 
 // sourcePass type-checks from source the targets of p that own its files, their dependencies
 // from export data when every one has it, else from source without function bodies. Its
 // diagnostics are the problems the checker reported in p's files.
-func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *reads, cpu chan struct{}) ([]*graph.Fragment, []protocol.Diagnostic, PassStat) {
+func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *reads, cpu chan struct{}) ([]*graph.Fragment, []*summary, []protocol.Diagnostic, PassStat) {
 	start := time.Now()
 	stat := PassStat{Module: relSlash(m.Root, mod), Pass: p.name, List: p.list}
 	targets, byPath := targetsOf(p.roots)
@@ -1452,6 +1589,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 		key    [32]byte
 		export bool // dependencies from export data
 		frag   *graph.Fragment
+		sum    *summary
 		diag   []protocol.Diagnostic
 		err    error
 	}
@@ -1487,7 +1625,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 			jobs = append(jobs, j)
 			if c := m.lookup(j.ck, j.key); c != nil {
 				if f, err := decodeFrag(c.frag); err == nil {
-					j.frag, j.diag = f, c.diags
+					j.frag, j.sum, j.diag = f, c.sum, c.diags
 					stat.Reused++
 					continue
 				}
@@ -1526,7 +1664,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 		jobs = append(jobs, j)
 		if c := m.lookup(j.ck, j.key); c != nil {
 			if f, err := decodeFrag(c.frag); err == nil {
-				j.frag, j.diag = f, c.diags
+				j.frag, j.sum, j.diag = f, c.sum, c.diags
 				stat.Reused++
 				continue
 			}
@@ -1570,8 +1708,8 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 				if cp == nil {
 					return
 				}
-				rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
-				j.frag, _, j.err = rs.emit(cp, nil, false)
+				rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, rd: rd, fieldOwner: map[*types.Var]*types.TypeName{}, scanned: map[*types.Package]bool{}}
+				j.frag, j.sum, j.err = rs.emit(cp, true)
 			}()
 		}
 		wg.Wait()
@@ -1584,15 +1722,19 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 				continue
 			}
 			if rd.unmoved(j.t.pkg) {
-				m.store(j.ck, &cached{key: j.key, frag: b, diags: j.diag})
+				m.store(j.ck, &cached{key: j.key, frag: b, sum: j.sum, diags: j.diag})
 			}
 			stat.Checked++
 		}
 	}
 	var out []*graph.Fragment
+	var sums []*summary
 	var diags []protocol.Diagnostic
 	for _, j := range jobs {
 		diags = append(diags, j.diag...)
+		if j.sum != nil {
+			sums = append(sums, j.sum)
+		}
 		if j.frag == nil {
 			continue
 		}
@@ -1603,7 +1745,7 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 	}
 	stat.Wall = time.Since(start)
 	_ = ctx
-	return out, diags, stat
+	return out, sums, diags, stat
 }
 
 // sourceLoader type-checks dependencies from source without function bodies, each once per
@@ -1716,269 +1858,16 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 	return ownFiles(t, tp, info, files, srcs, sl.rd, root), diags
 }
 
-// ---- cross-package implements ----
-
-// summary is what a package's types offer to interfaces of packages it does not import: the
-// exported methods of each named type's pointer method set, and its interfaces whose methods are
-// all exported.
-//
-// A summary is kept from pass to pass, and a name read from export data is a piece of that file's
-// whole text: each kept here is a copy, or one name would hold megabytes.
-type summary struct {
-	pkg     string
-	unit    string
-	imports map[string]bool
-	types   []typeSum
-	ifaces  []ifaceSum
-}
-
-type typeSum struct {
-	sym     string
-	file    string // workspace-relative path (fragment file indices move when canonicalized)
-	span    graph.Span
-	methods map[string]methodSum
-}
-
-type methodSum struct {
-	sig, sym string
-	here     bool // declared in this package (an overrides edge starts at it)
-	file     string
-	span     graph.Span
-}
-
-type ifaceSum struct {
-	sym     string
-	pkg     string
-	methods []ifaceMethod
-}
-
-type ifaceMethod struct{ name, sig, sym string }
-
-// sigString is a method's signature without receiver and parameter names, aliases resolved and
-// types qualified by package path: equal for methods whose signatures are identical.
-func sigString(f *types.Func) string {
-	sig, ok := f.Type().(*types.Signature)
-	if !ok {
-		return ""
-	}
-	var b strings.Builder
-	writeSig(&b, sig, 0)
-	return b.String()
-}
-
-func writeTuple(b *strings.Builder, t *types.Tuple, variadic bool, depth int) {
-	b.WriteByte('(')
-	for i := 0; i < t.Len(); i++ {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		typ := t.At(i).Type()
-		if variadic && i == t.Len()-1 {
-			b.WriteString("...")
-			if s, ok := typ.(*types.Slice); ok {
-				typ = s.Elem()
-			}
-		}
-		writeType(b, typ, depth+1)
-	}
-	b.WriteByte(')')
-}
-
-func writeSig(b *strings.Builder, sig *types.Signature, depth int) {
-	writeTuple(b, sig.Params(), sig.Variadic(), depth)
-	writeTuple(b, sig.Results(), false, depth)
-}
-
-// writeType writes t with every alias replaced by what it denotes (types.TypeString keeps alias
-// names, so two spellings of one type would differ).
-func writeType(b *strings.Builder, t types.Type, depth int) {
-	if depth > 32 {
-		b.WriteString("…")
-		return
-	}
-	switch t := t.(type) {
-	case *types.Alias:
-		writeType(b, types.Unalias(t), depth+1)
-	case *types.Basic:
-		b.WriteString(t.Name())
-	case *types.Pointer:
-		b.WriteByte('*')
-		writeType(b, t.Elem(), depth+1)
-	case *types.Slice:
-		b.WriteString("[]")
-		writeType(b, t.Elem(), depth+1)
-	case *types.Array:
-		fmt.Fprintf(b, "[%d]", t.Len())
-		writeType(b, t.Elem(), depth+1)
-	case *types.Map:
-		b.WriteString("map[")
-		writeType(b, t.Key(), depth+1)
-		b.WriteByte(']')
-		writeType(b, t.Elem(), depth+1)
-	case *types.Chan:
-		fmt.Fprintf(b, "chan%d ", t.Dir())
-		writeType(b, t.Elem(), depth+1)
-	case *types.Signature:
-		b.WriteString("func")
-		writeSig(b, t, depth)
-	case *types.Named:
-		if obj := t.Obj(); obj.Pkg() != nil {
-			b.WriteString(obj.Pkg().Path())
-			b.WriteByte('.')
-		}
-		b.WriteString(t.Obj().Name())
-		if args := t.TypeArgs(); args != nil && args.Len() > 0 {
-			b.WriteByte('[')
-			for i := 0; i < args.Len(); i++ {
-				if i > 0 {
-					b.WriteByte(',')
-				}
-				writeType(b, args.At(i), depth+1)
-			}
-			b.WriteByte(']')
-		}
-	case *types.Struct:
-		b.WriteString("struct{")
-		for i := 0; i < t.NumFields(); i++ {
-			f := t.Field(i)
-			if i > 0 {
-				b.WriteByte(';')
-			}
-			if !f.Embedded() {
-				b.WriteString(f.Name())
-				b.WriteByte(' ')
-			}
-			writeType(b, f.Type(), depth+1)
-			if tag := t.Tag(i); tag != "" {
-				fmt.Fprintf(b, " %q", tag)
-			}
-		}
-		b.WriteByte('}')
-	case *types.Interface:
-		b.WriteString("interface{")
-		for i := 0; i < t.NumMethods(); i++ {
-			m := t.Method(i)
-			if i > 0 {
-				b.WriteByte(';')
-			}
-			if !m.Exported() && m.Pkg() != nil {
-				b.WriteString(m.Pkg().Path())
-				b.WriteByte('.')
-			}
-			b.WriteString(m.Name())
-			writeSig(b, m.Type().(*types.Signature), depth+1)
-		}
-		for i := 0; i < t.NumEmbeddeds(); i++ {
-			if e := t.EmbeddedType(i); !types.IsInterface(e) {
-				b.WriteString(";~")
-				writeType(b, e, depth+1)
-			}
-		}
-		b.WriteByte('}')
-	default:
-		b.WriteString(types.TypeString(t, func(p *types.Package) string { return p.Path() }))
-	}
-}
-
-func (e *emitter) summarize() *summary {
-	pkg := e.cp.types
-	if pkg == nil {
-		return nil
-	}
-	s := &summary{pkg: pkg.Path(), unit: e.cp.t.unit, imports: map[string]bool{}}
-	for _, imp := range pkg.Imports() {
-		s.imports[strings.Clone(imp.Path())] = true
-	}
-	s.ifaces = ifaceSums(e.rs, pkg, false)
-	scope := pkg.Scope()
-	for _, name := range scope.Names() {
-		tn, ok := scope.Lookup(name).(*types.TypeName)
-		if !ok || tn.IsAlias() {
-			continue
-		}
-		sp, declared := e.declAt[tn]
-		if !declared {
-			continue
-		}
-		named, _ := tn.Type().(*types.Named)
-		if named == nil || named.TypeParams().Len() > 0 {
-			continue
-		}
-		if _, isIface := named.Underlying().(*types.Interface); isIface {
-			continue
-		}
-		tsym, ok := e.rs.symbolOf(tn)
-		if !ok {
-			continue
-		}
-		ts := typeSum{sym: tsym.String(), file: e.cp.paths[e.fileAt[tn]], span: sp, methods: map[string]methodSum{}}
-		ms := types.NewMethodSet(types.NewPointer(named))
-		for i := 0; i < ms.Len(); i++ {
-			f, ok := ms.At(i).Obj().(*types.Func)
-			if !ok || !f.Exported() {
-				continue
-			}
-			msym, ok := e.rs.symbolOf(f)
-			if !ok {
-				continue
-			}
-			m := methodSum{sig: sigString(f), sym: msym.String()}
-			if f.Pkg() == pkg {
-				if dsp, ok := e.declAt[f]; ok {
-					m.here, m.file, m.span = true, e.cp.paths[e.fileAt[f]], dsp
-				}
-			}
-			ts.methods[strings.Clone(f.Name())] = m
-		}
-		if len(ts.methods) > 0 {
-			s.types = append(s.types, ts)
-		}
-	}
-	return s
-}
-
-// ifaceSums are pkg's interfaces whose methods are all exported: those a type of another package
-// can satisfy; with exported, only those whose own names are exported.
-func ifaceSums(rs *runState, pkg *types.Package, exported bool) []ifaceSum {
-	var out []ifaceSum
-	for _, tn := range interfacesOf(pkg) {
-		if exported && !tn.Exported() {
-			continue
-		}
-		iface := tn.Type().Underlying().(*types.Interface)
-		isym, ok := rs.symbolOf(tn)
-		if !ok {
-			continue
-		}
-		is := ifaceSum{sym: isym.String(), pkg: strings.Clone(pkg.Path())}
-		exported := true
-		for i := 0; i < iface.NumMethods(); i++ {
-			im := iface.Method(i)
-			if !im.Exported() {
-				exported = false
-				break
-			}
-			ms, ok := rs.symbolOf(im)
-			if !ok {
-				exported = false
-				break
-			}
-			is.methods = append(is.methods, ifaceMethod{name: strings.Clone(im.Name()), sig: sigString(im), sym: ms.String()})
-		}
-		if exported && len(is.methods) > 0 {
-			out = append(out, is)
-		}
-	}
-	return out
-}
+// ---- the interfaces of dependencies ----
 
 // depInterfaces are the summaries, interfaces alone, of every package the targets depend on that
 // is not one of them, the standard library included: a library may check a value against one of
 // its interfaces only at run time (encoding/json's Marshaler, fmt's Stringer), so a type
 // satisfying one is related to it though the type's package imports none of the interface's.
-// Only interfaces with exported names, of packages outside internal and vendor trees: export
-// data keeps the others only where the compiler needed them, so relating them would answer by
-// chance (crypto/tls's transcriptHash kept, context's stringer not).
+// An exported interface is read from export data, one its code keeps to itself (errors.Is's
+// interface{ Is(error) bool }) from its sources (hiddenInterfaces): export data keeps those only
+// where the compiler needed them. Internal packages count: a library names its own under another
+// name (yaml.Unmarshaler is an alias of one), or hands a value on to one that asks.
 // Each package's are kept by its export data's identity and read again only when that changes;
 // a pass that type-checks has loaded its targets' dependency closures already (ld; nil when it
 // type-checked none).
@@ -1992,11 +1881,17 @@ func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[
 		paths = append(paths, p)
 	}
 	slices.Sort(paths)
-	rs := &runState{root: m.Root, byPath: byPath}
-	var out []*summary
+	type job struct {
+		p   *packages.Package
+		ck  string
+		key [32]byte
+		tp  *types.Package
+		c   *cached
+	}
+	var jobs, need []*job
 	for _, path := range paths {
 		p := byPath[path]
-		if own[path] || path == "unsafe" || p.ExportFile == "" || isTestMain(p) || internalPath(path) {
+		if own[path] || path == "unsafe" || p.ExportFile == "" || isTestMain(p) {
 			continue
 		}
 		// What the symbols are named by (modulePrefix): the module, its version and its replacement.
@@ -2009,92 +1904,85 @@ func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[
 		}
 		st := rd.stat(p.ExportFile)
 		h.addInt(st.Size, st.Mtime, st.Ctime, int64(st.Dev), int64(st.Ino))
-		ck, key := "deps\x00"+mod+"\x00"+p.ID, h.sum()
-		if c := m.lookup(ck, key); c != nil {
-			if c.sum != nil {
-				out = append(out, c.sum)
+		j := &job{p: p, ck: "deps\x00" + mod + "\x00" + p.ID, key: h.sum()}
+		if j.c = m.lookup(j.ck, j.key); j.c == nil {
+			if ld == nil {
+				ld = newExportLoader(rd.fset)
 			}
-			continue
+			tp, err := ld.get(p)
+			if err != nil {
+				continue // read again next time
+			}
+			j.tp = tp
+			need = append(need, j)
 		}
-		if ld == nil {
-			ld = newExportLoader(rd.fset)
+		jobs = append(jobs, j)
+	}
+	parallel(context.Background(), len(need), func(i int) {
+		j := need[i]
+		rs := &runState{root: m.Root, byPath: byPath}
+		j.c = &cached{key: j.key}
+		is := append(scopeInterfaces(rs, j.tp, true), hiddenInterfaces(rs, j.p, j.tp, writtenInterfaces)...)
+		var ts []typeSum
+		if rs.workspace(j.p.PkgPath) {
+			ts = typesOf(rs, j.tp, func(o types.Object) (string, graph.Span, bool) { return "", graph.Span{}, o.Pkg() == j.tp })
 		}
-		tp, err := ld.get(p)
-		if err != nil {
-			continue // read again next time
+		if len(is)+len(ts) > 0 {
+			j.c.sum = &summary{pkg: j.p.PkgPath, types: ts, ifaces: is}
 		}
-		c := &cached{key: key}
-		if is := ifaceSums(rs, tp, true); len(is) > 0 {
-			c.sum = &summary{pkg: path, ifaces: is}
-			out = append(out, c.sum)
+		m.store(j.ck, j.c)
+	})
+	var out []*summary
+	for _, j := range jobs {
+		if j.c.sum != nil {
+			out = append(out, j.c.sum)
 		}
-		m.store(ck, c)
 	}
 	return out
 }
 
-// internalPath says an import path has an internal or vendor element: its package is no
-// library's API.
-func internalPath(path string) bool {
-	for _, el := range strings.Split(path, "/") {
-		if el == "internal" || el == "vendor" {
+// reached are the packages p depends on, itself among them.
+func reached(p *packages.Package) map[string]bool {
+	out := map[string]bool{}
+	var walk func(p *packages.Package)
+	walk = func(p *packages.Package) {
+		if p == nil || out[p.PkgPath] {
+			return
+		}
+		out[p.PkgPath] = true
+		for _, i := range p.Imports {
+			walk(i)
+		}
+	}
+	walk(p)
+	return out
+}
+
+// asksForMethod reports whether src writes an interface that is not empty.
+func asksForMethod(src []byte) bool {
+	word := []byte("interface")
+	for {
+		i := bytes.Index(src, word)
+		if i < 0 {
+			return false
+		}
+		src = src[i+len(word):]
+		rest, ok := bytes.CutPrefix(bytes.TrimLeft(src, " \t"), []byte("{"))
+		if rest = bytes.TrimLeft(rest, " \t\r\n"); ok && len(rest) > 0 && rest[0] != '}' {
 			return true
 		}
 	}
-	return false
 }
 
-// crossRef is an edge crossRelations found, on the file at path.
-type crossRef struct {
-	ref  graph.Ref
-	path string
-}
-
-// crossRelations are, per unit, the implements and overrides edges from its types to interfaces
-// of the other summarized packages it does not import (those it imports are in its fragment):
-// the run's and its dependencies'.
-func crossRelations(sums []*summary) map[string][]crossRef {
-	var ifaces []ifaceSum
-	for _, s := range sums {
-		ifaces = append(ifaces, s.ifaces...)
-	}
-	if len(ifaces) == 0 {
+// writtenInterfaces is a dependency's file parsed, nil when it writes no interface that asks for
+// anything: most do not, and are only read.
+func writtenInterfaces(path string) *ast.File {
+	src, err := os.ReadFile(path)
+	if err != nil || !asksForMethod(src) {
 		return nil
 	}
-	byFirst := map[string][]int{}
-	for i, it := range ifaces {
-		byFirst[it.methods[0].name] = append(byFirst[it.methods[0].name], i)
-	}
-	out := map[string][]crossRef{}
-	for _, s := range sums {
-		for _, ts := range s.types {
-			for first := range ts.methods {
-				for _, i := range byFirst[first] {
-					it := ifaces[i]
-					if it.pkg == s.pkg || s.imports[it.pkg] {
-						continue
-					}
-					ok := true
-					for _, im := range it.methods {
-						if m, has := ts.methods[im.name]; !has || m.sig != im.sig {
-							ok = false
-							break
-						}
-					}
-					if !ok {
-						continue
-					}
-					out[s.unit] = append(out[s.unit], crossRef{graph.Ref{From: ts.sym, To: it.sym, Rel: graph.RelImplements, Span: ts.span}, ts.file})
-					for _, im := range it.methods {
-						if m := ts.methods[im.name]; m.here {
-							out[s.unit] = append(out[s.unit], crossRef{graph.Ref{From: m.sym, To: im.sym, Rel: graph.RelOverrides, Span: m.span}, m.file})
-						}
-					}
-				}
-			}
-		}
-	}
-	return out
+	f, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	return f
 }
 
 // ---- helpers shared with the Go pack ----

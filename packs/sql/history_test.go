@@ -195,7 +195,7 @@ func TestMigrationHistory(t *testing.T) {
 				"column:orders.status ->  app/Repo.java:1 (edited db/migration/V2__re.sql)"}},
 		{name: "SQLite, read by the floor: an added column stands, a rename is not read",
 			base:    map[string]string{"migrations/1_init.up.sql": "CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, note TEXT);\n"},
-			edit:    map[string]string{"migrations/2_more.up.sql": "ALTER TABLE orders ADD COLUMN shipped TEXT;\nALTER TABLE orders RENAME COLUMN status TO state; -- AUTOINCREMENT\n"},
+			edit:    map[string]string{"migrations/2_more.up.sql": "ALTER TABLE orders ADD COLUMN shipped TEXT;\nALTER TABLE orders RENAME COLUMN status TO state;\nCREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT);\n"},
 			current: []string{"column:orders.shipped", "column:orders.status"}},
 	}
 	for _, tc := range tests {

@@ -104,6 +104,28 @@ which records no references. These do not withhold complete from an answer about
 outline, anchors or read of a file the graph did not read says so ("Not complete: … was not read
 by the graph (why)") rather than answering as if it were empty.
 
+A method may be called through an interface its type never names, so an answer about one also says
+what it implements or overrides. An interface of the workspace is named with the uses through it, at
+every level up; one that nothing calls is still named ("No use found, but it implements …"), as a type
+without the method no longer satisfies it, which a check at run time does not report. For one declared
+outside the workspace (`json.Marshaler`, `fmt.Stringer`, a library's callback) the answer is not
+complete, since no file here shows its calls: "Not complete: it implements or overrides
+encoding/json.Marshaler.MarshalJSON(), declared outside the workspace: …". `jk code delete` and
+`rename` refuse such a method.
+
+- **Go**: every type is compared with every interface of the workspace and its dependencies, by method
+  names and signatures: generic interfaces (a type parameter stands for any type that fits
+  throughout), constraints, interfaces written in place (`x.(interface{ Close() error })`) or inside a
+  function, and those a dependency keeps to itself (`errors.Is` asks for `interface{ Is(error) bool }`).
+  A relation means "may satisfy", not that a value is ever passed.
+- **Java, Kotlin and Groovy**: a method is related to every one it overrides, at any level up,
+  `Object`'s `toString`, `equals` and `hashCode` among them.
+- **TypeScript and JavaScript**: a class or an interface is related to what its `implements` and
+  `extends` name, properties, accessors and parameter properties included. `toString`, `valueOf`,
+  `toJSON` and `then`, which the language calls, count as overrides of the library's. Where a type has
+  every member that another one asks for, and names it nowhere, a used member of that other type makes
+  the answer not complete.
+
 Answers about anchors are never complete: anchors match by literal name.
 
 ## Anchors
@@ -270,14 +292,18 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
 - **Anchors**: routes come from OpenAPI documents and from the calls in code that register or
   request them, helper functions followed: a Go route helper in the file that calls it, a client's
   wrapper across files. A Go helper another file declares, and one held in an object or passed as a
-  value, can be missed; tables and columns come only from SQL files (`packs/sql`), ports only from
-  manifests, compose files and container build files. JSON and bean properties are not extracted
-  (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown in its usages.
+  value, can be missed; tables and columns, and the queries that use them, come only from SQL files
+  ([sql.md](sql.md)), ports only from manifests, compose files and container
+  build files. JSON and bean properties are not extracted (`docs/plan.md`, Phase 4). A field's or type's anchors are not shown in its usages.
 - Affected tests for Java from exact facts and test-read records are not done; `build/affected`
   answers from the graph's impact.
 - Coverage is not by module: one Go file with type errors anywhere makes every Go answer not
   complete.
-- Interface calls more than one level up are not followed for Go.
+- **Go modules that are members of their own** (a `go.work`'s): an unexported type that no exported
+  declaration of its package names is not related to an interface of a module that its own does not
+  depend on. An answer about its method names such an interface and is not complete.
+- A Go method called by name through reflection (`reflect.Value.MethodByName`, a template's
+  `{{.Name}}`) is not listed as a use.
 - After a one-file body edit, the edited file is syntactic until the next build, and exact uses in
   other files can drop out of the answer (`e2e/BENCH.md`, "Graph creation": 43 of 881 sites).
 - No ranked text search, no SCIP import or export, no LSP served outward (phase 2).

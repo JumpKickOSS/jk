@@ -318,17 +318,19 @@ func (c *client) cmdCodeUsages(ctx context.Context, inv *args.Invocation) int {
 			_ = p.EmitObject("graph-site", s)
 		}
 		_ = p.EmitObject("graph-usages", struct {
-			Query    string                 `json:"query"`
-			Targets  []protocol.GraphSymbol `json:"targets,omitempty"`
-			Sites    int                    `json:"sites"`
-			Tally    protocol.GraphTally    `json:"tally"`
-			Coverage protocol.GraphCoverage `json:"coverage"`
-			Complete bool                   `json:"complete"`
+			Query   string                 `json:"query"`
+			Targets []protocol.GraphSymbol `json:"targets,omitempty"`
+			// The methods the targets implement or override: what calls one may run a target.
+			Implements []protocol.GraphSymbol `json:"implements,omitempty"`
+			Sites      int                    `json:"sites"`
+			Tally      protocol.GraphTally    `json:"tally"`
+			Coverage   protocol.GraphCoverage `json:"coverage"`
+			Complete   bool                   `json:"complete"`
 			// Why it is complete or not: the answer's completeness line.
 			Completeness string `json:"completeness,omitempty"`
 			Note         string `json:"note,omitempty"`
 			protocol.GraphAnswerTier
-		}{r.Query, r.Targets, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Completeness, r.Note, r.GraphAnswerTier})
+		}{r.Query, r.Targets, r.Implements, len(r.Sites), r.Tally, r.Coverage, r.Complete, r.Completeness, r.Note, r.GraphAnswerTier})
 		return tui.ExitOK
 	}
 	c.printAnswer(con, inv, r.Text, r.Note, r.GraphAnswerTier)

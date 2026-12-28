@@ -112,8 +112,15 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		if !exactFile(g, n.File) {
 			blind = append(blind, n.File)
 		}
+		var over []string
 		for _, e := range g.Outgoing(n.ID, graph.RelOverrides) {
-			hazards = append(hazards, fmt.Sprintf("it overrides %s: deleting it changes what a call through that runs", labelOf(g, e.To)))
+			over = append(over, e.To)
+		}
+		if len(over) > 0 {
+			hazards = append(hazards, fmt.Sprintf("it overrides %s: deleting it changes what a call through %s runs", query.DeclaredLabels(g, over), map[bool]string{true: "that", false: "those"}[len(over) == 1]))
+		}
+		for _, s := range query.Unjudged(g, n) {
+			hazards = append(hazards, fmt.Sprintf("a value of its type has every member %s's type asks for and may be used as one (%s:%d)", s.Label(), s.File, s.Span.Start.Line))
 		}
 		if r != nil && (n.Kind == graph.KindMethod || n.Kind == graph.KindFunction) {
 			for _, pat := range r.Entry {

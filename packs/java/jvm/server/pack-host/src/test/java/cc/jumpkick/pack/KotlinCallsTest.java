@@ -43,6 +43,36 @@ class KotlinCallsTest {
             "}",
             "");
 
+    /** A class's own {@code toString} overrides {@code Object}'s, which a string template calls. */
+    @Test
+    void aMethodOfObjectIsOverridden(@TempDir Path dir) throws Exception {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, "p/Tag", null, "java/lang/Object", null);
+        cw.visitSource("Tag.kt", null);
+        MethodVisitor m = cw.visitMethod(Opcodes.ACC_PUBLIC, "toString", "()Ljava/lang/String;", null, null);
+        m.visitCode();
+        Label at = new Label();
+        m.visitLabel(at);
+        m.visitLineNumber(3, at);
+        m.visitLdcInsn("t");
+        m.visitInsn(Opcodes.ARETURN);
+        m.visitMaxs(0, 0);
+        m.visitEnd();
+        cw.visitEnd();
+        Path classes = dir.resolve("classes/p");
+        Files.createDirectories(classes);
+        Files.write(classes.resolve("Tag.class"), cw.toByteArray());
+        Path src = dir.resolve("src/p/Tag.kt");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "package p\nclass Tag {\n  override fun toString() = \"t\"\n}\n");
+        List<Path> own = List.of(dir.resolve("classes"));
+        try (LangClasses cls = new LangClasses(own, own, List.of())) {
+            assertThat(LangFacts.facts(dir, List.of(src), own, cls).get("src/p/Tag.kt"))
+                    .contains("java/lang/Object#toString().")
+                    .contains("\"rel\":\"overrides\"");
+        }
+    }
+
     @Test
     void whatKotlincHidesIsSaid(@TempDir Path dir) throws Exception {
         Path classes = dir.resolve("classes/p");

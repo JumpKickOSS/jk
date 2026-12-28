@@ -2083,6 +2083,12 @@
         "coverage": {
           "$ref": "client-graph.schema.json#/$defs/GraphCoverage"
         },
+        "implements": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphSymbol"
+          },
+          "type": "array"
+        },
         "lead": {
           "type": "string"
         },

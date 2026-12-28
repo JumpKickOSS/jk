@@ -20,6 +20,21 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A JUnit 4 parameterized test and a Spock feature are named as the framework names them**: `[n=2]`, not
   `%5Bn=2%5D`, and `sum of #x`, not `$spock_feature_0_0`.
 - **The message about a hung test names the right setting**, `[test] idle-timeout`.
+- **A Go method that satisfies an interface is no longer called unused.** Generic interfaces, interfaces
+  written in place (`x.(interface{ Close() error })`) or inside a function, constraints, `error`, and
+  those a library keeps to itself were not compared, so `usages` answered "Complete … Nothing uses it"
+  and `delete` removed the method. All of them count now, for `rename` and `delete` too.
+- **`usages` names what a method implements outside the project** (`MarshalJSON`, `String`,
+  `sort.Interface`, Java's `toString`, TypeScript's `toJSON`) and does not call such an answer complete:
+  code there may call it. It follows an override up every level, and says when a TypeScript member may be
+  used through a type that its class fits and does not name. A Java, Kotlin or Groovy member's facts
+  are new with its next build.
+- **Renaming a TypeScript property renames it in what implements it, from either side:** accessors,
+  parameter properties, optional members and a method written as an arrow function.
+- **The queries of `.sql` files count as uses of the tables and columns they name.** An answer about a
+  table or column says that queries written in code are not read, in place of "Nothing uses it".
+- **A backtick in a comment no longer makes a PostgreSQL file count as MySQL.**
+- **`jk code usages Render.Render` finds an interface's method that has its interface's name.**
 - **`jk` just updated no longer answers "text file busy" now and then**, nor does a tool jk just
   installed: a process started while the program was written still held it for a moment.
 - **"Failed to store" a dependency says why**, in place of advice about disk space.

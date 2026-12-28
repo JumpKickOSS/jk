@@ -443,7 +443,7 @@ export function run(rest: object): void {
 			}
 		}
 		for at, want := range map[string]string{
-			"1:strict": "optional-property", "1:onEnd": "optional-method", "1:level": "",
+			"1:strict": "optional-property", "1:onEnd": "optional-method", "1:level": "type-member",
 			"4:strict": "literal-property { strict, level }", "4:level": "literal-property { strict, level }",
 			"6:strict": "open-literal-property { strict, ... }", "8:strict": "", "10:strict": "",
 		} {
