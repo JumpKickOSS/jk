@@ -336,7 +336,24 @@ public final class PluginDescriptors {
                 modules(packaging, "development-only", displayPath),
                 modules(packaging, "run-only", displayPath),
                 unshippedJars(packaging, displayPath),
+                Boolean.TRUE.equals(packaging.getBoolean("runs-provided")),
+                shipsOptional(packaging, displayPath),
+                Objects.requireNonNullElse(packaging.getString("exclude-key"), ""),
                 variants);
+    }
+
+    /** {@code [packaging] ships-optional = { module = "g:a", below = "4.0" }}, or null without it. */
+    private static PluginDescriptor.Packaging.@Nullable ShipsOptional shipsOptional(
+            TomlTable packaging, String displayPath) {
+        TomlTable t = packaging.getTable("ships-optional");
+        if (t == null) return null;
+        String module = t.getString("module");
+        String below = t.getString("below");
+        if (module == null || below == null || !t.keySet().equals(Set.of("module", "below"))) {
+            throw new JkBuildParseException(displayPath
+                    + ".packaging.ships-optional needs { module = \"group:artifact\", below = \"<version>\" }");
+        }
+        return new PluginDescriptor.Packaging.ShipsOptional(module, below);
     }
 
     /**

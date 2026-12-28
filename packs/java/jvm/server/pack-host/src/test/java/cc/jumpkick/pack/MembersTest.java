@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -381,7 +382,7 @@ class MembersTest {
                 .containsExactlyElementsOf(ships ? List.of("mid", "lib", "base", "extra") : List.of("mid"));
 
         SiblingGraph graph = new SiblingGraph(members);
-        assertThat(graph.runtimeDeps(requireNonNull(members.get("mid")), List.of()))
+        assertThat(graph.runtimeDeps(requireNonNull(members.get("mid")), solved(), List.of()))
                 .hasSize(ships ? 3 : 0);
 
         JkBuild.Dependencies shipped =
@@ -821,5 +822,12 @@ class MembersTest {
         stamp.set("b");
         assertThat(J.maps(members.read(p), "diagnostics")).hasSize(1);
         assertThat(members.get(".")).isNull();
+    }
+
+    /** What a member without packages resolves to. */
+    private static Resolutions.Resolved solved() {
+        List<Resolutions.Pkg> none = List.of();
+        return new Resolutions.Resolved(
+                Lockfile.EMPTY, none, none, none, none, none, none, none, none, none, false, false);
     }
 }

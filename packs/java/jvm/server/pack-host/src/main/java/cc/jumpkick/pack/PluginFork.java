@@ -63,6 +63,14 @@ final class PluginFork {
     /** The worker op that runs a plugin's packager in place of the plain jar. */
     static final String OP_PACKAGE = "plugin-package";
 
+    /** The keys of a packager's spec: the action's output it writes, "jar" without one, and the war's web files. */
+    static final String OUTPUT = "output";
+
+    static final String WEBAPP = "webapp";
+
+    /** The key of an entry of a spec that where the program runs may bring. */
+    static final String PROVIDED = "provided";
+
     /** How a fork ended: its exit, its protocol replies other than labels, its error, its output tail. */
     record Result(int exit, List<String> replies, @Nullable String error, List<String> tail) {
         String failure() {
@@ -614,14 +622,12 @@ final class PluginFork {
             Path p = named.get(J.str(e, "name", ""));
             if (p == null || !Unshipped.ships(p, spec)) continue;
             String version = J.str(e, "version", "");
-            w.entry(
-                    J.str(e, "file", p.getFileName().toString()),
-                    p,
-                    version.endsWith("-SNAPSHOT"),
-                    null,
-                    J.str(e, "group", ""),
-                    J.str(e, "artifact", ""),
-                    version);
+            String file = J.str(e, "file", p.getFileName().toString());
+            boolean snapshot = version.endsWith("-SNAPSHOT");
+            String group = J.str(e, "group", "");
+            String artifact = J.str(e, "artifact", "");
+            if (J.bool(e, PROVIDED)) w.providedEntry(file, p, snapshot, group, artifact, version);
+            else w.entry(file, p, snapshot, null, group, artifact, version);
         }
     }
 
@@ -647,7 +653,8 @@ final class PluginFork {
         // The planner never hands a declared plugin the packager; were it to, nothing of it runs.
         if (spec.get("declared") != null)
             return failed(x, "plugin " + id + ": a declared plugin's packager is not run");
-        Path jar = x.output("jar");
+        String output = J.str(spec, OUTPUT, "jar");
+        Path jar = x.output(output);
         Files.createDirectories(jar.getParent());
         Files.deleteIfExists(jar);
         List<Path> classes = x.inputs("classes");
@@ -664,6 +671,8 @@ final class PluginFork {
             for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
                 w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
             }
+            Path web = Path.of(J.str(spec, WEBAPP, ""));
+            if (!web.toString().isEmpty() && Files.isDirectory(web)) w.extra(WEBAPP, web);
             chained(w, x, spec);
             List<String> lines = new ArrayList<>(J.strs(spec, "head"));
             if (J.bool(spec, Plugins.SPEC_SCAN_MAIN)) {
@@ -703,7 +712,7 @@ final class PluginFork {
             PathUtil.deleteRecursively(scratch);
         }
         if (!Files.isRegularFile(jar)) return failed(x, "plugin " + id + " packager wrote no " + jar.getFileName());
-        List<Object> outs = J.list(J.obj("name", "jar"));
+        List<Object> outs = J.list(J.obj("name", output));
         // What the packager lays beside the jar (Quarkus's application tree): each declared one
         // must be there, or the cached result would restore a jar whose Class-Path names nothing.
         for (String name : J.strs(spec, "besideJar")) {

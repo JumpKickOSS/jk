@@ -554,7 +554,8 @@ public final class BuildPluginHarness {
                     container == null ? null : Path.of(container),
                     g == null ? "" : g,
                     a == null ? "" : a,
-                    v == null ? "" : v);
+                    v == null ? "" : v,
+                    PluginProtocol.ROLE_PROVIDED.equals(Jsonl.str(line, PluginProtocol.ROLE)));
         }
     }
 

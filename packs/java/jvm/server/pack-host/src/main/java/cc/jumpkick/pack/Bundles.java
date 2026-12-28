@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -287,14 +288,16 @@ final class Bundles {
     /**
      * jk's war ({@code [java.war]}, {@code WarPackager}): the webapp directory at the root, the
      * classes under {@code WEB-INF/classes}, the runtime jars under {@code WEB-INF/lib} by their own
-     * names, beside the jar.
+     * names, beside the jar. The war of a framework that runs its own program is its packager's: it
+     * starts with {@code java -jar} too ({@link Unshipped}).
      */
-    private static void war(Shipping.Context c, Seams seams, BuildBlock.War war, List<Object> out) {
+    private static void war(Shipping.Context c, Seams seams, BuildBlock.War war, List<Object> out)
+            throws IOException, InterruptedException {
         Members.Member m = c.m();
         // Named as the planner names the jar (the member's version as written; jk's layout would
         // qualify a development version), or [java.war] name.
         String file = (war.name() != null ? war.name() : m.name() + "-" + m.version()) + ".war";
-        List<Entry> entries = runtimeEntries(c, seams.members(), "lib");
+        Unshipped unshipped = Unshipped.of(m.build(), m.dir(), c.r().lock());
         List<Object> ins = new ArrayList<>();
         ins.add(J.obj("role", "classes", "action", c.compile(), "output", "classes"));
         String webapp = war.webapp();
@@ -309,6 +312,18 @@ final class Bundles {
                     .replace('\\', '/');
             ins.add(J.obj("role", "webapp", "glob", rel.isEmpty() ? "**" : rel + "/**"));
         }
+        if (unshipped.runsProvided()) {
+            Plugins.War web = new Plugins.War(inside ? webDir : null);
+            Plugins.Packaging own = Plugins.packager(
+                    m, m.build(), c.r(), c.jdk().home(), seams.members(), seams.repos(), c.picked(), web);
+            if (own != null) {
+                out.add(ownWar(c, own, file, webapp, ins));
+                return;
+            }
+        }
+        Held held = Held.of(m, c.r(), seams.members(), unshipped);
+        List<Entry> entries = new ArrayList<>();
+        for (Entry e : runtimeEntries(c, seams.members(), "lib")) if (held.lib(e.input())) entries.add(e);
         for (Entry e : entries) ins.add(e.input());
         Map<String, Object> manifest = new TreeMap<>(m.build().manifest());
         String main = c.mainClass();
@@ -354,8 +369,81 @@ final class Bundles {
                                         "entries",
                                         entrySpecs(entries),
                                         Unshipped.SPEC,
-                                        Unshipped.of(m.build(), m.dir()).spec(),
+                                        Unshipped.of(m.build(), m.dir(), c.r().lock())
+                                                .spec(),
                                         "attributes",
                                         new LinkedHashMap<String, Object>(manifest))))));
+    }
+
+    /** The war that {@code own}, the framework's packager, writes. */
+    private static Map<String, Object> ownWar(
+            Shipping.Context c, Plugins.Packaging own, String file, String webapp, List<Object> ins) {
+        ins.addAll(own.inputs());
+        return J.obj(
+                "id",
+                Planner.prefix(c.m()) + "java:war",
+                "member",
+                c.m().id(),
+                "kind",
+                Shipping.KIND_PACKAGE,
+                "label",
+                own.plugin() + " war",
+                "stage",
+                "package",
+                "inputs",
+                ins,
+                "outputs",
+                J.list(J.obj("name", "war", "path", file, "kind", "file")),
+                "toolchain",
+                c.toolchain(),
+                "key",
+                Planner.tookEnv(
+                        Planner.key(c.code(), "op", "war", "webapp", webapp, "packager", own.key()),
+                        "packager",
+                        own.env()),
+                "cost",
+                J.obj("childBytes", Plugins.STEP_CHILD_BYTES),
+                "run",
+                own.run());
+    }
+
+    /** What the war of {@code m} has in {@code WEB-INF/lib} ({@link Unshipped#warLib}): packages, and siblings' jars. */
+    private record Held(Set<String> packages, Set<String> jars) {
+
+        static Held of(Members.Member m, Resolutions.Resolved r, Members members, Unshipped unshipped) {
+            Set<String> packages = new HashSet<>();
+            for (Resolutions.Pkg k : r.warLib()) packages.add(k.id() + "@" + k.version());
+            Set<String> jars = new HashSet<>();
+            for (Members.Member s : members.closure(m.id(), unshipped.warLib())) {
+                jars.add(Planner.prefix(s) + "java:jar");
+            }
+            return new Held(packages, jars);
+        }
+
+        boolean lib(Map<?, ?> input) {
+            return input.get("package") == null
+                    ? jars.contains(String.valueOf(input.get("action")))
+                    : packages.contains(input.get("package") + "@" + input.get("version"));
+        }
+    }
+
+    /**
+     * Marks those of {@code entries}, each the {@link Plugins#ROLE_ENTRY} input of {@code ins} of its
+     * name, that the war of {@code m} has apart from {@code WEB-INF/lib}.
+     */
+    static void markProvided(
+            Members.Member m,
+            Resolutions.Resolved r,
+            Members members,
+            Unshipped unshipped,
+            List<Object> ins,
+            List<Object> entries) {
+        Held held = Held.of(m, r, members, unshipped);
+        Map<Object, Map<?, ?>> inputs = new HashMap<>();
+        for (Object o : ins) if (o instanceof Map<?, ?> in) inputs.put(in.get("name"), in);
+        for (Map<String, Object> e : J.maps(J.obj("entries", entries), "entries")) {
+            Map<?, ?> in = inputs.get(e.get("name"));
+            if (in != null && !held.lib(in)) e.put(PluginFork.PROVIDED, true);
+        }
     }
 }

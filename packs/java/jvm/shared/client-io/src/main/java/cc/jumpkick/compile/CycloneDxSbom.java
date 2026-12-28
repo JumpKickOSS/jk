@@ -7,6 +7,7 @@ import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.MemberPaths;
 import cc.jumpkick.model.PackageId;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -143,8 +144,13 @@ public final class CycloneDxSbom {
      * @param moduleDir the module's directory, which places it in its workspace
      */
     public static Closure closure(Lockfile lock, JkBuild module, Path moduleDir) {
-        List<Lockfile.Artifact> rows = ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, module, moduleDir);
-        LockView byKey = lock.withArtifacts(rows).on(ClasspathResolver.RUNTIME);
+        return closure(lock, MemberPaths.Shape.of(ClasspathResolver.RUNTIME), module, moduleDir);
+    }
+
+    /** As above, of a module whose program ships what is on a class path of {@code shape}. */
+    public static Closure closure(Lockfile lock, MemberPaths.Shape shape, JkBuild module, Path moduleDir) {
+        List<Lockfile.Artifact> rows = ClasspathResolver.moduleRows(lock, shape, module, moduleDir);
+        LockView byKey = lock.withArtifacts(rows).on(shape.scopes());
         List<Component> components = new ArrayList<>();
         Map<String, List<String>> edges = new HashMap<>();
         for (Lockfile.Artifact row : rows) {
@@ -154,8 +160,8 @@ public final class CycloneDxSbom {
             List<String> to = edges.computeIfAbsent(c.purl(), k -> new ArrayList<>());
             for (String dep : row.deps()) shipped(byKey, dep, to, new HashSet<>());
         }
-        Set<String> roots = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, ClasspathResolver.RUNTIME, lock));
-        roots.addAll(ModuleRoots.inherited(module, moduleDir, ClasspathResolver.RUNTIME, lock));
+        Set<String> roots = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, shape.scopes(), lock));
+        roots.addAll(ModuleRoots.inherited(module, moduleDir, shape, lock));
         List<String> direct = new ArrayList<>();
         for (String root : roots) shipped(byKey, root, direct, new HashSet<>());
         return new Closure(components, direct, edges);

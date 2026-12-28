@@ -40,7 +40,7 @@ final class ShipEvidence {
             Shipping.Context c, boolean sbom, boolean provenance, List<Object> out, List<Object> ship, String stem) {
         Members.Member m = c.m();
         if (!sbom && !provenance) return null;
-        CycloneDxSbom.Closure closure = CycloneDxSbom.closure(c.r().lock(), m.build(), m.dir());
+        CycloneDxSbom.Closure closure = c.shippedClosure();
         String prefix = Planner.prefix(m);
         if (sbom) {
             write(

@@ -213,7 +213,7 @@ final class Natives {
         ins.add(c.onClasspath("jar"));
         ins.addAll(c.runtimeDeps());
         if (main == null) ins.add(Plugins.mainFound(c));
-        Map<String, Object> unshipped = Unshipped.of(b, m.dir()).spec();
+        Map<String, Object> unshipped = Unshipped.of(b, m.dir(), c.r().lock()).spec();
         // GraalVM's reachability metadata for the runtime packages, ahead of the plugins' and the
         // [java.native] args.
         Reachability.Planned reach = Reachability.plan(

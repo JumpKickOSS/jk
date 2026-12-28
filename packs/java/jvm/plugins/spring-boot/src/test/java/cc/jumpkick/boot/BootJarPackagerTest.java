@@ -337,7 +337,7 @@ class BootJarPackagerTest {
 
         try (JarFile jar = new JarFile(out.toFile())) {
             assertThat(new String(
-                            jar.getInputStream(jar.getEntry(BootJarPackager.SBOM_ENTRY))
+                            jar.getInputStream(jar.getEntry(BootJarPackager.Layout.JAR.sbom()))
                                     .readAllBytes(),
                             StandardCharsets.UTF_8))
                     .isEqualTo("{\"bomFormat\": \"CycloneDX\"}");
@@ -502,5 +502,71 @@ class BootJarPackagerTest {
             jos.closeEntry();
         }
         return path;
+    }
+
+    /**
+     * The war that Boot's Maven and Gradle plugins write: what is provided is where the launcher looks and
+     * a servlet container does not, the web files are at the root, and what the build wrote is not theirs.
+     */
+    @Test
+    void a_war_starts_by_itself_and_has_what_is_provided_apart(@TempDir Path tmp) throws Exception {
+        Path classes = Files.createDirectories(tmp.resolve("classes/com/example"));
+        Files.write(classes.resolve("App.class"), new byte[] {1});
+        Path web = Files.createDirectories(tmp.resolve("webapp/WEB-INF/lib"));
+        Files.writeString(web.resolve("spring-core-7.0.1.jar"), "a copy");
+        Files.writeString(tmp.resolve("webapp/index.html"), "<p>");
+        Path loader = writeJar(tmp.resolve("loader.jar"), "org/springframework/boot/loader/launch/WarLauncher.class");
+        Path out = tmp.resolve("app.war");
+
+        new BootJarPackager()
+                .packageBootJar(new BootJarPackager.BootJarRequest(
+                        BootJarPackager.Layout.WAR,
+                        tmp.resolve("classes"),
+                        List.of(
+                                new BootJarPackager.Lib(
+                                        "spring-core-7.0.1.jar",
+                                        writeJar(tmp.resolve("core.jar"), "Core.class"),
+                                        false,
+                                        "org.springframework"),
+                                new BootJarPackager.Lib(
+                                        "tomcat-embed-core-11.0.30.jar",
+                                        writeJar(tmp.resolve("tomcat.jar"), "Tomcat.class"),
+                                        false,
+                                        "org.apache.tomcat.embed",
+                                        true)),
+                        loader,
+                        out,
+                        "com.example.App",
+                        "4.2.1",
+                        Map.of(),
+                        new byte[0],
+                        List.of(),
+                        tmp.resolve("webapp"),
+                        0L));
+
+        try (JarFile jar = new JarFile(out.toFile())) {
+            Attributes attrs = jar.getManifest().getMainAttributes();
+            assertThat(attrs.getValue("Main-Class")).isEqualTo("org.springframework.boot.loader.launch.WarLauncher");
+            assertThat(attrs.getValue("Start-Class")).isEqualTo("com.example.App");
+            assertThat(attrs.getValue("Spring-Boot-Classes")).isEqualTo("WEB-INF/classes/");
+            assertThat(attrs.getValue("Spring-Boot-Lib")).isEqualTo("WEB-INF/lib/");
+            assertThat(attrs.getValue("Spring-Boot-Lib-Provided")).isEqualTo("WEB-INF/lib-provided/");
+            assertThat(jar.stream().map(JarEntry::getName).filter(n -> !n.endsWith("/")))
+                    .containsExactlyInAnyOrder(
+                            "META-INF/MANIFEST.MF",
+                            "WEB-INF/classes/com/example/App.class",
+                            "WEB-INF/lib/spring-core-7.0.1.jar",
+                            "WEB-INF/lib-provided/tomcat-embed-core-11.0.30.jar",
+                            "WEB-INF/classpath.idx",
+                            "WEB-INF/layers.idx",
+                            "index.html",
+                            "org/springframework/boot/loader/launch/WarLauncher.class");
+            assertThat(new String(
+                            jar.getInputStream(jar.getEntry("WEB-INF/classpath.idx"))
+                                    .readAllBytes(),
+                            StandardCharsets.UTF_8))
+                    .isEqualTo("- \"WEB-INF/lib/spring-core-7.0.1.jar\"\n"
+                            + "- \"WEB-INF/lib-provided/tomcat-embed-core-11.0.30.jar\"\n");
+        }
     }
 }

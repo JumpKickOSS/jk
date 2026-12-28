@@ -19,6 +19,13 @@ under `## Unreleased`, which the commit that sets the version renames.
   "is not planned".
 - **Spring Boot 2.x and 3.0 to 3.2 build, run and make images.** jk asked for tools that came with 3.3;
   `[java.spring-boot] include-tools = false` leaves them out.
+- **A Spring Boot war application serves again.** With its Tomcat declared provided, as start.spring.io writes
+  it, the program of `jk run`, `jk dev` and `jk image` ended at once (0.75.0), and `java -jar` of the war found no main
+  class. Boot and Grails programs now start with what is provided, and their war starts by itself, with that
+  in `WEB-INF/lib-provided`, where a servlet container does not look.
+- **What is optional ships where Maven ships it**: in no war of a plain module, and from Spring Boot 4 in no
+  boot jar, war or image (Lombok did). `jk run` has it still.
+- **A program that ends in an error says what is declared provided and so not on its class path.**
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.
 - **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs

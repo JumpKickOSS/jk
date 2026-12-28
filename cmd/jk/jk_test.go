@@ -622,7 +622,7 @@ func TestSelftestAndRun(t *testing.T) {
 		send(&protocol.MemberFinished{Member: ".", Status: "succeeded", DurationMs: 4})
 		o := protocol.JobOutcome{Job: 9, Status: protocol.JobSucceeded, DurationMs: 12}
 		if p.Verb == "run" {
-			o.Run = &protocol.RunCommand{Member: ".", Program: ".", Argv: []string{"/out/app", "-v"}}
+			o.Run = &protocol.RunCommand{Member: ".", Program: ".", Argv: []string{"/out/app", "-v"}, Hint: "not on its class path: x"}
 		}
 		send(&protocol.JobFinished{Outcome: o})
 		return o, nil
@@ -641,6 +641,9 @@ func TestSelftestAndRun(t *testing.T) {
 	h.out.b.Reset()
 	if code := h.run("run", "--", "--port", "8080"); code != 3 {
 		t.Errorf("run exit %d, want the program's 3", code)
+	}
+	if want := "  note: not on its class path: x\n"; !strings.Contains(h.out.String()+h.err.String(), want) {
+		t.Errorf("the hint of a program that failed is not shown: %q %q", h.out.String(), h.err.String())
 	}
 	if strings.Join(started, " ") != "/out/app -v --port 8080" {
 		t.Errorf("started %q", started)
