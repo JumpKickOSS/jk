@@ -140,16 +140,12 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                         + (result.verification().isEmpty() ? "" : " · " + result.verification()));
             }
             Path runningHome = JavaHomes.runningJavaHome();
-            GradleJvmCompatibility.Pick callers = GradleJvmCompatibility.callers(
-                    dist.version(), BuildEnv.over(null).apply("JAVA_HOME"));
-            GradleJvmCompatibility.Pick jdk = callers != null
-                    ? callers
-                    : GradleJvmCompatibility.pick(
-                            dist.version(),
-                            runningHome,
-                            Runtime.version().feature(),
-                            JdkEnsure::toolHits,
-                            major -> installJdk(major, dist.version(), progress));
+            GradleJvmCompatibility.Pick jdk = GradleJvmCompatibility.pick(
+                    dist.version(),
+                    runningHome,
+                    Runtime.version().feature(),
+                    JdkEnsure::toolHits,
+                    major -> installJdk(major, dist.version(), progress));
             List<String> command =
                     new ArrayList<>(List.of(result.tool().binary().toString()));
             if (gradleUserHome != null) {

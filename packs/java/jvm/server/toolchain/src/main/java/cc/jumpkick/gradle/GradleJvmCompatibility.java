@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.gradle;
 
-import cc.jumpkick.discovery.ToolHealth;
 import cc.jumpkick.jdk.JdkHit;
 import cc.jumpkick.jdk.JdkRegistry;
 import cc.jumpkick.jdk.SupportedJdk;
@@ -81,26 +80,6 @@ final class GradleJvmCompatibility {
     }
 
     /**
-     * The caller's own {@code JAVA_HOME}, which {@code gradlew} would run Gradle {@code gradleVersion}
-     * on; null when it names no JDK or one outside the distribution's range. A build's plugins may
-     * need a newer JDK than the distribution does, and the caller knows which.
-     */
-    static @Nullable Pick callers(String gradleVersion, @Nullable String javaHome) {
-        if (javaHome == null || javaHome.isBlank()) return null;
-        Path home;
-        int major;
-        try {
-            home = Path.of(javaHome);
-            String version = ToolHealth.javaVersion(home).orElse("");
-            major = Integer.parseInt((version.startsWith("1.") ? version.substring(2) : version).split("[._+-]", 2)[0]);
-        } catch (IllegalArgumentException notAJdk) {
-            return null;
-        }
-        boolean runs = major >= minRunningJdk(gradleVersion) && major <= maxRunningJdk(gradleVersion);
-        return runs && ToolHealth.hasJavac(home) ? new Pick(home, major) : null;
-    }
-
-    /**
      * The JDK to run Gradle {@code gradleVersion} on: the engine's own ({@code runningHome}, {@code
      * runningMajor}) when the distribution accepts it, else the newest of {@code installed} within
      * the distribution's range, else the one {@code install} provisions — the newest long-term release in the range
@@ -134,7 +113,7 @@ final class GradleJvmCompatibility {
                             + " failed: " + e.getMessage() + "; "
                             + (SupportedJdk.isSupported(major)
                                     ? "run jk jdk install " + major
-                                    : "set JAVA_HOME to a JDK of that range")
+                                    : "put a JDK of that range under ~/.jdks")
                             + " and import again, or upgrade the Gradle wrapper",
                     e);
         }

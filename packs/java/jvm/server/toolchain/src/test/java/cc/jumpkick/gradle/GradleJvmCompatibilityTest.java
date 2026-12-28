@@ -4,19 +4,13 @@ package cc.jumpkick.gradle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.jdk.JdkHit;
 import cc.jumpkick.jdk.JdkVendor;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 class GradleJvmCompatibilityTest {
 
@@ -103,33 +97,16 @@ class GradleJvmCompatibilityTest {
                 .isEqualTo(new GradleJvmCompatibility.Pick(Path.of("/jdks/8"), 8));
     }
 
-    /** testng: its publishing plugin needs a newer JDK than its Gradle does; {@code gradlew} runs on JAVA_HOME. */
-    @ParameterizedTest
-    @CsvSource({"21.0.9, 8.11.1, 21", "1.8.0_514, 6.9.2, 8", "25.0.5, 8.11.1,", "11.0.33, 9.1.0,", "'', 8.11.1,"})
-    void the_callers_java_home_runs_the_gradle_that_runs_on_it(
-            String version, String gradle, @Nullable Integer major, @TempDir Path home) throws Exception {
-        if (!version.isEmpty()) Files.writeString(home.resolve("release"), "JAVA_VERSION=\"" + version + "\"\n");
-        Path javac = JdkFingerprint.javac(home);
-        Files.createDirectories(javac.getParent());
-        Files.createFile(javac);
-
-        assertThat(GradleJvmCompatibility.callers(gradle, home.toString()))
-                .isEqualTo(major == null ? null : new GradleJvmCompatibility.Pick(home, major));
-        Files.delete(javac);
-        assertThat(GradleJvmCompatibility.callers(gradle, home.toString())).isNull();
-        assertThat(GradleJvmCompatibility.callers(gradle, null)).isNull();
-    }
-
     /** {@code jk jdk install} refuses a JDK below jk's floor, so the refusal names what does work. */
     @Test
-    void a_machine_with_no_old_jdk_to_fetch_is_told_of_java_home() {
+    void a_machine_with_no_old_jdk_to_fetch_is_told_where_to_put_one() {
         GradleJvmCompatibility.JdkInstall install = major -> {
             throw new IOException("the JetBrains JDK feed has no JDK 8 for WINDOWS/ARM64");
         };
 
         assertThatThrownBy(() -> GradleJvmCompatibility.pick("4.0", Path.of("/jdks/25"), 25, List::of, install))
                 .hasMessageContaining("has no JDK 8 for WINDOWS/ARM64")
-                .hasMessageContaining("set JAVA_HOME")
+                .hasMessageContaining("put a JDK of that range under ~/.jdks")
                 .hasMessageNotContaining("jk jdk install");
     }
 
