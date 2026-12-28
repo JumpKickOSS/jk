@@ -64,8 +64,10 @@ final class StandInTestJvm {
                     System.out.println("# java.lang.OutOfMemoryError: Metaspace");
                     Thread.sleep(600_000);
                 }
-                // Run apart, the end arrives: a rerun would find the class passing.
-                if (!mode.equals("loses-an-end") || runs > 2)
+                // Run again, the end arrives: a rerun would find the class passing.
+                boolean again = Files.readAllLines(log).contains("class " + c);
+                Files.writeString(log, "class " + c + "\n", StandardOpenOption.APPEND);
+                if (!mode.equals("loses-an-end") || again)
                     results.write(
                             EventType.FINISHED,
                             Map.of("type", "TEST", "status", "SUCCESSFUL", "uniqueId", id + "/[method:t()]"));
