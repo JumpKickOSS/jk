@@ -55,21 +55,6 @@ class PomNamedDropsImportTest {
                         + " -Dport=${free.port}: Maven placeholder; not imported"));
     }
 
-    /** javalin's TLS tests: jk's integration suite claims the tag, whatever Surefire runs. */
-    @Test
-    void tests_with_the_integration_tag_are_named(@TempDir Path tempDir) throws Exception {
-        source(tempDir, "src/test/java/a/PlainTest.java", "class PlainTest { String s = \"integration\"; }");
-        assertThat(TestImporters.messages(surefire(tempDir, ""))).noneMatch(m -> m.startsWith("tests tagged"));
-
-        source(tempDir, "src/test/kotlin/a/TlsTest.kt", "@Tag(\"integration\")\nclass TlsTest");
-        source(tempDir, "src/test/java/a/DbTest.java", "@Test(groups = {\"db\", \"integration\"}) class DbTest {}");
-        assertThat(TestImporters.messages(surefire(tempDir, "")))
-                .anyMatch(m -> m.startsWith("tests tagged integration (DbTest, TlsTest): Maven runs them with the"
-                        + " others; JumpKick's integration suite claims the tag"));
-        assertThat(TestImporters.messages(surefire(tempDir, "<excludedGroups>integration</excludedGroups>")))
-                .noneMatch(m -> m.startsWith("tests tagged"));
-    }
-
     @Test
     void testng_suites_and_classpath_elements_are_rows(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = surefire(tempDir, """

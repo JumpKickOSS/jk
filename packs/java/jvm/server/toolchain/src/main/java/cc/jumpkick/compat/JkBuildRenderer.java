@@ -117,7 +117,6 @@ public final class JkBuildRenderer {
         renderDokka(sb, jkBuild.build().dokka());
         renderResolve(sb, jkBuild.build());
         renderJavac(sb, jkBuild.build().javac());
-        renderKotlinPlugins(sb, jkBuild.build().kotlinPlugins());
         renderNullness(sb, jkBuild.build().nullness());
         renderKotlinPlugins(sb, jkBuild.build().kotlinPlugins());
         SplitTables.format(sb, jkBuild.format());
@@ -247,17 +246,6 @@ public final class JkBuildRenderer {
         }
         if (dokka.format() != BuildBlock.Dokka.DEFAULT.format()) {
             sb.append("format = ").append(quote(dokka.format().wireName())).append('\n');
-        }
-    }
-
-    /** One {@code [[java.kotlin-plugins]]} table a compiler plugin. */
-    private static void renderKotlinPlugins(StringBuilder sb, List<BuildBlock.KotlinPluginDecl> plugins) {
-        for (BuildBlock.KotlinPluginDecl p : plugins) {
-            sb.append("\n[[").append(PACK).append(".kotlin-plugins]]\n");
-            sb.append("coordinate = ").append(quote(p.coordinate())).append('\n');
-            sb.append("id = ").append(quote(p.id())).append('\n');
-            if (!p.options().isEmpty())
-                sb.append("options = ").append(list(p.options())).append('\n');
         }
     }
 

@@ -186,8 +186,6 @@ final class TestPlugins {
             report.warning(
                     SUREFIRE + " " + skips + ": Maven runs none of this module's tests here; written as the suite "
                             + SKIPPED + ", which plain jk test leaves out and jk test -s " + SKIPPED + " runs");
-        } else {
-            IntegrationTag.report(model, tests.includeTags(), tests.excludeTags(), report);
         }
         return out;
     }
