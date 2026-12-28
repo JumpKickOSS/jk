@@ -31,6 +31,19 @@ under `## Unreleased`, which the commit that sets the version renames.
   are new with its next build.
 - **Renaming a TypeScript property renames it in what implements it, from either side:** accessors,
   parameter properties, optional members and a method written as an arrow function.
+- **`usages`, `rename` and `delete` know the uses that do not write a name.** In Go, a member an embedded
+  field promotes, a field set by its place or by a conversion, and a constant that later ones count from
+  (`iota`) are uses. In TypeScript, a class that fits a type through a parameter property, `Partial`,
+  `Pick` or a type written in a function, and members read by `o[k]`, `Object.keys`, a spread or
+  `JSON.stringify`, are no longer "Nothing uses it". What only a run can tell (a struct tag, a value given
+  as `any`, an interface satisfied by an embedded field) makes the answer not complete, with the reason.
+- **`delete` refuses a constant whose place gives others their values**, in Go and in a TypeScript enum, and
+  names them. It also refuses one name of `A, B int`, where it removed both.
+- **A Go type is renamed with the fields that embed it.** Every use by the field's name failed the rename.
+- **A rename or a delete that reaches a Go module of its own below the project is checked there too.** The
+  check build does not cover such a module; an error there now undoes the edit, and an answer that could
+  not read it says "Not proven in" and its directory.
+- **A project on TypeScript before 4.8 has type-checked answers.**
 - **The queries of `.sql` files count as uses of the tables and columns they name.** An answer about a
   table or column says that queries written in code are not read, in place of "Nothing uses it".
 - **A backtick in a comment no longer makes a PostgreSQL file count as MySQL.**

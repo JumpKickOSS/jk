@@ -422,6 +422,41 @@ func (e *emitter) tagged(file int, id *ast.Ident, f *ast.Field) {
 	}
 }
 
+// example records what an example function is of, which its name says: ExampleLogger_Check is
+// Logger.Check's. go vet, which go test runs, refuses one of nothing, so it is a use like any other,
+// at its part of the name.
+func (e *emitter) example(file int, d *ast.FuncDecl) {
+	name, ok := strings.CutPrefix(d.Name.Name, "Example")
+	if !ok || d.Recv != nil || name == "" {
+		return
+	}
+	pkg := e.cp.types
+	if of, ok := strings.CutSuffix(pkg.Path(), "_test"); ok {
+		for _, p := range pkg.Imports() {
+			if p.Path() == of {
+				pkg = p
+			}
+		}
+	}
+	first, rest, _ := strings.Cut(name, "_")
+	obj := pkg.Scope().Lookup(first)
+	if obj == nil || !obj.Exported() {
+		return
+	}
+	from, at := e.defSymbol(d.Name), d.Name.Pos()+token.Pos(len("Example"))
+	use := func(o types.Object, name string) {
+		if s, ok := e.rs.symbolOf(o); ok {
+			e.frag.Refs = append(e.frag.Refs, graph.Ref{From: from, To: s.String(), Rel: graph.RelReference, File: file, Span: e.span(at, at+token.Pos(len(name)))})
+		}
+	}
+	use(obj, first)
+	member, _, _ := strings.Cut(rest, "_")
+	if m, _, _ := types.LookupFieldOrMethod(obj.Type(), true, pkg, member); m != nil && m.Exported() {
+		at += token.Pos(len(first) + 1)
+		use(m, member)
+	}
+}
+
 // entered records a function something outside the program's code calls: the runtime (main, init),
 // go test, or, by a directive above it, the linker or C.
 func (e *emitter) entered(file int, d *ast.FuncDecl, test bool) {

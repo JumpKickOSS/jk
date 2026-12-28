@@ -1226,6 +1226,8 @@ type UsagesResult struct {
 	// unseen are the ways the targets, which something uses, may be used that no use shows
 	// ([Unseen]): no site is missing for them, and the text says them.
 	unseen []string
+	// entered says the runtime or a test runner calls a target.
+	entered bool
 	// hist is, for an anchor in files that apply in turn (migrations), what their order leaves.
 	hist *anchorHist
 	// read is, for an anchor nothing uses, what the graph read.
@@ -1438,6 +1440,7 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		})...)
 		r.gaps.shapes = append(r.gaps.shapes, slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return isTarget[n.ID] || via[n.ID] })...)
 	}
+	r.entered = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return entered(g, n) })
 	if unseen := unseenOf(g, r.Targets); len(r.Sites) == 0 {
 		r.gaps.unseen = unseen
 	} else {
@@ -1589,6 +1592,9 @@ func (r UsagesResult) Text(budget int) string {
 			lines = append(lines, "No use found.")
 		} else {
 			lines = append(lines, "Nothing uses it.")
+			if r.entered {
+				lines[len(lines)-1] = "No code uses it: the runtime or a test runner calls it."
+			}
 		}
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
 	}

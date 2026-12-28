@@ -99,6 +99,25 @@ func TestRenameTypeTakesItsEmbeddedFields(t *testing.T) {
 	}
 }
 
+// A type that implements an interface of its own name without saying so keeps its name.
+func TestRenameLeavesANamesakeThatImplementsIt(t *testing.T) {
+	const src = "interface File\ntype File\nvar x File\n"
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("p/a.x", src, graph.Exact)
+	const face, impl = "lang . . . p/File#", "lang . . . p/mem/File#"
+	f.Decls = append(f.Decls, graph.Decl{Symbol: face, Kind: graph.KindInterface, Name: "File", Span: span(src, 1, "File", 0)},
+		graph.Decl{Symbol: impl, Kind: graph.KindType, Name: "File", Span: span(src, 2, "File", 0)})
+	f.Refs = append(f.Refs, graph.Ref{From: impl, To: face, Rel: graph.RelImplements, Span: span(src, 2, "File", 0)},
+		graph.Ref{To: face, Rel: graph.RelTypeRef, Span: span(src, 3, "File", 0)})
+	p, err := planRename(tr.graph(), tr.root, langRules, "p.File", "Doc", noneBuilt, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := editLines(p); len(got) != 2 || strings.Contains(strings.Join(got, " "), "a.x:2") {
+		t.Errorf("edits %q", got)
+	}
+}
+
 // What a proof says of the projects its build did not cover.
 func TestApart(t *testing.T) {
 	rules := map[string]*protocol.RefactorRules{"x": {Projects: []string{"own.mod"}}}

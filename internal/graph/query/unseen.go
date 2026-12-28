@@ -84,8 +84,6 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 			}
 		case graph.MayLink:
 			out = append(out, "a directive gives it to the linker or to another language ("+at+")")
-		case graph.MayEnter:
-			out = append(out, "the runtime or a test runner calls it")
 		}
 	}
 	owner := n.Parent
@@ -108,6 +106,12 @@ func namespaces(s graph.Symbol) int {
 		return len(s.Descriptors)
 	}
 	return i
+}
+
+// entered reports whether the runtime or a test runner calls n ([graph.MayEnter]), as it does
+// whatever the code says: no use is missing for it.
+func entered(g *graph.Graph, n graph.Node) bool {
+	return slices.ContainsFunc(g.Incoming(n.ID, graph.RelMayUse), func(e graph.Edge) bool { return e.Context == graph.MayEnter })
 }
 
 func typeKind(k graph.DeclKind) bool {

@@ -585,6 +585,9 @@ func (e *emitter) decls(file int, f *ast.File) {
 			}
 			e.addDecl(file, d.Name, d, kind, "", parent, d.Doc, tags...)
 			e.entered(file, d, isTestFile && len(tags) > 0 && !slices.Contains(tags, "generic"))
+			if isTestFile {
+				e.example(file, d)
+			}
 		case *ast.GenDecl:
 			if d.Tok == token.CONST {
 				e.counted(file, d)

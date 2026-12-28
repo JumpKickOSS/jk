@@ -630,7 +630,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			}
 		}
 		for _, e := range uses {
-			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {
+			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides || atUser(g, e) {
 				continue
 			}
 			if e.Grade == graph.Bound {

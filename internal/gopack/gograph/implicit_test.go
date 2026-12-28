@@ -92,6 +92,22 @@ func TestImplicitUses(t *testing.T) {
 	}
 }
 
+// An example function uses what its name says it is an example of.
+func TestExamplesUseWhatTheyAreOf(t *testing.T) {
+	_, _, res := extractTree(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n",
+		"m.go":      "package m\n\ntype T struct{}\n\nfunc (T) Do() {}\n\nfunc F() {}\n",
+		"m_test.go": "package m_test\n\nimport \"example.com/m\"\n\nvar _ m.T\n\nfunc Example() {}\nfunc ExampleT() {}\nfunc ExampleT_Do_twice() {}\nfunc ExampleF_again() {}\n",
+		"n_test.go": "package m\n\nfunc ExampleF() {}\n"})
+	for name, want := range map[string][]string{
+		"T":     {"reference m_test.ExampleT() 8 named", "reference m_test.ExampleT_Do_twice() 9 named", "type 5 named", "type T.Do() 5 named"},
+		"m.F()": {"reference m.ExampleF() 3 named", "reference m_test.ExampleF_again() 10 named"}, "T.Do()": {"reference m_test.ExampleT_Do_twice() 9 named"},
+	} {
+		if got := incomingOf(res, name); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
 // What an embedded field makes its struct satisfy is told of the field, for as much as the struct
 // does not have itself.
 func TestEmbeddedFieldSatisfies(t *testing.T) {

@@ -126,6 +126,19 @@ encoding/json.Marshaler.MarshalJSON(), declared outside the workspace: …". `jk
   every member that another one asks for, and names it nowhere, a used member of that other type makes
   the answer not complete.
 
+A declaration can also be used where its name is not written (Go and TypeScript):
+
+| Used by | The answer |
+|---|---|
+| Go: a member an embedded field promotes, a field set by its place (`P{1, 2}`), a field of a type a value is converted to or from | A use, with how it is made: `a.go:16 (a member reached through it)`. `-O jsonl` has it as `how` |
+| A constant's place: Go's `iota` and an expression the next constants repeat, an enum member with no value after another | A use by the constant that counts from it. `delete` refuses, naming the constants whose values would change; the last one of a group is free |
+| Go: an embedded field through which the struct satisfies an interface; a struct tag; a function given to the linker; a value given as `any`, to generic code or read as memory (`unsafe`) | Not complete, with the reason, when nothing uses it by name; beside the uses otherwise (`Beside these: …`) |
+| TypeScript: a value passed as a type its class fits and does not name, `Partial` and `Pick` of one and types written in a function's body among them | Not complete, naming that type's member |
+| TypeScript: `o[k]`, `for in`, `Object.keys`, `keyof T`, a spread or a rest, `JSON.stringify`, a value given as `any` or `unknown`, a decorator | Not complete, with the reason and one place, when nothing uses it by name |
+
+`get(item, "price")`, where the parameter takes the keys of `item`'s type, is a use that a rename
+edits; `"price" in item` is one matched by name.
+
 Answers about anchors are never complete: anchors match by literal name.
 
 ## Anchors
@@ -175,6 +188,13 @@ source }`, the property's `{ start: origin }`; a use where a syntax error leaves
 never rewritten (a bound one refuses the rename, one matched by name is listed under `Left as they
 are`). A file moved to another directory says what its edited lines now read when the list
 does not show them, and what stayed (`calc/ still holds arith.go, calc_test.go.`).
+In Go a type is renamed with the fields that embed it, and with what reaches a member by them
+(`x.Base`); an embedded field is not renamed by itself. A Go module below the member's directory, in no
+`go.work`, is not part of the check build: the type checker reads it again after the edit, a new error
+there undoes it, and the answer says so ("the build does not cover gcsfs (a project of its own), …").
+Where it cannot be read whole and names what changed, the answer says "Not proven in gcsfs: …".
+When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
+by hand: …" in place of "Nothing is left".
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept only when neither builds;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
 line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each
@@ -217,7 +237,7 @@ counted.
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
-(`TestGoRefactor`); delete for Go is not tested end to end; Go's rules
+and delete (`TestGoRefactor`); Go's rules
 declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
 
 **Changing a function's parameters**: `jk code signature <address> <param>…`, MCP `signature`
@@ -304,6 +324,10 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   depend on. An answer about its method names such an interface and is not complete.
 - A Go method called by name through reflection (`reflect.Value.MethodByName`, a template's
   `{{.Name}}`) is not listed as a use.
+- **Uses that write no name**, not told: a Go struct compared with `==` or used as a map's key, whose
+  every field counts; a Go field read by a C or assembly function; a TypeScript value given for a
+  parameter whose type is inferred, or by an assignment to a variable of type `any` that has one
+  already; the places of a Java enum's constants (`ordinal()`).
 - After a one-file body edit, the edited file is syntactic until the next build, and exact uses in
   other files can drop out of the answer (`e2e/BENCH.md`, "Graph creation": 43 of 881 sites).
 - No ranked text search, no SCIP import or export, no LSP served outward (phase 2).

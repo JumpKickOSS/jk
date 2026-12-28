@@ -67,6 +67,17 @@ func TestUnseenUses(t *testing.T) {
 	}
 }
 
+// A function the runtime calls has no use in the code, and none is missing.
+func TestUsagesOfWhatTheRuntimeCalls(t *testing.T) {
+	const id = "lang . . . o/main()."
+	f := frag("o/all.x", graph.Exact, "code")
+	f.Decls = []graph.Decl{{Symbol: id, Kind: graph.KindFunction, Name: "main", Span: graph.SpanOn(1, 1, 5)}}
+	f.Refs = []graph.Ref{{To: id, Rel: graph.RelMayUse, Span: graph.SpanOn(1, 1, 1), Context: graph.MayEnter}}
+	if r := Usages(build(t, f), "main"); !r.Complete || !strings.Contains(r.Text(0), "No code uses it: the runtime or a test runner calls it.") {
+		t.Errorf("complete %v\n%s", r.Complete, r.Text(0))
+	}
+}
+
 // A member of a type written in a function's body asks for the members its signature lists.
 func TestUsagesThroughATypeInABody(t *testing.T) {
 	const a = "lang . . . o/A#"

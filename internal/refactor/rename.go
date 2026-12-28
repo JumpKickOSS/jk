@@ -680,10 +680,21 @@ func declSpans(g *graph.Graph, n graph.Node) []graph.Edge {
 	return out
 }
 
+// atUser reports whether e relates a type to one it implements, or to a method it gains, at the
+// type's own name, where nothing written says so (Go's): no use to edit, though the two may have
+// one name.
+func atUser(g *graph.Graph, e graph.Edge) bool {
+	if e.Rel != graph.RelImplements && e.Rel != "promotes" {
+		return false
+	}
+	n, ok := g.Node(e.From)
+	return ok && n.File == e.File && n.Span == e.Span
+}
+
 func exactSites(g *graph.Graph, id string) []site {
 	var out []site
 	for _, e := range g.Occurrences(id) {
-		if e.Grade == graph.Bound && e.File != "" && e.Span.Start.Known() && e.Rel != graph.RelOverrides {
+		if e.Grade == graph.Bound && e.File != "" && e.Span.Start.Known() && e.Rel != graph.RelOverrides && !atUser(g, e) {
 			out = append(out, site{e.File, e.Span.Start})
 		}
 	}
