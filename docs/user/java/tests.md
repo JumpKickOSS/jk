@@ -223,6 +223,17 @@ names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage
 version. Any other test class in which no engine finds a test is named too (`java:tests-unclaimed`). A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
 
+A test that JUnit finds and will not run for how it is declared is a warning (`java:tests-refused`): a
+`@Test` method that returns a value (in Kotlin, `fun pays() = runBlocking { … }` whose last line is one),
+a private one. A cached run says it again. It takes JUnit 5.13 or later;
+older ones leave the test out without a word. To fail the run instead, set
+`junit.platform.discovery.issue.severity.critical = WARNING` in `junit-platform.properties`.
+
+Tests that lie in no class (Cucumber's feature files) run as often as under Maven and Gradle: once for
+each `@Suite` class that selects them, and once where the engine finds them by itself
+(`cucumber.features` in `junit-platform.properties`). With neither, they do not run, and a warning says
+so (`java:tests-unselected`).
+
 ## Credentials
 
 jk keeps its own logins (`JK_REPO_<ID>_TOKEN`, `_USERNAME` and `_PASSWORD`, the forge tokens) from

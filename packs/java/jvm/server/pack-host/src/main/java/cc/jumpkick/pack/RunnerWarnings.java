@@ -35,6 +35,12 @@ final class RunnerWarnings {
     /** Its code for the other test classes in which no engine on the path finds a test. */
     static final String TESTS_UNCLAIMED = "tests-unclaimed";
 
+    /** Its code for a test an engine refuses to run for how it is declared. */
+    static final String TESTS_REFUSED = "tests-refused";
+
+    /** Its code for the tests an engine finds in no class, where no test class selects them. */
+    static final String TESTS_UNSELECTED = "tests-unselected";
+
     /** Every code the runner emits, with the severity it is said at ({@code warningcodes_test.go} holds the list). */
     private static final Map<String, String> SEVERITIES = Map.of(
             NO_TESTS, "error",
@@ -42,7 +48,9 @@ final class RunnerWarnings {
             TAG_EXCLUDED, "warning",
             SELECTION_IGNORED, "warning",
             JUNIT4_UNRUN, "warning",
-            TESTS_UNCLAIMED, "warning");
+            TESTS_UNCLAIMED, "warning",
+            TESTS_REFUSED, "warning",
+            TESTS_UNSELECTED, "warning");
 
     /** Where a diagnostic goes: severity, code and message. */
     @FunctionalInterface
