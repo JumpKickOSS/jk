@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/quarantine"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -78,7 +80,7 @@ func selectQuarantined(root string, t *protocol.TestSelection) error {
 
 // quarantineHolds is the executor's Quarantined over the workspace's file as the job starts. A
 // file that cannot be read holds nothing (its failures fail the run), and says so.
-func (r *run) quarantineHolds(root string) func(member, container string) bool {
+func (r *run) quarantineHolds(root string, held *secrets.Set) func(member, container string) bool {
 	q, err := quarantine.Read(root)
 	if err != nil {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnreadable,
@@ -88,7 +90,21 @@ func (r *run) quarantineHolds(root string) func(member, container string) bool {
 	if len(q.Entries) == 0 {
 		return nil
 	}
-	return q.Holds
+	return maskedHolds(q, held)
+}
+
+// maskedHolds is q's Holds for the names a run reports, in which what held holds secret is masked: a
+// class with a password's word in its name is held under the name the file writes out.
+func maskedHolds(q quarantine.Quarantine, held *secrets.Set) func(member, container string) bool {
+	return func(member, container string) bool {
+		if !strings.Contains(container, secrets.Mask) {
+			return q.Holds(member, container)
+		}
+		return slices.ContainsFunc(q.Entries, func(e quarantine.Entry) bool {
+			e.Container = held.String(e.Container)
+			return e.Holds(member, container)
+		})
+	}
 }
 
 // quarantineFlaky quarantines each container that passed on a re-run in this run and has now
@@ -112,6 +128,11 @@ func (r *run) quarantineFlaky(w *workspace.Workspace, j *journal.Journal, reruns
 			continue
 		}
 		reason := fmt.Sprintf("passed on a re-run with nothing changed %d of its last %d runs", passes, counted)
+		if strings.Contains(rr.Container, secrets.Mask) {
+			r.diagnostic(rr.Member, "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnwriteable,
+				Message: fmt.Sprintf("%s not quarantined, though it %s: its name holds the value of a secret; quarantine it by hand", rr.Container, reason)})
+			continue
+		}
 		added, err := quarantine.Add(w.Root, rr.Member, rr.Container, reason, today)
 		if err != nil {
 			r.diagnostic(rr.Member, "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnwriteable,
