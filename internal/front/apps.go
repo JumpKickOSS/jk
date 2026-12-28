@@ -371,9 +371,7 @@ func (s *apps) logs(a *app, r tools.AppRequest) string {
 		lines = lines[len(lines)-r.Lines:]
 	}
 	text := strings.Join(lines, "\n")
-	if len(text) > appLogChars {
-		text = "…" + text[len(text)-appLogChars:]
-	}
+	text = secrets.ShortenHead(text, appLogChars)
 	state := "running"
 	select {
 	case <-a.p.Done():

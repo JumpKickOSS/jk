@@ -91,7 +91,7 @@ func TestOf(t *testing.T) {
 					m = tc.value
 				}
 				if got := set.String("a " + m + " b"); got != "a "+Mask+" b" {
-					t.Errorf("%q is let through as %q (held: %q)", m, got, set.now().values)
+					t.Errorf("%q is let through as %q (held: %q)", m, got, texts(set))
 				}
 			}
 			if got := set.String(tc.value); len(tc.masked) > 0 && slices.ContainsFunc(tc.masked, func(m string) bool { return strings.Contains(got, m) && m != all }) {
@@ -102,7 +102,7 @@ func TestOf(t *testing.T) {
 					s = tc.value
 				}
 				if got := set.String(s); got != s {
-					t.Errorf("%q reads %q (held: %q)", s, got, set.now().values)
+					t.Errorf("%q reads %q (held: %q)", s, got, texts(set))
 				}
 			}
 		})

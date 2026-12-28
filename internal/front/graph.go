@@ -16,6 +16,7 @@ import (
 	"jumpkick.build/jk/internal/mcp"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -232,10 +233,7 @@ func memberStatus(m graphsvc.MemberStatus) protocol.GraphMemberStatus {
 			// What kept the rest from exact, when the pass said: an answer with none of the
 			// member's files exact otherwise reads as a pass that found nothing to say.
 			first := firstLineOf(m.FirstDiag)
-			if r := []rune(first); len(r) > 200 {
-				first = string(r[:200]) + "…"
-			}
-			ms.Note += fmt.Sprintf("; the exact pass reported %d problem%s, first: %s", m.Diagnostics, plural(m.Diagnostics), first)
+			ms.Note += fmt.Sprintf("; the exact pass reported %d problem%s, first: %s", m.Diagnostics, plural(m.Diagnostics), secrets.Shorten(first, 200))
 		}
 	}
 	return ms

@@ -100,8 +100,9 @@ yours once made.
   - project files from `new`, `import` and `export`;
   - agent host files from `jk agents`.
 
-**Masks.** Output (events, the journal, `target/jk-results.md`) masks these values, six characters or
-longer: those of the credential-named variables a `.env` declares; what looks like a secret in the
+**Masks.** Output (events, the journal, `target/jk-results.md`, jkd's log), the output jk captures and the
+report files of the test runners it starts mask these values, six characters
+or longer: those of the credential-named variables a `.env` declares; what looks like a secret in the
 others it declares; those of credential-named variables a manifest takes from the environment; and what a credential-named setting of a manifest takes from it, whatever that variable
 is called (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`, or `password = "env:CI_VALUE"` in a
 plugin's table): the setting's expanded value and the value of each variable in it. A value of
@@ -112,6 +113,11 @@ several lines is masked line by line. A name is a credential's when it contains 
 `AUTHOR` or `PATH`), unless that is only a final `KEY`
 after `CACHE`, `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` (`CACHE_KEY`, but not
 `REMOTE_CACHE_KEY`).
+
+A value is masked where jk first reads the text, before anything shortens, quotes or stores it. It is found as
+it is and as JSON, XML, Java, Go, a shell or a URL writes it, each inside another up to four deep
+(`internal/secrets/find.go`). A text that had to be shortened before jkd read it says `...[cut]` there, and
+the part of a value beside that is masked.
 
 What looks like a secret under any other name of a `.env`: a private key; the login of a URL
 (`postgres://app:pw@db`), and its password by itself unless another part of that URL is the same word;
@@ -134,10 +140,9 @@ Not masked:
   whole path is masked;
 - what a setting of another name expands to (`DATABASE_URL = "postgres://u:${CI_X}@db"`), unless the
   variable's own name is a credential's, and any other secret in your environment that a test prints;
-- a value a program changed (base64, URL-encoded), printed in pieces, or split where jk cuts a line too
-  long;
-- files: the reports a tool writes under `target/`, and the outputs of a step kept in the cache;
-- jkd's own log.
+- a value a program changed (base64, a hash), printed over several lines, or shortened by itself;
+- files: a test runner's report while the run goes on, Gradle's reports under `build/` (Gradle would run its
+  tests again if jk changed them), and what else a step writes, which the cache keeps as it is.
 
 **What cache records hold.** This does not depend on what is masked. No action's record holds, as text,
 the value of a variable a step took, whether jk passed it on or a manifest's setting was made of it

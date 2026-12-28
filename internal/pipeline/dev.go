@@ -49,6 +49,10 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if job.Request.Build != nil {
 		req = *job.Request.Build
 	}
+	launch := func(spec devloop.ProcSpec) (devloop.Process, error) {
+		spec.Secrets = job.Secrets()
+		return devloop.ProcLauncher(spec)
+	}
 	var saidOthers sync.Once
 	cfg := devloop.Config{
 		Spec: spec, NoSidecars: dr.NoSidecars, AppName: appName, AppDotEnv: appDotEnv,
@@ -97,7 +101,7 @@ func (p *Pipeline) dev(ctx context.Context, job *daemon.Job, emit func(protocol.
 			s, _, _, err := devSpec(w, job.Dir)
 			return s, err
 		},
-		Emit: emit, Launch: devloop.ProcLauncher, Stopping: job.Stopping(),
+		Emit: emit, Launch: launch, Stopping: job.Stopping(),
 		Lease: func(ctx context.Context, owner string) (func(int), func(), error) {
 			if p.leases == nil {
 				return nil, nil, nil

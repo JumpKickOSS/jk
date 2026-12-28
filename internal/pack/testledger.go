@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -154,7 +153,7 @@ func writeLedger(stateRoot, key string, l ledger, sources ...string) error {
 	for name := range l.Passed {
 		keep[quoted(name)] = true
 	}
-	if err := cas.WriteFileFunc(cp, 0o600, func(f *os.File) error {
+	if err := writeReport(cp, func(f *os.File) error {
 		w := bufio.NewWriterSize(f, 256<<10)
 		for _, src := range sources {
 			if err := eachLedgerLine(src, func(outer, rest []byte) error {
@@ -174,7 +173,7 @@ func writeLedger(stateRoot, key string, l ledger, sources ...string) error {
 		return err
 	}
 	cas.SweepStagedIn(filepath.Dir(p), time.Now()) // what a jkd killed mid-write left
-	return cas.WriteFileAtomic(p, b, 0o600)
+	return writeReport(p, func(f *os.File) error { _, err := f.Write(b); return err })
 }
 
 // testWatch sits between a test action's step events and the job's sink: it sees every case and
@@ -183,7 +182,6 @@ func writeLedger(stateRoot, key string, l ledger, sources ...string) error {
 // the action has a ledger).
 type testWatch struct {
 	next       EventSink
-	secrets    *secrets.Set // masked in what the watch keeps and passes on
 	prevFailed map[string]bool
 
 	mu      sync.Mutex
@@ -219,7 +217,7 @@ func (s *ledgerSpill) add(outer string, l ledgerLine) {
 		if s.err = os.MkdirAll(filepath.Dir(s.path), 0o755); s.err != nil {
 			return
 		}
-		if s.f, s.err = os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, reportMode); s.err != nil {
+		if s.f, s.err = createReport(s.path); s.err != nil {
 			return
 		}
 		s.w = bufio.NewWriterSize(s.f, 256<<10)
@@ -268,10 +266,10 @@ func (s *ledgerSpill) remove() {
 }
 
 // newTestWatch watches a run under key, whose earlier ledger is prev; the run spills to stateRoot
-// when the key has a ledger. The ledger is a file, so what it names and holds has the secrets of held
-// masked, and the containers are known by those names here.
-func newTestWatch(next EventSink, prev ledger, stateRoot, key string, held *secrets.Set) *testWatch {
-	w := &testWatch{next: next, secrets: held, prevFailed: map[string]bool{}, outers: map[string]*outerRun{}}
+// when the key has a ledger. What the events hold is masked already (stepEvents), so the ledger's files
+// hold no secret, and the containers are known by their masked names here.
+func newTestWatch(next EventSink, prev ledger, stateRoot, key string) *testWatch {
+	w := &testWatch{next: next, prevFailed: map[string]bool{}, outers: map[string]*outerRun{}}
 	for _, c := range prev.Failed {
 		w.prevFailed[c] = true
 	}
@@ -293,29 +291,8 @@ func (w *testWatch) outer(name string) *outerRun {
 	return o
 }
 
-// masked is e, a case's or a container's, with the secrets masked in its result.
-func (w *testWatch) masked(e protocol.JobEvent) protocol.JobEvent {
-	var err error
-	switch ev := e.(type) {
-	case *protocol.TestCase:
-		c := *ev
-		if c.Result, err = secrets.Masked(w.secrets, ev.Result); err == nil {
-			return &c
-		}
-	case *protocol.TestContainer:
-		c := *ev
-		if c.Result, err = secrets.Masked(w.secrets, ev.Result); err == nil {
-			return &c
-		}
-	default:
-		return e
-	}
-	return &protocol.Note{Text: "a test's result could not be masked: " + err.Error()}
-}
-
 // Event implements EventSink.
 func (w *testWatch) Event(e protocol.JobEvent) {
-	e = w.masked(e)
 	switch ev := e.(type) {
 	case *protocol.TestCase:
 		if len(ev.Result.Test.Container) > 0 && ev.Result.ReplayedFrom == 0 {

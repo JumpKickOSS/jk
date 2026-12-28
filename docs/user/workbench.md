@@ -77,18 +77,25 @@ They are masked in:
   surefire), in `target`, in the cache, and on a remote cache;
 - jkd's log, from the command on that brought the value.
 
-A value is found as it is and as JSON or XML writes it, and when a program printed a line in parts. These files
-are readable by you alone. A cached result whose report holds what is a secret now is not used: the step runs again.
+A value is found as it is, as JSON, XML, Java, Go, a shell or a URL writes it, in one of these inside another
+(JSON in a JSON string), and when a program printed a line in parts. jk shortens a long text after it has
+masked it; where a test runner had to shorten one first, `...[cut]` stands there, and the part of a value
+beside it is masked too. These files are readable by you alone, on Windows too wherever the project lies
+(there, the Administrators and the system can read them as well). A cached result whose
+report holds what is a secret now is not used: the step runs again.
 
 Not masked, so keep secrets out of them:
 
-- a value of fewer than 6 characters, and one a program changed (base64, a URL's `%26`, one letter a line);
+- a value of fewer than 6 characters, one a program changed (base64, a hash, one letter a line), and what is
+  left of one that a program shortened by itself;
 - any other variable of your shell, such as one no file of the project names;
 - what a program writes to a file of its own: an archive, a generated source, a log, a crash report
   (`hs_err_pid*.log`, a core dump). A step's outputs are cached and shared as they are;
 - a test runner's report while the run still goes on: Node's, Java's and Maven's runners write it, and jk masks
   it when they end;
-- Gradle's reports in `build/`, which are Gradle's own. A result that holds a secret in one is not cached;
+- Gradle's reports in `build/`. Gradle compares them with those it wrote to tell whether its tests are up to
+  date, and would run every test again after a change. A result that holds a secret in one is not cached;
+- the reports of a Maven or Gradle you run yourself;
 - other tools' caches and logs: go's build cache (in jk's under `JK_GO_CACHEPROG=1`), where `go test`
   keeps what a passing test printed, `~/.npm/_logs`,
   Maven's and Gradle's homes.

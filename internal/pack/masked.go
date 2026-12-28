@@ -11,25 +11,30 @@ import (
 	"path/filepath"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
 
-// What an action's processes print or report is masked (secrets.Set.Line) before jk keeps it: a
-// captured stream line by line as it is written (capture), a report file, which the tool or its worker
-// writes itself, as soon as the run ends (maskReports): before a pack reads it, before it is digested
-// and so before a store, here or on a remote cache, takes it. The digests a record holds, and what
-// depends on a report, are of the masked text. Both are files only their owner reads.
+// What an action's processes print or report is masked once, where jk takes it in, and before anything
+// shortens, splits or stores it: a line as it is read off the process (proc.Spec.Secrets), an event as a
+// worker says it (stepEvents.worker), and a report file, which the tool or its worker writes itself, as
+// soon as the run ends (maskReports): before a pack reads it, before it is digested and so before a store,
+// here or on a remote cache, takes it. The digests a record holds, and what depends on a report, are of
+// the masked text. Captured streams and reports are files only their owner reads.
 //
-// A report outside jk's output tree is the tool's own file, in the project and beside what else the tool
-// wrote there: it stays as it is, and a result that holds a secret in one is not stored.
+// Where the report is does not matter: one in a tool's own output folder is masked as those in jk's own tree
+// are, for jk clears it before each run and nothing but a person reads it again. A report the tool
+// keeps from run to run (protocol.Report.Kept) or that jk stores by its digest alone is the tool's own
+// state: it compares the report with what it wrote, and would run every test again over a changed one.
+// Such a report stays as it is, and a result that holds a secret in one is not stored.
 //
 // Every other output is the action's product, and is kept as it was made.
 
 const reportMode fs.FileMode = 0o600
 
-// eachReport calls each with the regular files of pa's reports, and whether they are in jk's output tree.
-// A report that is not there has none.
-func eachReport(pa *PlannedAction, outs map[string]OutputInfo, each func(o protocol.OutputDecl, own bool, file string) error) error {
+// eachReport calls each with the regular files of pa's reports, and whether they are for jk to
+// mask, not a tool's own state. A report that is not there has none.
+func eachReport(pa *PlannedAction, outs map[string]OutputInfo, each func(o protocol.OutputDecl, masks bool, file string) error) error {
 	seen := map[string]bool{}
 	for _, r := range pa.Reports {
 		if r.Format == protocol.ReportGraph || seen[r.Output] {
@@ -46,7 +51,7 @@ func eachReport(pa *PlannedAction, outs map[string]OutputInfo, each func(o proto
 				decl = o
 			}
 		}
-		own := decl.Base == "" || decl.Base == protocol.BaseOut
+		masks := r.Kept == nil && decl.Store != protocol.StoreDigest
 		if err := filepath.WalkDir(info.Path, func(f string, de fs.DirEntry, err error) error {
 			if err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
@@ -57,7 +62,7 @@ func eachReport(pa *PlannedAction, outs map[string]OutputInfo, each func(o proto
 			if !de.Type().IsRegular() {
 				return nil
 			}
-			return each(decl, own, f)
+			return each(decl, masks, f)
 		}); err != nil {
 			return fmt.Errorf("report %s: %w", r.Output, err)
 		}
@@ -68,8 +73,8 @@ func eachReport(pa *PlannedAction, outs map[string]OutputInfo, each func(o proto
 // maskReports masks what pa's run reported, and says why the result may not be stored ("" when it may).
 // A report that cannot be masked is removed, and the error is the step's.
 func (x *Executor) maskReports(pa *PlannedAction, outs map[string]OutputInfo) (unstorable string, err error) {
-	err = eachReport(pa, outs, func(o protocol.OutputDecl, own bool, file string) error {
-		if !own {
+	err = eachReport(pa, outs, func(o protocol.OutputDecl, masks bool, file string) error {
+		if !masks {
 			if o.Store == protocol.StoreDigest || unstorable != "" {
 				return nil
 			}
@@ -92,8 +97,8 @@ func (x *Executor) maskReports(pa *PlannedAction, outs map[string]OutputInfo) (u
 // no answer: the action runs, and what it stores is masked.
 func (x *Executor) restoredReports(pa *PlannedAction, outs map[string]OutputInfo) (fit bool, err error) {
 	fit = true
-	err = eachReport(pa, outs, func(_ protocol.OutputDecl, own bool, file string) error {
-		if !own || !fit {
+	err = eachReport(pa, outs, func(_ protocol.OutputDecl, masks bool, file string) error {
+		if !masks || !fit {
 			return nil
 		}
 		holds, err := x.holdsSecret(file)
@@ -101,18 +106,32 @@ func (x *Executor) restoredReports(pa *PlannedAction, outs map[string]OutputInfo
 			return err
 		}
 		fit = !holds
-		return ownerOnly(file)
+		return osfile.OwnerOnly(file)
 	})
 	return fit, err
 }
 
-// ownerOnly takes the others' rights to file away. (A blob linked into place has none.)
-func ownerOnly(file string) error {
-	fi, err := os.Lstat(file)
-	if err != nil || fi.Mode().Perm()&0o077 == 0 {
-		return err
+// createReport opens a report jkd writes itself, its owner's alone before the first byte is in it.
+func createReport(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, reportMode)
+	if err != nil {
+		return nil, err
 	}
-	return os.Chmod(file, reportMode)
+	if err := osfile.OwnerOnly(path); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// writeReport replaces the report at path with what write writes, its owner's alone from the first byte.
+func writeReport(path string, write func(*os.File) error) error {
+	return cas.WriteFileFunc(path, reportMode, func(f *os.File) error {
+		if err := osfile.OwnerOnly(f.Name()); err != nil {
+			return err
+		}
+		return write(f)
+	})
 }
 
 func (x *Executor) holdsSecret(file string) (holds bool, err error) {
@@ -143,14 +162,14 @@ func (x *Executor) maskFile(file string) error {
 		return err
 	}
 	if !holds {
-		return ownerOnly(file)
+		return osfile.OwnerOnly(file)
 	}
 	in, err := os.Open(file)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	return cas.WriteFileFunc(file, reportMode, func(out *os.File) error {
+	return writeReport(file, func(out *os.File) error {
 		w := bufio.NewWriterSize(out, 256<<10)
 		if err := x.maskedLines(in, func(line []byte, _ bool) error { _, err := w.Write(line); return err }); err != nil {
 			return err

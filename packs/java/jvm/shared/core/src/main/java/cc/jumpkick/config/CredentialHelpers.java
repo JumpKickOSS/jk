@@ -2,6 +2,7 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.host.ChildEnv;
+import cc.jumpkick.host.Cuts;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.PathUtil;
@@ -283,7 +284,7 @@ public final class CredentialHelpers {
     private static String stderrTail(String stderr, String stdout) {
         String s = stderr.strip();
         if (!stdout.isEmpty()) s = s.replace(stdout, "***");
-        return s.length() <= STDERR_TAIL ? s : "…" + s.substring(s.length() - STDERR_TAIL);
+        return Cuts.tail(s, STDERR_TAIL);
     }
 
     /**

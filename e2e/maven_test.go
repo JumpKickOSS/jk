@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // An unmodified Maven project through the real jk and jkd (the maven pack, docs/design/
@@ -464,4 +466,88 @@ func TestMavenWithoutJDKKind(t *testing.T) {
 	if want := `no installed pack provides toolchain kind "jdk", which pack maven needs`; !strings.Contains(r.stdout+r.stderr, want) {
 		t.Errorf("the failure does not say %q:\n%s", want, r)
 	}
+}
+
+// TestMavensReportsAreMasked: the reports Maven leaves in the modules' target hold no secret of what the
+// tests printed, named or failed with, and are their owner's alone, after a pass, its replay and a failure;
+// and Maven's own runs go on beside them.
+func TestMavensReportsAreMasked(t *testing.T) {
+	e := mavenEnv(t)
+	dir := fixture(t, "mavenreactor")
+	write(t, filepath.Join(dir, ".env"), "DB_PASSWORD="+dotenvSecret+"\n")
+	writeAll(t, filepath.Join(dir, "core/src/test/java/com/acme/core/SaysTest.java"), `package com.acme.core;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+
+class SaysTest {
+    @Test
+    void says() throws Exception {
+        String secret = Files.readString(Path.of("..", ".env")).strip().substring("DB_PASSWORD=".length());
+        System.out.println("halves " + secret);
+        System.err.println("{\"line\":\"" + secret.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}");
+        assertFalse(Files.exists(Path.of("..", "red")), "login with " + secret);
+    }
+}
+`)
+	search := func(when string) {
+		t.Helper()
+		masked := 0
+		for _, root := range []string{dir, e.home} {
+			if err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+				if err != nil || !d.Type().IsRegular() || p == filepath.Join(dir, ".env") || filepath.Ext(p) == ".lock" {
+					return err
+				}
+				b, err := os.ReadFile(p)
+				if err != nil {
+					return err
+				}
+				clean(t, when+": "+p, string(b))
+				if !strings.Contains(p, "surefire-reports") {
+					return nil
+				}
+				if strings.Contains(string(b), "halves ***") {
+					masked++
+				}
+				if err := osfile.OpenToOthers(p, osfile.ReadAccess|osfile.WriteAccess); err != nil {
+					t.Errorf("%s: %v", when, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if masked == 0 {
+			t.Errorf("%s: no report of Maven's holds what the test printed, masked", when)
+		}
+	}
+	run := func(want int, args ...string) result {
+		t.Helper()
+		r := e.jk(dir, args...)
+		if r.code != want {
+			t.Fatalf("%v: want exit %d: %s", args, want, r)
+		}
+		clean(t, "what the run said", r.stdout+r.stderr)
+		return r
+	}
+	run(0, "test", "--offline")
+	search("after a pass")
+	if r := run(0, "-O", "jsonl", "test", "--offline"); !strings.Contains(r.stdout, `"cached"`) && !strings.Contains(r.stdout, "cache-hit") {
+		t.Errorf("a result with its secrets masked is not replayed: %s", tail(r.stdout, 5))
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "core", "target")); err != nil {
+		t.Fatal(err)
+	}
+	run(0, "test", "--offline")
+	search("after a replay")
+	runTool(t, e, dir, filepath.Join(mavenHome(), "bin", mvnLauncher()), "-B", "-q", "-o", "test")
+	if got := junitCases(t, dir, "surefire-reports"); len(got) != 4 {
+		t.Errorf("Maven's own run reports %q", got)
+	}
+	write(t, filepath.Join(dir, "red"), "")
+	run(4, "test", "--offline", "--rerun")
+	search("after a failure")
 }

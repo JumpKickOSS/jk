@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.host.Cuts;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -80,8 +81,7 @@ final class PomInterpolation {
 
         private void bound(StringBuilder out) {
             if (out.length() > MAX_LENGTH) {
-                String shown = field.length() > 80 ? field.substring(0, 80) + "…" : field;
-                throw new PomParseException("POM value " + shown + " grows past " + MAX_LENGTH
+                throw new PomParseException("POM value " + Cuts.head(field, 80) + " grows past " + MAX_LENGTH
                         + " characters as its properties are filled in; a property names others without bound");
             }
         }

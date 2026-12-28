@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // DefaultMaxLine bounds one captured line. A child that writes an unbounded line must not exhaust
@@ -20,12 +22,15 @@ const readBuffer = 64 << 10
 const cutWindow = 4 << 10
 
 // CutLine is where to cut text, longer than bound, into a piece of at most bound bytes: after the last
-// space or quote near the end, so that a word (a secret, which a reader of the pieces looks for) is
-// whole in one of them; at bound when there is none.
+// space or quote near the end, so that a word is whole in one of them; at bound, or before the escape that
+// goes through it, when there is none.
 func CutLine(text []byte, bound int) int {
 	from := bound - min(bound/2, cutWindow)
 	if i := bytes.LastIndexAny(text[from:bound], " \t\"'"); i >= 0 {
 		return from + i + 1
+	}
+	if n := secrets.WholeEscape(text, bound); n > 0 {
+		return n
 	}
 	return bound
 }
@@ -35,18 +40,21 @@ func CutLine(text []byte, bound int) int {
 const keepGathered = 1 << 20
 
 // readLines calls emit with each line of r, without its line ending, until r ends or fails. A line
-// longer than maxLine is delivered in pieces; a final line without a newline is delivered too.
-func readLines(r io.Reader, maxLine int, emit func(string)) error {
+// longer than maxLine is delivered in pieces; a final line without a newline is delivered too. What held
+// holds secret is masked in each, and no piece ends within a secret.
+func readLines(r io.Reader, maxLine int, held *secrets.Set, emit func(string)) error {
 	if maxLine <= 0 {
 		maxLine = DefaultMaxLine
 	}
 	br := bufio.NewReaderSize(r, min(maxLine, readBuffer))
 	var buf []byte // the line so far, when it spans several reads
+	say := func(line []byte) { emit(string(held.Line(line))) }
+	cut := func(line []byte) int { return held.CutBefore(line, CutLine(line, maxLine)) }
 	split := false // a full piece was delivered and nothing of the line is left over
 	pieces := func() {
 		for len(buf) >= maxLine {
-			n := CutLine(buf, maxLine)
-			emit(string(buf[:n]))
+			n := cut(buf)
+			say(buf[:n])
 			buf = append(buf[:0], buf[n:]...)
 			split = len(buf) == 0
 		}
@@ -62,15 +70,15 @@ func readLines(r io.Reader, maxLine int, emit func(string)) error {
 			}
 			line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte{'\n'}), []byte{'\r'})
 			for len(line) > maxLine {
-				n := CutLine(line, maxLine)
-				emit(string(line[:n]))
+				n := cut(line)
+				say(line[:n])
 				line = line[n:]
 				split = false
 			}
 			// A line exactly as long as a piece leaves only its newline for this read: that is
 			// the end of the piece already delivered, not an empty line.
 			if len(line) > 0 || !split {
-				emit(string(line))
+				say(line)
 			}
 			split = false
 			buf = buf[:0]
@@ -85,7 +93,7 @@ func readLines(r io.Reader, maxLine int, emit func(string)) error {
 			buf = append(buf, chunk...)
 			pieces()
 			if len(buf) > 0 {
-				emit(string(buf))
+				say(buf)
 			}
 			return nil
 		default:

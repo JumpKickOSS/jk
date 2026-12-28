@@ -18,7 +18,6 @@ package secrets
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -50,11 +49,8 @@ type Set struct {
 
 // held is a Set at one moment, never changed.
 type held struct {
-	values  []string // longest first, then by value
-	escaped [][]byte // each value as it appears inside a JSON string
-	raw     [][]byte // each value
-	special []bool   // whether a format may write the value another way
-	vars    []string
+	values []value // longest first, then by text
+	vars   []string
 }
 
 // New is the set of values.
@@ -82,13 +78,14 @@ func (s *Set) Add(values, vars []string) {
 		h.values, h.vars = slices.Clone(was.values), slices.Clone(was.vars)
 	}
 	known := len(h.values)
-	take := func(v string) {
-		if len(v) >= MinLength && !slices.Contains(h.values, v) {
-			h.values = append(h.values, v)
+	take := func(text string) {
+		if len(text) >= MinLength && !slices.ContainsFunc(h.values, func(v value) bool { return v.text == text }) {
+			h.values = append(h.values, newValue(text))
 		}
 	}
 	for _, v := range values {
 		take(v)
+		take(strings.TrimSpace(v)) // as a line that ends with it is kept
 		if !strings.ContainsAny(v, "\r\n") {
 			continue
 		}
@@ -99,15 +96,9 @@ func (s *Set) Add(values, vars []string) {
 	if len(h.values) == known && !slices.ContainsFunc(vars, func(v string) bool { return !slices.Contains(h.vars, v) }) {
 		return // nothing new
 	}
-	slices.SortFunc(h.values, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
+	slices.SortFunc(h.values, func(a, b value) int {
+		return cmp.Or(cmp.Compare(len(b.text), len(a.text)), strings.Compare(a.text, b.text))
 	})
-	for _, v := range h.values {
-		enc, _ := json.Marshal(v)
-		h.escaped = append(h.escaped, enc[1:len(enc)-1])
-		h.raw = append(h.raw, []byte(v))
-		h.special = append(h.special, special(v))
-	}
 	h.vars = append(h.vars, vars...)
 	slices.Sort(h.vars)
 	h.vars = slices.Compact(h.vars)
@@ -133,93 +124,29 @@ func (s *Set) Credential(variable string) bool {
 	return LooksSecret(variable) || slices.ContainsFunc(s.now().vars, func(v string) bool { return strings.EqualFold(v, variable) })
 }
 
-// String replaces every occurrence of a secret in text with Mask. Secrets that overlap are masked
-// together, so no piece of either is left.
-func (s *Set) String(text string) string { return s.now().mask(text) }
-
-func (h *held) mask(text string) string {
-	spans := h.spans(text)
-	if len(spans) == 0 {
+// String replaces every occurrence of a secret in text, in any form it may have there (find.go), with
+// Mask. Secrets that overlap are masked together, so no piece of either is left.
+func (s *Set) String(text string) string {
+	h := s.now()
+	if !h.mayHold([]byte(text)) {
 		return text
 	}
-	return replaced(text, spans)
-}
-
-// spans are where text holds a secret, one after the other for each.
-func (h *held) spans(text string) [][2]int {
-	var spans [][2]int
-	for _, v := range h.values {
-		for from := 0; ; {
-			i := strings.Index(text[from:], v)
-			if i < 0 {
-				break
-			}
-			spans = append(spans, [2]int{from + i, from + i + len(v)})
-			from += i + 1
-		}
+	if spans := h.spans(text); len(spans) > 0 {
+		return replaced(text, spans)
 	}
-	return spans
+	return text
 }
 
 // JSON masks every secret inside the string values of a JSON document (a label, an output line, a
-// diagnostic's message or stack); numbers, booleans and object keys are left alone. A document
-// that holds no secret is returned as it came, byte for byte; one that does is re-encoded. Text
-// that is not JSON has the secrets' JSON renderings masked in its raw bytes rather than let
-// through.
-func (s *Set) JSON(data []byte) []byte {
-	h := s.now()
-	if !h.inJSON(data) {
-		return data
-	}
-	var v any
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	if err := dec.Decode(&v); err != nil || dec.More() {
-		out := data
-		for _, e := range h.escaped {
-			out = bytes.ReplaceAll(out, e, []byte(Mask))
-		}
-		return out
-	}
-	out, err := json.Marshal(h.value(v))
-	if err != nil {
-		return []byte(`{}`)
-	}
-	return out
-}
+// diagnostic's message or stack); numbers, booleans and object keys are left alone. A document that holds
+// no secret is returned as it came. Text that is not JSON is masked as it stands.
+func (s *Set) JSON(data []byte) []byte { return s.now().masked(data, false) }
 
-// InJSON reports whether a secret appears inside data, as it would inside a JSON string.
-func (s *Set) InJSON(data []byte) bool { return s.now().inJSON(data) }
+// InJSON reports whether a secret appears in data, a JSON document.
+func (s *Set) InJSON(data []byte) bool { return !bytes.Equal(s.Line(data), data) }
 
 // In reports whether a secret appears in text.
-func (s *Set) In(text string) bool {
-	return slices.ContainsFunc(s.now().values, func(v string) bool { return strings.Contains(text, v) })
-}
-
-func (h *held) inJSON(data []byte) bool {
-	for _, e := range h.escaped {
-		if bytes.Contains(data, e) {
-			return true
-		}
-	}
-	return false
-}
-
-func (h *held) value(v any) any {
-	switch t := v.(type) {
-	case string:
-		return h.mask(t)
-	case []any:
-		for i := range t {
-			t[i] = h.value(t[i])
-		}
-	case map[string]any:
-		for k, e := range t {
-			t[k] = h.value(e)
-		}
-	}
-	return v
-}
+func (s *Set) In(text string) bool { return s.String(text) != text }
 
 // secretWords mark a declared name as a credential wherever they stand in it.
 var secretWords = []string{"TOKEN", "SECRET", "KEY", "PASSWORD", "PASSWD", "PASSPHRASE", "PASSCODE", "PASSWRD", "CREDENTIAL"}

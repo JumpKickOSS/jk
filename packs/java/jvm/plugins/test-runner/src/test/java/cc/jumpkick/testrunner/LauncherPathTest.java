@@ -651,7 +651,7 @@ class LauncherPathTest {
     /**
      * The marker a capped message carries, spelled out here so that a changed one is seen.
      */
-    private static final String MARKER = " ... message truncated (";
+    private static final String MARKER = "...[cut] (";
 
     private static final int CAP = 4_096;
 
@@ -679,7 +679,7 @@ class LauncherPathTest {
         assertThat(stack)
                 .contains("java.lang.IllegalStateException: " + "x".repeat(100))
                 .contains("Caused by: java.lang.IllegalArgumentException: " + "z".repeat(100))
-                .contains(" ... line truncated (");
+                .contains(MARKER);
         assertThat(stack.lines()).allMatch(line -> line.length() < CAP + 64);
     }
 

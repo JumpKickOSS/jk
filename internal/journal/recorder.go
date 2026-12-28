@@ -255,7 +255,14 @@ func (j *Journal) finalizeFiles(ws *wsState, rec *Record, tr *TestReport, latest
 		if err := os.MkdirAll(filepath.Dir(latest), 0o755); err != nil {
 			errs = append(errs, err)
 		} else {
-			errs = append(errs, cas.WriteFileAtomic(latest, body, 0o600))
+			errs = append(errs, cas.WriteFileFunc(latest, 0o600, func(f *os.File) error {
+				// The project may lie where others may read what is made in it.
+				if err := osfile.OwnerOnly(f.Name()); err != nil {
+					return err
+				}
+				_, err := f.Write(body)
+				return err
+			}))
 		}
 	}
 	if !held {

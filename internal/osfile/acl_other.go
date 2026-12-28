@@ -35,6 +35,16 @@ func modeOpenToOthers(fi os.FileInfo, path string, mask uint32) error {
 	return nil
 }
 
+// OwnerOnly takes the rights others have to the file at path away; one that is its owner's alone
+// (a blob linked into place among them) is left as it is.
+func OwnerOnly(path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode().Perm()&0o077 == 0 {
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
+
 // IsElevated is false outside Windows: POSIX has no split-token UAC elevation.
 func IsElevated() bool { return false }
 

@@ -62,6 +62,8 @@ type ProcSpec struct {
 	// Out receives each line of output (stream is stdout or stderr), on the process's own
 	// goroutines.
 	Out func(stream, line string)
+	// Secrets are masked in each line before Out has it (proc.Spec.Secrets).
+	Secrets *secrets.Set
 }
 
 // BuildResult is one build's answer.

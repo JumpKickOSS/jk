@@ -2,6 +2,7 @@
 package cc.jumpkick.plugin.publish;
 
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.Cuts;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.jsonl.MiniJson;
@@ -267,7 +268,7 @@ public final class CentralPortal {
     }
 
     private static String clip(String s) {
-        return s.length() > 400 ? s.substring(0, 400) + "…" : s;
+        return Cuts.head(s, 400);
     }
 
     private static URI normalize(URI uri) {
