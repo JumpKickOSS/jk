@@ -439,8 +439,12 @@ func TestNodeTSHostPerWorkspace(t *testing.T) {
 	for _, s := range starts {
 		byWS[s.workspace]++
 	}
+	// On a machine short of memory jkd ends idle hosts, or has them give back what they keep warm.
+	if b, _ := os.ReadFile(transport.Paths(e.home).Log); strings.Contains(string(b), "memory pressure ") {
+		t.Skip("jkd ended or trimmed an idle host for want of memory, as its log says")
+	}
 	if len(starts) != 2 || byWS["alpha"] != 1 || byWS["beta"] != 1 || starts[0].pid == starts[1].pid {
-		t.Fatalf("starts %v, want one host per workspace", starts)
+		t.Fatalf("starts %v, want one host per workspace; jkd log:\n%s", starts, e.jkdLogTail())
 	}
 	warm := map[string]int{}
 	for _, c := range checks {
@@ -449,7 +453,7 @@ func TestNodeTSHostPerWorkspace(t *testing.T) {
 		}
 	}
 	if warm["alpha"] != 1 || warm["beta"] != 1 {
-		t.Fatalf("checks %v, want each workspace's second check warm on its own host", checks)
+		t.Fatalf("checks %v, want each workspace's second check warm on its own host; jkd log:\n%s", checks, e.jkdLogTail())
 	}
 	if st := e.daemonStatus(); st.Workers == nil || st.Workers.Idle != 2 {
 		t.Errorf("workers %+v, want two idle hosts", st.Workers)
