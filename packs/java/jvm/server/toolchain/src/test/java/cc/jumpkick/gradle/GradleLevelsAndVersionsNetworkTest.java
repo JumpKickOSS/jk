@@ -126,7 +126,11 @@ class GradleLevelsAndVersionsNetworkTest {
                         "org.apache.commons:commons-lang3:3.13.0",
                         "commons-codec:commons-codec:managed");
         assertThat(versions(r.root(), Scope.MANAGED))
-                .containsExactlyInAnyOrder("commons-codec:commons-codec:1.17.1", "org.slf4j:slf4j-api:2.0.9");
+                .as("commons-lang3 for commons-compress asks for more than the strict range has")
+                .containsExactlyInAnyOrder(
+                        "commons-codec:commons-codec:1.17.1",
+                        "org.slf4j:slf4j-api:2.0.9",
+                        "org.apache.commons:commons-lang3:3.13.0");
         assertThat(rows(r))
                 .anyMatch(m -> m.startsWith("com.google.code.gson:gson 2.11.0 resolves to 2.10 in Gradle"))
                 .anyMatch(m -> m.contains("commons-logging:commons-logging") && m.contains("org.slf4j:jcl-over-slf4j"))

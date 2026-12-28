@@ -7,6 +7,20 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`jk import` of a Gradle build keeps what the build leaves out.** `exclude` on a configuration, or on all of them, and
+  `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
+  application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that
+  bring the library.
+- **What else a Gradle build does to its class paths is written or named.** Versions that a lock file,
+  `strictly`, `dependencyManagement { }` or a property of Boot's BOM (`ext['log4j2.version']`) gives go to
+  `[java.managed-dependencies]`. Projects replaced by
+  libraries, capability conflicts, `components { }` rules, variants asked for by attribute, libraries that a plugin
+  adds, and a platform of the tests alone that moves main's versions have a row in the report.
+- **`applicationDefaultJvmArgs` are `[java.application] jvm-args` after an import**, the level a Kotlin test compile
+  has of its own is `[java.javac.test] release`, and a module of Kotlin alone has its `jvmTarget` as `[java] version`.
+- **`jk export` leaves out the dependencies of features that are off**, and names them. A workspace whose root has no
+  sources and shares its name with a member exports too, whatever else its `src/` holds.
+- **`jk why` says when the tests have a version because main has it.**
 - **A test run is green only when all of it ran and said that it ended.** An engine that failed
   (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
   shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over

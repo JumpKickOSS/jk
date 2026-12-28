@@ -223,6 +223,26 @@ final class GradleModuleSettings {
     }
 
     /**
+     * {@code applicationDefaultJvmArgs} as {@code [java.application] jvm-args}: a path in the checkout from the
+     * module's directory, and a row for one with any other path of this machine.
+     */
+    static List<String> applicationJvmArgs(GradleModel.Project p, PortablePaths paths, ImportReport.Builder report) {
+        List<String> args = new ArrayList<>();
+        List<String> machine = new ArrayList<>();
+        for (String arg : p.jvmArgs()) {
+            String portable = paths.portable(arg);
+            if (portable == null) machine.add(arg);
+            else args.add(portable);
+        }
+        if (!machine.isEmpty()) {
+            report.warning("applicationDefaultJvmArgs " + String.join(" ", machine)
+                    + " name a path on this machine and are not imported; add what the program needs to"
+                    + " [java.application] jvm-args");
+        }
+        return args;
+    }
+
+    /**
      * The {@code test} task's JVM arguments, system properties and {@code forkEvery} as {@code
      * [java.test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
      * reuseForks = false} maps). Gradle has evaluated them, so a path in the checkout is absolute: it

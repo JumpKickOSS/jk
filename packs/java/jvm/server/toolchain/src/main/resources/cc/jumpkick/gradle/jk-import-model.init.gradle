@@ -116,8 +116,11 @@ gradle.allprojects { Project p ->
             t.notCompatibleWithConfigurationCache('reads the evaluated project model')
         }
         t.doLast {
+            // Read first: resolving lets the dependency-management plugin add a POM's exclusions to them.
+            def left = read(p, "what the configurations' exclude leaves out", [:]) { classPathRules(p) }
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
+            read(p, "which dependencies the configurations' exclude acts on") { leaveOut(p, m, left) }
             m.shipped = shipped(p)
             m.unread = UNREAD[p.path] ?: []
             m.notCarried = NOT_CARRIED[p.path] ?: []
@@ -252,6 +255,8 @@ def repositoryModel(Project p, MavenArtifactRepository repo) {
     // Content filters came with Gradle 5.1.
     if (answers(repo, 'content')) read(p, "the content filter of repository $repo.name".toString()) {
         def descriptor = privateField(repo, 'repositoryContentDescriptor')
+        // Gradle 6 to 8 make it when it is asked for.
+        if (descriptor instanceof java.util.function.Supplier) descriptor = descriptor.get()
         def groups = []
         def unmapped = []
         def said = { spec -> [privateField(spec, 'group'), privateField(spec, 'module'), privateField(spec, 'version')].findAll { it != null }.join(':') }
@@ -327,6 +332,8 @@ def resolvedVersions(Project p, Map m) {
     // The dependency-management plugin gives its versions by a rule: managedVersions has those.
     def byRule = p.extensions.findByName('dependencyManagement') == null
     def included = [] as Set
+    def heldBack = [] as Set
+    def declared = m.configurations.collectMany { c -> c.dependencies.findAll { it.kind == 'module' }.collect { it.group + ':' + it.artifact } } as Set
     for (String name : RESOLVED_CLASSPATHS) {
         def c = p.configurations.findByName(name)
         if (c == null || !c.canBeResolved) continue
@@ -345,27 +352,63 @@ def resolvedVersions(Project p, Map m) {
             result.allDependencies.each { d ->
                 def stood = stoodInFor(d)
                 if (stood != null) substituted << stood
+                def held = heldDown(d)
+                if (held != null) heldBack << held
             }
+            ruled.addAll(lockedVersions(result))
+            result.root.dependencies.findAll { !fromConstraint(it) && it.requested instanceof ModuleComponentSelector }.each { d ->
+                def asked = d.requested.group + ':' + d.requested.module
+                // The Kotlin plugin adds its own library, which jk adds too.
+                if (!declared.contains(asked) && d.requested.group != 'org.jetbrains.kotlin') notCarried(p, "$asked, which a plugin or withDependencies { } adds to $name")
+            }
+            c.attributes.keySet().collect { it.name }.findAll { !(it =~ /^(org\.gradle\.|org\.jetbrains\.|artifactType$)/) }.each { notCarried(p, "the attribute $it that $name asks its libraries for") }
         }
     }
+    read(p, "which platforms only the tests take") { testPlatforms(p, declared) }
     if (included) m.fromIncluded = included.sort()
     if (supplied) m.supplied = supplied.sort()
     if (ruled) m.ruledVersions = ruled.sort()
+    def overridden = read(p, 'the versions the build gives in the place of its BOMs', []) { overriddenVersions(p, m, resolved) }
+    if (overridden) m.overriddenVersions = overridden.sort()
     if (substituted) m.substituted = substituted.sort { it.module }
+    if (heldBack) m.heldBack = heldBack.sort { it.module + it.asked }
     return resolved.sort()
 }
 
+// The `resolved` versions that the build gives a library itself: `dependencyManagement { dependencies { } }`,
+// and a property that stands for one of a BOM's (`ext['log4j2.version']`, `bomProperty`).
+def overriddenVersions(Project p, Map m, Collection resolved) {
+    def dm = p.extensions.findByName('dependencyManagement')
+    if (dm == null) return []
+    def own = ownManagement(dm)
+    def versions = resolved.collect { [module: it.substring(0, it.lastIndexOf('@')), version: it.substring(it.lastIndexOf('@') + 1), at: it] }
+    def out = versions.findAll { privateField(own, 'explicitVersions')[it.module] == it.version }*.at as Set
+    def moved = dm.importedProperties.any { k, v -> p.hasProperty(k) && p.property(k).toString() != v } ||
+            (p.rootProject.allprojects as List).any { it.buildFile.isFile() && it.buildFile.text.contains('bomProperty') }
+    def boms = (m.importedBoms ?: [m.springBootBom]).findAll { it != null && !it.contains('$') }
+    if (!moved || !boms) return out
+    // Each BOM as published. Gradle tells what a platform gives of the libraries of the graph alone.
+    def detached = p.configurations.detachedConfiguration((boms.collect { p.dependencies.platform(it) } +
+            versions.collect { p.dependencies.create(it.module) }) as Dependency[])
+    def published = platformVersions(detached.incoming.resolutionResult.root).groupBy { it.substring(0, it.lastIndexOf('@')) }
+    if (!published) throw new IllegalStateException('no version read from ' + boms.join(', '))
+    def managed = dm.managedVersions
+    out.addAll(versions.findAll { managed[it.module] == it.version && !published[it.module]?.contains(it.at) }*.at)
+    return out
+}
+
 // What the platforms `root` declares, and those they import, give a version: `group:artifact@version`. A
-// platform a library's own metadata brings is not among them: jk reads no such edge.
-def platformVersions(root) {
+// platform a library's own metadata brings is not among them: jk reads no such edge; those of `shared` neither.
+def platformVersions(root, Collection shared = []) {
     def out = [] as Set
     def platforms = [] as LinkedHashSet
+    shared.each { platforms << it }
     def next = [root]
     while (next) {
         def edges = next.collectMany { it.dependencies.findAll { d -> answers(d, 'getSelected') } }
         next = edges.findAll { namesPlatform(it.requested) }.collect { it.selected }.findAll { platforms.add(it) }
     }
-    platforms.each { platform ->
+    (platforms - shared).each { platform ->
         platform.dependencies.each { d ->
             if (d.requested instanceof ModuleComponentSelector && d.requested.version && !namesPlatform(d.requested)) {
                 out << (d.requested.group + ':' + d.requested.module + '@' + d.requested.version)
@@ -382,17 +425,186 @@ def namesPlatform(selector) {
     return category != null && selector.attributes.getAttribute(category).toString().endsWith('platform')
 }
 
-// The library or project a substitution rule put in the place of the one edge `d` asks for; else null.
+// The library or project a substitution rule, or a conflict of two libraries with one capability, put
+// in the place of what the one edge `d` asks for; else null.
 def stoodInFor(d) {
-    if (!answers(d, 'getSelected') || !(d.requested instanceof ModuleComponentSelector)) return null
-    def asked = d.requested.group + ':' + d.requested.module
+    if (!answers(d, 'getSelected') || ofAnotherBuild(d.selected.id)) return null
     def id = d.selected.id
-    if (!d.selected.selectionReason.selectedByRule || ofAnotherBuild(id)) return null
-    if (id instanceof ModuleComponentIdentifier) {
-        def by = id.group + ':' + id.module
-        return by == asked ? null : [module: asked, by: by + ' ' + id.version]
+    def ruled = d.selected.selectionReason.selectedByRule
+    def by = id instanceof ModuleComponentIdentifier ? id.group + ':' + id.module + ' ' + id.version : 'project ' + id.projectPath
+    if (!(d.requested instanceof ModuleComponentSelector)) {
+        // Gradle's project selector; one of a build of its own is the included builds' row.
+        return ruled && id instanceof ModuleComponentIdentifier && answers(d.requested, 'getProjectPath') ? [module: 'project ' + d.requested.projectPath, by: by] : null
     }
-    return [module: asked, by: 'project ' + id.projectPath]
+    def asked = d.requested.group + ':' + d.requested.module
+    if (id instanceof ModuleComponentIdentifier) {
+        if (id.group + ':' + id.module == asked) return null
+    } else if (!ruled) {
+        return null
+    }
+    return ruled ? [module: asked, by: by] : [module: asked, by: by, conflict: true]
+}
+
+// Whether the edge only says a version: a constraint's, a platform's or a lock file's.
+def fromConstraint(d) {
+    // Gradle 5.1 brought isConstraint.
+    return answers(d, 'isConstraint') && d.constraint
+}
+
+// A library a published one asks for in one version and gets in another; null where it gets what it asks for.
+def heldDown(d) {
+    if (!answers(d, 'getSelected') || fromConstraint(d) || !(d.from.id instanceof ModuleComponentIdentifier)) return null
+    def id = d.selected.id
+    if (!(id instanceof ModuleComponentIdentifier) || !(d.requested instanceof ModuleComponentSelector) || namesPlatform(d.requested)) return null
+    if (id.group != d.requested.group || id.module != d.requested.module || !d.requested.version || id.version == d.requested.version) return null
+    return [module: id.group + ':' + id.module, asked: d.requested.version, got: id.version]
+}
+
+// The versions only Gradle's lock files give, which no dependency of the graph asks for.
+def lockedVersions(result) {
+    return result.allComponents.findAll { component ->
+        component.id instanceof ModuleComponentIdentifier && answers(component.selectionReason, 'getDescriptions') &&
+                component.selectionReason.descriptions.any { it.description?.contains('Dependency Locking') } &&
+                !component.dependents.any { namesPlatform(it.requested) || !fromConstraint(it) && it.requested instanceof ModuleComponentSelector && it.requested.version == component.id.version }
+    }.collect { it.id.group + ':' + it.id.module + '@' + it.id.version }
+}
+
+// A row for each platform that only the tests take and that names another version of a library the
+// module runs with: jk has one table of platforms for the module and its tests.
+def testPlatforms(Project p, Set declared) {
+    def main = p.configurations.findByName('runtimeClasspath')
+    def test = p.configurations.findByName('testRuntimeClasspath')
+    if (main == null || test == null || !main.canBeResolved || !test.canBeResolved) return
+    def platforms = { c -> c.incoming.resolutionResult.root.dependencies.findAll { answers(it, 'getSelected') && namesPlatform(it.requested) }.collect { it.selected } }
+    def ids = platforms(main).collect { it.id.toString() }
+    def own = platforms(test).findAll { !ids.contains(it.id.toString()) }
+    if (!own) return
+    def root = test.incoming.resolutionResult.root
+    def runs = main.incoming.resolutionResult.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.collectEntries { [it.id.group + ':' + it.id.module, it.id.version] }
+    def other = platformVersions(root, platforms(test) - own).collect { it.split('@') as List }
+            // A version the build itself writes is used before a platform's.
+            .findAll { module, version -> runs[module] && runs[module] != version && !declared.contains(module) }
+    if (other) notCarried(p, "that only the tests take the platform ${own.collect { it.id }.join(', ')}: [java.platform-dependencies] holds for the module too, where it gives " +
+            other.collect { module, version -> "$module $version for ${runs[module]}" }.sort().join(', '))
+}
+
+// The class paths a dependency can reach: each source set's two and its processors'.
+def classPaths(Project p) {
+    return (sourceSetsOf(p) ?: []).collectMany { s ->
+        [s.compileClasspathConfigurationName, s.runtimeClasspathConfigurationName,
+         // Gradle 4.6 brought the processors' path.
+         answers(s, 'getAnnotationProcessorConfigurationName') ? s.annotationProcessorConfigurationName : null]
+    }.collect { it == null ? null : p.configurations.findByName(it) }.findAll { it != null && it.canBeResolved }
+}
+
+// By class path, the patterns its configurations' `exclude` leaves out of it, those of every
+// configuration it extends included; `*:*` for one that is not transitive. With them `free`, the class
+// path as it is without them. It is copied here, before anything is resolved: the versions the
+// dependency-management plugin gives are not in a copy of a configuration that is.
+def classPathRules(Project p) {
+    return classPaths(p).collectEntries { c ->
+        def patterns = c.hierarchy.collectMany { h -> h.excludeRules.collect { pattern(it) } } as LinkedHashSet
+        if (!c.transitive) patterns << '*:*'
+        if (!patterns) return [c.name, null]
+        def free = read(p, "what $c.name holds before its exclude".toString()) {
+            def copy = c.copyRecursive()
+            copy.transitive = true
+            privateField(copy, 'excludeRules').clear()
+            return copy
+        }
+        return [c.name, [patterns: patterns, free: free]]
+    }.findAll { it.value != null }
+}
+
+def pattern(rule) {
+    return (rule.group ?: '*') + ':' + (rule.module ?: '*')
+}
+
+def leavesOut(String pattern, String module) {
+    def (group, artifact) = pattern.split(':')
+    def at = module.lastIndexOf(':')
+    return (group == '*' || group == module.substring(0, at)) && (artifact == '*' || artifact == module.substring(at + 1))
+}
+
+// Writes what the configurations leave out (`left`) as the `excludes` of the declared dependencies
+// that bring it. An exclude of jk.toml holds on every class path its dependency is on: one that Gradle
+// has on some of them only, where the others have the library, is a row. A declared dependency that
+// Gradle leaves out itself goes, with a row.
+def leaveOut(Project p, Map m, Map<String, Map> rules) {
+    if (!rules) return
+    def left = rules.collectEntries { name, of -> [name, of.patterns] }
+    def paths = classPaths(p)
+    def brings = [:]
+    def broughtOn = { c, String key ->
+        if (!brings.containsKey(c.name)) brings[c.name] = read(p, "what $c.name holds before its exclude".toString()) {
+            def path = rules[c.name] == null ? c : rules[c.name].free
+            return path == null ? null : broughtBy(path)
+        }
+        // Not known: the rules of that class path act, whatever they leave out.
+        return brings[c.name] == null ? null : brings[c.name].getOrDefault(key, [])
+    }
+    m.configurations.each { model ->
+        def configuration = p.configurations.getByName(model.name)
+        def on = paths.findAll { it.hierarchy.contains(configuration) }
+        def patterns = on.collectMany { left[it.name] ?: [] } as LinkedHashSet
+        def gone = []
+        model.dependencies.each { d ->
+            if (!(d.kind in ['module', 'project']) || d.category?.endsWith('platform')) return
+            def sibling = d.kind == 'project' ? p.rootProject.findProject(d.projectPath) : null
+            if (sibling == p) return
+            def module = sibling == null ? d.group + ':' + d.artifact : sibling.group.toString() + ':' + sibling.name
+            def key = d.kind == 'project' ? d.projectPath : module
+            for (String rule : patterns) {
+                def ruled = on.findAll { left[it.name]?.contains(rule) }
+                def rest = on - ruled
+                if (rule != '*:*' && leavesOut(rule, module)) {
+                    if (rest) notCarried(p, "exclude $rule, which leaves $key out of ${ruled*.name.join(', ')} and not of ${rest*.name.join(', ')}")
+                    else {
+                        gone << d
+                        notCarried(p, "$key ($model.name), which exclude $rule leaves out of every class path")
+                    }
+                    break
+                }
+                def acts = { c, unknown -> def all = broughtOn(c, key); all == null ? unknown : all.any { leavesOut(rule, it) } }
+                if (!ruled.any { acts(it, true) }) continue
+                def kept = rest.findAll { acts(it, false) }
+                if (kept) notCarried(p, "exclude $rule on ${ruled*.name.join(', ')}, where $key brings it; exclude in jk.toml would leave it out of ${kept*.name.join(', ')} too")
+                else if (!d.intransitive) d.excludes = ((d.excludes ?: []) + rule).unique()
+            }
+        }
+        model.dependencies.removeAll(gone)
+    }
+}
+
+// By declared dependency (`group:artifact`, or a project's path), every module the class path would
+// has through it; null for one that is not found.
+def broughtBy(configuration) {
+    def keyOf = { selector -> selector instanceof ModuleComponentSelector ? selector.group + ':' + selector.module : answers(selector, 'getProjectPath') ? selector.projectPath : null }
+    def out = [:]
+    configuration.incoming.resolutionResult.root.dependencies.findAll { !fromConstraint(it) }.each { first ->
+        def key = keyOf(first.requested)
+        if (key == null) return
+        if (!answers(first, 'getSelected')) {
+            out[key] = null
+            return
+        }
+        def seen = [] as Set
+        def modules = [] as Set
+        def next = [first.selected]
+        while (next) {
+            def component = next.remove(next.size() - 1)
+            if (!seen.add(component.id)) continue
+            component.dependencies.findAll { !fromConstraint(it) }.each { d ->
+                if (d.requested instanceof ModuleComponentSelector) modules << keyOf(d.requested)
+                if (answers(d, 'getSelected')) {
+                    if (d.selected.moduleVersion != null) modules << d.selected.moduleVersion.group + ':' + d.selected.moduleVersion.name
+                    next << d.selected
+                }
+            }
+        }
+        if (!out.containsKey(key) || out[key] != null) out[key] = (out[key] ?: [] as Set) + modules
+    }
+    return out
 }
 
 // What a compile hands javac: Gradle 4.5 brought argument providers.
@@ -469,9 +681,7 @@ def describeProject(Project p, Project root, List<String> probeIds) {
     if (kotlinExt != null) {
         if (answers(kotlinExt, 'getCoreLibrariesVersion')) read(p, "the Kotlin version") { m.kotlinVersion = kotlinExt.coreLibrariesVersion }
         read(p, "Kotlin's jvmTarget") {
-            def compile = p.tasks.findByName('compileKotlin')
-            def options = answers(compile, 'getCompilerOptions') ? compile.compilerOptions : null
-            def target = answers(options, 'getJvmTarget') ? options.jvmTarget.orNull?.target : null
+            def target = kotlinTarget(p.tasks.findByName('compileKotlin'))
             if (target) m.kotlinJvmTarget = target
         }
         read(p, "the Kotlin compiler's arguments") { m.kotlinArgs = kotlinArgs(p) }
@@ -594,6 +804,14 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         }
     }
     if (!m.mainClass) m.remove('mainClass')
+    if (answers(application, 'getApplicationDefaultJvmArgs')) read(p, 'applicationDefaultJvmArgs') { m.jvmArgs = (application.applicationDefaultJvmArgs ?: []).collect { it.toString() } }
+    for (String name : ['run', 'bootRun']) read(p, "task $name's JVM arguments".toString()) {
+        def run = p.tasks.findByName(name)
+        if (!(run instanceof JavaExec)) return
+        def own = (run.jvmArgs ?: []).collect { it.toString() } - (m.jvmArgs ?: [])
+        if (own) notCarried(p, "task $name's jvmArgs ${own.join(' ')}")
+        if (run.systemProperties) notCarried(p, "task $name's system properties ${run.systemProperties.keySet().join(', ')}")
+    }
     m.bootBuildInfo = p.tasks.findByName('bootBuildInfo') != null
     def shadow = read(p, 'the shadowJar task') { p.tasks.findByName('shadowJar') }
     if (shadow != null) {
@@ -712,9 +930,19 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 def outs = outputDirs(p, s)
                 if (outs) r.outputs = outs
             }
+            read(p, "source set $s.name's Kotlin jvmTarget".toString()) {
+                def target = kotlinTarget(p.tasks.findByName(s.getCompileTaskName('kotlin')))
+                if (target) r.kotlinJvmTarget = target
+            }
             def generated = generatedFor(p, s)
             if (generated) r.generated = generated
             r
+        }
+    }
+    read(p, 'the component metadata rules') {
+        for (def held : [p.dependencies.components, answers(gradle.settings, 'getDependencyResolutionManagement') ? gradle.settings.dependencyResolutionManagement.components : null]) {
+            if (!hasField(held, 'metadataRuleContainer')) continue
+            if (privateField(privateField(held, 'metadataRuleContainer'), 'rules').any { !ofBoot(it) }) notCarried(p, "what components { } changes in the libraries' own metadata (their dependencies, versions or capabilities)")
         }
     }
     m.configurations = p.configurations
@@ -734,7 +962,9 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             m.managedVersions = dm.managedVersions.findAll { k, v -> declared.contains(k.toString()) }.collectEntries { k, v -> [k.toString(), v.toString()] }
         }
         def boot = bootBom(p)
-        if (boot != null) m.springBootBom = boot
+        // On the class path of a build whose other projects are Boot's, the plugin manages nothing here.
+        if (boot != null && dm.managedVersions['org.springframework.boot:spring-boot'] != null) m.springBootBom = boot
+        read(p, "what dependencyManagement leaves out") { managedExclusions(p, m, dm) }
         m.importedBoms = importedBoms(p)
     }
     // A compile no source set has is the script's own (a module-info compiled apart).
@@ -745,6 +975,13 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         if (producers) m.producers = producers
     }
     return m
+}
+
+// Whether Boot's plugin added a metadata rule, which only picks a variant of Boot's own jars.
+def ofBoot(rule) {
+    def o = rule
+    for (def f = 'ruleAction'; f != null; f = ['action', 'delegate'].find { hasField(o, it) }) o = hasField(o, f) ? privateField(o, f) : null
+    return o != null && o.class.name.startsWith('org.springframework.boot.')
 }
 
 // A property of a relocator, which the Kotlin one keeps to itself.
@@ -1071,6 +1308,14 @@ def kotlinArgs(Project p) {
     return out as List
 }
 
+// The jvmTarget of a Kotlin compile; null for a task that has none. Kotlin 1.8 brought compilerOptions.
+def kotlinTarget(compile) {
+    def options = answers(compile, 'getCompilerOptions') ? compile.compilerOptions : null
+    if (answers(options, 'getJvmTarget')) return options.jvmTarget.orNull?.target
+    def before = answers(compile, 'getKotlinOptions') ? compile.kotlinOptions : null
+    return answers(before, 'getJvmTarget') ? before.jvmTarget : null
+}
+
 // The options of the Kotlin compiler plugins the build configures (allOpen { annotation(…) },
 // noArg { … }), by compiler plugin id as key=value: what the compile task is given, else the
 // extension's own lists.
@@ -1240,6 +1485,26 @@ def pluginIdOf(Project p, Object task) {
             if (id != null && id.isPresent()) return id.get().id
         }
         return null
+    }
+}
+
+// What the dependency-management plugin holds for every configuration.
+def ownManagement(dm) {
+    return privateField(dm, 'dependencyManagementContainer').globalDependencyManagement
+}
+
+// The `exclude`s of `dependencyManagement { dependencies { } }`: on the declared dependency each is of, a
+// row for a library that others bring. One configuration's own block is a row too.
+def managedExclusions(Project p, Map m, dm) {
+    privateField(privateField(ownManagement(dm), 'explicitExclusions'), 'exclusionsByDependency').each { module, exclusions ->
+        def patterns = exclusions.collect { it.groupId + ':' + it.artifactId }.sort()
+        def on = m.configurations.collectMany { c -> c.dependencies.findAll { it.kind == 'module' && it.group + ':' + it.artifact == module } }
+        on.each { it.excludes = ((it.excludes ?: []) + patterns).unique() }
+        if (patterns && !on) notCarried(p, "exclude ${patterns.join(', ')} of $module in dependencyManagement { }")
+    }
+    // The plugin has one for each configuration it was asked about, most of them empty.
+    privateField(privateField(dm, 'dependencyManagementContainer'), 'configurationDependencyManagement').each { configuration, own ->
+        if (privateField(own, 'explicitVersions') || privateField(own, 'importedBoms')) notCarried(p, "dependencyManagement { } of the configuration $configuration.name alone")
     }
 }
 
@@ -1482,7 +1747,10 @@ def describeDependency(Project p, Dependency d, Project root) {
         def r = [kind: 'project', projectPath: answers(d, 'getPath') ? d.path : d.dependencyProject.path]
         if (read(p, "whether $d.name is a testFixtures(…)".toString(), false) { requestsTestFixtures(d) }) r.fixtures = true
         if (category) r.category = category
+        if (!d.transitive) r.intransitive = true
+        r.excludes = d.excludeRules.collect { pattern(it) }
         otherCapabilities(d).each { notCarried(p, "the capability $it asked of $r.projectPath") }
+        otherwiseAsked(p, d, r.projectPath)
         return r
     }
     if (d instanceof ExternalModuleDependency) {
@@ -1495,7 +1763,7 @@ def describeDependency(Project p, Dependency d, Project root) {
         reportRejected(p, vc, "$d.group:$d.name")
         if (category) r.category = category
         if (!d.transitive) r.intransitive = true
-        r.excludes = d.excludeRules.collect { (it.group ?: '*') + ':' + (it.module ?: '*') }
+        r.excludes = d.excludeRules.collect { pattern(it) }
         if (!d.artifacts.isEmpty()) {
             def a = d.artifacts.first()
             if (a.classifier) r.classifier = a.classifier
@@ -1505,6 +1773,7 @@ def describeDependency(Project p, Dependency d, Project root) {
         if (requestsTestFixtures(d)) notCarried(p, "the test fixtures asked of $d.group:$d.name")
         // The Kotlin plugin asks for the framework's variant of kotlin-test, which the resolved versions name.
         otherCapabilities(d).findAll { !it.startsWith('kotlin-test-framework') }.each { notCarried(p, "the capability $it asked of $d.group:$d.name") }
+        otherwiseAsked(p, d, "$d.group:$d.name")
         return r
     }
     if (d instanceof FileCollectionDependency) {
@@ -1512,6 +1781,15 @@ def describeDependency(Project p, Dependency d, Project root) {
         return [kind: 'files', files: files]
     }
     return [kind: 'other', text: d.toString()]
+}
+
+// What an edge asks for by a configuration's name or an attribute, which picks another variant.
+def otherwiseAsked(Project p, Dependency d, Object of) {
+    if (d.targetConfiguration && d.targetConfiguration != 'default') notCarried(p, "the configuration $d.targetConfiguration asked of $of, for which its main jar is written")
+    if (!answers(d, 'getAttributes')) return
+    d.attributes.keySet().collect { it.name }.findAll { !(it in ['org.gradle.category', 'org.gradle.component.category']) }
+            // The Kotlin plugin asks for its platform on every edge.
+            .findAll { !it.startsWith('org.jetbrains.kotlin.') }.each { notCarried(p, "the attribute $it asked of $of") }
 }
 
 // `platform` or `enforced-platform` for a BOM, else what the edge's category attribute says, or null.

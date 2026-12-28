@@ -486,11 +486,12 @@ final class GradleModelImporter {
         // Only a toolchain the host JDK cannot stand in for is a `jdk` pin (see toolchainMajor). A
         // Kotlin or Groovy module compiles Java only when `java` is declared, as Gradle compiles its
         // src/*/java: written when the module has Java sources, at the level of the JDK compiling
-        // when Gradle names none. A member does not repeat the level or the JDK its root declares.
+        // when Gradle names none. One of Kotlin alone has its jvmTarget. A member does not repeat the level or the JDK
+        // its root declares.
         if (toolchain > 0 && toolchain != rootJdk) project.jdkMajor(toolchain);
         int level = kotlin == null && groovy == null && scala == null
                 ? java
-                : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : 0;
+                : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : p.kotlinJvmTarget();
         if (level > 0 && level != rootJava) project.java(level);
         Map<String, String> manifest = new LinkedHashMap<>(p.manifest());
         manifest.remove("Manifest-Version");
@@ -511,7 +512,13 @@ final class GradleModelImporter {
         }
         boolean shadow = applied.stream().anyMatch(GradleImporter.SHADOW_PLUGINS::contains)
                 || !p.relocations().isEmpty();
-        if (mainClass == null) ShadowRelocations.reportLibrary(shadow, p.relocations(), local);
+        if (mainClass == null) {
+            ShadowRelocations.reportLibrary(shadow, p.relocations(), local);
+            if (!p.jvmArgs().isEmpty())
+                local.warning("applicationDefaultJvmArgs " + String.join(" ", p.jvmArgs())
+                        + ": not imported, for the build names no main class; add both to [java.application]");
+        }
+        PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
         JkBuild.Builder builder = JkBuild.builder(project.build())
                 .dependencies(new JkBuild.Dependencies(deps))
                 .repositories(repos)
@@ -524,12 +531,12 @@ final class GradleModelImporter {
                                         false,
                                         false,
                                         null,
-                                        ShadowRelocations.map(p.relocations(), local)))
+                                        ShadowRelocations.map(p.relocations(), local),
+                                        GradleModuleSettings.applicationJvmArgs(p, paths, local)))
                 .build(build);
         for (PluginConfig config : plugins) builder.pluginConfig(config);
         JkBuild jkBuild = builder.build();
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
-        PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
         jkBuild = GradleModuleSettings.compilerArgs(
                 p, jkBuild, p.sourceSets().stream().anyMatch(s -> suiteRoot(p, s) != null), paths, local);
         jkBuild = GradleLevels.apply(
@@ -921,7 +928,8 @@ final class GradleModelImporter {
                             configuration + ": testFixtures(" + d.projectPath() + ") imported as " + d.projectPath());
                 }
                 Dependency edge = Dependency.workspace(sibling).withFixtures(fixtures);
-                if (!d.excludes().isEmpty()) edge = edge.withExclusions(exclusions(d));
+                List<String> exclusions = exclusions(d);
+                if (!exclusions.isEmpty()) edge = edge.withExclusions(exclusions);
                 addWorkspaceEdge(deps.computeIfAbsent(scope, s -> new ArrayList<>()), edge);
                 if (fixtures) fixturesApi(p, d.projectPath(), deps, local, platformed);
             }
@@ -947,13 +955,20 @@ final class GradleModelImporter {
 
     /**
      * Add {@code edge} to {@code scope}, folded into an edge on the same sibling already there: one
-     * entry per sibling, with fixtures when either declaration asked for them.
+     * entry per sibling, with fixtures when either declaration asked for them, and without what both
+     * leave out.
      */
     private static void addWorkspaceEdge(List<Dependency> scope, Dependency edge) {
         for (int i = 0; i < scope.size(); i++) {
             Dependency existing = scope.get(i);
             if (!existing.isWorkspace() || !existing.library().equals(edge.library())) continue;
-            if (edge.fixtures() && !existing.fixtures()) scope.set(i, existing.withFixtures(true));
+            List<String> both = existing.exclusions().stream()
+                    .filter(edge.exclusions()::contains)
+                    .toList();
+            scope.set(
+                    i,
+                    existing.withFixtures(existing.fixtures() || edge.fixtures())
+                            .withExclusions(both));
             return;
         }
         scope.add(edge);
@@ -1099,10 +1114,19 @@ final class GradleModelImporter {
         return GradleVersions.resolvedOr(p, module, version, local);
     }
 
-    private static List<String> exclusions(GradleModel.Dependency d) {
-        List<String> out = new ArrayList<>(d.excludes());
-        if (d.intransitive() && !out.contains("*:*")) out.add("*:*");
-        return out;
+    /** What {@code d} leaves out of what comes through it, a project of the build under the name jk gives it. */
+    private List<String> exclusions(GradleModel.Dependency d) {
+        if (d.intransitive()) return List.of("*:*");
+        Set<String> out = new LinkedHashSet<>();
+        for (String pattern : d.excludes()) {
+            out.add(pattern);
+            for (GradleModel.Project q : model.projects()) {
+                String name = namesByPath.get(q.path());
+                if (name != null && pattern.endsWith(":" + q.name()) && !name.equals(q.name()))
+                    out.add(pattern.substring(0, pattern.length() - q.name().length()) + name);
+            }
+        }
+        return List.copyOf(out);
     }
 
     // --- rows ---------------------------------------------------------------

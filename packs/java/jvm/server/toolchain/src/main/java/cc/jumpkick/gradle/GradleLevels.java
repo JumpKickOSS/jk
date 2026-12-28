@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -66,9 +67,12 @@ final class GradleLevels {
         Map<String, Integer> levels = new LinkedHashMap<>();
         for (GradleModel.SourceSet s : tests) {
             GradleModel.Compile c = s.compile();
-            if (c == null) continue;
-            int level = level(c);
-            if (level > 0) levels.put(c.task(), level);
+            if (c != null && level(c) > 0) levels.put(c.task(), level(c));
+            if (s.kotlinJvmTarget() > 0) {
+                String set = s.name().substring(0, 1).toUpperCase(Locale.ROOT)
+                        + s.name().substring(1);
+                levels.put("compile" + set + "Kotlin", s.kotlinJvmTarget());
+            }
         }
         if (Set.copyOf(levels.values()).size() > 1) {
             report.warning(shown(levels) + ": JumpKick compiles the test source sets at once, at the highest level");
