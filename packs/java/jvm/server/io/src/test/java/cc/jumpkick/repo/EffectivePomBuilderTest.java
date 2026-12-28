@@ -276,6 +276,56 @@ class EffectivePomBuilderTest {
                         "com.fasterxml.jackson.core:jackson-databind", "com.fasterxml.jackson.core:jackson-core");
     }
 
+    /** The AWS SDK's bom-internal: no {@code <packaging>}, and imported all the same. */
+    @Test
+    void a_bom_that_leaves_its_packaging_out_manages_what_imports_it(@TempDir Path tempDir) throws Exception {
+        registerPom("org.example", "bom-internal", "1.0", """
+                <project>
+                  <groupId>org.example</groupId>
+                  <artifactId>bom-internal</artifactId>
+                  <version>1.0</version>
+                  <dependencyManagement>
+                    <dependencies>
+                      <dependency>
+                        <groupId>org.apache.httpcomponents</groupId>
+                        <artifactId>httpclient</artifactId>
+                        <version>4.5.13</version>
+                      </dependency>
+                    </dependencies>
+                  </dependencyManagement>
+                </project>
+                """);
+        registerPom("org.example", "apache-client", "1.0", """
+                <project>
+                  <groupId>org.example</groupId>
+                  <artifactId>apache-client</artifactId>
+                  <version>1.0</version>
+                  <dependencyManagement>
+                    <dependencies>
+                      <dependency>
+                        <groupId>org.example</groupId>
+                        <artifactId>bom-internal</artifactId>
+                        <version>1.0</version>
+                        <type>pom</type>
+                        <scope>import</scope>
+                      </dependency>
+                    </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                    <dependency>
+                      <groupId>org.apache.httpcomponents</groupId>
+                      <artifactId>httpclient</artifactId>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+
+        EffectivePom pom = newBuilder(tempDir).build(Coordinate.of("org.example", "apache-client", "1.0"));
+        assertThat(pom.dependencies())
+                .singleElement()
+                .satisfies(dep -> assertThat(dep.version()).isEqualTo("4.5.13"));
+    }
+
     @Test
     void own_dependency_management_entry_beats_a_later_bom_import(@TempDir Path tempDir) throws Exception {
         // Maven fills imported entries only where the POM (or its parents) declared nothing, so the

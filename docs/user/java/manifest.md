@@ -49,7 +49,8 @@ maven-compiler-plugin's `<includes>`, `<excludes>`, `<testIncludes>` and `<testE
 what `jk import` writes from them (guava-gwt: `exclude-src = ["**/ForceGuavaCompilation*"]`), and
 from a Gradle source set's `java { include(…) exclude(…) }` (`main` and `test`). The
 compile, the Kotlin and Groovy compiles that read the Java beside them, the javadoc and `jk guard`
-take the same files; in the code graph a left-out file has syntactic facts only.
+take the same files; in the code graph a left-out file has syntactic facts only. Globs that leave
+out every source there is get a warning (`java:no-sources`): the build passes with nothing compiled.
 
 A root's `[java…]` tables are inherited by its members. An unknown key inside `[java]` is the Java
 harness's error, not the core's.

@@ -113,6 +113,15 @@ every suite: the import adds a Failsafe suite's patterns to it. What the jar lea
 (`[java.jar] exclude`, globs over entry paths, Gradle's `jar { exclude(...) }`) is out of the tests'
 view only with `on-jar`.
 
+## An agent on the test JVM
+
+`jvm-args = ["-javaagent:${jar:org.jmockit:jmockit}"]` in `[java.test]` starts the tests with the jar of
+that package, at the version on their classpath: `${jar:group:artifact}` is its path in any `jvm-args` or
+`system-properties` value of the tests. The package has to be on their runtime classpath. `jk import`
+writes it for a Surefire `<argLine>` that names a dependency's jar in the local repository or as
+`${group:artifact:jar}`, and `classes-per-jvm = 1` beside it when the agent is JMockit's, whose mocks
+would otherwise reach the next class in the JVM. An IDE's own test run gets no argument that names a jar.
+
 ## Flaky tests
 
 `jk flaky` lists the tests that failed and then passed with nothing changed: on the rerun in the same

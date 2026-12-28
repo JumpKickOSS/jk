@@ -125,6 +125,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key dir", on: job{table: main}, edit: job{table: main + "lib-dir = \"lib\"\n"}},
 		{kind: "key unversioned", on: job{table: main + "lib-dir = \"lib\"\n"}, edit: job{table: main + "lib-dir = \"lib\"\nlib-versions = false\n"}},
 		{kind: "key jvm", edit: job{table: "[java.test]\njvm-args = [\"-Dx=1\"]\n"}},
+		{kind: "jvm-arg-jar package", edit: job{table: "[java.test]\njvm-args = [\"-Dx=${jar:org.apache.commons:commons-lang3}\"]\n"}},
 		{kind: "key env", edit: job{table: "[test]\nenv = [{ X = \"1\" }]\n"}},
 		{kind: "key envPolicy", edit: job{table: "[env]\ninherit = false\n"}},
 		{kind: "key excludeTags", edit: job{table: "[test.suites.slow]\ntags = [\"slow\"]\n"}},

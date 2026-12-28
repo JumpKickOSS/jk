@@ -117,6 +117,7 @@ public final class JkBuildRenderer {
         renderDokka(sb, jkBuild.build().dokka());
         renderResolve(sb, jkBuild.build());
         renderJavac(sb, jkBuild.build().javac());
+        renderKotlinPlugins(sb, jkBuild.build().kotlinPlugins());
         renderNullness(sb, jkBuild.build().nullness());
         renderKotlinPlugins(sb, jkBuild.build().kotlinPlugins());
         SplitTables.format(sb, jkBuild.format());
@@ -246,6 +247,17 @@ public final class JkBuildRenderer {
         }
         if (dokka.format() != BuildBlock.Dokka.DEFAULT.format()) {
             sb.append("format = ").append(quote(dokka.format().wireName())).append('\n');
+        }
+    }
+
+    /** One {@code [[java.kotlin-plugins]]} table a compiler plugin. */
+    private static void renderKotlinPlugins(StringBuilder sb, List<BuildBlock.KotlinPluginDecl> plugins) {
+        for (BuildBlock.KotlinPluginDecl p : plugins) {
+            sb.append("\n[[").append(PACK).append(".kotlin-plugins]]\n");
+            sb.append("coordinate = ").append(quote(p.coordinate())).append('\n');
+            sb.append("id = ").append(quote(p.id())).append('\n');
+            if (!p.options().isEmpty())
+                sb.append("options = ").append(list(p.options())).append('\n');
         }
     }
 
@@ -386,7 +398,7 @@ public final class JkBuildRenderer {
     /**
      * The identity every language has ({@code name}, {@code version}, {@code description}; {@code
      * pack = "node"} for a front end), then the pack's table {@code [java]}: the group, the JDK, the
-     * sources and javadoc modes, the Kotlin / Scala versions and the Java level as {@code version}.
+     * sources and javadoc modes, the Kotlin, Groovy and Scala versions and the Java level as {@code version}.
      */
     private static void renderProject(StringBuilder sb, Project p, boolean frontEnd) {
         sb.append("name     = ").append(quote(p.name())).append('\n');
@@ -422,6 +434,11 @@ public final class JkBuildRenderer {
         }
         // Beside `kotlin` the level is javac's for a mixed module's Java sources.
         if (p.java() > 0) sb.append("version  = ").append(p.java()).append('\n');
+        if (p.isGroovy()) {
+            sb.append("groovy   = ")
+                    .append(quote(versionLiteral(Objects.requireNonNull(p.groovy()))))
+                    .append('\n');
+        }
         if (p.isScala()) {
             sb.append("scala    = ")
                     .append(quote(versionLiteral(Objects.requireNonNull(p.scala()))))

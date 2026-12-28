@@ -8,6 +8,7 @@ import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
@@ -851,7 +852,7 @@ final class Members {
 
     /**
      * The filters over {@link #sourceRoots}: the declared source includes and excludes ({@link
-     * JavaSources.Filter}) of the main roots and their {@code extra-src}, and of the test roots
+     * SourceFilter}) of the main roots and their {@code extra-src}, and of the test roots
      * and theirs, as globs under each root over its {@code .java} files. A Java file a root's
      * filter leaves out (guava-gwt's {@code ForceGuavaCompilationEntryPoint}, the only files of its
      * main root) is one no build compiles, whoever builds the member and whenever: jkd's graph
@@ -859,20 +860,20 @@ final class Members {
      * and test with one side unfiltered gets no filter.
      */
     static List<Object> sourceFilters(Member m) {
-        Map<String, JavaSources.@Nullable Filter> byRoot = new LinkedHashMap<>();
+        Map<String, @Nullable SourceFilter> byRoot = new LinkedHashMap<>();
         for (boolean test : new boolean[] {false, true}) {
-            JavaSources.Filter f = JavaSources.Filter.of(m.build().build(), test);
+            SourceFilter f = SourceFilter.of(m.build().build(), test);
             Set<String> roots = new LinkedHashSet<>(Langs.roots(m, Part.of(test)));
             for (String extra :
                     test ? m.build().build().testExtraSrc() : m.build().build().extraSrc()) {
                 roots.add(slashed(extra));
             }
             for (String r : roots) {
-                JavaSources.@Nullable Filter own = f.isAll() ? null : f;
+                @Nullable SourceFilter own = f.isAll() ? null : f;
                 if (!byRoot.containsKey(r)) {
                     byRoot.put(r, own);
                 } else {
-                    JavaSources.@Nullable Filter prev = byRoot.get(r);
+                    @Nullable SourceFilter prev = byRoot.get(r);
                     byRoot.put(r, prev != null && prev.equals(own) ? own : null);
                 }
             }
@@ -898,9 +899,9 @@ final class Members {
         byRoot.forEach((root, f) -> {
             if (f == null) return;
             List<Object> include = new ArrayList<>();
-            for (String g : f.include()) include.add(JavaSources.includeGlob(g));
+            for (String g : f.include()) include.add(SourceFilter.includeGlob(g));
             List<Object> exclude = new ArrayList<>();
-            for (String g : f.exclude()) exclude.add(JavaSources.excludeGlob(g));
+            for (String g : f.exclude()) exclude.add(SourceFilter.excludeGlob(g));
             out.add(J.obj("root", root, "ext", List.of(".java"), "include", include, "exclude", exclude));
         });
         return out;

@@ -12,6 +12,7 @@ import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.layout.Languages;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
@@ -29,9 +30,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -153,7 +156,7 @@ final class Langs {
         List<Object> out = new ArrayList<>();
         // The Java beside a Kotlin, Groovy or Scala compile is what javac takes (JavaSources).
         // The fixtures' Java has no filter of its own to read ([java.build], [java.test]).
-        JavaSources.Filter java = JavaSources.Filter.of(m.build().build(), part == Part.TESTS);
+        SourceFilter java = SourceFilter.of(m.build().build(), part == Part.TESTS);
         for (String r : roots(m, part)) {
             if (ext.equals(".java") && part != Part.FIXTURES) out.addAll(JavaSources.inputs(role, r, java));
             else out.add(J.obj("role", role, "glob", r + "/**/*" + ext));
@@ -181,21 +184,29 @@ final class Langs {
      * The Kotlin compiler plugins {@code m} compiles with:
      * the carried build plugins' contributions (Spring's all-open, no-arg) and its own {@code
      * [[java.kotlin-plugins]]}, a plugin without a version taking the compiler's ({@code version}).
+     * One both name is the member's, under the options of both: kotlinc loads a plugin once.
      */
     static List<KotlinPluginUse> kotlinPluginUses(Members.Member m, Lockfile lock, String version) {
         JkBuild b = m.build();
-        List<KotlinPluginUse> out = new ArrayList<>();
+        Map<String, KotlinPluginUse> out = new LinkedHashMap<>();
         for (PluginContributions.KotlinPluginUse use :
                 PluginContributions.kotlinPlugins(b, m.dir(), version, lock.classpathModules())) {
-            out.add(new KotlinPluginUse(
-                    use.id(), Coordinate.of(use.group(), use.artifact(), use.version()), use.options()));
+            out.put(
+                    use.id(),
+                    new KotlinPluginUse(
+                            use.id(), Coordinate.of(use.group(), use.artifact(), use.version()), use.options()));
         }
         for (var decl : b.build().kotlinPlugins()) {
             String[] parts = decl.coordinate().split(":");
             String v = parts.length == 3 ? parts[2] : version;
-            out.add(new KotlinPluginUse(decl.id(), Coordinate.of(parts[0], parts[1], v), decl.options()));
+            KotlinPluginUse own = new KotlinPluginUse(decl.id(), Coordinate.of(parts[0], parts[1], v), decl.options());
+            out.merge(decl.id(), own, (carried, mine) -> {
+                Set<String> options = new LinkedHashSet<>(carried.options());
+                options.addAll(mine.options());
+                return new KotlinPluginUse(mine.id(), mine.coordinate(), List.copyOf(options));
+            });
         }
-        return out;
+        return List.copyOf(out.values());
     }
 
     /**

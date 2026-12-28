@@ -43,6 +43,7 @@ final class MultiReleasePlugins {
         Map<Integer, List<String>> includesByRelease = new TreeMap<>();
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
+            if (!CompilerRuns.runs(execution)) continue;
             boolean multiRelease = PluginFacts.multiReleaseOutput(config);
             if (!multiRelease && !PluginFacts.descriptorAlone(execution, config)) continue;
             String label = "maven-compiler-plugin execution " + execution.getId();
@@ -92,6 +93,16 @@ final class MultiReleasePlugins {
                 includesByRelease.put(release, includes);
             }
             byRelease.computeIfAbsent(release, r -> new LinkedHashSet<>()).addAll(roots);
+        }
+        Integer descriptor = mainLevel < ReleaseSources.FLOOR ? CompilerRuns.descriptorLevel(model) : null;
+        if (descriptor != null && descriptor >= ReleaseSources.FLOOR && byRelease.isEmpty()) {
+            report.warning(
+                    "maven-compiler-plugin: module-info.java compiles at " + descriptor + " into META-INF/versions/"
+                            + descriptor + ", the classes at " + mainLevel + "; Maven writes it beside the classes");
+            byRelease.put(
+                    descriptor,
+                    Set.of(SourceTreePlugins.moduleRelative(PluginFacts.mainSourceDirectory(model), baseDir)));
+            includesByRelease.put(descriptor, List.of(CompilerRuns.DESCRIPTOR));
         }
         List<ReleaseSources> out = new ArrayList<>();
         byRelease.forEach((release, roots) -> out.add(
