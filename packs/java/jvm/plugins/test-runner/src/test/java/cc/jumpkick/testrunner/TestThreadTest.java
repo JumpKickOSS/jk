@@ -9,11 +9,7 @@ import java.net.URLClassLoader;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
@@ -43,6 +39,10 @@ class TestThreadTest {
                 .as("below the test: the JDK's, the Platform's and Jupiter's frames, none of jk's")
                 .allSatisfy(c -> assertThat(c).doesNotStartWith("cc.jumpkick"));
         assertThat(StackFrameFixture.FRAMES).last().isEqualTo(Thread.class.getName());
+        assertThat(StackFrameFixture.FRAMES.subList(
+                        StackFrameFixture.FRAMES.size() - 2, StackFrameFixture.FRAMES.size()))
+                .as("the outermost two are of top-level classes, as Surefire's are")
+                .noneMatch(c -> c.contains("$"));
         assertThat(StackFrameFixture.thread).isEqualTo(TestThread.NAME);
     }
 
@@ -135,12 +135,13 @@ class TestThreadTest {
                 .isFalse();
     }
 
-    /** Once the runner's thread ends, the tests' executor shuts down: its idle thread holds no JVM. */
+    /** Once the runner's thread ends, the tests' queue ends: its idle thread holds no JVM. */
     @Test
     void theRunnersEndReleasesTheTestsThread() throws Exception {
-        ExecutorService executor = new ThreadPoolExecutor(
-                1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> new Thread(r, "idle tests' thread"));
-        executor.submit(() -> {}).get();
+        TestThread.Tasks tasks = new TestThread.Tasks();
+        Thread idle = new Thread(TestThread.looping(tasks), "idle tests' thread");
+        idle.start();
+        tasks.submit(Thread.currentThread()::getName).get();
         CountDownLatch end = new CountDownLatch(1);
         Thread runner = new Thread(
                 () -> {
@@ -152,13 +153,14 @@ class TestThreadTest {
                 },
                 "runner");
         runner.start();
-        TestThread.release(executor, runner);
+        TestThread.release(tasks, runner);
         Thread.sleep(200);
-        assertThat(executor.isShutdown()).as("held while the runner lives").isFalse();
+        assertThat(idle.isAlive()).as("held while the runner lives").isTrue();
         end.countDown();
-        assertThat(executor.awaitTermination(10, TimeUnit.SECONDS))
+        idle.join(10_000);
+        assertThat(idle.isAlive())
                 .as("the idle thread ended once the runner did")
-                .isTrue();
+                .isFalse();
     }
 
     private static final class Discard implements EventWriter {

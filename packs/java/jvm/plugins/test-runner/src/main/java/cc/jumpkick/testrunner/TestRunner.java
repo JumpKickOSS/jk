@@ -29,6 +29,17 @@ public final class TestRunner {
 
     private TestRunner() {}
 
+    /** Said when the project's Platform lacks a type of the launcher that this runner is written to. */
+    static final String TOO_OLD =
+            "the project's JUnit is too old: jk runs tests on JUnit Jupiter 5.8 (JUnit Platform 1.8) or later;"
+                    + " raise its version";
+
+    /** Whether {@code e} is of the JUnit Platform's own types: missing, or of another shape than the runner's. */
+    static boolean tooOld(LinkageError e) {
+        String where = String.valueOf(e.getMessage());
+        return where.contains("junit/platform") || where.contains("junit.platform");
+    }
+
     /** The test JVM's entry: {@link #run}, and its status as the JVM's. */
     public static void main(String[] args) {
         Log.install(System.Logger.Level.INFO, UnaryOperator.identity());
@@ -83,13 +94,9 @@ public final class TestRunner {
                     + ": the tests' results could not be written: " + broken.getMessage());
             return Exit.SOFTWARE;
         } catch (LinkageError e) {
-            String where = String.valueOf(e.getMessage());
-            if (where.contains("junit/platform") || where.contains("junit.platform")) {
-                System.err.println("jk-test-runner: incompatible JUnit Platform on the test classpath: "
-                        + e.getClass().getSimpleName()
-                        + ": "
-                        + e.getMessage());
-                System.err.println("  add junit-jupiter, or spring-boot-starter-test in a Spring Boot app");
+            if (tooOld(e)) {
+                System.err.println("jk-test-runner: " + TOO_OLD);
+                System.err.println("  " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 return Exit.CONFIG;
             }
             String header = "jk-test-runner: " + e.getClass().getName() + ": " + e.getMessage();

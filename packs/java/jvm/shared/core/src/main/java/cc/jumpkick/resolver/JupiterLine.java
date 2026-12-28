@@ -5,6 +5,7 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +22,18 @@ import org.jspecify.annotations.Nullable;
 public final class JupiterLine {
 
     private JupiterLine() {}
+
+    /** The oldest Jupiter whose Platform (1.8) jk's test runner is written to: its launcher sessions and discovery listeners. */
+    public static final String OLDEST = "5.8";
+
+    /** Whether {@code dep} declares a Jupiter or JUnit Platform below {@link #OLDEST}'s line. */
+    public static boolean tooOld(Dependency dep) {
+        String group = dep.module().substring(0, dep.module().indexOf(':') + 1);
+        boolean platform = group.equals("org.junit.platform:");
+        if (!platform && !group.equals(JUPITER_GROUP + ":")) return false;
+        return dep.version() instanceof VersionSelector.Exact v
+                && Versions.compare(v.version(), platform ? platformVersion(OLDEST + ".0") : OLDEST) < 0;
+    }
 
     static final String JUPITER_GROUP = "org.junit.jupiter";
     public static final String LAUNCHER = "org.junit.platform:junit-platform-launcher";

@@ -426,7 +426,7 @@ public final class PackWorkerMain {
                                 workdir,
                                 generated,
                                 release,
-                                Versions.stamped(args, sources, spec),
+                                TestModules.patched(Versions.stamped(args, sources, spec), sources, classpath),
                                 processorPath,
                                 ZINC_PHASES));
                 ZincJavaCompiler.Result r = scala.isEmpty()

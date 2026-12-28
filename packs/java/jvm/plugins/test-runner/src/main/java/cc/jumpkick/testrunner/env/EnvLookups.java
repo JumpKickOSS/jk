@@ -90,12 +90,21 @@ public final class EnvLookups {
     private static final boolean WINDOWS = File.separatorChar == '\\';
 
     private static void note(String name, boolean set) {
-        String test = System.getProperty(CURRENT_TEST, "");
+        String test = currentTest();
         String caller = WALKER.walk(frames -> frames.skip(2)
                 .findFirst()
                 .map(f -> f.getDeclaringClass().getName())
                 .orElse(""));
         SEEN.add(test + '\t' + caller + '\t' + name + '\t' + (set ? SET : UNSET));
+    }
+
+    /** The running test class; "" when a security manager the test installed refuses the property, which is not its own lookup. */
+    private static String currentTest() {
+        try {
+            return System.getProperty(CURRENT_TEST, "");
+        } catch (SecurityException refused) {
+            return "";
+        }
     }
 
     /** Writes every lookup noted so far to {@code file}, one per line: an empty file says the probe ran and saw none. */

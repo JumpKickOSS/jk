@@ -3,9 +3,11 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,7 +24,8 @@ type servingHost struct {
 	together         sync.WaitGroup // when a test adds to it: executions that wait for each other
 	mu               sync.Mutex
 	execs            []string
-	slots            int // the executions a worker accepts, when not as many as offered
+	slots            int  // the executions a worker accepts, when not as many as offered
+	strays           bool // each execution also sends two events of one that is not running
 }
 
 func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
@@ -68,6 +71,11 @@ func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
 			h.together.Done()
 			h.together.Wait()
 			_ = conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: p.Exec, Type: "label", Text: "made for " + p.Action})
+		}
+		if h.strays {
+			for range 2 {
+				_ = conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: "e999", Type: "diagnostic"})
+			}
 		}
 		_ = conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: p.Exec, Type: "label", Text: "made on the host"})
 		if err := os.WriteFile(p.Outputs[0].Path, []byte("made\n"), 0o644); err != nil {
@@ -118,6 +126,35 @@ func TestHostServesItsPool(t *testing.T) {
 	}
 	if idle, busy := w.m.Workers(); idle+busy != 1 {
 		t.Errorf("workers %d idle %d busy, want the one the host serves", idle, busy)
+	}
+}
+
+// TestAStrayEventIsSaid: an event that names no running execution reaches no report, so jkd's log
+// says it was dropped, once for the execution it names.
+func TestAStrayEventIsSaid(t *testing.T) {
+	var mu sync.Mutex
+	var said []string
+	w := newWS(t, nil, func(_ *ws, c *Config) {
+		log := c.Logf
+		c.Logf = func(f string, a ...any) {
+			log(f, a...)
+			if line := fmt.Sprintf(f, a...); strings.Contains(line, "dropped") {
+				mu.Lock()
+				said = append(said, line)
+				mu.Unlock()
+			}
+		}
+	})
+	if err := w.m.RegisterInProcess(InProcess{Pack: "one", Host: (&servingHost{strays: true}).serve}); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.run(context.Background(), w.plan(w.member("a", "one", `{}`, map[string]string{"src/x.txt": "x"}))); !r.Success {
+		t.Fatalf("run: %+v", r.Nodes)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(said) != 1 || !strings.Contains(said[0], "a diagnostic event of execution e999 was dropped") {
+		t.Errorf("the log says %q, want once that e999's diagnostic was dropped", said)
 	}
 }
 

@@ -5,6 +5,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.VersionSelector;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Gradle version as Gradle means it, for both importers: dynamic ({@code 1.+}, {@code
@@ -43,6 +44,24 @@ final class GradleVersions {
         }
         report.warning(module + " " + version + " is dynamic; wrote " + floating + ", pinned by jk lock");
         return VersionSelector.parse(floating);
+    }
+
+    /**
+     * The selector the dynamic {@code declared} ({@link #moves}) is where Gradle resolves the module
+     * to {@code resolved}, its highest version on any class path of the project: that one. A build
+     * that locks what it resolved (Gradle's lock files, Nebula's {@code dependencies.lock}) runs on
+     * it and not on the newest. The range, as {@link #selector} has it, where {@code resolved} is
+     * null or another dependency raised it past what is declared.
+     */
+    static VersionSelector moving(
+            String module, String declared, @Nullable String resolved, ImportReport.Builder report) {
+        String version = declared.strip();
+        boolean any = version.startsWith("latest.");
+        if (resolved == null || !any && !resolved.startsWith(version.substring(0, version.length() - 1))) {
+            return selector(module, version, report);
+        }
+        report.warning(module + " " + version + " is dynamic; wrote " + resolved + ", which Gradle resolves it to");
+        return VersionSelector.parse(resolved);
     }
 
     /** Whether {@code version} is another one from day to day. */

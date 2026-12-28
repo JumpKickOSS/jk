@@ -480,6 +480,29 @@ class GradleModelImporterTest {
                 .noneMatch(m -> m.contains("jacocoagent"));
     }
 
+    /** junit-pioneer: under -Werror a processor javac finds on the class path fails what Gradle compiles. */
+    @Test
+    void a_compile_whose_warnings_are_errors_looks_for_no_processor_gradle_does_not() {
+        String model = """
+                {"gradle":"8.6","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["java"],
+                   "compilerArgs":{"compileJava":["-Xlint:all"],"compileTestJava":["-Xlint:all","-Werror"]},
+                   "configurations":[{"name":"PROCESSOR","dependencies":[
+                     {"kind":"module","group":"org.x","artifact":"lib","version":"1"}],"constraints":[]}],
+                   "tasks":[]}]}
+                """;
+        JkBuild none = GradleModelImporter.importModel(
+                        model.replace("PROCESSOR", "implementation"), Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+        JkBuild declared = GradleModelImporter.importModel(
+                        model.replace("PROCESSOR", "annotationProcessor"), Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+
+        assertThat(none.build().javac().args()).containsExactly("-Xlint:all");
+        assertThat(none.build().javac().forTests().args()).containsExactly("-Xlint:all", "-Werror", "-proc:none");
+        assertThat(declared.build().javac().forTests().args()).containsExactly("-Xlint:all", "-Werror");
+    }
+
     /**
      * junit-pioneer's jacksonImplementation: a configuration of the build's own that a class path
      * extends is written to the scope it reaches; one that reaches none stays a row.
@@ -523,15 +546,21 @@ class GradleModelImporterTest {
                 .replace(
                         "\"sourceSets\":[{\"name\":\"main\"",
                         "\"sourceSets\":[{\"name\":\"bench\",\"java\":[\"src/bench/java\"],\"resources\":[],\"kotlin\":[]},"
-                                + "{\"name\":\"main\"");
+                                + "{\"name\":\"main\"")
+                .replaceFirst(
+                        "\"sourceSets\"",
+                        "\"compilerArgs\":{\"compileJava\":[\"-Werror\"],\"compileTestJava\":[\"-Xlint:all\",\"-Werror\"]},\"sourceSets\"");
 
         GradleBuildImport.Result result = GradleModelImporter.importModel(model, tmp, RefreshVersions.NONE);
 
         assertThat(module(result, "api").dependencies().of(Scope.TEST))
                 .extracting(Dependency::module)
                 .contains("org.testcontainers:postgresql");
+        assertThat(module(result, "api").build().javac().args()).contains("-Werror");
+        assertThat(module(result, "api").build().javac().forTests().args()).containsExactly("-Xlint:all");
         assertThat(messages(result.report()))
                 .anyMatch(m -> m.contains("source set bench: src/bench is a test suite"))
+                .anyMatch(m -> m.contains("compileTestJava's -Werror is not imported"))
                 .noneMatch(m -> m.contains("benchImplementation has no jk table"));
     }
 
@@ -587,6 +616,24 @@ class GradleModelImporterTest {
         assertThat(managed.dependencies().byScope().get(Scope.MAIN))
                 .extracting(Dependency::module, Dependency::isPlatformManaged)
                 .containsExactly(tuple("org.jetbrains.kotlin:kotlin-stdlib", false), tuple("org.x:lib", true));
+    }
+
+    /** concurrency-limits: a dependencies.lock holds spring-test 6.+ at a version that is not the newest. */
+    @Test
+    void a_dynamic_version_is_written_as_the_one_gradle_resolved() {
+        JkBuild build = GradleModelImporter.importModel("""
+                {"gradle":"8.6","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["java"],
+                   "resolved":["org.x:lib@6.1.5"],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"org.x","artifact":"lib","version":"6.+"}],"constraints":[]}],
+                   "tasks":[]}]}
+                """, Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+
+        assertThat(build.dependencies().byScope().get(Scope.MAIN))
+                .extracting(d -> d.version().raw())
+                .containsExactly("6.1.5");
     }
 
     /**
