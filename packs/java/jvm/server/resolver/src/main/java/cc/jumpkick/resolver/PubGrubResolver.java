@@ -58,6 +58,8 @@ public final class PubGrubResolver implements Resolver {
 
     private Map<String, String> pinFloors = Map.of();
 
+    private Map<String, Diagnostics.Origin> origins = Map.of();
+
     public PubGrubResolver(RepoGroup repos) {
         this(repos, Map.of());
     }
@@ -129,6 +131,12 @@ public final class PubGrubResolver implements Resolver {
     /** Roots' exact pins read as floors, by {@code group:artifact}; see {@link PubGrubSolver#withPinFloors}. */
     public PubGrubResolver withPinFloors(Map<String, String> gaToVersion) {
         this.pinFloors = Map.copyOf(gaToVersion);
+        return this;
+    }
+
+    /** Where the version of each root the project did not write came from, by package key; a conflict says it. */
+    PubGrubResolver withOrigins(Map<String, Diagnostics.Origin> byPackage) {
+        this.origins = Map.copyOf(byPackage);
         return this;
     }
 
@@ -360,7 +368,7 @@ public final class PubGrubResolver implements Resolver {
                     System.console() != null && !"dumb".equals(BuildEnv.get("TERM")) && !EnvValues.isCi(BuildEnv::get);
             // DEFAULT hard-codes the same values as JkDarkTheme, so the CLI and the engine agree.
             Diagnostics.Palette palette = ansi ? Diagnostics.Palette.DEFAULT : Diagnostics.Palette.PLAIN;
-            throw new UnsatisfiableException(Diagnostics.render(e.rootCause(), palette), e.rootCause());
+            throw new UnsatisfiableException(Diagnostics.render(e.rootCause(), palette, origins), e.rootCause());
         }
 
         return decisions;

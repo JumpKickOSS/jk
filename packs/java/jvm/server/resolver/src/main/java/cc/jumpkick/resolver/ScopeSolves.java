@@ -94,6 +94,15 @@ final class ScopeSolves {
         List<Dependency> derive(Resolution main, Resolution test);
     }
 
+    /**
+     * The roots that raise the JUnit of a solved main graph to the Jupiter the tests declare ({@link
+     * JupiterLine#raised}); the main graph is solved again with them, the one case where a test
+     * dependency moves it.
+     */
+    interface MainRaise {
+        List<Dependency> derive(Resolution main);
+    }
+
     /** How many times the test graph may be solved before its derived roots are taken as they stand. */
     private static final int TEST_PASSES = 3;
 
@@ -103,7 +112,9 @@ final class ScopeSolves {
     private final KmpRedirects kmp;
     private final Predicate<String> floorPin;
     private final @Nullable ConditionalDependencies conditionals;
+    private final MainRaise mainRaise;
     private final TestRoots testRoots;
+    private final RootOrigins origins;
 
     /** The {@code group:artifact}s a conditional dependency rooted: their pins are floors. */
     private final Set<String> conditionalRoots = new LinkedHashSet<>();
@@ -138,7 +149,10 @@ final class ScopeSolves {
      *     may raise (steered to the pin where nothing asks higher) rather than as the version
      * @param conditionals the conditional dependencies the main and test graphs follow; {@code null}
      *     when no active plugin declares any
+     * @param mainRaise the roots that raise main's JUnit to the tests'
      * @param testRoots the roots the solved test graph calls for beyond the ones it was given
+     * @param declared the package keys the manifest declares: a conflict says where the version of any
+     *     other root came from
      */
     ScopeSolves(
             @Nullable Resolver resolverOverride,
@@ -147,14 +161,18 @@ final class ScopeSolves {
             KmpRedirects kmp,
             Predicate<String> floorPin,
             @Nullable ConditionalDependencies conditionals,
-            TestRoots testRoots) {
+            MainRaise mainRaise,
+            TestRoots testRoots,
+            Set<String> declared) {
         this.resolverOverride = resolverOverride;
         this.sharedSource = sharedSource;
         this.pomBuilder = pomBuilder;
         this.kmp = kmp;
         this.floorPin = floorPin;
         this.conditionals = conditionals;
+        this.mainRaise = mainRaise;
         this.testRoots = testRoots;
+        this.origins = new RootOrigins(declared);
     }
 
     /**
@@ -172,9 +190,30 @@ final class ScopeSolves {
             boolean test = graph == LockRoots.GraphGroup.TEST;
             Map<String, String> inherited = test ? mainPins : Map.of();
             Resolution main = solved.get(LockRoots.GraphGroup.MAIN);
+            origins.clear();
             List<Dependency> graphRoots =
                     test ? mainGoverned(roots.of(graph), Objects.requireNonNull(main), true) : roots.of(graph);
+            if (test) origins.added(graphRoots, Objects.requireNonNull(main), null);
             Resolution resolution = solveGraph(graph, graphRoots, main, inherited, prefs, progress);
+            if (graph == LockRoots.GraphGroup.MAIN) {
+                List<Dependency> raised = mainRaise.derive(resolution);
+                if (!raised.isEmpty()) {
+                    // What the raise comes to, and why it cannot be done when it cannot.
+                    origins.raised(raised, resolution);
+                    joined.clear();
+                    Resolution risen =
+                            solveGraph(graph, withRoots(graphRoots, raised), main, inherited, prefs, progress);
+                    // The graph itself is solved with those versions preferred, as a lock's pins are. A
+                    // root would be a path past an exclusion, and the next lock, which finds nothing to
+                    // raise, would have no such path.
+                    for (Dependency root : raised) {
+                        Resolution.ResolvedModule held = risen.modules().get(root.packageKey());
+                        if (held != null) prefs.put(root.packageKey(), held.version());
+                    }
+                    joined.clear();
+                    resolution = solveGraph(graph, graphRoots, main, inherited, prefs, progress);
+                }
+            }
             if (test) {
                 for (int pass = 1; ; pass++) {
                     List<Dependency> derived = mainGoverned(
@@ -185,6 +224,7 @@ final class ScopeSolves {
                         settledTestRoots = withRoots(roots.test(), derived);
                         break;
                     }
+                    origins.added(derived, Objects.requireNonNull(main), resolution);
                     graphRoots = withRoots(graphRoots, derived);
                     // The joins of the pass being replaced are not the graph's: the next pass records its own.
                     joined.removeIf(j -> j.graph() == LockRoots.GraphGroup.TEST);
@@ -360,7 +400,8 @@ final class ScopeSolves {
             }
             String override = root.module() + ": test pin " + exact.version() + " ignored, tests use the main version "
                     + decided.version() + "; move the pin to [java.dependencies] or drop it";
-            if (say) overrides.add(override);
+            if (say && origins.declares(root)) overrides.add(override);
+            origins.governed(root, decided, main);
             out.add(root.withVersion(VersionSelector.parse("=" + decided.version())));
         }
         return out;
@@ -436,6 +477,7 @@ final class ScopeSolves {
         sharedSource.resetSolveScopedState();
         return new PubGrubResolver(sharedSource, pomBuilder, kmp)
                 .withPinFloors(floors)
+                .withOrigins(origins.all())
                 .withOnDecision(progress::graphPackage)
                 .resolve(roots);
     }

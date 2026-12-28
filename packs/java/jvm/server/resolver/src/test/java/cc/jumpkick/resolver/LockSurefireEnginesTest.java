@@ -233,6 +233,119 @@ class LockSurefireEnginesTest {
         assertThat(row(lock, ENGINE).scopes()).containsExactly(Scope.TEST);
     }
 
+    /**
+     * groovy-all's shape: a main dependency's own dependency brings a Jupiter and its engine, older
+     * than the one the tests declare. One JUnit runs the tests, the declared, as under Maven.
+     */
+    @Test
+    void the_older_jupiter_a_main_dependency_brings_is_raised_to_the_tests(@TempDir Path tempDir) throws Exception {
+        groovyAll("org.junit.jupiter:junit-jupiter-engine:5.12.2", "org.junit.jupiter:junit-jupiter-api:5.12.2");
+
+        Lockfile lock = lock(
+                tempDir,
+                mainAndTests(
+                        List.of(test("org.apache.groovy:groovy-all", "=4.0.24")),
+                        List.of(test("org.junit.jupiter:junit-jupiter", "=6.1.0"))));
+
+        for (String key : List.of(API, ENGINE, LAUNCHER, PLATFORM_ENGINE)) {
+            assertThat(versions(lock, key)).as(key).containsExactly("6.1.0");
+        }
+        assertThat(row(lock, API).scopes()).contains(Scope.MAIN);
+    }
+
+    /** groovy-test-junit5 excludes a library of the API's; the raise opens no path past that. */
+    @Test
+    void a_raised_jupiter_keeps_its_exclusions_and_locks_the_same_again(@TempDir Path tempDir) throws Exception {
+        String excluding = "</version><exclusions><exclusion><groupId>org.junit.platform</groupId><artifactId>"
+                + "junit-platform-commons</artifactId></exclusion></exclusions></dependency>";
+        groovyAll("org.junit.jupiter:junit-jupiter-api:5.12.2");
+        upstream.pom(
+                "org.apache.groovy",
+                "groovy-test-junit5",
+                "4.0.24",
+                pom("org.apache.groovy", "groovy-test-junit5", "4.0.24", "org.junit.jupiter:junit-jupiter-api:5.12.2")
+                        .replace("</version></dependency>", excluding));
+        JkBuild project = mainAndTests(
+                List.of(test("org.apache.groovy:groovy-all", "=4.0.24")),
+                List.of(test("org.junit.jupiter:junit-jupiter", "=6.1.0")));
+
+        Lockfile lock = lock(tempDir, project);
+        Lockfile again = new LockOrchestrator(repoGroup(tempDir))
+                .lockConservative(project, lock, List.of(), true, ResolveObserver.NOOP);
+
+        assertThat(versions(lock, API)).containsExactly("6.1.0");
+        assertThat(row(lock, "org.junit.platform:junit-platform-commons:jar:").scopes())
+                .containsExactly(Scope.TEST);
+        assertThat(again.artifacts()).isEqualTo(lock.artifacts());
+    }
+
+    @Test
+    void a_newer_jupiter_a_main_dependency_brings_is_the_tests_as_it_is(@TempDir Path tempDir) throws Exception {
+        groovyAll("org.junit.jupiter:junit-jupiter-engine:6.1.0");
+
+        Lockfile lock = lock(
+                tempDir,
+                mainAndTests(
+                        List.of(test("org.apache.groovy:groovy-all", "=4.0.24")),
+                        List.of(test("org.junit.jupiter:junit-jupiter-api", "=5.12.2"))));
+
+        assertThat(versions(lock, ENGINE)).containsExactly("6.1.0");
+        assertThat(versions(lock, LAUNCHER)).containsExactly("6.1.0");
+    }
+
+    /** A main that declares its own Jupiter keeps it; the conflict says whose the engine's version is. */
+    @Test
+    void a_conflict_names_jks_own_root_and_where_its_version_came_from(@TempDir Path tempDir) {
+        groovyAll("org.junit.jupiter:junit-jupiter-engine:5.12.2");
+        JkBuild project = mainAndTests(
+                List.of(
+                        test("org.apache.groovy:groovy-all", "=4.0.24"),
+                        test("org.junit.jupiter:junit-jupiter-api", "=5.12.2")),
+                List.of(test("org.junit.jupiter:junit-jupiter", "=6.1.0")));
+
+        assertThatThrownBy(() -> lock(tempDir, project))
+                .hasMessageContaining("jk adds org.junit.jupiter:junit-jupiter-engine 5.12.2 (to run the tests; the"
+                        + " version of [java.dependencies], through org.apache.groovy:groovy-all 4.0.24 >"
+                        + " org.apache.groovy:groovy-test-junit5 4.0.24)")
+                .hasMessageNotContaining("The project depends on org.junit.jupiter:junit-jupiter-engine")
+                .hasMessageNotContaining("constraint on org.junit.jupiter:junit-jupiter-engine")
+                .hasMessageContaining("Relax or remove the project constraint on org.junit.jupiter:junit-jupiter");
+    }
+
+    /** What main asks for exactly cannot be raised, and the message says what jk tried and why. */
+    @Test
+    void a_conflict_over_a_raised_jupiter_names_both_versions(@TempDir Path tempDir) {
+        groovyAll("org.junit.jupiter:junit-jupiter-api:[5.12.2]");
+        JkBuild project = mainAndTests(
+                List.of(test("org.apache.groovy:groovy-all", "=4.0.24")),
+                List.of(test("org.junit.jupiter:junit-jupiter", "=6.1.0")));
+
+        assertThatThrownBy(() -> lock(tempDir, project))
+                .hasMessageContaining("jk adds org.junit.jupiter:junit-jupiter-api 6.1.0 (the line of the Jupiter"
+                        + " [java.test-dependencies] declares; [java.dependencies] brings 5.12.2, through"
+                        + " org.apache.groovy:groovy-all 4.0.24 > org.apache.groovy:groovy-test-junit5 4.0.24)");
+    }
+
+    /** {@code groovy-all 4.0.24}, whose {@code groovy-test-junit5} depends on each {@code g:a:v} of {@code junit}. */
+    private void groovyAll(String... junit) {
+        String group = "org.apache.groovy";
+        upstream.metadata(group, "groovy-all", "4.0.24");
+        upstream.metadata(group, "groovy-test-junit5", "4.0.24");
+        upstream.pom(
+                group,
+                "groovy-all",
+                "4.0.24",
+                pom(group, "groovy-all", "4.0.24", group + ":groovy-test-junit5:4.0.24"));
+        upstream.pom(group, "groovy-test-junit5", "4.0.24", pom(group, "groovy-test-junit5", "4.0.24", junit));
+    }
+
+    private static JkBuild mainAndTests(List<Dependency> main, List<Dependency> tests) {
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.put(Scope.MAIN, main);
+        byScope.put(Scope.TEST, tests);
+        return new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
+    }
+
     @Test
     void a_declared_launcher_on_another_line_is_still_refused(@TempDir Path tempDir) {
         JkBuild project = project(
