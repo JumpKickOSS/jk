@@ -196,7 +196,7 @@ Test classes that declare tests of which none is found (no engine on the class p
 classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
 to `[java.test-dependencies]`. When other tests did run, JUnit 4 classes no engine ran are a warning that
 names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage engine in Jupiter's
-version. A test root with no test class in it, and one whose every test the tags
+version. Any other test class in which no engine finds a test is named too (`java:tests-unclaimed`). A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
 
 ## Credentials

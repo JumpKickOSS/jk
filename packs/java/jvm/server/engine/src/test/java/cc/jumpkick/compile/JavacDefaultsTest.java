@@ -9,35 +9,36 @@ import org.junit.jupiter.api.Test;
 
 class JavacDefaultsTest {
 
+    private static final String LINT = "-Xlint:deprecation,unchecked";
+
     @Test
-    void full_debug_info_then_lint_then_user_args() {
-        List<String> args = JavacDefaults.effectiveArgs(true, DebugInfo.FULL, List.of(), List.of("-Werror"));
-        assertThat(args).containsExactly("-g", "-Xlint:deprecation,unchecked", "-Werror");
+    void full_debug_info_then_lint_then_every_other_arg() {
+        assertThat(JavacDefaults.effectiveArgs(true, DebugInfo.FULL, List.of("-parameters", "-Xlint:-exports")))
+                .containsExactly("-g", LINT, "-parameters", "-Xlint:-exports");
     }
 
     @Test
     void omits_lint_when_disabled() {
-        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.FULL, List.of(), List.of("-Werror")))
-                .containsExactly("-g", "-Werror");
+        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.FULL, List.of("-parameters")))
+                .containsExactly("-g", "-parameters");
+    }
+
+    @Test
+    void lint_nobody_asked_for_is_left_out_where_a_warning_is_an_error() {
+        assertThat(JavacDefaults.effectiveArgs(true, DebugInfo.FULL, List.of("-parameters", "-Werror")))
+                .containsExactly("-g", "-parameters", "-Werror");
+        assertThat(JavacDefaults.effectiveArgs(true, DebugInfo.FULL, List.of("-Werror:unchecked")))
+                .containsExactly("-g", "-Werror:unchecked");
+        assertThat(JavacDefaults.effectiveArgs(true, DebugInfo.FULL, List.of("-Xlint:deprecation", "-Werror")))
+                .as("the project's own lint stays")
+                .containsExactly("-g", "-Xlint:deprecation", "-Werror");
     }
 
     @Test
     void each_debug_level_is_one_javac_flag() {
-        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.LINES, List.of(), List.of()))
+        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.LINES, List.of()))
                 .containsExactly("-g:source,lines");
-        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.NONE, List.of(), List.of()))
+        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.NONE, List.of()))
                 .containsExactly("-g:none");
-    }
-
-    @Test
-    void contributed_args_land_between_the_defaults_and_the_user_s() {
-        assertThat(JavacDefaults.effectiveArgs(true, DebugInfo.FULL, List.of("-parameters"), List.of("-Werror")))
-                .containsExactly("-g", "-Xlint:deprecation,unchecked", "-parameters", "-Werror");
-    }
-
-    @Test
-    void a_contributed_arg_the_user_passes_is_not_duplicated() {
-        assertThat(JavacDefaults.effectiveArgs(false, DebugInfo.FULL, List.of("-parameters"), List.of("-parameters")))
-                .containsExactly("-g", "-parameters");
     }
 }

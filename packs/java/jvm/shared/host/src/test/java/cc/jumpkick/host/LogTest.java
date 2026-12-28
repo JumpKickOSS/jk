@@ -112,14 +112,26 @@ class LogTest {
     }
 
     @Test
-    void a_requested_level_binds_the_stream_and_no_level_leaves_it_alone() {
-        PrintStream sink = new PrintStream(bytes, true, StandardCharsets.UTF_8);
-        Log.installRequested("debug", sink);
-        Log.debug("asked for");
-        Log.installRequested("loud", new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
-        Log.installRequested(null, new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
-        Log.debug("still here");
-        assertThat(written()).contains("DEBUG asked for").contains("DEBUG still here");
+    void a_process_nothing_installs_logs_at_the_requested_level_and_at_info_without_one() {
+        assertThat(Log.requested("debug").writes(System.Logger.Level.DEBUG)).isTrue();
+        assertThat(Log.requested("error").writes(System.Logger.Level.WARNING)).isFalse();
+        for (String none : new String[] {"loud", null}) {
+            assertThat(Log.requested(none).writes(System.Logger.Level.INFO)).isTrue();
+            assertThat(Log.requested(none).writes(System.Logger.Level.DEBUG)).isFalse();
+        }
+    }
+
+    @Test
+    void a_record_whose_redaction_fails_is_withheld_and_said_to_be() {
+        install(System.Logger.Level.INFO, text -> {
+            throw new IllegalStateException("no");
+        });
+
+        Log.warn("the secret is hunter2");
+
+        assertThat(written())
+                .doesNotContain("hunter2")
+                .contains("WARN  a line was withheld: its redaction failed with java.lang.IllegalStateException");
     }
 
     @Test

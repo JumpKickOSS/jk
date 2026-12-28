@@ -88,15 +88,27 @@ public final class Diagnostics {
         return render(rootCause, Palette.PLAIN);
     }
 
+    /**
+     * What a root edge says beside its version where the project did not write it: jk's own root
+     * ({@code added}), or a declared one held at another version than the declared; {@code why}
+     * names where the version came from.
+     */
+    public record Origin(boolean added, String why) {}
+
     public static String render(Incompatibility rootCause, Palette palette) {
+        return render(rootCause, palette, Map.of());
+    }
+
+    /** @param origins the {@link Origin} of each root whose version the project did not write, by package key */
+    public static String render(Incompatibility rootCause, Palette palette, Map<String, Origin> origins) {
         StringBuilder out = new StringBuilder();
         boolean ansi = !palette.reset().isEmpty();
         String bang = ansi ? palette.header() + "‼" + palette.reset() : "‼";
         out.append(bang).append(" Cannot resolve dependencies:\n");
         String rail = ansi ? palette.rail() + "  │" + palette.reset() + " " : "  │ ";
-        renderInco(rootCause, out, rail, sharedNodes(rootCause), palette, writtenSelectors(rootCause));
+        renderInco(rootCause, out, rail, sharedNodes(rootCause), palette, writtenSelectors(rootCause), origins);
         out.append('\n');
-        appendSuggestions(rootCause, out, palette);
+        appendSuggestions(rootCause, out, origins);
         return out.toString();
     }
 
@@ -104,8 +116,8 @@ public final class Diagnostics {
      * Best-effort actionable next steps (pin / relax). Offline; only uses info already on the
      * incompatibility DAG (e.g. NoVersions.available samples). At most three lines.
      */
-    static void appendSuggestions(Incompatibility rootCause, StringBuilder out, Palette palette) {
-        LinkedHashSet<String> lines = collectSuggestions(rootCause);
+    static void appendSuggestions(Incompatibility rootCause, StringBuilder out, Map<String, Origin> origins) {
+        LinkedHashSet<String> lines = collectSuggestions(rootCause, origins);
         if (lines.isEmpty()) return;
         out.append("Suggestions:\n");
         int n = 0;
@@ -116,7 +128,7 @@ public final class Diagnostics {
     }
 
     /** Suggestion lines in pre-order over the DAG, each node once; {@code a} before {@code b}. */
-    private static LinkedHashSet<String> collectSuggestions(Incompatibility rootCause) {
+    private static LinkedHashSet<String> collectSuggestions(Incompatibility rootCause, Map<String, Origin> origins) {
         LinkedHashSet<String> lines = new LinkedHashSet<>();
         boolean unasked = false;
         Set<Incompatibility> visited = identitySet();
@@ -131,7 +143,7 @@ public final class Diagnostics {
             } else {
                 unasked |= inco.cause() instanceof Incompatibility.Cause.NoVersions nv && nv.unasked()
                         || inco.cause() instanceof Incompatibility.Cause.Unavailable u && u.unasked();
-                suggest(inco, lines);
+                suggest(inco, lines, origins);
             }
         }
         // Advice about versions is no use where the ones there are were not asked for.
@@ -173,7 +185,7 @@ public final class Diagnostics {
         return selector != null ? selector : versionsOf(versions);
     }
 
-    private static void suggest(Incompatibility inco, LinkedHashSet<String> lines) {
+    private static void suggest(Incompatibility inco, LinkedHashSet<String> lines, Map<String, Origin> origins) {
         switch (inco.cause()) {
             case Incompatibility.Cause.NoVersions nv -> {
                 if (nv.unknownPackage()) {
@@ -189,8 +201,11 @@ public final class Diagnostics {
                 lines.add("Or allow one of [" + String.join(", ", nv.available().subList(0, n)) + "] for " + display);
             }
             case Incompatibility.Cause.Dependency dep -> {
+                Origin origin = origins.get(dep.to().pkg());
+                // There is nothing of the project's to relax where the root is jk's own.
                 if (ROOT_PKG.equals(dep.from().pkg())
-                        && !ROOT_PKG.equals(dep.to().pkg())) {
+                        && !ROOT_PKG.equals(dep.to().pkg())
+                        && (origin == null || !origin.added())) {
                     lines.add("Relax or remove the project constraint on "
                             + displayPkg(dep.to().pkg()));
                 }
@@ -266,7 +281,8 @@ public final class Diagnostics {
             String prefix,
             Set<Incompatibility> shared,
             Palette palette,
-            Map<Term, String> written) {
+            Map<Term, String> written,
+            Map<String, Origin> origins) {
         Map<Incompatibility, Integer> numbered = new IdentityHashMap<>();
         Set<Incompatibility> emitted = identitySet();
         Deque<Frame> stack = new ArrayDeque<>();
@@ -296,7 +312,7 @@ public final class Diagnostics {
                 stack.push(new Frame(d.a(), false, !chainLink(d.a(), d.b(), shared)));
                 continue;
             }
-            renderLeaf(inco, out, prefix, label(inco, shared, numbered), palette, written);
+            renderLeaf(inco, out, prefix, label(inco, shared, numbered), palette, written, origins);
         }
     }
 
@@ -328,13 +344,17 @@ public final class Diagnostics {
             String prefix,
             String label,
             Palette palette,
-            Map<Term, String> written) {
+            Map<Term, String> written,
+            Map<String, Origin> origins) {
         switch (inco.cause()) {
             case Incompatibility.Cause.Derived d -> throw new IllegalStateException("derived nodes render by frame");
             case Incompatibility.Cause.Dependency dep -> {
                 // A coordinate keeps its case at the head of the sentence: ch.qos.logback is a
                 // name, and capitalising it spells a group id nothing publishes.
-                String from = isRoot(dep.from()) ? "The project" : describe(dep.from(), palette, Map.of());
+                Origin origin = isRoot(dep) ? origins.get(dep.to().pkg()) : null;
+                boolean added = origin != null && origin.added();
+                String from =
+                        added ? "jk" : isRoot(dep.from()) ? "The project" : describe(dep.from(), palette, Map.of());
                 // A negative target is a constraint: it bounds the package to the complement of
                 // its set without requiring it, so it reads as what it allows.
                 boolean constraint = !dep.to().positive();
@@ -342,10 +362,11 @@ public final class Diagnostics {
                 out.append(prefix)
                         .append(label)
                         .append(from)
-                        .append(constraint ? " constrains " : " depends on ")
+                        .append(constraint ? " constrains " : added ? " adds " : " depends on ")
                         .append(describe(to, palette, isRoot(dep) ? written : Map.of()));
                 if (dep.pinnedBy() != null)
                     out.append(" (pinned by ").append(dep.pinnedBy()).append(')');
+                if (origin != null) out.append(" (").append(origin.why()).append(')');
                 out.append('\n');
             }
             case Incompatibility.Cause.NoVersions nv -> {

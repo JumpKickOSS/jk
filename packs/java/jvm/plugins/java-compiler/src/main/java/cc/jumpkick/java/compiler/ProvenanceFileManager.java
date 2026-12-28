@@ -175,9 +175,9 @@ final class ProvenanceFileManager extends ForwardingJavaFileManager<JavaFileMana
     }
 
     /**
-     * A source a processor reads through the Filer, from the compile's own source root. jk passes
-     * javac no {@code -sourcepath}: given one, javac compiles whatever it finds there on its own,
-     * behind the incremental compile's back. Maven does pass one, and processors rely on it:
+     * A source a processor reads through the Filer, from the compile's own source root. jk gives
+     * javac no source root to search: from one, javac compiles whatever it finds there on its own,
+     * behind the incremental compile's back. Maven does give it, and processors rely on it:
      * Helidon's codegen reads {@code module-info.java} this way to learn the module's name, and
      * without it names the module "unnamed" and files its service registry under that name. javac
      * itself never asks for a source through this call, so answering it reaches processors alone.
