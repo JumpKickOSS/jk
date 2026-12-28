@@ -7,6 +7,7 @@ import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
@@ -549,6 +550,10 @@ final class Planner {
         MemberActions member = new MemberActions(seams, m, r, toolchain, runs, newest, tests, wantHere, profile);
         List<Object> planned = member.plan();
         if (wantHere.runTests()) {
+            String junit = JUnitFloor.tooOld(m.name(), r.testRuntime());
+            if (junit != null && planned.removeIf(a -> KIND_TEST.equals(((Map<?, ?>) a).get("kind")))) {
+                diags.add(manifestDiagnostic(m, "error", "java:test-junit", junit));
+            }
             testJdks.ran(m, tests, need);
             Map<String, Object> nearer = TestJdk.raised(m, tests, need);
             if (nearer != null) seams.picked().needs.add(nearer);
@@ -826,6 +831,24 @@ final class Planner {
         return argv;
     }
 
+    /**
+     * The program {@code argv} starts, for {@code jk run} and {@code jk dev}: on the caller's terminal as
+     * it is, and in UTF-8 where jk reads what it prints. {@code hint} is what may be why it failed.
+     */
+    static Map<String, Object> program(List<Object> argv, @Nullable String hint) {
+        return J.obj(
+                "name",
+                ".",
+                "output",
+                "jar",
+                "argv",
+                argv,
+                "capturedArgs",
+                new ArrayList<Object>(JavaArgs.UTF8_OUTPUT),
+                "hint",
+                hint);
+    }
+
     /** {@link Shipping#actions} for a member whose jar {@code planned} holds. */
     private List<Object> shipping(
             Members.Member m,
@@ -870,7 +893,8 @@ final class Planner {
                                 || picked.natives.contains(m.id())
                                 || Bundles.readsRuntime(m.build(), verb)
                                 || AotCaches.asked(request)
-                        ? graph.runtimeDeps(m, Unshipped.of(m.build(), m.dir()).packages(r.runtime()))
+                        ? graph.runtimeDeps(
+                                m, r, Unshipped.of(m.build(), m.dir(), r.lock()).packages(r.runtime()))
                         : List.of(),
                 mainClass(m),
                 members.siblingCoordinates(),

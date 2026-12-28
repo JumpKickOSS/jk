@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
-	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -25,21 +24,11 @@ import (
 // planPullUp computes the pull up of address to its type's supertype (to, when given, names it).
 func planPullUp(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool) (*movePlan, error) {
 	address = normAddress(address)
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool {
-		return !n.Declared() || n.Type != graph.SymbolNode || (n.Kind != graph.KindMethod && n.Kind != graph.KindField)
-	})
-	if len(nodes) == 0 {
-		msg := "Nothing was pulled up: no method or field in this workspace is " + address + "."
-		if len(closest) > 0 {
-			msg += " Close: " + labels(closest) + "."
-		}
-		return nil, refuse("%s", msg)
-	}
-	for _, n := range nodes[1:] {
-		if n.Parent != nodes[0].Parent || n.Kind != nodes[0].Kind {
-			return nil, refuse("Nothing was pulled up: %s names members of different kinds or owners: %s; qualify it.", address, labels(nodes))
-		}
+	nodes, err := chooser{g: g, nobody: "Nothing was pulled up", keep: func(n graph.Node) bool {
+		return n.Kind == graph.KindMethod || n.Kind == graph.KindField
+	}}.one(address, "method or field")
+	if err != nil {
+		return nil, err
 	}
 	src, ok := g.Node(nodes[0].Parent)
 	if !ok || !isTypeKind(src.Kind) {

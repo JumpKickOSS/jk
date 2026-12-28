@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func texts(s *Set) (out []string) {
@@ -65,6 +66,41 @@ var quoted = map[string]func(string) string{
 		}
 		return b.String()
 	},
+}
+
+// goSubtest is text as Go's test runner names a subtest with it (testing's rewrite).
+func goSubtest(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte('_')
+		case !strconv.IsPrint(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// The runner's own name for a subtest is in its events, jk's records and what a person reads.
+func TestAGoSubtestsNameHoldsNoSecret(t *testing.T) {
+	for _, secret := range append(odd(), "zq two words", "\u00a0zq lead", "zq\u2028sep") {
+		s := New(secret)
+		name := "TestLogin/before-" + goSubtest(secret) + "-after"
+		quoted, _ := json.Marshal(name)
+		for _, text := range []string{name, string(quoted)} {
+			got := s.String(text)
+			if !strings.Contains(got, "before-"+Mask+"-after") {
+				t.Errorf("%q in %s is left %s", secret, text, got)
+			}
+		}
+	}
+	if s := New("two words"); s.String("two_wordy and two__words") != "two_wordy and two__words" {
+		t.Error("a name that is not the secret's is masked")
+	}
 }
 
 // odd are secrets of every character a format may write another way, at their start, end and middle, and

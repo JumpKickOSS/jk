@@ -243,7 +243,7 @@ func (s *apps) launch(ctx context.Context, r tools.AppRequest) (st *started, why
 	if r.Port > 0 {
 		port = r.Port
 	}
-	a := &app{argv: append(slices.Clone(run.Argv), r.Args...), start: time.Now()}
+	a := &app{argv: append(run.Captured(), r.Args...), start: time.Now()}
 	st = &started{app: a, name: run.Program, port: r.Port, held: devloop.PortHolder(port)}
 	s.mu.Lock()
 	defer s.mu.Unlock()

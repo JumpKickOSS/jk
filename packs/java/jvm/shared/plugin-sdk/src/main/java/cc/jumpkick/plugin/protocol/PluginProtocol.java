@@ -191,6 +191,8 @@ public final class PluginProtocol {
     public static final String ROLE_RUNTIME = "runtime";
     /** An {@code entry} of the test runtime closure, beside the production one ({@link #OP_LOCK_CLOSURE}). */
     public static final String ROLE_TEST = "test";
+    /** An {@code entry} of the production closure that where the program runs may bring ({@code RuntimeEntry.provided}). */
+    public static final String ROLE_PROVIDED = "provided";
     /** Scala 3 compiler + bridge jars for mixed Java+Scala Zinc (not the project compile CP). */
     public static final String ROLE_COMPILER = "compiler";
 

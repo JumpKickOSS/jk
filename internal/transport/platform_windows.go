@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -45,6 +46,19 @@ func unlock(f *os.File) {
 	ol := new(windows.Overlapped)
 	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, ol)
 	_ = f.Close()
+}
+
+// ensureHome makes the jk home, its user's alone, or closes one that others have rights in. Outside a
+// user's profile a folder inherits them for everyone who can log in (C:\ grants Authenticated Users
+// modify), and what jk keeps in the home (the history, the cache, its own executable) would have them
+// too. What is made in the home inherits its rights, so this is one check of one folder; closing a home
+// that an installer or an earlier start made hands the new rights down to what is in it, once. A home
+// that someone else owns, or that is a volume's root, is left as it is.
+func ensureHome(home string) error {
+	if err := osfile.MkdirAllMine(home); err != nil || filepath.Dir(home) == home {
+		return err
+	}
+	return osfile.MkdirPrivate(home)
 }
 
 // ensurePrivateDir makes dir (what it makes this user owns, an elevated client's first run in a

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.CycloneDxSbom;
 import cc.jumpkick.compile.JavadocTool;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
@@ -24,6 +25,7 @@ import cc.jumpkick.repo.transport.RepoTransports;
 import cc.jumpkick.runtime.InstallPlans;
 import cc.jumpkick.runtime.PackagingKeys;
 import cc.jumpkick.runtime.PlannerTails;
+import cc.jumpkick.runtime.RepoGroupBuilder;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
@@ -133,7 +136,14 @@ final class Shipping {
 
         /** The packages of the member's runtime class path that ship ({@link Unshipped}). */
         List<Resolutions.Pkg> packages() {
-            return Unshipped.of(m.build(), m.dir()).packages(r.runtime());
+            return Unshipped.of(m.build(), m.dir(), r.lock()).packages(r.runtime());
+        }
+
+        /** What the member ships, as its bill of materials names it. */
+        CycloneDxSbom.Closure shippedClosure() {
+            JkBuild b = m.build();
+            return CycloneDxSbom.closure(
+                    r.lock(), Unshipped.of(b, m.dir(), r.lock()).ships(), b, m.dir());
         }
 
         /**
@@ -669,12 +679,17 @@ final class Shipping {
         return List.copyOf(byName.values());
     }
 
+    private static URI bare(URI url) {
+        return Objects.requireNonNull(SafeUri.withoutUserInfo(url));
+    }
+
     /**
      * jk's publish target ({@code PublishTarget.resolve}): {@code --repository}, else {@code
      * [java.publish] repository}: {@code central} (the Portal), a URL, or a {@code
      * [java.repositories]} entry's ({@code repos}: {@link #publishTo}) {@code
      * publish-url}, else its {@code url}. The realm jkd finds the
-     * login by is the repository's name ({@code central} for the Portal). A dry run may name no
+     * login by is the repository's name ({@code central} for the Portal); one written into the URL is
+     * ignored and said to be, as a resolution does. A dry run may name no
      * repository; Central needs every file signed.
      */
     static Target target(
@@ -691,12 +706,15 @@ final class Shipping {
                 url = portal == null || portal.isBlank() ? CENTRAL_PORTAL : URI.create(portal);
                 realm = RepositorySpec.CENTRAL;
             } else if (repository.contains("://")) {
-                url = URI.create(repository);
+                URI given = URI.create(repository);
+                url = bare(given);
+                repository = url.toString();
                 for (RepositorySpec r : repos) {
-                    if (under(repository, r.url().toString())
+                    if (under(repository, bare(r.url()).toString())
                             || (r.publishUrl() != null
-                                    && under(repository, r.publishUrl().toString()))) realm = r.name();
+                                    && under(repository, bare(r.publishUrl()).toString()))) realm = r.name();
                 }
+                RepoGroupBuilder.warnUrlUserInfo(realm != null ? realm : given.getHost(), given);
             } else {
                 RepositorySpec named = null;
                 for (RepositorySpec r : repos) {
@@ -707,8 +725,9 @@ final class Shipping {
                             source + " `" + repository
                                     + "` is not `central`, a URL or declared under [java.repositories] here or at the workspace root");
                 }
-                url = named.publishTarget();
+                url = bare(named.publishTarget());
                 realm = named.name();
+                RepoGroupBuilder.warnUrlUserInfo(realm, named.publishTarget());
             }
         } else if (!dryRun) {
             return Target.refused("no repository to publish to; set [java.publish] repository in jk.toml"

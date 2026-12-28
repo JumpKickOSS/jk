@@ -129,4 +129,26 @@ class MemberPathsTest {
     private List<MemberPaths.Edge<String>> of(String member, Scope scope) {
         return workspace.getOrDefault(member, Map.of()).getOrDefault(scope, List.of());
     }
+
+    /** Maven's war plugin: an optional entry is in no war, though a library in it asks for it. */
+    @Test
+    void a_class_path_without_the_optional_entries_has_none_of_them_whatever_brings_them() {
+        pack("lib", Scope.MAIN, "x:log");
+        pack("lib", Scope.MAIN, "x:text");
+        member("app", Scope.MAIN, "lib");
+        edge("app", Scope.MAIN, null, "x:log", optional("x:log"));
+        edge("app", Scope.MAIN, "tool", "g:tool", optional("g:tool"));
+
+        MemberPaths.Reached<String> reached =
+                MemberPaths.reach("app", new MemberPaths.Shape(RUNTIME, Set.of()), this::of);
+
+        assertThat(reached.members()).containsExactly("lib");
+        assertThat(reached.packages()).containsOnlyKeys(key("x:text"));
+        assertThat(reach(RUNTIME).members()).containsExactlyInAnyOrder("lib", "tool");
+        assertThat(reach(RUNTIME).packages()).containsOnlyKeys(key("x:log"), key("x:text"));
+    }
+
+    private static Dependency optional(String module) {
+        return new Dependency(module, VersionSelector.parse("1.0")).withOptional(true);
+    }
 }

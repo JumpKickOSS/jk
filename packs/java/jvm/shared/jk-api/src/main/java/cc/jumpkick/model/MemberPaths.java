@@ -29,7 +29,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>What an edge excludes, a member or a package, is not taken on a path through that edge. It
  *       is off the class path only when every path to it excludes it.
  *   <li>What the member itself declares {@code provided}, and nothing of the class path's own tables
- *       declares, is on no class path without that table, whatever else brings it.
+ *       declares, is on no class path without that table, whatever else brings it. So are its optional
+ *       entries on a class path that takes none ({@link Shape#optional}).
  *   <li>A package the member itself declares in one of the tables is as it declares it.
  * </ul>
  */
@@ -50,6 +51,42 @@ public final class MemberPaths {
     private static final int PATHS = 32;
 
     private MemberPaths() {}
+
+    /**
+     * What a class path is made of: the member's own tables of {@code scopes}, and of which of them the
+     * optional entries are on it too. An optional entry of another table is off it with what it alone
+     * brings, as one declared {@code provided} is off a class path without that table.
+     */
+    public record Shape(Set<Scope> scopes, Set<Scope> optional) {
+
+        public Shape {
+            scopes = Collections.unmodifiableSet(EnumSet.copyOf(scopes));
+            optional = Set.copyOf(optional);
+        }
+
+        /** The tables of {@code scopes}, every entry of them. */
+        public static Shape of(Set<Scope> scopes) {
+            return new Shape(scopes, scopes);
+        }
+
+        /** Whether the member's own entry {@code d} of {@code scope} is on it. */
+        public boolean takes(Scope scope, Dependency d) {
+            return scopes.contains(scope) && (!d.optional() || optional.contains(scope));
+        }
+
+        /** Whether the member's own entry {@code d} of {@code scope} is kept off it, whatever else brings it. */
+        public boolean leaves(Scope scope, Dependency d) {
+            return scopes.contains(scope) ? !takes(scope, d) : scope == Scope.PROVIDED && scopes.contains(Scope.MAIN);
+        }
+
+        /** The tables one of whose entries it may leave off. */
+        public Set<Scope> leaving() {
+            Set<Scope> out = EnumSet.copyOf(scopes);
+            out.removeAll(optional);
+            if (scopes.contains(Scope.MAIN) && !scopes.contains(Scope.PROVIDED)) out.add(Scope.PROVIDED);
+            return out;
+        }
+    }
 
     /**
      * An entry of a member's table: {@code declared} as written, the {@code group:artifact} {@code
@@ -74,25 +111,25 @@ public final class MemberPaths {
 
     /** What reaches the class path of {@code from} that its tables of {@code scopes} make. */
     public static <M> Reached<M> reach(M from, Set<Scope> scopes, Tables<M> tables) {
-        return new Walk<>(from, tables, providedOnly(from, scopes, tables)).over(scopes);
+        return reach(from, Shape.of(scopes), tables);
     }
 
-    /**
-     * What {@code from} declares {@code provided} alone, so that it is off its class path of {@code
-     * scopes}: members, and the keys of packages.
-     */
-    private static <M> Set<Object> providedOnly(M from, Set<Scope> scopes, Tables<M> tables) {
-        if (!withoutProvided(scopes)) return Set.of();
+    /** What reaches the class path of {@code from} that is of {@code shape}. */
+    public static <M> Reached<M> reach(M from, Shape shape, Tables<M> tables) {
+        return new Walk<>(from, tables, left(from, shape, tables)).over(shape.scopes());
+    }
+
+    /** What {@code from}'s own entries keep off its class path of {@code shape}: members, and the keys of packages. */
+    private static <M> Set<Object> left(M from, Shape shape, Tables<M> tables) {
         Set<Object> out = new HashSet<>();
-        for (Edge<M> e : tables.of(from, Scope.PROVIDED)) out.add(target(e));
+        for (Scope scope : shape.leaving()) {
+            for (Edge<M> e : tables.of(from, scope)) if (shape.leaves(scope, e.declared())) out.add(target(e));
+        }
         if (out.isEmpty()) return out;
-        for (Scope scope : scopes) for (Edge<M> e : tables.of(from, scope)) out.remove(target(e));
+        for (Scope scope : shape.scopes()) {
+            for (Edge<M> e : tables.of(from, scope)) if (shape.takes(scope, e.declared())) out.remove(target(e));
+        }
         return out;
-    }
-
-    /** Whether a class path of {@code scopes} is one that what a member declares {@code provided} is left off. */
-    public static boolean withoutProvided(Set<Scope> scopes) {
-        return scopes.contains(Scope.MAIN) && !scopes.contains(Scope.PROVIDED);
     }
 
     private static Object target(Edge<?> e) {

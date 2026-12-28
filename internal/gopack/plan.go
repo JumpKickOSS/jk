@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,7 +90,12 @@ func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanR
 		}
 		out.Actions = append(out.Actions, acts...)
 		out.Images = append(out.Images, images...)
-		out.Diagnostics = append(out.Diagnostics, diags...)
+		for _, d := range diags {
+			// One environment aims every member alike.
+			if d.Code != codeTarget || !slices.ContainsFunc(out.Diagnostics, func(o protocol.Diagnostic) bool { return o.Code == codeTarget && o.Message == d.Message }) {
+				out.Diagnostics = append(out.Diagnostics, d)
+			}
+		}
 	}
 	out.UnmatchedTests = sel.unmatched(in.Request)
 	if in.Request != nil && len(in.Request.SkipKinds) > 0 {
@@ -128,6 +134,7 @@ type planCtx struct {
 	dir       string
 	toolchain string
 	host      protocol.Platform
+	aimed     bool // host is another platform than this machine's (aim)
 	config    Config
 	req       RequestSection
 	request   *protocol.BuildRequest
@@ -219,7 +226,71 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	if err != nil || pc.goenv == nil || pc.pkgs == nil && len(diags) > 0 {
 		return nil, nil, diags, err
 	}
+	aimed, ok := pc.aim(in.Verb)
+	if diags = append(diags, aimed...); !ok {
+		return nil, nil, diags, nil
+	}
 	return pc.actions(in.Verb), nil, diags, nil
+}
+
+// codeTarget is the notice of a build for another platform than this machine's.
+const codeTarget = "go:build-target"
+
+// aim takes the platform the go command builds for here as the member's: GOOS and GOARCH in the job's
+// environment, or as go env -w set them, are what go build in the same place would build for, and
+// the go environment's key holds them. Another than this machine's is said, and ok is false when
+// the verb runs what is built and this machine cannot.
+func (pc *planCtx) aim(verb string) (diags []protocol.Diagnostic, ok bool) {
+	here := pc.host
+	goos, goarch := pc.goenv.keyed["GOOS"], pc.goenv.keyed["GOARCH"]
+	if goos == here.OS && goarch == here.Arch || goos == pc.goenv.keyed["GOHOSTOS"] && goarch == pc.goenv.keyed["GOHOSTARCH"] {
+		return nil, true
+	}
+	pc.host.OS, pc.host.Arch, pc.aimed = goos, goarch, true
+	var by []string
+	for _, s := range [][3]string{{"GOOS", goos, here.OS}, {"GOARCH", goarch, here.Arch}} {
+		if s[1] == s[2] {
+			continue
+		}
+		from := s[0] + "=" + s[1] + " in the environment"
+		if pc.jobEnv[s[0]] == "" {
+			from = s[0] + "=" + s[1] + " in " + pc.goenv.file
+		}
+		by = append(by, from)
+	}
+	target, machine, why := goos+"/"+goarch, here.OS+"/"+here.Arch, strings.Join(by, " and ")
+	w, _ := pc.wants(verb)
+	runs := ""
+	switch {
+	case goos == here.OS: // the machine may run another architecture's programs (386 on amd64)
+	case verb == "run":
+		runs = "the program"
+	case w.test && !pc.runsElsewhere(target) && len(pc.testPackages()) > 0:
+		runs = "the tests"
+	}
+	if runs == "" {
+		return []protocol.Diagnostic{{Severity: protocol.SeverityNotice, Code: codeTarget,
+			Message: fmt.Sprintf("built for %s, not this machine's %s: %s", target, machine, why)}}, true
+	}
+	msg := fmt.Sprintf("%s cannot run on this machine (%s): %s has them built for %s. Unset it; [go] targets = [%q] builds the programs for that platform too", runs, machine, why, target, target)
+	if verb == "run" {
+		msg = strings.Replace(msg, "has them built", "has it built", 1)
+	} else {
+		msg += ", and jk build -S builds for it alone"
+	}
+	return []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: codeTarget, Message: msg}}, false
+}
+
+// runsElsewhere reports whether go test has a program to run test binaries of target with: -exec, or
+// go_<os>_<arch>_exec on the job's PATH.
+func (pc *planCtx) runsElsewhere(target string) bool {
+	if pc.goFlag("exec") != "" || slices.ContainsFunc(pc.req.TestFlags, func(f string) bool {
+		name, _, _ := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		return strings.HasPrefix(f, "-") && name == "exec"
+	}) {
+		return true
+	}
+	return lookPathIn("go_"+strings.ReplaceAll(target, "/", "_")+"_exec", environ(pc.jobEnv)) != ""
 }
 
 // load asks the go command for pc's environment and packages, in the job's environment, as the build
@@ -413,6 +484,9 @@ func (pc *planCtx) buildWritesMains() bool {
 	mains := pc.mainPackages()
 	if len(mains) == 0 || pc.skips("go:link") {
 		return false
+	}
+	if pc.aimed {
+		return false // go install writes no other platform's executables into GOBIN
 	}
 	seen := map[string]bool{}
 	for _, pk := range mains {
@@ -730,6 +804,90 @@ func (pc *planCtx) tags() []string {
 	return flags
 }
 
+// trimmed reports whether the member's builds run with -trimpath, by [go] trimpath or GOFLAGS (the
+// command line's wins, and jk writes only the flag that turns it on).
+func (pc *planCtx) trimmed() bool {
+	on, err := strconv.ParseBool(pc.goFlag("trimpath"))
+	return pc.config.Trimpath || err == nil && on
+}
+
+// pathItems key the directories that an executable linked from mains holds, so one that names a
+// checkout is never another's. Without -trimpath it holds the directory of every package compiled
+// into it but the standard library's (what runtime.Caller answers, panics and debuggers print, also
+// under -ldflags="-s -w") and the GOROOT (the standard library's files, runtime.GOROOT): the go
+// command keys its own compiles and links on just these. With -trimpath it holds none, but where a
+// #cgo line writes ${SRCDIR} into it (a -rpath).
+//
+// A module of the module cache is named by the cache: the module files key the rest of its path. A
+// program without one does not hold where the cache is.
+func (pc *planCtx) pathItems(mains ...*golist.Package) []protocol.KeyItem {
+	trimmed := pc.trimmed()
+	goroot, modcache := "", ""
+	if pc.goenv != nil {
+		goroot, modcache = pc.goenv.goroot, pc.goenv.modcache
+	}
+	cached := false
+	dirs := map[string]bool{}
+	seen := map[string]bool{}
+	add := func(pk *golist.Package) {
+		if pk == nil || pk.Standard || seen[pk.ImportPath] {
+			return
+		}
+		seen[pk.ImportPath] = true
+		if trimmed && !cgoNamesDir(pk) {
+			return
+		}
+		root := pk.Dir
+		if d := vendorDir(pk); d != "" {
+			root = d
+		} else if pk.Module != nil && pk.Module.Dir != "" {
+			root = pk.Module.Dir
+		}
+		if modcache != "" && strings.HasPrefix(root, modcache+string(filepath.Separator)) {
+			cached = true
+			return
+		}
+		dirs[root] = true
+	}
+	for _, pk := range mains {
+		add(pk)
+		for _, d := range pk.Deps {
+			add(pc.byID[d])
+		}
+	}
+	var items []protocol.KeyItem
+	if !trimmed && goroot != "" {
+		items = append(items, protocol.KeyItem{Name: "goroot", Value: &goroot})
+	}
+	if cached {
+		it := protocol.KeyItem{Name: "modcache", Value: &modcache}
+		for _, n := range []string{"GOMODCACHE", "GOPATH"} {
+			if pc.jobEnv[n] != "" {
+				it.Env = append(it.Env, n)
+			}
+		}
+		items = append(items, it)
+	}
+	if len(dirs) > 0 {
+		v := strings.Join(slices.Sorted(maps.Keys(dirs)), string(filepath.ListSeparator))
+		items = append(items, protocol.KeyItem{Name: "source directories", Value: &v})
+	}
+	return items
+}
+
+// cgoNamesDir reports whether pk's #cgo lines write its directory into what is linked from it: a flag
+// that names it otherwise than as a place to search (-I, -L) or a file to link.
+func cgoNamesDir(pk *golist.Package) bool {
+	for _, flags := range [][]string{pk.CgoCFLAGS, pk.CgoCPPFLAGS, pk.CgoCXXFLAGS, pk.CgoFFLAGS, pk.CgoLDFLAGS} {
+		for _, f := range flags {
+			if strings.Contains(f, pk.Dir) && !strings.HasPrefix(f, "-I") && !strings.HasPrefix(f, "-L") && !strings.HasPrefix(f, pk.Dir) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (pc *planCtx) keyMaterial(extra ...protocol.KeyItem) protocol.KeyMaterial {
 	km := protocol.KeyMaterial{Version: KeyVersion}
 	str := func(s string) *string { return &s }
@@ -935,8 +1093,10 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 	argv := goArgv(append(append(args, pc.tags()...), "./...")...)
 	env := pc.env(target)
 	var cacheable *bool
+	var paths []protocol.KeyItem
 	if bins {
 		env["GOBIN"] = "${output:bin}"
+		paths = pc.pathItems(pc.mainPackages()...)
 		if stamped {
 			cacheable = new(bool)
 		}
@@ -945,7 +1105,7 @@ func (pc *planCtx) buildAction(id string, bins bool) protocol.Action {
 		ID: id, Member: pc.member, Kind: "go:build", Label: "build", Stage: "compile",
 		// Without executables its output is the compile log; the compiled packages live in the go
 		// cache, which keys the exact toolchain itself. A patch release need not re-run it.
-		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(),
+		Inputs: inputs, Toolchain: pc.toolchain, ToolchainSoft: soft, Target: target, Key: pc.keyMaterial(paths...),
 		Outputs:   outputs,
 		Reports:   []protocol.Report{{Output: "log", Format: FormatBuildJSON}},
 		Run:       protocol.Run{Exec: pc.captured("log", argv, env)},
@@ -1023,7 +1183,7 @@ func (pc *planCtx) linkAction(pk *golist.Package, t protocol.Platform, build str
 		ID: pc.id("go:link", idRest), Member: pc.member, Kind: "go:link", Label: "link " + name, Stage: "package",
 		Inputs:    inputs,
 		Outputs:   []protocol.OutputDecl{{Name: "bin", Path: "go/bin/" + t.OS + "-" + t.Arch + "/" + name, Kind: "file"}},
-		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(),
+		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(pc.pathItems(pk)...),
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: goArgv(args...), Env: env}},
 		Cost: &protocol.Cost{Weight: weight(inputs)},
 	}

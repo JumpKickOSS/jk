@@ -208,6 +208,14 @@ func TestAgentVerdict(t *testing.T) {
 				Message: "cannot read the directory /w/pgdata: permission denied; tests there, if any, were left out"}}}
 			return r
 		}, want: []string{"\nW cannot read the directory /w/pgdata: permission denied; tests there"}},
+		{name: "tests found that do not run", rec: func() *Record {
+			r := base()
+			for _, m := range []string{"one() must not be private", "two() must not be private", "three() must not be private", "four() must not be private", "five() must not be private"} {
+				r.Diagnostics = append(r.Diagnostics, DiagRecord{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "lang:tests-refused", Message: m}})
+			}
+			r.Diagnostics = append(r.Diagnostics, DiagRecord{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "lang:tests-unselected", Message: "2 tests in no class: not run"}})
+			return r
+		}, want: []string{"\nW one() must", "\nW three() must", "\nW 2 tests in no class: not run\n", "\nW 2 more tests that will not run: jk results\n"}, not: []string{"four()"}},
 		{name: "tests ran whose cases are unknown", rec: func() *Record {
 			r := base()
 			r.Diagnostics = []DiagRecord{{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: "lang:cases-unknown",

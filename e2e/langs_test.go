@@ -251,6 +251,74 @@ func TestJavaKotlinMixed(t *testing.T) {
 	}
 }
 
+// TestJavaKotlincArgs: [java.kotlinc] args reach the Kotlin compile and are part of its key. Code that
+// needs an opt-in compiles with it alone; the tests' table takes the list's place; a flag this Kotlin
+// does not know is named; -Werror fails the build at the warning's line.
+func TestJavaKotlincArgs(t *testing.T) {
+	e := langEnv(t)
+	dir := fixture(t, "langkotlin")
+	manifest := readFile(t, filepath.Join(dir, "jk.toml"))
+	with := func(tables string) { write(t, filepath.Join(dir, "jk.toml"), manifest+"\n"+tables) }
+	write(t, filepath.Join(dir, "src/main/kotlin/com/example/Early.kt"),
+		"package com.example\n\n@RequiresOptIn\nannotation class Early\n\n@Early\nfun early() = 1\n")
+	write(t, filepath.Join(dir, "src/main/kotlin/com/example/Uses.kt"),
+		"package com.example\n\nfun uses(n: Int): Int {\n    val spare = n as Int\n    return early()\n}\n")
+	const compile = ". kapp:java:compile-kotlin"
+	at := func(out, severity, file string, line int) bool {
+		for _, ev := range events(t, out) {
+			d, _ := ev["diagnostic"].(map[string]any)
+			loc, _ := d["location"].(map[string]any)
+			if d["severity"] == severity && loc != nil && strings.HasSuffix(fmt.Sprint(loc["file"]), file) && loc["line"] == float64(line) {
+				return true
+			}
+		}
+		return false
+	}
+	run := func(want int, args ...string) string {
+		t.Helper()
+		r := e.jk(dir, append([]string{"-O", "jsonl"}, args...)...)
+		if r.code != want {
+			t.Fatalf("jk %v: exit %d, want %d: %s", args, r.code, want, tail(r.stdout+r.stderr, 30))
+		}
+		return r.stdout
+	}
+
+	if out := run(1, "build"); !at(out, "error", "Uses.kt", 5) {
+		t.Fatalf("without the opt-in, no error at Uses.kt:5: %q", errorsOf(t, out))
+	}
+	const optIn = `"-opt-in=com.example.Early"`
+	with("[java.kotlinc]\nargs = [" + optIn + "]\n")
+	if n := passedCases(t, run(0, "test")); n != 1 {
+		t.Errorf("with the opt-in: %d cases passed, want 1", n)
+	}
+	with("[java.kotlinc]\nargs = [" + optIn + `, "-progressive"]` + "\n")
+	if st := stepStatuses(t, run(0, "build")); st[compile] != "succeeded" {
+		t.Errorf("another argument: %s is %q, want compiled again", compile, st[compile])
+	}
+
+	with("[java.kotlinc]\nargs = [" + optIn + `, "-Xno-such-flag"]` + "\n")
+	if out := run(0, "build"); !strings.Contains(out, "not supported by this version of the compiler: -Xno-such-flag") {
+		t.Errorf("an unknown -X flag is not named:\n%s", tail(out, 30))
+	}
+	with("[java.kotlinc]\nargs = [" + optIn + `, "-no-such-option"]` + "\n")
+	if errs := errorsOf(t, run(1, "build")); !strings.Contains(strings.Join(errs, "\n"), "-no-such-option") {
+		t.Errorf("an unknown option's error does not name it: %q", errs)
+	}
+	with("[java.kotlinc]\nargs = [" + optIn + `, "-Werror"]` + "\n")
+	if out := run(1, "build"); !at(out, "error", "Uses.kt", 4) {
+		t.Errorf("-Werror: no error at Uses.kt:4: %q", errorsOf(t, out))
+	}
+
+	test := filepath.Join(dir, "src/test/kotlin/com/example/GreeterTest.kt")
+	write(t, test, readFile(t, test)+"\nfun testUses() = early()\n")
+	with("[java.kotlinc]\nargs = [" + optIn + "]\n")
+	run(0, "test")
+	with("[java.kotlinc]\nargs = [" + optIn + "]\n\n[java.kotlinc.test]\nargs = []\n")
+	if out := run(1, "test"); !strings.Contains(strings.Join(errorsOf(t, out), "\n"), "Early") {
+		t.Errorf("the tests' own empty list: %q", errorsOf(t, out))
+	}
+}
+
 // Two members of one home on two Kotlin versions, or one that moved: each compiler keeps snapshots
 // of the class path in the home's cache in a format of its own, and 2.5.0 died on 2.4.21's.
 func TestJavaKotlinVersionsShareAHome(t *testing.T) {

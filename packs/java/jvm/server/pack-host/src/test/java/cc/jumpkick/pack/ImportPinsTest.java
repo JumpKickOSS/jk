@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compat.ImportProgress;
+import cc.jumpkick.compat.ManagedOverride;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
@@ -15,6 +17,7 @@ import cc.jumpkick.resolver.LanguageRuntimeInject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -56,7 +59,7 @@ class ImportPinsTest {
         ResolutionsTest.put(dir.resolve("repo"), "org.demo", artifact, version, List.of(deps), List.of(), "jar", null);
     }
 
-    private List<String> raise(Path root) throws Exception {
+    private List<String> raise(Path root, ManagedOverride... overrides) throws Exception {
         RepoGroup.clearProcessFetchCache();
         RepoGroup repos = RepoGroup.of(new MavenRepo(
                 "fx",
@@ -89,7 +92,7 @@ class ImportPinsTest {
                         }
                     };
                 })
-                .raise(root, ImportProgress.NONE);
+                .raise(root, List.of(overrides), ImportProgress.NONE);
     }
 
     private Path manifest(String at, String tables) throws Exception {
@@ -177,5 +180,103 @@ class ImportPinsTest {
                 .contains("org.demo:closed 1.0 depends on org.demo:leaf")
                 .doesNotContain("\n");
         assertThat(Files.readString(toml)).isEqualTo(before);
+    }
+
+    /**
+     * spring-framework-petclinic: mockito-junit-jupiter among the program's dependencies brings
+     * mockito-core, which the POM declares for the tests. Maven then has it in no war.
+     */
+    @Test
+    void what_the_pom_declares_for_the_tests_is_excluded_from_what_brings_it() throws Exception {
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nmiddle = \"org.demo:middle:1.0\"\nhalf = \"org.demo:half:1.0\"\n\n"
+                        + "[java.test-dependencies]\nleaf = \"org.demo:leaf:2.0\"\n");
+
+        assertThat(raise(toml.getParent()))
+                .containsExactlyInAnyOrder(
+                        "root: half excludes org.demo:leaf, which the POM declares for the tests: Maven then ships none"
+                                + " of it, whatever brings it",
+                        "root: middle excludes org.demo:leaf, which the POM declares for the tests: Maven then ships"
+                                + " none of it, whatever brings it");
+        assertThat(Files.readString(toml))
+                .contains("middle = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:leaf\"] }")
+                .contains("leaf = \"org.demo:leaf:2.0\"");
+        assertThat(raise(toml.getParent())).as("nothing is left to exclude").isEmpty();
+    }
+
+    /** What no POM of the project pins: Maven has what the nearest asks for, jk the highest. */
+    @Test
+    void a_shipped_library_that_is_newer_than_with_maven_is_said() throws Exception {
+        Path toml = manifest(".", "[java.dependencies]\nhalf = \"org.demo:half:1.0\"\ndeep = \"org.demo:deep:1.0\"\n");
+
+        assertThat(raise(toml.getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("root: newer than with Maven")
+                .contains("org.demo:leaf 2.0 (1.5)")
+                .contains("[java.managed-dependencies]");
+    }
+
+    /** A property of the POM moved these over the parent's versions; only what the class path has is kept. */
+    @Test
+    void a_version_the_build_sets_over_its_parents_stays_where_the_class_path_meets_it() throws Exception {
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nmiddle = \"org.demo:middle:1.0\"\n\n"
+                        + "[java.managed-dependencies]\nleaf = \"org.demo:leaf:1.5\"\nhalf = \"org.demo:half:1.0\"\n");
+
+        assertThat(raise(
+                        toml.getParent(),
+                        new ManagedOverride(Scope.MANAGED, "org.demo:leaf", "1.5", "2.0"),
+                        new ManagedOverride(Scope.MANAGED, "org.demo:half", "1.0", "0.9")))
+                .singleElement()
+                .asString()
+                .contains("org.demo:leaf 1.5 (over 2.0)")
+                .doesNotContain("half");
+        assertThat(Files.readString(toml))
+                .contains("leaf = \"org.demo:leaf:1.5\"")
+                .doesNotContain("half");
+    }
+
+    /** Nothing the program uses is under the property: no row, and no table. */
+    @Test
+    void an_override_no_class_path_meets_leaves_nothing() throws Exception {
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nleaf = \"org.demo:leaf:1.0\"\n\n"
+                        + "[java.managed-dependencies]\nhalf = \"org.demo:half:1.0\"\n");
+
+        assertThat(raise(toml.getParent(), new ManagedOverride(Scope.MANAGED, "org.demo:half", "1.0", "0.9")))
+                .isEmpty();
+        assertThat(Files.readString(toml)).doesNotContain("managed-dependencies");
+    }
+
+    /** Maven has the version it manages though a library takes another only, and so has jk. */
+    @Test
+    void a_version_held_against_what_a_library_takes_stays() throws Exception {
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nclosed = \"org.demo:closed:1.0\"\n\n"
+                        + "[java.managed-dependencies]\nleaf = \"org.demo:leaf:1.5\"\n");
+
+        assertThat(raise(toml.getParent(), new ManagedOverride(Scope.MANAGED, "org.demo:leaf", "1.5", "1.0")))
+                .singleElement()
+                .asString()
+                .contains("org.demo:leaf 1.5 (over 1.0)");
+    }
+
+    /** jk keeps the JUnit artifacts at one release, say: what it has instead is said. */
+    @Test
+    void a_version_jk_does_not_keep_is_said() throws Exception {
+        Path toml = manifest(".", "[java.managed-dependencies]\nleaf = \"org.demo:leaf:1.5\"\n");
+        Lockfile lock = LockRows.lock(LockRows.jar("org.demo:leaf", "2.0", "0".repeat(64), Scope.MAIN));
+
+        assertThat(ImportPins.overridden(
+                        Map.of(".", toml.getParent()),
+                        Map.of(".", lock),
+                        List.of(new ManagedOverride(Scope.MANAGED, "org.demo:leaf", "1.5", "2.0"))))
+                .containsExactly("org.demo:leaf 1.5, which the build sets, cannot be kept: jk has 2.0");
+        assertThat(Files.readString(toml)).doesNotContain("leaf");
     }
 }

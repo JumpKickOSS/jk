@@ -40,7 +40,7 @@ func (d *dirSource) Workspace(ctx context.Context, dir string) (Workspace, error
 	// The Go pack's own skip list, as jkd's pipeline passes it (gopack's graph.skipDirs): the tree
 	// is walked as jkd walks it.
 	w := Workspace{Root: d.root, Members: []Member{{Dir: ".", Packs: []string{"go"}}},
-		SkipDirs: map[string][]string{"go": {"testdata", "vendor"}}}
+		SkipDirs: map[string][]string{"go": {"vendor"}}, AsideDirs: map[string][]string{"go": {"testdata"}}}
 	if d.exact {
 		w.ExactPacks = []string{"go"}
 		w.Extract = d.extract

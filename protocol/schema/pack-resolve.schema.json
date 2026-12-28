@@ -939,6 +939,10 @@
         },
         "secret": {
           "type": "string"
+        },
+        "unsent": {
+          "type": "string",
+          "description": "With no scheme, the login the pack found and did not answer with: which, why, and what sends it, never the login. The registry's refusal then says it."
         }
       },
       "additionalProperties": false

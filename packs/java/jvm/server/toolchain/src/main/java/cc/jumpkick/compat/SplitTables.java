@@ -182,8 +182,8 @@ final class SplitTables {
     }
 
     /**
-     * One {@code [profiles.<name>]} per profile ({@code inherits}), with its {@code javac} and {@code
-     * jvm-args} in the pack's {@code [profiles.<name>.java]}.
+     * One {@code [profiles.<name>]} per profile ({@code inherits}), with its {@code javac}, {@code kotlinc}
+     * and {@code jvm-args} in the pack's {@code [profiles.<name>.java]}.
      */
     static void profiles(StringBuilder sb, JkBuild jkBuild) {
         for (Profile p : jkBuild.profiles().byName().values()) {
@@ -191,6 +191,8 @@ final class SplitTables {
             StringBuilder jvm = new StringBuilder();
             if (!p.javacArgs().isEmpty())
                 jvm.append("javac = ").append(list(p.javacArgs())).append('\n');
+            if (!p.kotlincArgs().isEmpty())
+                jvm.append("kotlinc = ").append(list(p.kotlincArgs())).append('\n');
             if (!p.jvmArgs().isEmpty())
                 jvm.append("jvm-args = ").append(list(p.jvmArgs())).append('\n');
             if (p.inherits() != null || jvm.isEmpty()) {

@@ -493,10 +493,20 @@ public final class RepoGroupBuilder {
      * first one it served.
      */
     static void maybeWarnUrlUserInfo(RepositorySpec spec, RepoCredential resolved) {
-        if (spec == null || spec.url() == null || spec.url().getRawUserInfo() == null) return;
+        if (spec == null) return;
+        warnUrlUserInfo(spec.name(), spec.url(), resolved);
+    }
+
+    /** The same of the repository {@code repoId} that something is published to at {@code url}. */
+    public static void warnUrlUserInfo(String repoId, URI url) {
+        warnUrlUserInfo(repoId, url, null);
+    }
+
+    private static void warnUrlUserInfo(String repoId, @Nullable URI url, @Nullable RepoCredential resolved) {
+        if (url == null || url.getRawUserInfo() == null) return;
         RunNotices.warnOnce(
-                "repo-url-userinfo:" + spec.name() + " " + SafeUri.forMessage(spec.url()),
-                () -> urlUserInfoWarning(spec.name(), spec.url(), resolved));
+                "repo-url-userinfo:" + repoId + " " + SafeUri.forMessage(url),
+                () -> urlUserInfoWarning(repoId, url, resolved));
     }
 
     /**
@@ -510,7 +520,7 @@ public final class RepoGroupBuilder {
      * <p>The URL is printed through {@link SafeUri#forMessage} — a warning about a credential in a
      * URL that printed the credential would be the original defect wearing a hat.
      */
-    static String urlUserInfoWarning(String repoId, URI url, RepoCredential resolved) {
+    static String urlUserInfoWarning(String repoId, URI url, @Nullable RepoCredential resolved) {
         String safeUrl = SafeUri.forMessage(url);
         String head =
                 "jk: warning: repository `" + repoId + "` has a credential in its URL " + safeUrl + "; jk ignores it\n";
@@ -518,8 +528,8 @@ public final class RepoGroupBuilder {
             return head + "  another credential is in use, so this one is redundant; remove it from the URL";
         }
         String prefix = RepoCredentialResolver.envVarPrefix(repoId);
-        return head + "  no other credential found: it is accessed anonymously, and a private one answers 401\n"
-                + "  set a credential with one of:\n"
+        return head + "  without another credential it is accessed anonymously, and a private one answers 401\n"
+                + "  set one with one of:\n"
                 + "    jk repo login " + repoId + " -U " + safeUrl + "\n"
                 + "    a [repositories." + repoId
                 + "] table with this URL and a ${VAR} credential in ~/.jk/config.toml\n"

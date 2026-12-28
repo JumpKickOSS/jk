@@ -183,7 +183,7 @@ func TestSignatureUncalled(t *testing.T) {
 					t.Errorf("lacks %q, kept with the stated value:\n%s", want, got)
 				}
 			}
-			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil)
 			for _, w := range []string{"Outside callers must change: 1 function nothing in the workspace calls now takes reason: " + openAddr + ". Code outside the workspace, or a framework that calls it by reflection or by name, must pass it; nothing in the workspace checks those calls. To keep its parameters instead, ask with uncalled=false.",
 				"Kept their parameters", "overrides or implements", "annotated @Get"} {
 				if !strings.Contains(out, w) {
@@ -213,7 +213,7 @@ func TestSignatureUncalled(t *testing.T) {
 			if got := sigApplied(t, tr.root, p)[l.shopPath]; strings.Contains(got, l.opened) || strings.Count(got, `"auto")`) != 3 {
 				t.Errorf("open threaded, or a call without the stated value:\n%s", got)
 			}
-			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil)
 			for _, w := range []string{
 				"Kept as uncalled=false asked: 1 function that calls " + l.reserve + ` directly still takes its old parameters and passes "auto", as nothing in the workspace calls it: ` + openAddr + ".",
 				"Left: the function above that calls " + l.reserve + " keeps its old parameters, as uncalled=false asked; ",
@@ -337,7 +337,7 @@ func TestSignatureUncalled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out := p.done(); !strings.HasPrefix(out, "Nothing is left: ") {
+		if out := p.done(nil); !strings.HasPrefix(out, "Nothing is left: ") {
 			t.Errorf("got %q", out)
 		}
 	})

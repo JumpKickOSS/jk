@@ -138,6 +138,7 @@ public final class JavaTable {
                 ManifestNode.TABLE,
                 "repositories",
                 "javac",
+                ManifestKotlinc.TABLE,
                 "application",
                 "install",
                 "native",

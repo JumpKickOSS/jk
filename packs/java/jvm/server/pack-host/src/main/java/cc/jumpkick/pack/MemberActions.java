@@ -1082,6 +1082,7 @@ final class MemberActions {
                 case TESTS -> provided.testCompile();
                 case FIXTURES -> PluginProvided.Lane.NONE;
             };
+            KotlinArgs kotlin = KotlinArgs.of(b, profile, part);
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = ksp
                     ? Langs.ksp(
@@ -1097,6 +1098,7 @@ final class MemberActions {
                             release,
                             javacInputs,
                             providedHere,
+                            kotlin,
                             seams.picked())
                     : null;
             Map<String, Object> ahead = Langs.ahead(
@@ -1114,6 +1116,7 @@ final class MemberActions {
                     javacInputs,
                     providedHere,
                     friend,
+                    kotlin,
                     seams.picked());
             if (kspRound != null && ahead != null) {
                 out.add(kspRound);

@@ -35,11 +35,18 @@ native-image-step = "spring-aot" # an image without its output links, and dies a
 development-only = ["org.springframework.boot:spring-boot-devtools"]
 run-only         = ["org.springframework.boot:spring-boot-docker-compose"]
 unshipped-jars = { Spring-Boot-Jar-Type = ["annotation-processor", "dependencies-starter", "development-tool"] }
+# Boot runs its own server, so nobody else brings what is provided: mvn spring-boot:run and Gradle's
+# bootRun start with it, a boot jar nests it, and a war has it in WEB-INF/lib-provided, which its
+# launcher reads and a servlet container does not. Boot's Maven plugin nested what is optional up to 3.x.
+runs-provided  = true
+ships-optional = { module = "org.springframework.boot:spring-boot", below = "4.0" }
+exclude-key    = "exclude"
 
 [schema]
 version       = { type = "string", required = true, example = "4.1.0", hint = "spring-boot-dependencies version — a release such as 4.1.0 (exact), ^4 for the newest 4.x, or latest" }
 aot           = { type = "bool" }                          # tri-state: absent = auto (on for a native image)
 include-tools = { type = "bool", default = true }
+exclude       = { type = "string-list", default = [], example = "[\"org.projectlombok:lombok\"]", hint = "group:artifact of what the boot jar, the war and an image leave out, as <excludes> of Boot's Maven plugin" }
 platform      = { type = "bool", default = true }          # false: version names the loader only, spring-boot-dependencies is not imported
 aot-args      = { type = "string-list", default = [] }     # arguments for the application under AOT processing
 aot-jvm-args  = { type = "string-list", default = [] }     # flags for the AOT processor's JVM (--add-opens, heap)

@@ -34,6 +34,7 @@ func TestRegistryPut(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		if r.Method != http.MethodPut {
+			auth[r.URL.Path] = r.Header.Get("Authorization")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
@@ -108,6 +109,14 @@ func TestRegistryPut(t *testing.T) {
 				t.Errorf("the server got %q", got[c.path])
 			}
 		})
+	}
+	// A login in the URL is not sent (net/http would): jk says it ignores one, whatever asks.
+	withLogin := strings.Replace(srv.URL, "://", "://deployer:in-the-url@", 1)
+	if _, err := f.put(ctx, protocol.PutParams{URL: withLogin + "/anon/b.jar", Path: body}); err != nil || auth["/anon/b.jar"] != "" {
+		t.Errorf("a login in the URL of an upload: %v, sent %q", err, auth["/anon/b.jar"])
+	}
+	if _, err := f.fetch(ctx, home, protocol.FetchParams{URL: withLogin + "/anon/c.pom"}); err == nil || auth["/anon/c.pom"] != "" {
+		t.Errorf("a login in the URL of a fetch: %v, sent %q", err, auth["/anon/c.pom"])
 	}
 	if _, err := f.put(ctx, protocol.PutParams{URL: "file:///etc/passwd", Path: body}); err == nil {
 		t.Error("a file: URL was put")

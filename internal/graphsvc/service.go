@@ -88,6 +88,9 @@ type Workspace struct {
 	// SkipDirs are, by pack, the directory names a pack's descriptor says hold no member
 	// sources (graph.skipDirs): not walked inside the members that pack builds.
 	SkipDirs map[string][]string
+	// AsideDirs are, by pack, the directory names its builds pass over but for what something
+	// they compile imports (graph.asideDirs): not walked either (outside.go).
+	AsideDirs map[string][]string
 	// Installed are, by pack, the files that say which tools its exact pass reads a member with
 	// (graph.installed, installed.go).
 	Installed map[string][]string
@@ -1244,21 +1247,16 @@ func exactPacksOf(w Workspace, m Member) []string {
 // the packs of the member holding a directory say to skip.
 func (s *Service) walkOpts(w Workspace) walkOpts {
 	o := walkOpts{state: s.skipDir()}
-	if len(w.SkipDirs) == 0 {
-		return o
-	}
-	o.packSkip = func(rel, name string) bool {
-		m, ok := w.memberAt(rel)
-		if !ok {
-			return false
+	named := func(dirs map[string][]string) func(rel, name string) bool {
+		if len(dirs) == 0 {
+			return nil
 		}
-		for _, p := range m.Packs {
-			if slices.Contains(w.SkipDirs[p], name) {
-				return true
-			}
+		return func(rel, name string) bool {
+			m, ok := w.memberAt(rel)
+			return ok && slices.ContainsFunc(m.Packs, func(p string) bool { return slices.Contains(dirs[p], name) })
 		}
-		return false
 	}
+	o.packSkip, o.aside = named(w.SkipDirs), named(w.AsideDirs)
 	return o
 }
 

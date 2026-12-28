@@ -7,6 +7,22 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`jk import` of a Quarkus Gradle build writes `[java.quarkus]`**, for Java and Kotlin, with the platform version
+  the build resolves and its uber-jar setting. The import made a plain jar that could not run, and said
+  nothing. A Quarkus older than 4 is refused in the report, as for Maven, and a Kotlin application locks after the import.
+- **`jk import` of a Gradle build carries or names every plugin it knows.** Hibernate's enhancement, JavaFX's modules and
+  Dokka 2 are imported; Spotless, JaCoCo, Grails, Spring Boot's AOT plugin, the arguments of KSP and kapt, and Kotlin for Android and
+  JavaScript are said. All were passed over in silence. From Maven, build-helper's `<sources>` are read from
+  the plugin's own configuration too.
+- **A test method that JUnit refuses to run is a warning.** A `@Test` that returns a value, such as a Kotlin
+  `fun pays() = runBlocking { … }`, or a private one was left out of a green run. It needs JUnit 5.13 or later.
+- **Cucumber scenarios run once, not twice.** jk ran the features that a `@Suite` class selects a second time by
+  itself. They now run as under Maven and Gradle. Features that nothing selects no longer run, and a warning says how to
+  have them run.
+- **`[java.kotlinc] args` gives the Kotlin compiler arguments** (`-opt-in=…`, `-Werror`, `-progressive`), with
+  `[java.kotlinc.test]` for the tests and `kotlinc` in a profile, as `[java.javac] args` does for javac. `jk import`
+  writes a Gradle or Maven build's there, where it only named them and the compile failed without (moshi's
+  opt-ins). An `-X` flag that Kotlin 2.4 does not know is now a warning. See `docs/user/java/manifest.md`.
 - **A test run is green only when all of it ran and said that it ended.** An engine that failed
   (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
   shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over
@@ -18,7 +34,26 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk assemble` works for a member that depends on other members.** It said that the member's own jar
   "is not planned".
 - **Spring Boot 2.x and 3.0 to 3.2 build, run and make images.** jk asked for tools that came with 3.3;
-  `[java.spring-boot] include-tools = false` leaves them out.
+  `[java.spring-boot] include-tools = false` leaves them out. Their tests run from Boot 2.6 on: they need
+  Jupiter 5.8 or later. With an older one `jk test` says so before it compiles, and `jk import` in its report, with
+  the version to write.
+- **A Spring Boot war application serves again.** With its Tomcat declared provided, as start.spring.io writes
+  it, the program of `jk run`, `jk dev` and `jk image` ended at once (0.75.0), and `java -jar` of the war found no main
+  class. Boot and Grails programs now start with what is provided, and their war starts by itself, with that
+  in `WEB-INF/lib-provided`, where a servlet container does not look.
+- **What is optional ships where Maven ships it**: in no war of a plain module, and from Spring Boot 4 in no
+  boot jar, war or image (Lombok did). `jk run` has it still.
+- **A program that ends in an error says what is declared provided and so not on its class path.**
+- **`jk import` writes a war that holds what the original held.** A library that the POM declares for the tests is
+  no longer shipped because another one brings it (Mockito in a war), a Gradle war leaves out all that
+  `providedRuntime` brings, and `<excludes>` of Boot's Maven plugin are kept. A library that jk ships
+  newer than Maven did is named in the report, with both versions. Import again to have it.
+- **`jk import` keeps a version that a property sets over the parent's or the BOM's.** `<tomcat.version>` or
+  `<jackson-bom.version>` under `spring-boot-starter-parent`, Spring Boot's own way past a CVE, was lost without a
+  word, as were `ext['tomcat.version']`, `gradle.properties` and `bomProperty` in Gradle: jk locked the version the
+  property replaces. What the class path has of it is now written, and named in the report. Import again if your build
+  sets one.
+- **A JDK installed while the daemon runs is used** by the next build that needs one of its line. It took a restart.
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.
 - **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs
@@ -62,8 +97,28 @@ under `## Unreleased`, which the commit that sets the version renames.
   well; Gradle's are not, since Gradle would run its tests again. A cached result whose report holds what
   is a secret now runs again. Delete `~/.jk/cache` and the projects' `target` to be rid of what was kept
   before; `docs/user/workbench.md` ("Secrets") says what is not covered.
+- **A Go program built in one checkout is no longer the answer in another.** A Go executable holds the paths of
+  its sources and of Go itself, and a second checkout or a teammate's machine got the first one's from the
+  cache: panics, debuggers and `runtime.Caller` named files that are not there. Without `[go] trimpath = true` a
+  build that makes executables, and a link, now runs again where those paths differ; with it the program holds none
+  and is shared as before. Tests, vet and libraries replay in every checkout.
+- **On Windows, accents in what a Java test or tool prints are read right, and a secret with accents is masked.**
+  A JVM wrote its output in the Windows code page and jk read UTF-8: `café` became `caf?` in `jk details` and
+  the test report, and a secret such as `Schlüssel…` stood there almost whole. The JVMs jk starts (tests, plugins,
+  generators, Maven and Gradle steps, `jk dev`) now write UTF-8. The default charset your tests see is as it was,
+  and `-Dstdout.encoding` or `-Dsun.stdout.encoding` in `jvm-args` wins.
 - **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
   Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
+- **A login in a repository's URL is ignored by `jk publish` too.** It said so and sent it. Use `jk repo login`, or the
+  other ways `docs/user/java/dependencies.md` lists.
+- **A repository that refuses jk names the login that was not sent.** With a user name and password in
+  `JK_REPO_<ID>_*` or `settings.xml` and nothing that binds them to the repository, `jk publish` said that there was
+  no login. It now says which one was held back and what sends it, and `jk lock` warns once, not once a file, naming the
+  variables that are set. A login added after a refusal is found by the next command, not a minute later.
+- **On Windows a jk home outside your profile is yours alone.** Everyone who can log in could read the history and
+  change `bin\jk.exe`. The next start of the daemon closes such a home, once (some seconds for a large one).
+- **A secret with a space in it is masked in a Go subtest's name**, where Go writes the space as `_`.
+- **A failing parameterized test is named whole**, `p(java.lang.String).p "abc"`, not `String).p "abc"`.
 - **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said
   so. `jk flaky` lists such a test once, and `jk flaky show`, `issue` and `release` find it by either name.
 - **`jk self update` and `jk self rollback` name the daemons they leave on their version**: on Windows, from an
@@ -444,6 +499,19 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Cached warnings and reports name the checkout you are in.** A build that took a compile, lint or test result
   from the cache named the files of the checkout that made it, in the terminal and in
   `target/compile-diagnostics.jsonl`. Results kept before still do: delete `~/.jk/cache` to be rid of them.
+- **`usages`, `rename` and `delete` read every Go file that the go command compiles.** A package below
+  `testdata`, or in a directory starting with `_` or `.`, that a test or a package imports was not read, nor was
+  a file that `.gitignore` names: `usages` said "Complete", `rename` said "Nothing is left" and left code that did not compile,
+  and `delete` removed what was used. They are read and edited now, by a move of a Go type too. A file
+  below `testdata` that nothing imports is named where it writes the name.
+- **`jk code signature` undoes the change when a Go test no longer compiles.** With a function that a test passes
+  as a value, it kept the edits and said "compiled every package it reaches, tests included". The answer
+  now says what was checked. A rename and a delete had the same gap.
+- **A call through a Go type defined from an interface (`type Cache a.Store`) is a use of the interface's method**, and so
+  is one through a chain or an embedding of such types. `usages` said "Nothing uses it", and `rename` and
+  `signature` undid themselves. A field through a type defined from a type its package does not export counts too.
+- **`usages` and `rename` of a Go function know the `//go:linkname` lines that name it**, and `rename` refuses what an
+  assembly file names, which it left broken.
 - **`jk code rename` no longer edits what only has the same name.** With `create(u: NewUser = {})`, a rename of
   `NewUser.name` also changed the unrelated `JSON.stringify({ name: "shop" })` and said nothing was left.
   A TypeScript object literal is now followed through every type the compiler reads it by: defaults, optional
@@ -475,6 +543,22 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Java files in `src/main/groovy`, `src/main/scala` and their test folders are compiled**, as Gradle and Maven do.
   They were left out of the jar and the tests of a green build. A source that nothing compiles (Java in
   `src/main/kotlin`, Kotlin in an `extra-src` folder) is now a warning, `java:not-compiled`.
+- **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
+  "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
+- **A Node package that only the workspace root's `build` script would build is named,** with the remedy
+  (`[node] build = "build"` in the root `jk.toml`), by `jk build` and by `jk test` where its entry waits for that
+  build. jk built nothing and said so to agents alone.
+- **`GOOS` and `GOARCH` in the terminal, or from `go env -w`, choose what `jk build` builds,** as for `go build`, and
+  the platform is named. It built for this machine under them. Tests or a program that this machine cannot
+  run are refused with the reason, where they failed "outside any test".
+- **An unknown key in `[go]`, `[go.image]` or `[node]` is named with its file, its line and the nearest key.** What a pack
+  says of any other key of its table has its place too.
+- **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,
+  the tests failed, and the answer said "Nothing is left".
+- **A rename, a delete, a move or a signature change by a name that unrelated declarations share edits nothing**, and
+  lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
+  every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
+  of one type, file or package are still changed together. `usages` says how many declarations it answers for.
 
 ## 0.75.0
 

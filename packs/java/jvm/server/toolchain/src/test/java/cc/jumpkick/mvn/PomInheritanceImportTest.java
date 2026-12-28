@@ -3,9 +3,11 @@ package cc.jumpkick.mvn;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JkBuildRenderer;
+import cc.jumpkick.compat.ManagedOverride;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -844,5 +846,78 @@ class PomInheritanceImportTest {
                                 ? Dependency.MANAGED_KEYWORD
                                 : d.version().raw()))
                 .toList();
+    }
+
+    private static String pom(String artifact, String version, String body) {
+        return "<project><modelVersion>4.0.0</modelVersion><groupId>org.ex</groupId><artifactId>" + artifact
+                + "</artifactId><version>" + version + "</version><packaging>pom</packaging>" + body + "</project>";
+    }
+
+    private static String entry(String artifact, String version, String more) {
+        return "<dependency><groupId>org.ex</groupId><artifactId>" + artifact + "</artifactId><version>" + version
+                + "</version>" + more + "</dependency>";
+    }
+
+    private static String managing(String entries) {
+        return "<dependencyManagement><dependencies>" + entries + "</dependencies></dependencyManagement>";
+    }
+
+    /**
+     * Spring Boot's way to another version of what its parent manages ({@code <tomcat.version>},
+     * {@code <jackson-bom.version>}), often past a CVE: the parent as a repository has it does not know the
+     * property. A BOM moved up is a platform of its own; one held back, which jk's highest would
+     * beat, and a single library are managed versions.
+     */
+    @Test
+    void a_property_that_changes_what_the_parent_manages_is_written(@TempDir Path tempDir) throws Exception {
+        String imported = "<type>pom</type><scope>import</scope>";
+        http.serve(
+                TestImporters.pomPath("org.ex", "boot", "1"),
+                pom(
+                        "boot",
+                        "1",
+                        "<properties><tomcat.version>10</tomcat.version><up.version>2</up.version>"
+                                + "<down.version>5</down.version><same.version>7</same.version></properties>"
+                                + managing(entry("tomcat", "${tomcat.version}", "")
+                                        + entry("tomcat-el", "${tomcat.version}", "")
+                                        + entry("same", "${same.version}", "")
+                                        + entry("up-bom", "${up.version}", imported)
+                                        + entry("down-bom", "${down.version}", imported))));
+        for (String v : List.of("2", "3")) {
+            http.serve(
+                    TestImporters.pomPath("org.ex", "up-bom", v),
+                    pom("up-bom", v, managing(entry("up-core", v, "") + entry("up-bind", v, ""))));
+        }
+        for (String v : List.of("4", "5")) {
+            http.serve(
+                    TestImporters.pomPath("org.ex", "down-bom", v),
+                    pom("down-bom", v, managing(entry("down-core", v, ""))));
+        }
+        String child = """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent><groupId>org.ex</groupId><artifactId>boot</artifactId><version>1</version></parent>
+                  <artifactId>app</artifactId>
+                  <properties><tomcat.version>11</tomcat.version><same.version>7</same.version>%s</properties>
+                  <dependencies>
+                    <dependency><groupId>org.ex</groupId><artifactId>tomcat</artifactId></dependency>
+                  </dependencies>
+                  <profiles><profile>
+                    <id>held</id><activation><activeByDefault>true</activeByDefault></activation>
+                    <properties><down.version>4</down.version></properties>
+                  </profile></profiles>
+                </project>
+                """;
+
+        PomImporter.Result moved = TestImporters.over(tempDir, http.base())
+                .importFromBytes(child.formatted("<up.version>3</up.version>").getBytes(StandardCharsets.UTF_8));
+        assertThat(versions(moved.jkBuild().dependencies().of(Scope.MAIN))).containsExactly("org.ex:tomcat=managed");
+        assertThat(versions(moved.jkBuild().dependencies().of(Scope.PLATFORM)))
+                .containsExactly("org.ex:boot=1", "org.ex:up-bom=3");
+        assertThat(versions(moved.jkBuild().dependencies().of(Scope.MANAGED)))
+                .containsExactly("org.ex:down-core=4", "org.ex:tomcat=11", "org.ex:tomcat-el=11");
+        assertThat(moved.overrides())
+                .extracting(ManagedOverride::module, ManagedOverride::instead)
+                .contains(tuple("org.ex:tomcat", "10"), tuple("org.ex:up-bom", ""));
     }
 }

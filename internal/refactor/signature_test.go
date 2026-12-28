@@ -953,13 +953,13 @@ func TestSignatureNamesEvaluationsItChanges(t *testing.T) {
 			}
 			out := strings.Join(p.summaryLines(nil), "\n")
 			if tc.want == "" {
-				if strings.Contains(out, "valuated") || !strings.HasPrefix(p.done(), "Nothing is left") {
-					t.Errorf("says:\n%s\n%s", out, p.done())
+				if strings.Contains(out, "valuated") || !strings.HasPrefix(p.done(nil), "Nothing is left") {
+					t.Errorf("says:\n%s\n%s", out, p.done(nil))
 				}
 				return
 			}
-			if !strings.Contains(out, tc.want) || !strings.HasPrefix(p.done(), "Left: whether anything relied on the 1 argument named above") {
-				t.Errorf("lacks %q:\n%s\n%s", tc.want, out, p.done())
+			if !strings.Contains(out, tc.want) || !strings.HasPrefix(p.done(nil), "Left: whether anything relied on the 1 argument named above") {
+				t.Errorf("lacks %q:\n%s\n%s", tc.want, out, p.done(nil))
 			}
 		})
 	}

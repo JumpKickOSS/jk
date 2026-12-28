@@ -1171,3 +1171,24 @@ func TestNamesMadeAtRunTimeAreNotComplete(t *testing.T) {
 		})
 	}
 }
+
+// Usages answers for every declaration of a name, and says that they are several: functions of two
+// packages, whose parent is no declaration, are no overloads of each other.
+func TestUsagesOfTwoPackagesFunctions(t *testing.T) {
+	l := graph.NewLinker("t")
+	for _, p := range []string{"a", "b"} {
+		if err := l.Put(&graph.Fragment{Unit: p, Tier: graph.Exact, Extractor: "x", Version: "1", Files: []graph.File{{Path: p + "/f.x", Digest: graph.Digest([]byte(p)), Kind: "code"}},
+			Decls: []graph.Decl{{Symbol: "lang . . . " + p + "/f().", Kind: graph.KindFunction, Name: "f", Span: graph.SpanOn(1, 1, 2)}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Usages(l.Graph(), "f").Text(0); !strings.Contains(got, "f (2 declarations of that name, each use names its own)") {
+		t.Errorf("says:\n%s", got)
+	}
+	if got := Impact(l.Graph(), 0, "f").Text(0); !strings.Contains(got, "f (2 declarations of that name, taken together)") {
+		t.Errorf("transitive, says:\n%s", got)
+	}
+	if got := Impact(l.Graph(), 0, "a.f").Text(0); strings.Contains(got, "declarations of that name") {
+		t.Errorf("a.f, transitive, says:\n%s", got)
+	}
+}

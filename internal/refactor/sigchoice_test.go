@@ -514,7 +514,7 @@ func TestSignatureThreadsLevels(t *testing.T) {
 					t.Errorf("lacks %q:\n%s", w, all)
 				}
 			}
-			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil)
 			for _, l := range tc.lines {
 				if !strings.Contains(out, l) {
 					t.Errorf("answer lacks %q:\n%s", l, out)

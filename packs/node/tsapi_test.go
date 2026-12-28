@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -73,32 +74,38 @@ func TestTSHostFactsAskOnlyWhatACompilerHas(t *testing.T) {
 	forEachCompiler(t, testAsksOnlyWhatACompilerHas)
 }
 
-func testAsksOnlyWhatACompilerHas(t *testing.T, dir, _ string) {
+// extractorNames are the names the extractor uses of a compiler, by where it finds them. Read once for
+// every compiler: the source is long, and each name is looked for in all of it.
+var extractorNames = sync.OnceValue(func() map[string][]string {
 	source := commentRe.ReplaceAllString(tsFactsSource+tsContextualSource, "")
 	names := map[string][]string{}
-	add := func(k, name string) {
-		if !slices.Contains(names[k], name) {
-			names[k] = append(names[k], name)
+	seen := map[string]bool{}
+	add := func(k, name string, has func() bool) {
+		if key := k + " " + name; !seen[key] {
+			seen[key] = true
+			if has() {
+				names[k] = append(names[k], name)
+			}
 		}
 	}
+	always := func() bool { return true }
 	for _, m := range tsNameRe.FindAllStringSubmatch(source, -1) {
-		if !maybeLacking(source, "ts", m[1]) {
-			add("ts", m[1])
-		}
+		add("ts", m[1], func() bool { return !maybeLacking(source, "ts", m[1]) })
 	}
 	for _, m := range checkerNameRe.FindAllStringSubmatch(source, -1) {
-		if !maybeLacking(source, "checker", m[1]) {
-			add("checker", m[1])
-		}
+		add("checker", m[1], func() bool { return !maybeLacking(source, "checker", m[1]) })
 	}
 	for _, m := range kindNameRe.FindAllStringSubmatch(source, -1) {
-		if !slices.Contains(kindsOfSome, m[1]) {
-			add("kinds", m[1])
-		}
+		add("kinds", m[1], func() bool { return !slices.Contains(kindsOfSome, m[1]) })
 	}
 	for _, m := range flagNameRe.FindAllStringSubmatch(source, -1) {
-		add("flags", m[1]+"."+m[2])
+		add("flags", m[1]+"."+m[2], always)
 	}
+	return names
+})
+
+func testAsksOnlyWhatACompilerHas(t *testing.T, dir, _ string) {
+	names := extractorNames()
 	for _, k := range []string{"ts", "checker", "kinds", "flags"} {
 		if len(names[k]) < 5 {
 			t.Fatalf("the extractor's %s names were not found: %v", k, names[k])

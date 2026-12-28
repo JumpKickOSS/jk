@@ -271,6 +271,70 @@ func TestPlanWorkspaceRootTests(t *testing.T) {
 	}
 }
 
+// A package with no build script beside a root script that does the building is built by nothing jk
+// runs: a warning with the remedy, for jk test only where a package's entry waits for the build. A
+// root script that has the packages run their own scripts is context.
+func TestPlanWorkspaceRootBuild(t *testing.T) {
+	const none, info, warn = protocol.Severity(""), protocol.SeverityInfo, protocol.SeverityWarning
+	built, source := `"main":"dist/index.js"`, `"main":"src/index.ts"`
+	for _, c := range []struct {
+		name, scripts, lib string
+		build, test        protocol.Severity // the severity of what each verb says
+	}{
+		{"tsc -b", `"build":"tsc -b"`, built, warn, warn},
+		{"tsc -b, its packages used as sources", `"build":"tsc -b"`, source, warn, none},
+		{"a program, after a clean", `"build":"rimraf 'packages/*/dist' && node scripts/build.mjs"`, built, warn, warn},
+		{"through scripts of its own", `"build":"run-s clean build:*","clean":"rm -rf dist","build:js":"rollup -c","build:types":"tsc -b"`, built, warn, warn},
+		{"npm run", `"build":"npm run compile","compile":"tsc -b"`, built, warn, warn},
+		{"--workspaces", `"build":"npm run build --workspaces --if-present"`, built, info, none},
+		{"pnpm -r", `"build":"pnpm -r build"`, built, info, none},
+		{"pnpm -r run, filtered", `"build":"pnpm -r --filter='./packages/*' run build"`, built, info, none},
+		{"turbo", `"build":"turbo run build"`, built, info, none},
+		{"nx", `"build":"nx run-many -t build"`, built, info, none},
+		{"lerna", `"build":"lerna run build"`, built, info, none},
+		{"through a script", `"build":"npm run build:all","build:all":"turbo build"`, built, info, none},
+		{"both, and an entry nothing builds", `"build":"pnpm -r build && node scripts/bundle.mjs"`, built, warn, warn},
+		{"both, and entries that are sources", `"build":"pnpm -r build && node scripts/docs.mjs"`, source, info, none},
+		{"[node] build", `"build":"tsc -b"`, built, none, none},
+		{"no script", `"lint":"eslint ."`, built, none, none},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, ws := monorepo(t, "npm")
+			write(t, root, map[string]string{"package.json": `{"name":"mono","workspaces":["packages/*"],"scripts":{` + c.scripts + `}}`,
+				"packages/lib/package.json": `{"name":"@mono/lib",` + c.lib + `}`, "packages/lib/src/index.ts": ""})
+			for verb, want := range map[string]protocol.Severity{"build": c.build, "test": c.test} {
+				p := New(Options{})
+				if c.name == "[node] build" {
+					for _, w := range ws[:3] {
+						in := protocol.MemberReadParams{Root: root, Member: w.Member, Dir: w.Dir, Workspace: ws}
+						if w.Member == "." {
+							in.Tables = json.RawMessage(`{"node":{"build":"build"}}`)
+						}
+						if _, err := p.memberRead(context.Background(), in); err != nil {
+							t.Fatal(err)
+						}
+					}
+				} else {
+					readWorkspace(t, p, root, ws)
+				}
+				res := planWorkspace(t, p, root, ws, verb, nil)
+				var got protocol.Diagnostic
+				for _, d := range res.Diagnostics {
+					if d.Code == codeNotBuilt || strings.Contains(d.Message, `workspace root's "build" script is not run`) {
+						got = d
+					}
+				}
+				if got.Severity != want {
+					t.Errorf("jk %s says %q (%s), want %q", verb, got.Severity, got.Message, want)
+				}
+				if want == warn && (got.Code != codeNotBuilt || !strings.Contains(got.Message, "nothing builds @mono/lib") || !strings.Contains(got.Message, `[node] build = "build" in the root jk.toml`)) {
+					t.Errorf("jk %s: %+v", verb, got)
+				}
+			}
+		})
+	}
+}
+
 // jk test builds a package whose tests run, and what those use; not one that has no tests, nor what is
 // only used by such a one. A build's own verb builds them all.
 func TestTestBuildsWhatTheTestsNeed(t *testing.T) {

@@ -9,6 +9,8 @@ import cc.jumpkick.model.JkBuild;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class GradleExporterTest {
 
@@ -227,6 +229,24 @@ class GradleExporterTest {
         assertThat(kts).contains("id(\"org.graalvm.buildtools.native\")");
     }
 
+    @Test
+    void kotlinc_s_arguments_are_free_compiler_args() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+                kotlin = "2.5.0"
+
+                [java.kotlinc]
+                args = ["-opt-in=a.B", "-Werror"]
+                """);
+        assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
+                .contains("freeCompilerArgs.addAll(\"-opt-in=a.B\", \"-Werror\")");
+    }
+
     /** jk's compile-test runs the main compile's processors; Gradle's reads testAnnotationProcessor alone. */
     @Test
     void the_tests_run_the_main_processors_unless_they_inherit_none() {
@@ -339,6 +359,35 @@ class GradleExporterTest {
                             exclude(group = "jakarta.servlet", module = "jakarta.servlet-api")
                         }
                         """);
+    }
+
+    /** Spring Boot runs its program with what is provided: Gradle's run has it, and its war leaves it out. */
+    @ParameterizedTest
+    @CsvSource({"'[java.war]', providedCompile", "'', implementation"})
+    void what_boot_runs_with_stays_where_the_program_runs(String war, String configuration) {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.spring-boot]
+                version = "4.2.1"
+                platform = false
+
+                """ + war + """
+
+                [java.provided-dependencies]
+                tomcat = "org.apache.tomcat.embed:tomcat-embed-core:11.0.30"
+                lombok = { group = "org.projectlombok", version = "1.18.48", optional = true }
+                """);
+
+        assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
+                .contains("    " + configuration + "(\"org.apache.tomcat.embed:tomcat-embed-core:11.0.30\")")
+                .contains("    compileOnly(\"org.projectlombok:lombok:1.18.48\")")
+                .doesNotContain("module = \"tomcat-embed-core\"");
     }
 
     /** A Quarkus test asks the Gradle plugin for its application, and fails without it. */

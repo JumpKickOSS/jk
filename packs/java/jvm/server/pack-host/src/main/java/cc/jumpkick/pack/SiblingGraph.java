@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.model.MemberPaths.Shape;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -71,16 +71,18 @@ final class SiblingGraph {
     }
 
     /** The class path the member ships with, as dependency inputs: {@code packages}, then the siblings' jars. */
-    List<Object> runtimeDeps(Members.Member m, List<Resolutions.Pkg> packages) {
-        return dependencies(m, packages, ClasspathResolver.RUNTIME);
+    List<Object> runtimeDeps(Members.Member m, Resolutions.Resolved r, List<Resolutions.Pkg> packages) {
+        return dependencies(
+                m, packages, Unshipped.of(m.build(), m.dir(), r.lock()).ships());
     }
 
     /** The class path {@code jk run} and {@code jk dev} start the member with: the development scopes' too. */
     List<Object> launchedDeps(Members.Member m, Resolutions.Resolved r) {
-        return dependencies(m, r.launched(), ClasspathResolver.RUN);
+        return dependencies(
+                m, r.launched(), Unshipped.of(m.build(), m.dir(), r.lock()).launches());
     }
 
-    private List<Object> dependencies(Members.Member m, List<Resolutions.Pkg> packages, Set<Scope> scopes) {
+    private List<Object> dependencies(Members.Member m, List<Resolutions.Pkg> packages, Shape shape) {
         List<Object> deps = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Resolutions.Pkg k : packages) {
@@ -96,7 +98,7 @@ final class SiblingGraph {
                     "version",
                     k.version()));
         }
-        for (Members.Member s : members.closure(m.id(), scopes)) {
+        for (Members.Member s : members.closure(m.id(), shape)) {
             deps.add(J.obj("role", "dependency", "action", Planner.prefix(s) + "java:jar", "output", "jar"));
         }
         return deps;

@@ -121,6 +121,10 @@ func TestVerdictSaysWhichTestsRan(t *testing.T) {
 		steps []step
 		want  string
 	}{
+		{"no container ran a test", []step{{"a", "unit", "x:test", "succeeded", 0, false}, {"a", "unit", "", "none", 0, false}}, "No test ran"},
+		{"none did, and the step is served", []step{{"a", "unit", "x:test", "cached", 0, false}, {"a", "unit", "", "none", 0, false}}, "No test ran"},
+		{"one container ran none", []step{{"a", "unit", "x:test", "succeeded", 3, false}, {"a", "unit", "", "none", 0, false}}, "Tests passed; 1 test container ran no test"},
+		{"one container ran none, served", []step{{"a", "unit", "x:test", "cached", 3, true}, {"a", "unit", "", "none", 0, false}}, "Tests passed before, same inputs; 1 ran no test"},
 		{"every step served", []step{{"a", "unit", "x:test", "cached", 3, true}, {"a", "slow", "x:test", "cached", 5, true}}, "Tests passed before, same inputs"},
 		{"every step ran", []step{{"a", "unit", "x:test", "succeeded", 3, false}, {"a", "slow", "x:test", "succeeded", 5, false}}, "Tests passed"},
 		{"the first served, the second ran", []step{{"a", "unit", "x:test", "cached", 3, true}, {"a", "slow", "x:test", "succeeded", 5, false}}, "Tests passed: 5 ran, 3 before, same inputs"},
@@ -144,12 +148,17 @@ func TestVerdictSaysWhichTestsRan(t *testing.T) {
 					members[s.member] = i
 					plan.Members = append(plan.Members, protocol.PlanMember{Member: s.member})
 				}
-				if s.status != "" {
+				if s.kind != "" && s.status != "" {
 					plan.Members[i].Steps = append(plan.Members[i].Steps, protocol.PlanStep{Step: s.name, Kind: s.kind, Stage: "test"})
 				}
 			}
 			r.Apply(plan)
 			for _, s := range tc.steps {
+				if s.status == "none" {
+					r.Apply(&protocol.DiagnosticEvent{Member: s.member, Step: s.name, Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning,
+						Code: "x" + protocol.NoTestRanSuffix, Test: &protocol.TestID{Container: []string{"p"}}}})
+					continue
+				}
 				if s.tests > 0 {
 					res := protocol.TestContainerResult{Container: []string{s.name}, Tests: s.tests}
 					if s.kept {
@@ -168,6 +177,9 @@ func TestVerdictSaysWhichTestsRan(t *testing.T) {
 				r.Apply(&protocol.MemberFinished{Member: m, Status: "succeeded"})
 			}
 			r.outcome = &protocol.JobOutcome{Status: protocol.JobSucceeded}
+			if r.testFailures != 0 {
+				t.Errorf("%d test failures in a run that passed", r.testFailures)
+			}
 			got := r.successTail(Plain, "test")
 			if !strings.HasPrefix(got, tc.want+" ") || !strings.HasPrefix(strings.TrimPrefix(got, tc.want+" "), "- took") {
 				t.Errorf("%q, want %q", got, tc.want)

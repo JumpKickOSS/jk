@@ -27,8 +27,9 @@ public final class ImportedLombok {
         for (List<Dependency> declared : deps.values()) {
             for (Dependency d : declared) {
                 if (!d.module().equals(LOMBOK)) continue;
-                String version =
-                        d.version() instanceof VersionSelector.Exact pin ? pin.version() : resolved.get(LOMBOK);
+                String version = !d.isPlatformManaged() && d.version() instanceof VersionSelector.Exact pin
+                        ? pin.version()
+                        : resolved.get(LOMBOK);
                 if (version == null || Versions.compare(version, FIRST) >= 0) continue;
                 report.warning("Lombok " + version + " does not run in the javac of JDK " + JDK
                         + ", which JumpKick compiles with here: write " + LOMBOK + " " + FIRST

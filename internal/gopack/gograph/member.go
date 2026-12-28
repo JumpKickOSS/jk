@@ -15,6 +15,7 @@ import (
 	"go/types"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -433,8 +434,8 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 		dir = m.Root
 	}
 	byModule := map[string]map[string]bool{}
+	skipped := map[string]map[string]bool{} // files the go command compiles only where something imports them
 	hasMod := map[string]bool{}
-	var ignored []string
 	for _, f := range files {
 		f = filepath.ToSlash(filepath.Clean(filepath.FromSlash(f)))
 		if !strings.HasSuffix(f, ".go") {
@@ -444,18 +445,20 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 		mod, ok := ModuleOf(dir, filepath.Dir(abs), hasMod)
 		if !ok {
 			if mod != "" {
-				ignored = append(ignored, f)
+				addTo(skipped, mod, f)
 			}
 			continue
 		}
-		if byModule[mod] == nil {
-			byModule[mod] = map[string]bool{}
-		}
-		byModule[mod][f] = true
+		addTo(byModule, mod, f)
 	}
 	res := &Result{}
-	if f := NeverBuilt(m.Root, ignored); f != nil {
-		res.Fragments = append(res.Fragments, f)
+	for mod, fs := range skipped {
+		if byModule[mod] != nil {
+			continue
+		}
+		if f := NeverBuilt(m.Root, slices.Sorted(maps.Keys(fs))); f != nil {
+			res.Fragments = append(res.Fragments, f)
+		}
 	}
 	mods := make([]string, 0, len(byModule))
 	for mod := range byModule {
@@ -483,10 +486,12 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			r := &results[i]
+			all := maps.Clone(byModule[mod])
+			maps.Copy(all, skipped[mod])
 			// A nested module none of whose inputs changed answers as last time, without go list
 			// (its packages' cache entries are kept with it).
-			at := m.modStamps(mod, byModule[mod], dir)
-			fp, ok := m.modFingerprint(mod, byModule[mod])
+			at := m.modStamps(mod, all, dir)
+			fp, ok := m.modFingerprint(mod, all)
 			if a := prev[mod]; ok && a != nil && a.fp == fp && mod != dir {
 				r.facts = a.facts
 				m.keepModule(mod)
@@ -499,11 +504,11 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 				r.partial = true // left for a call a question asks for (ExtractBuilt)
 				return
 			}
-			r.facts, r.partial, r.err = m.module(ctx, mod, byModule[mod], hostOnly)
+			r.facts, r.partial, r.err = m.module(ctx, mod, byModule[mod], skipped[mod], hostOnly)
 			// The member's own module changes with every edit, and a partial answer is no answer
 			// to reuse: neither is kept. Nor is one a file was written during: its facts may be of
 			// a text the fingerprint does not name.
-			if r.err == nil && ok && mod != dir && !r.partial && slices.Equal(at, m.modStamps(mod, byModule[mod], dir)) {
+			if r.err == nil && ok && mod != dir && !r.partial && slices.Equal(at, m.modStamps(mod, all, dir)) {
 				amu.Lock()
 				m.mods[mod] = &modAnswer{fp: fp, facts: r.facts}
 				amu.Unlock()
@@ -545,9 +550,17 @@ func (m *Member) extract(ctx context.Context, files []string, hostOnly, builtOnl
 	return res, nil
 }
 
+func addTo(sets map[string]map[string]bool, key, f string) {
+	if sets[key] == nil {
+		sets[key] = map[string]bool{}
+	}
+	sets[key][f] = true
+}
+
 // module runs the passes of one module; hostOnly runs the host pass alone, partial when it left
-// files for the others.
-func (m *Member) module(ctx context.Context, mod string, want map[string]bool, hostOnly bool) (_ *modFacts, partial bool, _ error) {
+// files for the others. skipped are the files asked about that ./... leaves out (SkippedBelow):
+// read where a package of the module imports theirs, else never built.
+func (m *Member) module(ctx context.Context, mod string, want, skipped map[string]bool, hostOnly bool) (_ *modFacts, partial bool, _ error) {
 	remaining := make(map[string]bool, len(want))
 	for f := range want {
 		remaining[f] = true
@@ -561,7 +574,7 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 	var moreSums []*summary
 	var warns []protocol.Diagnostic
 	hostDone := make(chan struct{})
-	facts, err := m.hostPass(ctx, mod, remaining, rd, func(left map[string]bool) {
+	facts, err := m.hostPass(ctx, mod, remaining, skipped, rd, func(left, built map[string]bool) {
 		if hostOnly {
 			// The listings compile what the other platforms' passes import (the standard library
 			// for each, on a cold cache): started now, beside the host's type-checking as in a
@@ -573,7 +586,7 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			more, moreSums, warns = m.otherPasses(ctx, mod, left, rd, hostDone)
+			more, moreSums, warns = m.otherPasses(ctx, mod, left, built, rd, hostDone)
 		}()
 	})
 	close(hostDone)
@@ -588,12 +601,17 @@ func (m *Member) module(ctx context.Context, mod string, want map[string]bool, h
 	// command's convention for a file that is not part of its package, or a fallback for older
 	// Go versions): never built, as files under testdata are.
 	read := map[string]bool{}
-	for _, f := range more {
+	for _, f := range facts.frags {
 		for _, fl := range f.Files {
 			read[fl.Path] = true
 		}
 	}
 	var never []string
+	for f := range skipped {
+		if !read[f] {
+			never = append(never, f)
+		}
+	}
 	minor := m.goVersion(ctx)
 	for f := range remaining {
 		if !read[f] && neverBuilt(filepath.Join(m.Root, filepath.FromSlash(f)), minor) {
@@ -720,6 +738,104 @@ func targetsOf(roots []*packages.Package) ([]target, map[string]*packages.Packag
 	return targets, byPath
 }
 
+// related are the targets asked about, and of the others those that use one of them or that one of
+// them uses, through any number of packages: a build compiles the rest too (a Go package in an
+// ignored node_modules), but no fact of theirs is about the code asked about.
+func related(targets []target, asked func(target) bool) []target {
+	in := make([]bool, len(targets))
+	n := 0
+	uses := map[*packages.Package]bool{} // by those asked about
+	var walk func(p *packages.Package)
+	walk = func(p *packages.Package) {
+		if !uses[p] {
+			uses[p] = true
+			for _, ip := range p.Imports {
+				walk(ip)
+			}
+		}
+	}
+	paths := map[string]bool{}
+	for i, t := range targets {
+		if in[i] = asked(t); in[i] {
+			paths[t.pkg.PkgPath] = true
+			n++
+			walk(t.pkg)
+		}
+	}
+	if n == len(targets) {
+		return targets
+	}
+	used := map[string]bool{}
+	for p := range uses {
+		used[p.PkgPath] = true
+	}
+	memo := map[*packages.Package]bool{}
+	var reaches func(p *packages.Package) bool
+	reaches = func(p *packages.Package) bool {
+		if r, ok := memo[p]; ok {
+			return r
+		}
+		memo[p] = paths[p.PkgPath]
+		for _, ip := range p.Imports {
+			memo[p] = memo[p] || reaches(ip)
+		}
+		return memo[p]
+	}
+	var out []target
+	for i, t := range targets {
+		if in[i] || used[t.pkg.PkgPath] || reaches(t.pkg) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// imported are the packages targets import, through any number of others, from directories of the
+// workspace that ./... passes over (SkippedBelow).
+func (m *Member) imported(targets []target) []target {
+	have := map[string]bool{}
+	for _, t := range targets {
+		have[t.pkg.PkgPath] = true
+	}
+	byPath := map[string]*packages.Package{}
+	seen := map[*packages.Package]bool{}
+	var walk func(p *packages.Package)
+	walk = func(p *packages.Package) {
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		if len(p.GoFiles) > 0 && !have[p.PkgPath] {
+			// A test may see its package's variant compiled for it: the plain one is read if listed.
+			if was := byPath[p.PkgPath]; (was == nil || p.ID == p.PkgPath || was.ID != was.PkgPath && p.ID < was.ID) && SkippedBelow(m.Root, filepath.Dir(p.GoFiles[0])) {
+				byPath[p.PkgPath] = p
+			}
+		}
+		for _, ip := range p.Imports {
+			walk(ip)
+		}
+	}
+	for _, t := range targets {
+		walk(t.pkg)
+	}
+	var out []target
+	for _, path := range slices.Sorted(maps.Keys(byPath)) {
+		out = append(out, target{pkg: byPath[path], unit: path})
+	}
+	return out
+}
+
+// belowRoot are the files of f in the workspace.
+func belowRoot(f *graph.Fragment) map[string]bool {
+	out := map[string]bool{}
+	for _, file := range f.Files {
+		if !strings.HasPrefix(file.Path, "../") {
+			out[file.Path] = true
+		}
+	}
+	return out
+}
+
 // ---- reads shared by one call's passes ----
 
 // reads memoizes file contents, stats and parses for one module's passes.
@@ -730,6 +846,8 @@ type reads struct {
 	stats   map[string]fstamp.Stamp
 	fset    *token.FileSet
 	parsed  map[parseKey]*parsed
+	written map[string]*writtenMembers // by path
+	lines   map[string][]string        // by path
 }
 
 type parseKey struct {
@@ -745,7 +863,8 @@ type parsed struct {
 }
 
 func newReads() *reads {
-	return &reads{digests: map[string]string{}, moved: map[string]bool{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{}}
+	return &reads{digests: map[string]string{}, moved: map[string]bool{}, stats: map[string]fstamp.Stamp{}, fset: token.NewFileSet(), parsed: map[parseKey]*parsed{},
+		written: map[string]*writtenMembers{}, lines: map[string][]string{}}
 }
 
 // digest is the content digest of path ("" when unreadable).
@@ -893,15 +1012,21 @@ func (m *Member) cacheKey(pass, mod string, t target) string {
 // ---- the host pass ----
 
 // hostPass runs the host pass over remaining, deleting the files it read. listed, when some files
-// are left that no host target builds, is called with them (a map of its own) once the listing
-// is in.
-func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]bool, rd *reads, listed func(left map[string]bool)) (*modFacts, error) {
+// are left that no host target builds, is called with them and the files the host targets build
+// (maps of its own) once the listing is in.
+//
+// It reads what the go command compiles, whatever the call named: its facts also cover the
+// packages of ./... in directories with no file asked about (the project's ignore files name them)
+// that use the others or are used by them, and every package of the workspace one of these imports
+// from a directory ./... leaves out (SkippedBelow).
+func (m *Member) hostPass(ctx context.Context, mod string, remaining, skipped map[string]bool, rd *reads, listed func(left, built map[string]bool)) (*modFacts, error) {
 	start := time.Now()
 	stat := PassStat{Module: relSlash(m.Root, mod), Pass: "host"}
 	patterns := packagePatterns(mod, m.Root, remaining)
 	if len(patterns) == 0 {
 		return &modFacts{}, nil
 	}
+	patterns = append(patterns, "./...")
 	apart, err := m.apart(mod)
 	if err != nil {
 		return nil, err
@@ -912,23 +1037,14 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	}
 	declared := declarePaths(roots, mod)
 	stat.List = time.Since(start)
+	rel := (&runState{root: m.Root}).rel
 	targets, byPath := targetsOf(roots)
+	targets = related(targets, func(t target) bool {
+		files := slices.Concat(t.pkg.GoFiles, t.pkg.IgnoredFiles)
+		return len(files) == 0 || slices.ContainsFunc(files, func(f string) bool { return remaining[rel(f)] })
+	})
+	targets = append(targets, m.imported(targets)...)
 	stat.Packages = len(targets)
-	// The sources the packages compile that the call did not name: a file the workspace's walk
-	// left out (one the project's ignore files name, a generated file, say) is still compiled.
-	var unasked []string
-	{
-		rs := &runState{root: m.Root}
-		seen := map[string]bool{}
-		for _, t := range targets {
-			for _, f := range t.pkg.GoFiles {
-				if r := rs.rel(f); !remaining[r] && !seen[r] && !strings.HasPrefix(r, "../") {
-					seen[r] = true
-					unasked = append(unasked, r)
-				}
-			}
-		}
-	}
 	if len(targets) == 0 {
 		// go list failed as a whole (a GOCACHEPROG that does not start, a broken go.mod): it
 		// answers with a package that has no files and the error. Say so rather than answer
@@ -940,22 +1056,33 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	envKey := strings.Join(append(append(slices.Clone(m.Env), m.hostFlags()...), declared), "\x00")
 	if listed != nil {
 		built := map[string]bool{}
-		rs := &runState{root: m.Root}
+		left := map[string]bool{}
+		dirs := map[string]bool{}
 		for _, t := range targets {
 			// Every source the listing selected is checked here, a cgo source through the file
 			// cgo wrote for it (ownFiles).
 			for _, f := range t.pkg.GoFiles {
-				built[rs.rel(f)] = true
+				built[rel(f)] = true
+				dirs[path.Dir(rel(f))] = true
+			}
+			// Of a package read here, a file another configuration builds that nobody named.
+			for _, f := range t.pkg.IgnoredFiles {
+				if r := rel(f); strings.HasSuffix(r, ".go") && !strings.HasPrefix(r, "../") {
+					left[r] = true
+				}
 			}
 		}
-		left := map[string]bool{}
 		for f := range remaining {
-			if !built[f] {
+			left[f] = true
+		}
+		for f := range skipped {
+			if dirs[path.Dir(f)] {
 				left[f] = true
 			}
 		}
+		maps.DeleteFunc(left, func(f string, _ bool) bool { return built[f] })
 		if len(left) > 0 {
-			listed(left)
+			listed(left, built)
 		}
 	}
 
@@ -1074,7 +1201,7 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 		if j.frag == nil {
 			continue
 		}
-		if g := Restrict(j.frag, remaining); g != nil {
+		if g := Restrict(j.frag, belowRoot(j.frag)); g != nil {
 			out.frags = append(out.frags, g)
 			for _, file := range g.Files {
 				read[file.Path] = true
@@ -1083,9 +1210,6 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 	}
 	for p := range read {
 		delete(remaining, p)
-	}
-	if f := Unasked(m.Root, unasked); f != nil {
-		out.frags = append(out.frags, f)
 	}
 	stat.Files = len(read)
 	stat.Wall = time.Since(start)
@@ -1448,11 +1572,14 @@ type otherPass struct {
 	flags  []string
 	source bool // listed without export data: dependencies from source, import "C" opaque
 	roots  []*packages.Package
-	err    error
-	list   time.Duration
-	files  map[string]bool // files assigned to this pass
-	want   map[string]bool // files the constraints predict it builds (planPasses)
-	named  []string        // a program's files, listed by name (planPasses)
+	// targets and byPath are the roots' (targetsOf), with what they import (imported).
+	targets []target
+	byPath  map[string]*packages.Package
+	err     error
+	list    time.Duration
+	files   map[string]bool // files assigned to this pass
+	want    map[string]bool // files the constraints predict it builds (planPasses)
+	named   []string        // a program's files, listed by name (planPasses)
 	// declared is the replaced modules its packages were renamed from (declarePaths).
 	declared string
 }
@@ -1590,7 +1717,9 @@ func (p *otherPass) listFlags() []string {
 	return append(slices.Clone(p.flags), fmt.Sprintf("-p=%d", max(1, runtime.GOMAXPROCS(0)/2)))
 }
 
-func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []*summary, []protocol.Diagnostic) {
+// otherPasses runs the passes of remaining, the files the host pass did not build (built are those
+// it did). What only these passes' packages import from a directory ./... leaves out is read too.
+func (m *Member) otherPasses(ctx context.Context, mod string, remaining, built map[string]bool, rd *reads, hostDone <-chan struct{}) ([]*graph.Fragment, []*summary, []protocol.Diagnostic) {
 	m.warmed(ctx, mod)
 	passes := m.listOthers(ctx, mod, remaining)
 	var diags []protocol.Diagnostic
@@ -1598,18 +1727,28 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 	for f := range remaining {
 		unread[f] = true
 	}
+	read := map[string]bool{} // by a pass before
 	assign := func(p *otherPass) {
 		p.files = map[string]bool{}
 		if p.err != nil {
 			diags = append(diags, warn(fmt.Sprintf("exact facts of %s (%s): %v", relSlash(m.Root, mod), p.name, p.err), nil))
 			return
 		}
-		targets, _ := targetsOf(p.roots)
+		p.targets, p.byPath = targetsOf(p.roots)
+		beside := m.imported(p.targets)
 		rs := &runState{root: m.Root}
-		for _, t := range targets {
+		for _, t := range beside {
+			for _, fn := range t.pkg.GoFiles {
+				if r := rs.rel(fn); !built[r] && !read[r] {
+					unread[r] = true
+				}
+			}
+		}
+		p.targets = append(p.targets, beside...)
+		for _, t := range p.targets {
 			for _, fn := range t.pkg.GoFiles {
 				if r := rs.rel(fn); unread[r] {
-					p.files[r] = true
+					p.files[r], read[r] = true, true
 					delete(unread, r)
 				}
 			}
@@ -1669,7 +1808,7 @@ func (m *Member) otherPasses(ctx context.Context, mod string, remaining map[stri
 func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *reads, cpu chan struct{}) ([]*graph.Fragment, []*summary, []protocol.Diagnostic, PassStat) {
 	start := time.Now()
 	stat := PassStat{Module: relSlash(m.Root, mod), Pass: p.name, List: p.list}
-	targets, byPath := targetsOf(p.roots)
+	targets, byPath := p.targets, p.byPath
 	rs0 := &runState{root: m.Root}
 	envKey := strings.Join(append(append(append(slices.Clone(m.Env), p.env...), p.flags...), p.declared), "\x00")
 	type job struct {
@@ -2015,7 +2154,7 @@ func (m *Member) depInterfaces(mod, envKey string, targets []target, byPath map[
 	}
 	parallel(context.Background(), len(need), func(i int) {
 		j := need[i]
-		rs := &runState{root: m.Root, byPath: byPath}
+		rs := &runState{root: m.Root, byPath: byPath, fset: rd.fset, rd: rd}
 		j.c = &cached{key: j.key}
 		is := append(scopeInterfaces(rs, j.tp, true), hiddenInterfaces(rs, j.p, j.tp, writtenInterfaces)...)
 		var ts []typeSum
@@ -2085,8 +2224,9 @@ func writtenInterfaces(path string) *ast.File {
 // ModuleOf is the module directory holding the package directory pkg: the nearest directory at
 // or above it, up to and including the member directory dir, with a go.mod (the member itself
 // when none is nearer). ok is false outside dir (mod "") and for directories the go command
-// ignores (testdata outside a nested module, names starting with "_" or "."; mod is then the
-// module around them). hasMod memoizes go.mod lookups.
+// passes over in ./... (testdata outside a nested module, names starting with "_" or "."; mod is
+// then the module around them): it compiles a package there only where another imports it. hasMod
+// memoizes go.mod lookups.
 func ModuleOf(dir, pkg string, hasMod map[string]bool) (string, bool) {
 	rel, ok := osfile.Below(dir, pkg)
 	if !ok {
@@ -2110,15 +2250,29 @@ func ModuleOf(dir, pkg string, hasMod map[string]bool) (string, bool) {
 			mod, ignored = sub, false // a nested module starts afresh
 			continue
 		}
-		if parts[i] == "testdata" || strings.HasPrefix(parts[i], "_") || strings.HasPrefix(parts[i], ".") {
-			ignored = true
-		}
+		ignored = ignored || skippedDir(parts[i])
 	}
 	return mod, !ignored
 }
 
+// skippedDir reports whether ./... passes over a directory of this name.
+func skippedDir(name string) bool {
+	return name == "testdata" || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
+}
+
+// SkippedBelow reports whether dir is below root in a directory ./... passes over, and in no
+// vendor directory. A package there is an ordinary one to whatever imports it.
+func SkippedBelow(root, dir string) bool {
+	rel, ok := osfile.Below(root, dir)
+	if !ok || rel == "." {
+		return false
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	return slices.ContainsFunc(parts, skippedDir) && !slices.Contains(parts, "vendor")
+}
+
 // NeverBuilt is the exact-tier fragment of Go files the go command never builds (under testdata
-// outside a nested module, or a directory starting with "_" or "."): the files with their
+// or a directory starting with "_" or ".", with nothing importing them): the files with their
 // digests and no facts. It is the toolchain's statement that no use can be in them, so an answer
 // may count them as read; their syntactic facts (declarations included) stay in the graph, since
 // an exact fragment without facts supersedes nothing. nil when there are none.
@@ -2138,19 +2292,6 @@ func NeverBuilt(root string, files []string) *graph.Fragment {
 	}
 	if len(f.Files) == 0 {
 		return nil
-	}
-	return f
-}
-
-// Unasked is the exact-tier fragment of Go files the packages of a pass compile that the call
-// did not ask about: the files with their digests and no facts. It is the toolchain's word that
-// they are compiled, so the caller, which did not ask because it does not track them (the
-// project's ignore files name them), can count them as unread rather than as no source at all.
-// nil when there are none.
-func Unasked(root string, files []string) *graph.Fragment {
-	f := NeverBuilt(root, files)
-	if f != nil {
-		f.Unit = "go:unasked"
 	}
 	return f
 }

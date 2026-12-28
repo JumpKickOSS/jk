@@ -31,6 +31,7 @@ import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentSelector
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 def outPath = gradle.startParameter.projectProperties['jk.import.out']
 def probeIds = (gradle.startParameter.projectProperties['jk.import.plugins'] ?: '').split(',').findAll { it }
@@ -118,7 +119,9 @@ gradle.allprojects { Project p ->
         t.doLast {
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
+            managedOnClasspaths(p, m)
             m.shipped = shipped(p)
+            m.leftOut = leftOut(p)
             m.unread = UNREAD[p.path] ?: []
             m.notCarried = NOT_CARRIED[p.path] ?: []
             projectFile(p).text = JsonOutput.toJson(m)
@@ -317,6 +320,14 @@ def privateField(Object target, String name) {
     return f.get(target)
 }
 
+// Adds to `managedVersions` what the dependency-management plugin manages of the libraries the class paths hold.
+def managedOnClasspaths(Project p, Map m) {
+    def dm = p.extensions.findByName('dependencyManagement')
+    if (dm == null || m.managedVersions == null) return
+    def held = m.resolved.collect { it.substring(0, it.lastIndexOf('@')) } as Set
+    dm.managedVersions.each { k, v -> if (held.contains(k.toString())) m.managedVersions[k.toString()] = v.toString() }
+}
+
 // Every module version the project's classpaths resolve, as `group:artifact@version`; what an
 // included build stands in for goes to `m.fromIncluded`, as `group:artifact`.
 def resolvedVersions(Project p, Map m) {
@@ -327,6 +338,7 @@ def resolvedVersions(Project p, Map m) {
     // The dependency-management plugin gives its versions by a rule: managedVersions has those.
     def byRule = p.extensions.findByName('dependencyManagement') == null
     def included = [] as Set
+    def stdlib = [] as Set
     for (String name : RESOLVED_CLASSPATHS) {
         def c = p.configurations.findByName(name)
         if (c == null || !c.canBeResolved) continue
@@ -345,14 +357,24 @@ def resolvedVersions(Project p, Map m) {
             result.allDependencies.each { d ->
                 def stood = stoodInFor(d)
                 if (stood != null) substituted << stood
+                if (asksForStdlib(d)) stdlib << d.requested.version
             }
         }
     }
+    if (stdlib) m.kotlinStdlibAsked = stdlib.sort()
     if (included) m.fromIncluded = included.sort()
     if (supplied) m.supplied = supplied.sort()
     if (ruled) m.ruledVersions = ruled.sort()
     if (substituted) m.substituted = substituted.sort { it.module }
     return resolved.sort()
+}
+
+// Whether `d` is a library's own dependency on kotlin-stdlib, whose version an enforced platform may
+// hold below what the library was compiled against.
+def asksForStdlib(d) {
+    if (answers(d, 'isConstraint') && d.constraint) return false
+    def asked = d.requested
+    return asked instanceof ModuleComponentSelector && asked.group == 'org.jetbrains.kotlin' && asked.module == 'kotlin-stdlib' && asked.version ==~ /\d.*/
 }
 
 // What the platforms `root` declares, and those they import, give a version: `group:artifact@version`. A
@@ -418,6 +440,40 @@ def shipped(Project p) {
     def out = named('runtimeClasspath') - p.path
     if (out) out -= named('providedRuntime')
     return out.sort()
+}
+
+// Of the modules the war plugin leaves out of the war, with what each brings, those that something
+// else in the war or `compileOnly` asks for as well: `group:artifact:version`, with `:managed` after it where the
+// dependency-management plugin gives that version.
+def leftOut(Project p) {
+    def left = p.configurations.findByName('providedRuntime')
+    def runs = p.configurations.findByName('runtimeClasspath')
+    if (left == null || runs == null) return []
+    return read(p, 'what the war leaves out', []) {
+        def ids = left.incoming.resolutionResult.allComponents.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }
+        def out = ids.collect { it.group + ':' + it.module } as Set
+        def compiled = p.configurations.findByName('compileOnly')?.allDependencies?.collect { it.group + ':' + it.name } ?: []
+        def asked = ids.findAll { compiled.contains(it.group + ':' + it.module) } as Set
+        def root = runs.incoming.resolutionResult.root
+        def queue = [root]
+        def seen = [root.id] as Set
+        while (out && queue) {
+            def from = queue.remove(0)
+            from.dependencies.each { d ->
+                def to = d instanceof ResolvedDependencyResult ? d.selected : null
+                if (to == null) return
+                def id = to.id
+                if (id instanceof ModuleComponentIdentifier && out.contains(id.group + ':' + id.module)) {
+                    if (!from.is(root)) asked << id
+                } else if (seen.add(id)) queue << to
+            }
+        }
+        def managed = p.extensions.findByName('dependencyManagement')?.managedVersions ?: [:]
+        return asked.collect { id ->
+            def module = id.group + ':' + id.module
+            module + ':' + id.version + (managed[module]?.toString() == id.version ? ':managed' : '')
+        }.sort()
+    }
 }
 
 // Whether a resolved component is a project of an included build.
@@ -583,7 +639,13 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         def values = read(p, "plugin $r.id's settings".toString()) { ruleValues(p, r) }
         if (values != null) ruled[r.id] = values
     }
+    // Those of the plugins the import maps itself, where a rule's properties do not reach.
+    pluginSettings(p).each { id, settings ->
+        def values = m.plugins.contains(id) ? read(p, "plugin $id's settings".toString(), settings) : null
+        if (values != null) ruled[id] = values
+    }
     if (ruled) m.ruled = ruled
+    processorArguments(p, m.plugins)
 
     def application = extension(p, 'application')
     // Gradle 6.4 and Boot 2.4 brought the property; before them the name is a string.
@@ -717,7 +779,8 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             r
         }
     }
-    m.configurations = p.configurations
+    // A copy: Quarkus 3 adds a configuration when the dependencies of one of its own are asked for.
+    m.configurations = p.configurations.toList()
             .findAll { !it.dependencies.isEmpty() || !constraintsOf(p, it).isEmpty() }
             .collect { c ->
                 [name: c.name,
@@ -744,7 +807,67 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         def producers = producers(p, m)
         if (producers) m.producers = producers
     }
+    if (m.plugins.contains('io.quarkus')) withoutQuarkusOwn(p, m)
     return m
+}
+
+// By plugin id, what reads its settings from its extension.
+def pluginSettings(Project p) {
+    return [
+        'io.quarkus': { quarkusSettings(p, p.extensions.getByName('quarkus')) },
+        // Without an enhancement block there is no enhancement.
+        'org.hibernate.orm': {
+            def on = plain(p.extensions.getByName('hibernate').enhancement)
+            on == null ? null : ['enableLazyInitialization', 'enableDirtyTracking', 'enableAssociationManagement', 'enableExtendedEnhancement']
+                    .collectEntries { [it, plain(on."$it")] }
+        },
+        'org.openjfx.javafxplugin': {
+            def fx = p.extensions.getByName('javafx')
+            [version: plain(fx.version)?.toString(), modules: (plain(fx.modules) ?: []).collect { it.toString() }]
+        },
+    ]
+}
+
+// What the build tells Quarkus: the `quarkus.` properties of its extension and of gradle.properties,
+// and the directories beside the sources it generates code from.
+def quarkusSettings(Project p, Object quarkus) {
+    def properties = [:]
+    // Gradle 7.5 brought the prefixed read.
+    if (answers(p.providers, 'gradlePropertiesPrefixedBy')) properties.putAll(p.providers.gradlePropertiesPrefixedBy('quarkus.').get())
+    else properties.putAll(p.properties.findAll { k, v -> k.startsWith('quarkus.') && v instanceof CharSequence })
+    if (answers(quarkus, 'getQuarkusBuildProperties')) properties.putAll(plain(quarkus.quarkusBuildProperties) ?: [:])
+    // The plugin's own word for its finalName.
+    def name = properties.remove('quarkus.build.base-name')
+    if (name != null && name.toString() != "${p.name}-${p.version}") notCarried(p, "quarkus.finalName = $name")
+    if (answers(quarkus, 'getManifest') && quarkus.manifest.attributes) notCarried(p, "the manifest attributes of quarkus { manifest { … } }")
+    def inputs = answers(quarkus, 'getCodeGenerationInputs') ? plain(quarkus.codeGenerationInputs) : null
+    return [properties: properties.collectEntries { k, v -> [k.toString(), v.toString()] },
+            codegen: (inputs ?: ['avro', 'proto']).collect { it.toString() }]
+}
+
+// The source sets, test tasks and task the Quarkus plugin gives every project: the build's own once
+// a file of the build is in them, and said then.
+def withoutQuarkusOwn(Project p, Map m) {
+    def empty = (sourceSetsOf(p) ?: []).findAll {
+        it.name in ['quarkus-generated-sources', 'quarkus-test-generated-sources', 'integrationTest', 'native-test'] && it.allSource.isEmpty()
+    }.collect { it.name }
+    m.sourceSets?.removeAll { empty.contains(it.name) }
+    m.testTasks?.removeAll { empty.contains(it.sourceSet) }
+    m.tasks?.removeAll { it.name == 'buildNative' }
+    // Kotlin's plugin puts its library in the api of each.
+    m.configurations?.removeAll { c -> empty.any { c.name ==~ /\Q$it\E[A-Z].*/ } }
+}
+
+// The arguments the build gives its Kotlin annotation processors, which jk.toml has no key for.
+def processorArguments(Project p, List plugins) {
+    if (plugins.contains('com.google.devtools.ksp')) read(p, "ksp's arguments") {
+        def given = plain(p.extensions.getByName('ksp').arguments)
+        if (given) notCarried(p, "ksp's arguments " + given.keySet().sort().join(', '))
+    }
+    if (plugins.contains('org.jetbrains.kotlin.kapt')) read(p, "kapt's arguments") {
+        def kapt = p.extensions.getByName('kapt')
+        if (hasField(kapt, 'apOptionsActions') && privateField(kapt, 'apOptionsActions')) notCarried(p, "kapt's arguments { … }")
+    }
 }
 
 // A property of a relocator, which the Kotlin one keeps to itself.
@@ -789,7 +912,9 @@ def shadowSettings(Project p, Task shadow) {
 
 // The war's file name and the directory its web application is read from.
 def warModel(Project p, Task war) {
-    def name = answers(war, 'getArchiveFileName') ? war.archiveFileName.orNull : war.archiveName
+    // Spring Boot's own war is the one that ships; it gives the plain one another name.
+    def ships = p.tasks.findByName('bootWar') ?: war
+    def name = answers(ships, 'getArchiveFileName') ? ships.archiveFileName.orNull : ships.archiveName
     def dir = answers(war, 'getWebAppDirectory') ? war.webAppDirectory.asFile.orNull : conventionOf(p, p)?.get('war')?.webAppDir
     return [name: name, webapp: dir == null ? null : relDirs(p, [dir])[0]]
 }
@@ -1048,27 +1173,46 @@ def expands(Project p, Object d, Map properties, Map r) {
     }
 }
 
-// The arguments the Kotlin compiles are given beyond the level, in kotlinc's own spelling.
+// Per source set, the arguments its Kotlin compile is given beyond the level, in kotlinc's own
+// spelling: the task's options, and the source set's languageSettings, which older Kotlin plugins
+// keep out of the task's.
 def kotlinArgs(Project p) {
-    def out = [] as LinkedHashSet
-    for (String name : ['compileKotlin', 'compileTestKotlin']) {
-        def t = p.tasks.findByName(name)
-        if (t == null) continue
-        def o = answers(t, 'getCompilerOptions') ? t.compilerOptions : t.kotlinOptions
-        def given = { String k ->
+    def out = [:]
+    sourceSetsOf(p)?.each { s ->
+        def t = p.tasks.findByName(s.getCompileTaskName('kotlin'))
+        if (t == null) return
+        def kotlinSets = p.extensions.findByName('kotlin')
+        def of = { o -> { String k ->
             def is = 'is' + k.capitalize()
             answers(o, 'get' + k.capitalize()) ? plain(o."$k") : answers(o, is) ? plain(o."$is"()) : null
-        }
-        (given('freeCompilerArgs') ?: []).each { out << it.toString() }
-        if (given('javaParameters') == true) out << '-java-parameters'
-        if (given('allWarningsAsErrors') == true) out << '-Werror'
-        if (given('progressiveMode') == true) out << '-progressive'
-        (given('optIn') ?: []).each { out << '-opt-in=' + it }
+        } }
+        def given = of(answers(t, 'getCompilerOptions') ? t.compilerOptions : t.kotlinOptions)
+        def set = answers(kotlinSets, 'getSourceSets') ? kotlinSets.sourceSets.findByName(s.name) : null
+        def language = of(answers(set, 'getLanguageSettings') ? set.languageSettings : null)
         def dotted = { v -> answers(v, 'getVersion') ? v.version : v.toString() }
-        if (given('languageVersion')) out << '-language-version ' + dotted(given('languageVersion'))
-        if (given('apiVersion')) out << '-api-version ' + dotted(given('apiVersion'))
+        def args = []
+        // Kotlin's plugin puts explicitApi() among a task's arguments when that task runs.
+        def explicit = s.name == 'main' && answers(kotlinSets, 'getExplicitApi') ? plain(kotlinSets.explicitApi) : null
+        if (explicit != null && explicit.name() != 'Disabled') args << '-Xexplicit-api=' + explicit.name().toLowerCase()
+        args.addAll((given('freeCompilerArgs') ?: []).collect { it.toString() })
+        if (given('javaParameters') == true) args << '-java-parameters'
+        if (given('allWarningsAsErrors') == true) args << '-Werror'
+        if (given('extraWarnings') == true) args << '-Wextra'
+        if (given('suppressWarnings') == true) args << '-nowarn'
+        if (given('progressiveMode') == true || language('progressiveMode') == true) args << '-progressive'
+        def optIns = [] as LinkedHashSet
+        [given('optIn'), language('optInAnnotationsInUse')].each { l -> (l ?: []).each { optIns << it.toString() } }
+        optIns.each { args << '-opt-in=' + it }
+        (language('enabledLanguageFeatures') ?: []).each { args << '-XXLanguage:+' + it }
+        def jvmDefault = given('jvmDefault')
+        if (jvmDefault != null) args << '-jvm-default=' + (answers(jvmDefault, 'getCompilerArgument') ? jvmDefault.compilerArgument : jvmDefault.toString().toLowerCase().replace('_', '-'))
+        def level = given('languageVersion') ?: language('languageVersion')
+        if (level) args.addAll(['-language-version', dotted(level)])
+        def api = given('apiVersion') ?: language('apiVersion')
+        if (api) args.addAll(['-api-version', dotted(api)])
+        out[s.name] = args.collect { it.toString() }
     }
-    return out as List
+    return out
 }
 
 // The options of the Kotlin compiler plugins the build configures (allOpen { annotation(…) },

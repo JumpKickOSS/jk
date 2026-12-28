@@ -86,7 +86,7 @@ public final class PomExporter {
                 jkBuild.dependencies().of(Scope.MANAGED),
                 locked,
                 report);
-        appendDependencies(sb, p, jkBuild.dependencies(), jkBuild.build().war() != null, siblings, locked, report);
+        appendDependencies(sb, p, jkBuild.dependencies(), siblings, locked, report);
         appendBuild(sb, jkBuild, layout, locked, report);
         MAVEN.warnDropped(jkBuild, report);
         if (!jkBuild.applicationJvmArgs().isEmpty()) report.warning("[java.application] jvm-args dropped");
@@ -179,7 +179,6 @@ public final class PomExporter {
             StringBuilder sb,
             Project p,
             JkBuild.Dependencies deps,
-            boolean war,
             Set<String> siblings,
             Map<String, String> locked,
             ImportReport.Builder report) {
@@ -206,8 +205,7 @@ public final class PomExporter {
                                 && e.version().equals(p.version())
                         ? "${project.version}"
                         : MAVEN.version(d, locked, report);
-                // The war plugin leaves a war's own optional dependencies out of it; jk's war has them.
-                PomXml.appendDependency(sb, war ? d.withOptional(false) : d, version, PomXml.mavenScope(s));
+                PomXml.appendDependency(sb, d, version, PomXml.mavenScope(s));
             }
         }
         sb.append("  </dependencies>\n");

@@ -85,6 +85,12 @@ func TestCredsAsker(t *testing.T) {
 	if len(asked) != 2 {
 		t.Errorf("a realm with no login was asked %d times, want once", len(asked)-1)
 	}
+	// But not for long: the next command of someone who has just written the login finds it.
+	now = now.Add(noLoginFor)
+	a.ask(ctx, "central", "https://repo.example/z.pom")
+	if len(asked) != 3 {
+		t.Errorf("asks %d, want 3: the lack of a login is not kept past %v", len(asked), noLoginFor)
+	}
 	if c, ok, _ := a.ask(ctx, "npm", "https://npm.example/p"); !ok || c.Authorization() != "Bearer made-up-token" {
 		t.Errorf("bearer answer: %v", ok)
 	}
@@ -93,8 +99,8 @@ func TestCredsAsker(t *testing.T) {
 	a.ask(other, "corp", "https://nexus.example/a.pom")
 	now = now.Add(2 * time.Minute)
 	a.ask(ctx, "corp", "https://nexus.example/a.pom")
-	if len(asked) != 5 {
-		t.Errorf("asks %d, want 5 (a new environment and an expired answer ask again)", len(asked))
+	if len(asked) != 6 {
+		t.Errorf("asks %d, want 6 (a new environment and an expired answer ask again)", len(asked))
 	}
 }
 
@@ -412,5 +418,35 @@ func TestToolchainDownloadLogin(t *testing.T) {
 	}
 	if len(has.asked) != 2 || has.asked[0].URL != url || has.asked[0].Env["JK_REPO_CORP_TOKEN"] != "x" || len(hasNot.asked) != 0 {
 		t.Errorf("asked %d and %d times", len(has.asked), len(hasNot.asked))
+	}
+}
+
+// A login the pack found and did not send is what a refusal says, by the pack's words, and not that
+// there is none; for as long as the answer is kept.
+func TestARefusalSaysWhichLoginWasNotSent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
+	defer srv.Close()
+	const why = "the login in JK_REPO_PRIV_PASSWORD was not sent: the project declares this repository"
+	f := newRegistryFetch(creds.Store{Dir: t.TempDir()}, nil, nil)
+	f.logins.asker = &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+		lookup: func(_ context.Context, _ string, q protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
+			if q.Realm == "priv" {
+				return protocol.CredsLookupResult{Unsent: why}, nil
+			}
+			return protocol.CredsLookupResult{}, nil
+		}}
+	ctx := pack.WithPack(context.Background(), "x")
+	body := filepath.Join(t.TempDir(), "a.jar")
+	if err := os.WriteFile(body, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ realm, says, not string }{{"priv", why, "holds no login"}, {"priv", why, "holds no login"}, {"other", "holds no login", why}} {
+		_, get := f.fetch(ctx, t.TempDir(), protocol.FetchParams{URL: srv.URL + "/a.pom", Realm: c.realm})
+		_, put := f.put(ctx, protocol.PutParams{URL: srv.URL + "/a.jar", Realm: c.realm, Path: body})
+		for _, err := range []error{get, put} {
+			if err == nil || !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), c.not) {
+				t.Errorf("realm %s: %v, want it to say %q", c.realm, err, c.says)
+			}
+		}
 	}
 }

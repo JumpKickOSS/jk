@@ -275,6 +275,12 @@ public final class SpecWriter {
         return entry(fileName, jar, snapshot, container, group, artifact, version, null);
     }
 
+    /** One entry that where the program runs may bring ({@link PluginProtocol#ROLE_PROVIDED}). */
+    public SpecWriter providedEntry(
+            String fileName, Path jar, boolean snapshot, String group, String artifact, String version) {
+        return entry(fileName, jar, snapshot, null, group, artifact, version, PluginProtocol.ROLE_PROVIDED);
+    }
+
     /**
      * One entry of the test runtime closure, beside the production entries: what a {@link
      * PluginProtocol#OP_LOCK_CLOSURE} spec carries.

@@ -405,7 +405,7 @@ class NativesTest {
                 m.build(),
                 new Resolutions.Resolved(
                         lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), runtime, List.of(),
-                        false, false),
+                        List.of(), false, false),
                 "toolchain:jdk:x",
                 new Planner.Jdk("toolchain:jdk:x", graal.toString()),
                 "code",

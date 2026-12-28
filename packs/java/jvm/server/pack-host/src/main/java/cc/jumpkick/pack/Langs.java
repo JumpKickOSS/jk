@@ -7,7 +7,6 @@ import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
-import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.layout.Languages;
@@ -19,6 +18,7 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.runtime.PlannerKsp;
 import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileSupport;
 import cc.jumpkick.runtime.base.CompileToolchain;
@@ -425,7 +425,7 @@ final class Langs {
     /**
      * The Kotlin or Groovy compile ahead of a javac compile ({@code id}), or null when the roots hold
      * neither language. {@code friend} is the main compile a test compile is the friend of (Kotlin's
-     * {@code internal}), null for the main compile.
+     * {@code internal}), null for the main compile; {@code kotlin} what the member gives kotlinc.
      */
     static @Nullable Map<String, Object> ahead(
             Members.Member m,
@@ -442,6 +442,7 @@ final class Langs {
             List<Object> javacInputs,
             PluginProvided.Lane provided,
             @Nullable String friend,
+            KotlinArgs kotlin,
             Planner.Picked picked)
             throws IOException, InterruptedException {
         if (!mix.kotlin() && !mix.groovy()) return null;
@@ -464,7 +465,7 @@ final class Langs {
             javaRoots.add(dir.toString());
             rootNames.add(m.dir().relativize(dir).toString().replace('\\', '/'));
         }
-        List<String> args = compilerArgs(m, r, mix, tool.version());
+        List<String> args = compilerArgs(m, r, mix, tool.version(), kotlin);
         String moduleName = m.name();
         List<Object> plugins = new ArrayList<>();
         StringBuilder pluginKey = new StringBuilder();
@@ -583,35 +584,20 @@ final class Langs {
     }
 
     /**
-     * The compiler's arguments: the carried build plugins' contributions, Kotlin's {@code
-     * -no-stdlib}, and, when the member's stdlib is older than the compiler (a Kotlin below jk's
-     * floor), the {@code -api-version} of that stdlib ({@link KotlinResolver#apiVersionFor}).
+     * The compiler's arguments: Kotlin's ({@link KotlinArgs#compile}), Groovy's the carried build
+     * plugins' contributions.
      */
-    private static List<String> compilerArgs(Members.Member m, Resolutions.Resolved r, Mix mix, String compiler) {
-        List<String> args = new ArrayList<>();
-        if (mix.kotlin()) {
-            // The in-process compiler has no Kotlin home to supply the stdlib: it rides the classpath.
-            args.add("-no-stdlib");
-            String stdlib = null;
-            for (Resolutions.Pkg k : r.compileMain()) {
-                if (k.id().equals(KOTLIN_STDLIB)) stdlib = k.version();
-            }
-            String api = stdlib == null ? null : KotlinResolver.apiVersionFor(compiler, stdlib);
-            if (api != null) {
-                args.add("-api-version");
-                args.add(api);
-            }
-            for (String a : PluginContributions.kotlinArgs(
-                    m.build(), m.dir(), r.lock().on(LockView.TEST).modules())) {
-                if (!args.contains(a)) args.add(a);
-            }
-        } else {
-            for (String a : PluginContributions.groovyArgs(
-                    m.build(), m.dir(), r.lock().on(LockView.TEST).modules())) {
-                if (!args.contains(a)) args.add(a);
-            }
+    private static List<String> compilerArgs(
+            Members.Member m, Resolutions.Resolved r, Mix mix, String compiler, KotlinArgs kotlin) {
+        Set<String> modules = r.lock().on(LockView.TEST).modules();
+        if (!mix.kotlin()) {
+            return List.copyOf(new LinkedHashSet<>(PluginContributions.groovyArgs(m.build(), m.dir(), modules)));
         }
-        return args;
+        String stdlib = null;
+        for (Resolutions.Pkg k : r.compileMain()) {
+            if (k.id().equals(KOTLIN_STDLIB)) stdlib = k.version();
+        }
+        return kotlin.compile(compiler, stdlib, PluginContributions.kotlinArgs(m.build(), m.dir(), modules));
     }
 
     /**
@@ -673,6 +659,7 @@ final class Langs {
             int release,
             List<Object> javacInputs,
             PluginProvided.Lane provided,
+            KotlinArgs args,
             Planner.Picked picked)
             throws IOException, InterruptedException {
         String kotlinVersion = kotlinVersion(m, r);
@@ -684,6 +671,7 @@ final class Langs {
         ins.addAll(globs(m, part, "source", ".java"));
         ins.addAll(classpathOf(javacInputs));
         ins.addAll(inputsOf(javacInputs, "processorpath"));
+        List<Object> language = new ArrayList<>(PlannerKsp.language(kotlinVersion, args.own()));
         String base = "ksp" + part.after() + "/";
         List<Object> roots = new ArrayList<>();
         for (String root : roots(m, part)) roots.add(root);
@@ -719,6 +707,8 @@ final class Langs {
                         Integer.toString(target),
                         "module",
                         m.name(),
+                        "language",
+                        MiniJson.write(language),
                         "jdk",
                         jdk.toolchain()),
                 "run",
@@ -733,8 +723,8 @@ final class Langs {
                                         OP_KSP,
                                         "version",
                                         kspVersion,
-                                        "kotlinVersion",
-                                        kotlinVersion,
+                                        "language",
+                                        language,
                                         "closure",
                                         paths(tool.closure()),
                                         "library",

@@ -143,7 +143,11 @@ type Pipeline struct {
 	holds  map[string]func()
 	// unbound remembers the staged role requests nothing installed satisfied, by binder memo key,
 	// at the installs count they were tried at (installs): a no-op does not ask the host again.
-	unbound  map[string]int
+	unbound map[string]int
+	// found is what discovery last had of a kind under a job's hints, and met the roles' requests
+	// bound on the very line they name, by binder memo key: installsMoved.
+	found    map[string]string
+	met      map[string]string
 	installs int
 	// binding is the binder's downloads in flight, by memo key: a second job asking for the same
 	// one waits for it (a job's tests arriving while a build fetches their toolchain in the
@@ -258,7 +262,7 @@ func New(cfg Config) (*Pipeline, error) {
 		log = slog.New(slog.DiscardHandler)
 	}
 	p := &Pipeline{cfg: cfg, log: log, workspaces: map[string]*wsEntry{}, dirRoots: map[string]string{},
-		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{},
+		bindings: map[string]protocol.BoundToolchain{}, homes: map[string]string{}, unbound: map[string]int{}, found: map[string]string{}, met: map[string]string{},
 		binding: map[string]chan struct{}{}, prefetched: map[string]int{},
 		prefetchedFiles: map[string]bool{}, net: newHostLedger()}
 	p.bg, p.bgCancel = context.WithCancel(context.Background())

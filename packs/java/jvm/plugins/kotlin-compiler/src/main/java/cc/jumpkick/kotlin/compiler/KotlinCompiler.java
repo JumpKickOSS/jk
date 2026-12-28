@@ -114,7 +114,13 @@ public final class KotlinCompiler implements Plugin {
             JvmCompilationOperation.Builder op = jvm.jvmCompilationOperationBuilder(sources, spec.outputDir.toPath());
             // Destination is a first-class builder param above; everything else jk
             // controls as raw kotlinc arguments parsed into the typed argument model.
-            applyArguments(op, buildArgs(spec, toolchains.getCompilerVersion()));
+            String kotlin = toolchains.getCompilerVersion();
+            List<String> args = buildArgs(spec, kotlin);
+            if (!ArgumentProblems.report(args, kotlin, KotlinCompiler.class.getClassLoader(), proto)) {
+                proto.result(CompilationResult.COMPILATION_ERROR.name());
+                return Exit.FAILURE;
+            }
+            applyArguments(op, args);
             if (!spec.plugins.isEmpty()) {
                 // Compiler plugins must go through the typed COMPILER_PLUGINS argument —
                 // raw -Xplugin/-P strings are silently ignored by the BTA execution path.

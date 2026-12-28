@@ -138,10 +138,10 @@ sub-table `[java.<name>]` (`[java.javac]`, `[java.javac.plugins.ErrorProne]`).
 | `[java] version` | the Java level, the member's toolchain request (`version = { workspace = true }` inherits the root's) |
 | `[java] group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `multi-release`, `node` | keys of `[java]` |
 | every `[java.*-dependencies]` table, `[java.managed-dependencies]`, `[java.repositories]` | the dependency tables; an entry is a version, a table, `{ workspace = true }`, `{ path = "../lib" }` or `{ git = "<url>", tag = "v1" }` (below) |
-| `[java.javac]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]`, `[java.includes]` | sub-tables (`includes`: below) |
+| `[java.javac]`, `[java.kotlinc]`, `[java.application]`, `[java.install]`, `[java.native]`, `[java.build]`, `[java.build-info]`, `[java.resources]`, `[java.jar]`, `[java.jvm]`, `[java.jlink]`, `[java.image]`, `[java.nullness]`, `[java.manifest]`, `[java.war]`, `[java.plugins]`, `[java.variants]`, `[java.features]`, `[java.resolve]`, `[java.deny]`, `[java.cache]`, `[java.m2]`, `[java.forge]`, `[java.dokka]`, `[java.kotlin-plugins]`, `[java.includes]` | sub-tables (`includes`: below) |
 | `[java.<plugin-id>]` | each JVM build plugin's table: `[java.intellij]`, `[java.protobuf]`, `[java.spring-boot]`, `[java.quarkus]`, … |
 | `[workspace.java.dependencies]` | the workspace's version catalog |
-| `[profiles.<name>.java]` | a profile's `javac` and `jvm-args` |
+| `[profiles.<name>.java]` | a profile's `javac`, `kotlinc` and `jvm-args` |
 | `[java.test]`, `[java.publish]`, `[java.format]` | the pack's halves of the split tables, below |
 
 ### The GraalVM of a native executable

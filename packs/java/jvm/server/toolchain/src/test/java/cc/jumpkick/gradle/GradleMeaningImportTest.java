@@ -10,6 +10,7 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.TestFailureMode;
 import java.nio.file.Files;
@@ -127,9 +128,9 @@ class GradleMeaningImportTest {
     }
 
     @Test
-    void kotlin_s_compiler_plugins_are_written_and_its_arguments_named(@TempDir Path root) {
+    void kotlin_s_compiler_plugins_and_arguments_are_written(@TempDir Path root) {
         String kotlin = """
-                ,"kotlinVersion":"2.4.10","kotlinArgs":["-Xjsr305=strict","-java-parameters"],
+                ,"kotlinVersion":"2.4.10","kotlinArgs":{"main":["-Xjsr305=strict","-java-parameters"]},
                 "kotlinPlugins":{"org.jetbrains.kotlin.allopen":["annotation=jakarta.persistence.Entity","preset=spring"]}""";
         GradleBuildImport.Result r = read(
                 root,
@@ -148,9 +149,11 @@ class GradleMeaningImportTest {
                                 List.of()));
         assertThat(JkBuildParser.parse(JkBuildRenderer.render(r.root())).build().kotlinPlugins())
                 .isEqualTo(r.root().build().kotlinPlugins());
-        assertThat(rows(r))
-                .anyMatch(
-                        m -> m.startsWith("Kotlin compiler arguments -Xjsr305=strict -java-parameters: not imported"));
+        assertThat(r.root().build().kotlinc())
+                .isEqualTo(KotlincConfig.of(
+                        List.of("-Xjsr305=strict", "-java-parameters"),
+                        List.of("-Xjsr305=strict", "-java-parameters")));
+        assertThat(rows(r)).noneMatch(m -> m.contains("compiler arguments"));
 
         // [java.spring-boot] brings Spring's preset and the parameter names itself.
         GradleBuildImport.Result boot = read(
@@ -161,7 +164,37 @@ class GradleMeaningImportTest {
         assertThat(boot.root().build().kotlinPlugins())
                 .singleElement()
                 .satisfies(p -> assertThat(p.options()).containsExactly("annotation=jakarta.persistence.Entity"));
-        assertThat(rows(boot)).anyMatch(m -> m.startsWith("Kotlin compiler arguments -Xjsr305=strict: not"));
+        assertThat(boot.root().build().kotlinc().args()).containsExactly("-Xjsr305=strict");
+    }
+
+    /** moshi's module: each compile has its own, and what jk.toml cannot say is a row that says why. */
+    @Test
+    void kotlin_s_arguments_go_to_the_compile_they_are_of(@TempDir Path root) throws Exception {
+        write(root, "src/test/kotlin/A.kt", "class A");
+        GradleBuildImport.Result r =
+                read(root, "\"java\",\"org.jetbrains.kotlin.jvm\"", """
+                ,"kotlinVersion":"2.4.21","kotlinArgs":{
+                 "main":["-Werror","-opt-in=a.B","-opt-in=a.C","-opt-in=a.B","-Xfriend-paths=x","-language-version","1.9","-api-version","2.2"],
+                 "test":["-Werror","-opt-in","a.B","-opt-in","a.C","-Xplugin=%s"]}""".formatted(root.resolve("p.jar")));
+        KotlincConfig kotlinc = r.root().build().kotlinc();
+        assertThat(kotlinc.args()).containsExactly("-Werror", "-opt-in=a.B", "-opt-in=a.C", "-api-version", "2.2");
+        assertThat(kotlinc.forTests().args()).containsExactly("-Werror", "-opt-in", "a.B", "-opt-in", "a.C");
+        assertThat(JkBuildParser.parse(JkBuildRenderer.render(r.root())).build().kotlinc())
+                .isEqualTo(kotlinc);
+        assertThat(rows(r))
+                .anyMatch(m -> m.startsWith("Kotlin compiler arguments -Xfriend-paths=x: not imported; jk sets it"))
+                .anyMatch(m -> m.startsWith("Kotlin compiler arguments -language-version 1.9: not imported; Kotlin"))
+                .anyMatch(m -> m.contains("-Xplugin") && m.contains("not imported"));
+    }
+
+    /** A build whose compiler the import raised held its code to other warnings than jk's compiler has. */
+    @Test
+    void werror_of_an_older_kotlin_is_a_row(@TempDir Path root) {
+        GradleBuildImport.Result r = read(root, "\"java\",\"org.jetbrains.kotlin.jvm\"", """
+                ,"kotlinVersion":"1.9.24","kotlinArgs":{"main":["-Werror","-progressive"]}""");
+        assertThat(r.root().build().kotlinc())
+                .isEqualTo(KotlincConfig.of(List.of("-progressive"), List.of("-progressive")));
+        assertThat(rows(r)).anyMatch(m -> m.startsWith("Kotlin compiler arguments -Werror: not imported; jk compiles"));
     }
 
     /** gradle-project-setup-howto: every module's versions are in a java-platform project beside it. */

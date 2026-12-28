@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedQuarkus;
 import cc.jumpkick.model.Jlink;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.PluginConfig;
@@ -173,7 +174,7 @@ final class HelidonPlugins {
             platforms.add(BOM);
         }
         if (version == null) return null;
-        if (PackagingPlugins.majorOf(version) < MIN_MAJOR) {
+        if (ImportedQuarkus.majorOf(version) < MIN_MAJOR) {
             report.warning("Helidon " + version + ": the [java.helidon] table is for Helidon " + MIN_MAJOR
                     + " and later, so this module is imported without it, its Helidon parent or BOM as a"
                     + " [java.platform-dependencies] row and Helidon's Maven plugins as rows. Upgrade, then add"

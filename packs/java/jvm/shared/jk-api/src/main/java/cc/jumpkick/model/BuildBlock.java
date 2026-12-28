@@ -33,6 +33,8 @@ public record BuildBlock(
         @Nullable String kspVersion,
         /** {@code [java.javac]}: the javac plugins compile-main and compile-test invoke, and verbatim args. */
         JavacConfig javac,
+        /** {@code [java.kotlinc]}: the arguments the Kotlin compiles are given beside jk's own. */
+        KotlincConfig kotlinc,
         List<String> extraSrc,
         /**
          * {@code [java.build] generated-src}: the {@link #extraSrc} roots whose files a tool writes and
@@ -275,6 +277,7 @@ public record BuildBlock(
             List.of(),
             null,
             JavacConfig.EMPTY,
+            KotlincConfig.EMPTY,
             List.of(),
             List.of(),
             List.of(),
@@ -332,6 +335,7 @@ public record BuildBlock(
         kotlinPlugins = kotlinPlugins == null ? List.of() : List.copyOf(kotlinPlugins);
         kspOptions = kspOptions == null ? List.of() : List.copyOf(kspOptions);
         javac = javac == null ? JavacConfig.EMPTY : javac;
+        kotlinc = kotlinc == null ? KotlincConfig.EMPTY : kotlinc;
         testFailures = testFailures == null ? TestFailureMode.FAIL : testFailures;
         testCache = testCache == null ? TestCache.CLASS : testCache;
         if (testFastMethodBudgetMs < 0) testFastMethodBudgetMs = 0;
@@ -556,6 +560,11 @@ public record BuildBlock(
     /** The same block with {@code [java.javac]} set. */
     public BuildBlock withJavac(JavacConfig config) {
         return with(f -> f.javac = config);
+    }
+
+    /** The same block with {@code [java.kotlinc]} set. */
+    public BuildBlock withKotlinc(KotlincConfig config) {
+        return with(f -> f.kotlinc = config);
     }
 
     /** The same block with {@code [env]} set. */

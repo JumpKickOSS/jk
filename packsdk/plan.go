@@ -13,9 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
@@ -62,6 +64,17 @@ func ErrDiag(code, file, format string, args ...any) protocol.Diagnostic {
 		d.Location = &protocol.Location{File: file}
 	}
 	return d
+}
+
+// UnknownKey is the error of a key in the pack's table of jk.toml that the pack does not have, in the
+// words of the core's own tables: the nearest of keys, those it has, else all of them. table is
+// dotted as the file writes it ("go.image").
+func UnknownKey(code, table, key string, keys []string) protocol.Diagnostic {
+	msg := fmt.Sprintf("[%s] unknown key `%s` — expected one of: %s", table, key, strings.Join(keys, ", "))
+	if best, ok := args.Closest(key, keys); ok {
+		msg = fmt.Sprintf("[%s] unknown key `%s`; did you mean `%s`?", table, key, best)
+	}
+	return protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: code, ManifestKey: table + "." + key}
 }
 
 // Members is what member/read learned of each member, for the requests that follow it. The zero

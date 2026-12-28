@@ -139,6 +139,10 @@ class ExportedKeysTest {
         key("java.javac.test", "[java.javac.test]\nargs = [\"-parameters\"]");
         key("java.javac.source-target", "[java.javac]\nsource-target = true");
 
+        key("java.kotlinc", "[java.kotlinc]\nargs = [\"-progressive\"]");
+        key("java.kotlinc.args", "[java.kotlinc]\nargs = [\"-progressive\"]");
+        key("java.kotlinc.test", "[java.kotlinc.test]\nargs = [\"-progressive\"]");
+
         key("java.application", APP);
         key("java.application.main", APP);
         key("java.application.assembly", APP + "assembly = true");
@@ -316,6 +320,7 @@ class ExportedKeysTest {
         add(out, "java.application", ManifestTables.APPLICATION_KEYS);
         add(out, "java.native", ManifestBuild.NATIVE_KEYS);
         add(out, "java.javac", ManifestBuild.JAVAC_KEYS);
+        add(out, "java.kotlinc", ManifestKotlinc.KEYS);
         add(out, "java.war", ManifestTables.WAR_KEYS);
         add(out, "java.dependencies.x", DependencyEntryKeys.DEPENDENCY);
         add(out, "java.repositories.corp", RepositoryToml.REPOSITORY_KEYS);

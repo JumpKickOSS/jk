@@ -15,6 +15,7 @@ import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JdkTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Jlink;
+import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.PlatformPolicy;
@@ -117,6 +118,7 @@ public final class JkBuildRenderer {
         renderDokka(sb, jkBuild.build().dokka());
         renderResolve(sb, jkBuild.build());
         renderJavac(sb, jkBuild.build().javac());
+        renderKotlinc(sb, jkBuild.build().kotlinc());
         renderNullness(sb, jkBuild.build().nullness());
         renderKotlinPlugins(sb, jkBuild.build().kotlinPlugins());
         SplitTables.format(sb, jkBuild.format());
@@ -318,6 +320,21 @@ public final class JkBuildRenderer {
             renderJavacPlugins(sb, "[" + PACK + ".javac.test.plugins.", test.plugins());
         }
         renderJavacPlugins(sb, "[" + PACK + ".javac.plugins.", javac.plugins());
+    }
+
+    /** {@code [java.kotlinc]}, then {@code [java.kotlinc.test]} when the tests compile with others (none is {@code args = []}). */
+    private static void renderKotlinc(StringBuilder sb, KotlincConfig kotlinc) {
+        if (!kotlinc.args().isEmpty())
+            sb.append(header("kotlinc"))
+                    .append("args = ")
+                    .append(list(kotlinc.args()))
+                    .append('\n');
+        KotlincConfig test = kotlinc.test();
+        if (test != null)
+            sb.append(header("kotlinc.test"))
+                    .append("args = ")
+                    .append(list(test.args()))
+                    .append('\n');
     }
 
     /** {@code [java.nullness]}, each key only when it is not the default. */
@@ -737,6 +754,11 @@ public final class JkBuildRenderer {
         Map<String, Dependency> sorted = new TreeMap<>();
         for (Dependency d : deps) sorted.put(d.library(), d);
         return sorted.values();
+    }
+
+    /** The line of {@code d} in its table, as an imported manifest has it. */
+    public static String entry(Dependency d) {
+        return renderEntry(d, LibraryCatalog.bundled());
     }
 
     /**

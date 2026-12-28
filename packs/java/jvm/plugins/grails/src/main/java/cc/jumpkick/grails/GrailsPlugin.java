@@ -48,15 +48,16 @@ public final class GrailsPlugin implements Plugin, PackageExtension {
         attributes.put("Grails-Version", io.config().string("version"));
         new BootJarPackager()
                 .packageBootJar(new BootJarPackager.BootJarRequest(
-                        io.classesDir(),
-                        inputs.libs(),
-                        inputs.loaderJar(),
-                        io.artifactPath(),
-                        inputs.startClass(),
-                        inputs.bootVersion(),
-                        attributes,
-                        new byte[0],
-                        List.of(),
-                        0L));
+                                io.classesDir(),
+                                inputs.libs(),
+                                inputs.loaderJar(),
+                                io.artifactPath(),
+                                inputs.startClass(),
+                                inputs.bootVersion(),
+                                attributes,
+                                new byte[0],
+                                List.of(),
+                                0L)
+                        .askedBy(io));
     }
 }

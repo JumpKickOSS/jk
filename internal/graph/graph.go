@@ -140,6 +140,8 @@ type Graph struct {
 	noBuild map[string]bool
 	// apart reports that the code of two files is never in one program ([Graph.WithApart]); nil: not known.
 	apart func(a, b string) bool
+	// aside finds the source files outside the graph that write a declaration ([Graph.WithAside]).
+	aside func(ids []string) []string
 }
 
 // UnreadFile is a file an extractor would read that the graph has no facts for, because the
@@ -202,6 +204,23 @@ func (g *Graph) WithApart(apart func(a, b string) bool) *Graph {
 	c := *g
 	c.apart = apart
 	return &c
+}
+
+// WithAside is g with what finds the source files no build compiles, and so no graph holds, that
+// write one of the declarations ids (a directory a build passes over), sharing g's indices.
+func (g *Graph) WithAside(aside func(ids []string) []string) *Graph {
+	c := *g
+	c.aside = aside
+	return &c
+}
+
+// Aside are the source files outside the graph that write one of the declarations ids and that
+// no build compiles; their text is read now.
+func (g *Graph) Aside(ids []string) []string {
+	if g.aside == nil {
+		return nil
+	}
+	return g.aside(ids)
 }
 
 // NoBuild reports whether p (workspace-relative, slash-separated) is a code file no build compiles.

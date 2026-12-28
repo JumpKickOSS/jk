@@ -102,6 +102,8 @@ record GradleModel(
             @Nullable Avro avro,
             /** {@code group:artifact} → the highest version the project's classpaths resolve it to. */
             Map<String, String> resolved,
+            /** The versions of kotlin-stdlib its libraries ask for, whichever it resolves to. */
+            List<String> kotlinStdlibAsked,
             /** {@code group:artifact} → the versions its own platforms, and those they import, give it. */
             Map<String, Set<String>> supplied,
             /** {@code group:artifact} → the version a rule or a force of the build gives it. */
@@ -110,6 +112,11 @@ record GradleModel(
             Map<String, String> substituted,
             /** What it runs with and ships: {@code group:artifact} of a module, the path of a project. */
             Set<String> shipped,
+            /**
+             * What the war plugin leaves out of the war though more than what declares it asks for it, {@code compileOnly} included:
+             * {@code group:artifact:version}, with {@code :managed} after it where the project manages that.
+             */
+            List<String> leftOut,
             /** What {@code compileJava} hands javac, argument providers included; null without the task. */
             @Nullable List<String> mainCompilerArgs,
             /** What {@code compileTestJava} hands javac; null without the task. */
@@ -137,8 +144,8 @@ record GradleModel(
             List<OtherTests> otherTests,
             /** What fills the resources and the jar beside the source sets' own files. */
             List<Contents> contents,
-            /** The arguments the Kotlin compiles are given, in kotlinc's spelling. */
-            List<String> kotlinArgs,
+            /** Per source set, the arguments its Kotlin compile is given, in kotlinc's spelling. */
+            Map<String, List<String>> kotlinArgs,
             /** Per Kotlin compiler plugin id, the options the build gives it, {@code key=value}. */
             Map<String, List<String>> kotlinPlugins,
             /** The {@code war} task's file name and web application; null without the task. */
@@ -712,10 +719,12 @@ record GradleModel(
                 xjc(Jsonl.nested(p, XJC)),
                 avro(Jsonl.nested(p, AVRO)),
                 resolved(Jsonl.strArray(p, RESOLVED)),
+                strings(p, "kotlinStdlibAsked"),
                 supplied(strings(p, "supplied")),
                 resolved(strings(p, "ruledVersions")),
                 substituted(p),
                 Set.copyOf(strings(p, "shipped")),
+                strings(p, "leftOut"),
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_JAVA)
                         ? null
                         : Jsonl.strArray(compilerArgs, COMPILE_JAVA),
@@ -734,8 +743,8 @@ record GradleModel(
                 strings(p, FROM_INCLUDED),
                 otherTests(p),
                 contents(p),
-                strings(p, "kotlinArgs"),
-                kotlinPlugins(Jsonl.nested(p, "kotlinPlugins")),
+                lists(Jsonl.nested(p, "kotlinArgs")),
+                lists(Jsonl.nested(p, "kotlinPlugins")),
                 war(Jsonl.nested(p, "war")),
                 unread(p),
                 strings(p, "notCarried"));
@@ -776,7 +785,7 @@ record GradleModel(
         return out;
     }
 
-    private static Map<String, List<String>> kotlinPlugins(@Nullable String json) {
+    private static Map<String, List<String>> lists(@Nullable String json) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         if (json != null && MiniJson.parse(json) instanceof Map<?, ?> byId) {
             byId.forEach((id, options) -> out.put(

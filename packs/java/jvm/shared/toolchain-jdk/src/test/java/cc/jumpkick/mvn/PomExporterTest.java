@@ -48,9 +48,9 @@ class PomExporterTest {
                 .contains("[java.application] assembly: Log4j's Log4j2Plugins.dat not merged in Maven's fat jar");
     }
 
-    /** Maven's war plugin leaves a war's own optional jars out, and asks for a web.xml. */
+    /** Maven's war plugin leaves a war's own optional jars out, as jk does, and asks for a web.xml. */
     @Test
-    void a_war_holds_its_optional_dependencies_and_needs_no_web_xml() {
+    void a_war_keeps_what_is_optional_and_needs_no_web_xml() {
         String toml = """
                 name  = "web"
                 version = "1.0.0"
@@ -68,7 +68,7 @@ class PomExporterTest {
                 .doesNotContain("failOnMissingWebXml");
         assertThat(PomExporter.export(parse(toml + "\n[java.war]\n")).xml())
                 .contains("<failOnMissingWebXml>false</failOnMissingWebXml>")
-                .doesNotContain("<optional>");
+                .contains("<optional>true</optional>");
     }
 
     @Test
@@ -369,6 +369,23 @@ class PomExporterTest {
         assertThat(xml).contains("<artifactId>kotlin-maven-plugin</artifactId>");
         assertThat(xml).contains("<artifactId>maven-shade-plugin</artifactId>");
         assertThat(xml).contains("<artifactId>native-maven-plugin</artifactId>");
+    }
+
+    @Test
+    void kotlinc_s_arguments_are_the_plugin_s() {
+        String xml = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+                kotlin = "2.5.0"
+
+                [java.kotlinc]
+                args = ["-opt-in=a.B", "-Werror"]
+                """)).xml();
+        assertThat(xml.replaceAll(">\\s+<", "><")).contains("<args><arg>-opt-in=a.B</arg><arg>-Werror</arg></args>");
     }
 
     /**

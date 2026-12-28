@@ -46,6 +46,9 @@ func unlock(f *os.File) {
 	_ = f.Close()
 }
 
+// ensureHome does nothing: ensurePrivateDir makes the home 0700 on its way.
+func ensureHome(string) error { return nil }
+
 // ensurePrivateDir makes dir (and parents) and checks it is a real directory this user owns with
 // no group or other access, tightening the mode when it is ours.
 func ensurePrivateDir(dir string) error {

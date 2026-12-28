@@ -173,6 +173,12 @@ func UserHome(env map[string]string, plat protocol.Platform) string {
 	return env["HOME"]
 }
 
+// UTF8Output has a JVM write its standard streams in UTF-8, as jk reads them: left alone, one whose
+// output is redirected writes the system's encoding (a Windows code page), where a letter outside
+// ASCII is read as another, and a secret that holds one is not found. The names are the ones every
+// JDK from 8 on takes.
+const UTF8Output = "-Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8"
+
 // MovedHome is UserHome when it is not the account's home, and "" when it is: a JVM takes user.home
 // from the account (the password database, the account's profile on Windows) and never from HOME,
 // so a tool under a private HOME would read and write the account's ~/.m2 unless it is told.
