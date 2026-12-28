@@ -42,7 +42,9 @@ final class GradleKotlin {
     /** What {@code [java.spring-boot]} brings a Kotlin module, and so is not written again. */
     private static final Set<String> BOOT_OPTIONS = Set.of("preset=spring", "preset=jpa");
 
-    static JkBuild apply(GradleModel.Project p, Set<String> applied, JkBuild build, ImportReport.Builder report) {
+    /** {@code quarkus} is whether the module has a {@code [java.quarkus]} table. */
+    static JkBuild apply(
+            GradleModel.Project p, Set<String> applied, boolean quarkus, JkBuild build, ImportReport.Builder report) {
         boolean boot = applied.contains("org.springframework.boot");
         List<KotlinPluginDecl> plugins = new ArrayList<>();
         for (Map.Entry<String, Plugin> e : new TreeMap<>(PLUGINS).entrySet()) {
@@ -55,7 +57,7 @@ final class GradleKotlin {
         }
         if (!plugins.isEmpty()) build = build.withBuild(build.build().withKotlinPlugins(plugins));
         List<String> args = p.kotlinArgs().stream()
-                .filter(a -> !boot || !a.equals("-java-parameters"))
+                .filter(a -> !(boot || quarkus) || !a.equals("-java-parameters"))
                 .toList();
         if (!args.isEmpty()) {
             report.warning("Kotlin compiler arguments " + String.join(" ", args)

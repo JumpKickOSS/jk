@@ -102,6 +102,8 @@ record GradleModel(
             @Nullable Avro avro,
             /** {@code group:artifact} → the highest version the project's classpaths resolve it to. */
             Map<String, String> resolved,
+            /** The versions of kotlin-stdlib its libraries ask for, whichever it resolves to. */
+            List<String> kotlinStdlibAsked,
             /** {@code group:artifact} → the versions its own platforms, and those they import, give it. */
             Map<String, Set<String>> supplied,
             /** {@code group:artifact} → the version a rule or a force of the build gives it. */
@@ -717,6 +719,7 @@ record GradleModel(
                 xjc(Jsonl.nested(p, XJC)),
                 avro(Jsonl.nested(p, AVRO)),
                 resolved(Jsonl.strArray(p, RESOLVED)),
+                strings(p, "kotlinStdlibAsked"),
                 supplied(strings(p, "supplied")),
                 resolved(strings(p, "ruledVersions")),
                 substituted(p),

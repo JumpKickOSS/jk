@@ -483,14 +483,20 @@ func (v *agentView) reason() (reason string, decided int) {
 var (
 	noticeCodes    = []string{"notice", inputChangedCode, quarantineAddedCode, formCode, snapshotCode, imageCode}
 	noticeSuffixes = []string{testNotCachedSuffix, guardsNotRunSuffix, suiteUnreadableSuffix, casesUnknownSuffix, testRanAgainSuffix,
-		protocol.NoTestRanSuffix, notBuiltSuffix, buildTargetSuffix}
+		protocol.NoTestRanSuffix, notBuiltSuffix, buildTargetSuffix, testsRefusedSuffix, testsUnselectedSuffix}
 )
 
 // notices are the run's notes that say it went without something, on every verdict.
 func (v *agentView) notices(reason string) []string {
 	var out []string
 	moved := 0 // steps whose input moved while they ran: one edit moves the input of many
+	refused := 0
 	for _, d := range v.r.Diagnostics {
+		if strings.HasSuffix(d.Diagnostic.Code, testsRefusedSuffix) {
+			if refused++; refused > agentMaxNotRun {
+				continue
+			}
+		}
 		if d.Diagnostic.Code == inputChangedCode {
 			if moved++; moved > 1 {
 				continue
@@ -520,6 +526,9 @@ func (v *agentView) notices(reason string) []string {
 	}
 	if moved > 1 {
 		out = append(out, fmt.Sprintf("W the same of %s: jk results", plural(moved-1, "more step")))
+	}
+	if n := refused - agentMaxNotRun; n > 0 {
+		out = append(out, fmt.Sprintf("W %s that will not run: jk results", plural(n, "more test")))
 	}
 	lines := phaseLines(v.r)
 	for _, l := range lines[:min(agentSlowTop, len(lines))] {
@@ -991,6 +1000,14 @@ const suiteUnreadableSuffix = ":suite-unreadable"
 // casesUnknownSuffix ends the code of a pack's notice that tests ran whose cases it cannot know
 // (<pack>:cases-unknown): a verdict without a count, or with a short one, must say so.
 const casesUnknownSuffix = ":cases-unknown"
+
+// testsRefusedSuffix ends the code of a pack's warning that a test framework found a test and will
+// not run it for how it is declared (<pack>:tests-refused), and testsUnselectedSuffix of the one that
+// tests were found which nothing selects (<pack>:tests-unselected): a green verdict would claim them.
+const (
+	testsRefusedSuffix    = ":tests-refused"
+	testsUnselectedSuffix = ":tests-unselected"
+)
 
 // testRanAgainSuffix ends the code of a note that a test step ran rather than replay, and why
 // (core:test-ran-again: its last run went red, was not kept, or what it read moved).

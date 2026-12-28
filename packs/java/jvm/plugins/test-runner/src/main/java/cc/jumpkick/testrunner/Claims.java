@@ -31,6 +31,10 @@ final class Claims implements PostDiscoveryFilter {
     private final Set<String> engines = new HashSet<>();
     private final Set<String> classes = new HashSet<>();
     private boolean anyTest;
+    /** The tests the run's discoveries found in no class. */
+    final OutsideClasses outside = new OutsideClasses();
+    /** The tests an engine refused in one of them. */
+    final RefusedTests refused = new RefusedTests();
 
     @Override
     public FilterResult apply(TestDescriptor descriptor) {

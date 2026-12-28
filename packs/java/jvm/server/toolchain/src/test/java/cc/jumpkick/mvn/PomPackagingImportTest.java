@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compat.ImportedQuarkus;
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
@@ -314,10 +315,10 @@ class PomPackagingImportTest {
 
     @Test
     void quarkus_major_reads_the_leading_number_of_a_version_or_selector() {
-        assertThat(PackagingPlugins.majorOf("1.0.0.Final")).isEqualTo(1);
-        assertThat(PackagingPlugins.majorOf("2.0.0.Final")).isEqualTo(2);
-        assertThat(PackagingPlugins.majorOf("^3")).isEqualTo(3);
-        assertThat(PackagingPlugins.majorOf("latest")).isEqualTo(Integer.MAX_VALUE);
+        assertThat(ImportedQuarkus.majorOf("1.0.0.Final")).isEqualTo(1);
+        assertThat(ImportedQuarkus.majorOf("2.0.0.Final")).isEqualTo(2);
+        assertThat(ImportedQuarkus.majorOf("^3")).isEqualTo(3);
+        assertThat(ImportedQuarkus.majorOf("latest")).isEqualTo(Integer.MAX_VALUE);
     }
 
     /**

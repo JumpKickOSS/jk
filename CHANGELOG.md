@@ -7,6 +7,18 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`jk import` of a Quarkus Gradle build writes `[java.quarkus]`**, for Java and Kotlin, with the platform version
+  the build resolves and its uber-jar setting. The import made a plain jar that could not run, and said
+  nothing. A Quarkus older than 4 is refused in the report, as for Maven, and a Kotlin application locks after the import.
+- **`jk import` of a Gradle build carries or names every plugin it knows.** Hibernate's enhancement, JavaFX's modules and
+  Dokka 2 are imported; Spotless, JaCoCo, Grails, Spring Boot's AOT plugin, the arguments of KSP and kapt, and Kotlin for Android and
+  JavaScript are said. All were passed over in silence. From Maven, build-helper's `<sources>` are read from
+  the plugin's own configuration too.
+- **A test method that JUnit refuses to run is a warning.** A `@Test` that returns a value, such as a Kotlin
+  `fun pays() = runBlocking { … }`, or a private one was left out of a green run. It needs JUnit 5.13 or later.
+- **Cucumber scenarios run once, not twice.** jk ran the features that a `@Suite` class selects a second time by
+  itself. They now run as under Maven and Gradle. Features that nothing selects no longer run, and a warning says how to
+  have them run.
 - **A test run is green only when all of it ran and said that it ended.** An engine that failed
   (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
   shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over

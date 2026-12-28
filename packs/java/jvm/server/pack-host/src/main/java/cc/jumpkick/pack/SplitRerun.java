@@ -79,6 +79,8 @@ final class SplitRerun {
     private Set<String> kept = Set.of();
     /** Those of {@link #kept} that run apart, after the others; the rest run together beside them. */
     private Set<String> apart = Set.of();
+    /** What the suite's queue held: a failed case of anything else (a feature file's) names no turn of it. */
+    private Set<String> queued = Set.of();
 
     /**
      * The rerun of the suite {@code spec} plans, its cases in {@code spool}, its test classes in
@@ -113,6 +115,7 @@ final class SplitRerun {
      * which {@link #run} runs together beside them, or apart after them.
      */
     List<String> split(List<String> queue) {
+        queued = Set.copyOf(queue);
         remembered = memo == null ? Map.of() : read(memo, classes);
         kept = new TreeSet<>(remembered.keySet());
         kept.retainAll(Set.copyOf(queue));
@@ -187,7 +190,9 @@ final class SplitRerun {
      * failing class passed apart.
      */
     int rerun(int exit, int jvms, boolean blocked, Runner runner) throws IOException, InterruptedException {
-        List<String> again = again(spool.failedClasses(), apart, jvms, blocked, enabled);
+        Set<String> failing = spool.failedClasses();
+        failing.retainAll(queued);
+        List<String> again = again(failing, apart, jvms, blocked, enabled);
         if (again.isEmpty()) return exit;
         int mark = spool.retryFrom();
         int e;
