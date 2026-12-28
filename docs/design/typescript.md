@@ -318,6 +318,9 @@ failure is not served.
 root is a member, as in every npm, pnpm, Yarn or Bun workspace; `version` and `package-manager` are every
 member's. The packages' tests follow a root build named there, since they often read it with no
 dependency in `package.json` to say so.
+Without it jk does not run the root's build script. Where that script does work of its own (`tsc -b`, a bundler)
+and a package has no script, a warning names the package and the setting; a script that has the packages run
+theirs (`pnpm -r build`, `turbo run build`) is context.
 
 **A workspace root's `test` script** runs after the builds of the packages it may test (they have tests,
 the root uses them, their `package.json` names an entry, or a test file lies in them; an application with

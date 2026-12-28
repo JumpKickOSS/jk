@@ -2,6 +2,8 @@ package nodepack
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -287,4 +289,26 @@ func (m *member) entersSources() bool {
 		}
 	}
 	return entries == 0
+}
+
+// entersBuilt reports whether an entry of the package's package.json is a file a build writes: one in
+// the output, or in a directory that is an output by its name, or one that is not there.
+func (m *member) entersBuilt() bool {
+	top := outputTop(m.out.Dir)
+	for _, raw := range []json.RawMessage{m.pj.Main, m.pj.Module, m.pj.Types, m.pj.Typings, m.pj.Browser, m.pj.Exports, m.pj.Bin} {
+		for _, e := range jsonStrings(raw) {
+			e = path.Clean(e)
+			first, _, _ := strings.Cut(e, "/")
+			if e == top || strings.HasPrefix(e, top+"/") || first != e && slices.Contains(outputNames, first) {
+				return true
+			}
+			if path.Ext(e) == "" || strings.Contains(e, "*") {
+				continue // main: "index" or a directory's, or a pattern
+			}
+			if _, err := os.Lstat(filepath.Join(m.dir, filepath.FromSlash(e))); errors.Is(err, fs.ErrNotExist) {
+				return true
+			}
+		}
+	}
+	return false
 }

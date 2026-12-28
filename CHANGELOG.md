@@ -470,6 +470,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
 - **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
   "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
+- **A Node package that only the workspace root's `build` script would build is named,** with the remedy
+  (`[node] build = "build"` in the root `jk.toml`), by `jk build` and by `jk test` where its entry waits for that
+  build. jk built nothing and said so to agents alone.
 
 ## 0.75.0
 
