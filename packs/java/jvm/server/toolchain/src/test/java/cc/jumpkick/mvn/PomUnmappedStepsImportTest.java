@@ -11,13 +11,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** What an import says of a plugin that generates sources and that jk has no table for. */
-class PomSourceGeneratorsImportTest {
+/** What an import says of a plugin that generates sources or changes classes and that jk has no table for. */
+class PomUnmappedStepsImportTest {
 
     private static final String EXECUTION =
             "<executions><execution>%s<goals><goal>%s</goal></goals></execution></executions>";
 
-    /** JSqlParser's import once said "javacc-maven-plugin not imported", and its compile failed on missing classes. */
+    /**
+     * JSqlParser's import once said "javacc-maven-plugin not imported", and its compile failed on missing
+     * classes; HikariCP's exec-maven-plugin writes the bodies of its proxies after the compile.
+     */
     @ParameterizedTest
     @CsvSource(
             nullValues = "-",
@@ -28,10 +31,13 @@ class PomSourceGeneratorsImportTest {
                 "jaxws-maven-plugin, -, wsimport-test, ERROR, the tests need to compile",
                 "exec-maven-plugin, generate-sources, java, WARNING, if the main classes compile with what it writes",
                 "maven-antrun-plugin, generate-test-sources, run, WARNING, if the tests compile with what it writes",
+                "exec-maven-plugin, compile, exec, WARNING, the tests and the jar get the classes as the compiler wrote",
+                "maven-antrun-plugin, process-test-classes, run, WARNING, the tests get the classes as the compiler",
+                "aspectj-maven-plugin, -, compile, WARNING, the tests and the jar get the classes as the compiler",
                 "exec-maven-plugin, verify, java, WARNING, -",
                 "javacc-maven-plugin, none, javacc, WARNING, -",
             })
-    void a_source_generator_without_a_table_is_said_with_what_to_do(
+    void a_step_the_build_needs_is_said_with_what_to_do(
             String plugin, String phase, String goal, ImportReport.Severity severity, String says, @TempDir Path dir)
             throws Exception {
         Path pom = Files.writeString(dir.resolve("pom.xml"), """
@@ -61,7 +67,7 @@ class PomSourceGeneratorsImportTest {
                 assertThat(row.message())
                         .startsWith(plugin + " (" + goal + ") ")
                         .contains(says)
-                        .contains("[java.generate.<name>] table (docs/user/java/plugins.md)");
+                        .contains("(docs/user/java/plugins.md)");
         });
     }
 }

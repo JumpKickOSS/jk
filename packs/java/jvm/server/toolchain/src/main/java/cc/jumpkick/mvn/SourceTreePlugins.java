@@ -338,7 +338,7 @@ final class SourceTreePlugins {
             if (artifactId == null
                     || PluginFacts.MAPPED_PLUGINS.contains(artifactId)
                     || consumedPlugins.contains(artifactId)) continue;
-            ImportReport.Issue generator = SourceGenerators.row(plugin);
+            ImportReport.Issue generator = UnmappedSteps.row(plugin);
             String message = generator != null ? generator.message() : artifactId + " not imported";
             ImportReport.Severity severity = generator != null ? generator.severity() : ImportReport.Severity.WARNING;
             boolean own = InheritedRows.declaresPlugin(em.raw(), artifactId, em.activeProfiles());

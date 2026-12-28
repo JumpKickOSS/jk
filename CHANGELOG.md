@@ -40,7 +40,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   Import again if `jk lock` refused the project.
 - **`jk import` says plainly when a build generates sources that jk does not**: the JavaCC, JFlex or other
   generator plugin, or the Gradle task, that the compile will miss, before every other row, with the table to write
-  (`docs/user/java/plugins.md`). It said "not imported" among twenty rows.
+  (`docs/user/java/plugins.md`). It said "not imported" among twenty rows. A Maven step that
+  changes the compiled classes (AspectJ, an `exec` in the `compile` phase) is said as such too.
 - **`jk import` no longer calls a version unlisted that the repository serves** (`simple-jndi` 0.11.4.1).
 - **A Kotlin older than the dependencies need is answered with the version to write**: `Set kotlin = "2.4.21" in
   [java]`, with the dependency that needs it, where the error spoke of a constraint on `kotlin-stdlib` nobody had
