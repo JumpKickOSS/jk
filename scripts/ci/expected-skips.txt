@@ -83,10 +83,12 @@ merge suites e2e TestInstallCost
 merge suites e2e TestJavaBuildLogicKotlin
 merge suites e2e TestJavaCoverage
 merge suites e2e TestJavaDayOneExamples
+merge suites e2e TestJavaExportRunsTheSameCases
 merge suites e2e TestJavaFirstRunNoJDK
 merge suites e2e TestJavaFixturesInOtherLanguages/Scala
 merge suites e2e TestJavaFormatKotlin
 merge suites e2e TestJavaFormatStyles
+merge suites e2e TestJavaFormatsOnAJDK27Alone
 merge suites e2e TestJavaGrails
 merge suites e2e TestJavaGroovyAndScalaMixed/langscalamix
 merge suites e2e TestJavaHibernate
