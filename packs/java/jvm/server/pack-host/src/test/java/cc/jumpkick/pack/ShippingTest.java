@@ -21,6 +21,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +51,8 @@ class ShippingTest {
                 shipped("org.postgresql:postgresql", "42.7.15", Scope.PROVIDED),
                 shipped("org.junit.jupiter:junit-jupiter", "6.1.3", Scope.TEST));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
-                false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                false, false);
         Members.Member app = members.get("app");
 
         String snapPom = Shipping.pom(members.shipped(app), resolved, members.siblingCoordinates());
@@ -144,8 +145,8 @@ class ShippingTest {
         Members members = workspaceMembers(dir);
         Lockfile lock = LockRows.lock(shipped("com.zaxxer:HikariCP", "7.1.1", Scope.MAIN, Scope.RUNTIME));
         Resolutions.Resolved resolved = new Resolutions.Resolved(
-                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
-                false);
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                false, false);
         String pom = Shipping.pom(members.shipped(members.get("app")), resolved, members.siblingCoordinates());
         String declared = pom.substring(pom.indexOf("  <dependencies>\n", pom.indexOf("</dependencyManagement>")));
         assertThat(declared)
@@ -268,6 +269,27 @@ class ShippingTest {
                         .refusal())
                 .isEqualTo("--repository `ftp://corp/releases/` publishes to ftp://corp/releases/,"
                         + " and jk publishes to http(s), s3 and gs URLs only");
+    }
+
+    /** A login in a repository's URL is ignored, as jk lock ignores it: it is in no plan and no message. */
+    @Test
+    void aLoginInAUrlIsNotPartOfWhereAPublishGoes(@TempDir Path dir) throws Exception {
+        Members.Member core = workspaceMembers(dir).get("core");
+        List<RepositorySpec> repos =
+                List.of(new RepositorySpec("priv", URI.create("https://deployer:pa55word@repo.example.com/releases/")));
+        for (String to : List.of("priv", "https://deployer:pa55word@repo.example.com/releases/")) {
+            List<Map<String, Object>> said = new ArrayList<>();
+            Shipping.Target t = Notices.to(said::add, () -> Shipping.target(core, repos, PomMetadata.EMPTY, to, false));
+            assertThat(t.url()).as(to).isEqualTo(URI.create("https://repo.example.com/releases/"));
+            assertThat(t.realm()).as(to).isEqualTo("priv");
+            assertThat(said).as(to).hasSize(1);
+            assertThat(J.str(said.getFirst(), "message", ""))
+                    .contains("jk ignores it")
+                    .doesNotContain("pa55word");
+        }
+        assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, "ftp://deployer:pa55word@corp/", false)
+                        .refusal())
+                .doesNotContain("pa55word");
     }
 
     @Test

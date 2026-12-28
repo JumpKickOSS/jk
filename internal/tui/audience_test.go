@@ -214,3 +214,52 @@ func TestRerunHint(t *testing.T) {
 		t.Errorf("-O jsonl: want the rerun on the outcome and no hint record:\n%s", got)
 	}
 }
+
+// A warning that names a test container is a warning, never a test failure, live and plain; every
+// channel has its text, and none says that tests passed when none ran.
+func TestAContainerThatRanNoTestIsNoFailure(t *testing.T) {
+	const text = "no test of ex/p ran: it ended first"
+	for _, tc := range []struct {
+		name string
+		d    output.Decision
+		th   Theme
+	}{
+		{"ansi", output.Decision{NoProgress: true, Out: output.Caps{Mode: output.Interactive, Terminal: true, ANSI: true, Color: true, Width: 100}}, Theme{ANSI: true, Color: true}},
+		{"plain", plainDecision(false), Plain},
+		{"jsonl", output.Decision{Machine: true}, Plain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			clock := newClock()
+			o := Options{Verb: "test", Decision: tc.d, Now: clock.Now, NoTicker: true, Size: func() term.Window { return term.Window{Rows: 40, Cols: 100} }}
+			if tc.d.Machine {
+				o.Printer = output.NewPrinterClock(&out, clock.Now)
+			} else {
+				o.Console = NewConsole(&out, &out, tc.th, tc.th)
+			}
+			r := NewRenderer(o)
+			seq := int64(0)
+			ref := protocol.StepRef{Member: "app", Step: "test"}
+			for _, e := range []protocol.JobEvent{
+				&protocol.Plan{Members: []protocol.PlanMember{{Member: "app", Name: "app", Steps: []protocol.PlanStep{{Step: "test", Kind: "x:test", Stage: "test"}}}}},
+				&protocol.DiagnosticEvent{Member: "app", Step: "test", Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning,
+					Code: "x" + protocol.NoTestRanSuffix, Message: text, Test: &protocol.TestID{Container: []string{"ex/p"}}}},
+				&protocol.StepFinished{StepRef: ref, Status: "succeeded"},
+				&protocol.MemberFinished{Member: "app", Status: "succeeded"},
+			} {
+				r.Event(ev(7, &seq, e))
+			}
+			r.Finish(&protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}, nil)
+			if o.Console != nil {
+				o.Console.Close()
+			}
+			got := term.StripANSI(out.String())
+			if !strings.Contains(got, text) || strings.Contains(got, "Test Failure") || strings.Contains(got, "failed") || strings.Contains(got, "Tests passed") {
+				t.Errorf("the output says:\n%s", got)
+			}
+			if !tc.d.Machine && !strings.Contains(got, "No test ran") {
+				t.Errorf("no verdict that nothing ran:\n%s", got)
+			}
+		})
+	}
+}

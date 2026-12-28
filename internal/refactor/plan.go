@@ -317,33 +317,11 @@ func companionName(tmpl, name string) string {
 func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
 	address = normAddress(address)
 	to = strings.TrimSpace(to)
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
-	if len(nodes) == 0 {
-		msg := "Nothing was edited: no declaration in this workspace is " + address + "."
-		if len(closest) > 0 {
-			var names []string
-			for _, n := range closest {
-				names = append(names, n.Label())
-			}
-			msg += " Close: " + strings.Join(names, ", ") + "."
-		}
-		return nil, refuse("%s", msg)
-	}
-	// A type and its constructors answer to the type's name: the type is what is renamed.
-	if i := slices.IndexFunc(nodes, func(n graph.Node) bool { return isTypeKind(n.Kind) }); i >= 0 {
-		types := slices.DeleteFunc(slices.Clone(nodes), func(n graph.Node) bool { return !isTypeKind(n.Kind) })
-		if len(types) > 1 {
-			return nil, refuse("Nothing was edited: %s names %d types; give the qualified name: %s.", address, len(types), labels(types))
-		}
-		nodes = types
+	nodes, err := chooser{g: g, nobody: "Nothing was edited"}.one(address, "declaration")
+	if err != nil {
+		return nil, err
 	}
 	kind := nodes[0].Kind
-	for _, n := range nodes[1:] {
-		if n.Kind != kind || n.Name != nodes[0].Name {
-			return nil, refuse("Nothing was edited: %s names declarations of different kinds: %s.", address, labels(nodes))
-		}
-	}
 	name := nodes[0].Name
 	switch kind {
 	case graph.KindModule:
@@ -626,14 +604,14 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			oldText = primary.Name
 		}
 		mine := map[key]bool{}
-		edit := func(path string, s graph.Span, decl bool) error {
+		edit := func(path string, s graph.Span, decl, prop bool) error {
 			k := key{path, s}
 			if !mine[k] {
 				mine[k] = true
 				p.expect[rn.Old] = append(p.expect[rn.Old], site{path, s.Start})
 			}
 			if pe := puns[k]; pe != nil {
-				pe.add(rn.Old, rn.Kind, rn.To) // the pun's other name renamed too: one edit writes both
+				pe.add(rn.Old, prop, rn.To) // the pun's other name renamed too: one edit writes both
 				return nil
 			}
 			if done[k] {
@@ -657,7 +635,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			}
 			if isPun {
 				pe := &punEdit{path: path, span: s, old: oldText, pun: u}
-				pe.add(rn.Old, rn.Kind, rn.To)
+				pe.add(rn.Old, prop, rn.To)
 				puns[k] = pe
 				punOrder = append(punOrder, pe)
 				return nil
@@ -666,7 +644,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			return nil
 		}
 		for _, d := range declSpans(g, n) {
-			if err := edit(d.File, d.Span, true); err != nil {
+			if err := edit(d.File, d.Span, true, propertySide(rn.Kind)); err != nil {
 				return err
 			}
 		}
@@ -686,6 +664,9 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		for _, s := range query.Unjudged(g, n) {
 			p.fit(s)
 		}
+		if at := query.InAssembly(g, n); at != "" {
+			return refuse("Nothing was edited: an assembly file of its package names %s (%s), which jk does not edit and no build of a library checks; rename it by hand there and here.", n.Label(), at)
+		}
 		for _, u := range query.Unseen(g, n) {
 			if !slices.Contains(p.unseen, u) {
 				p.unseen = append(p.unseen, u)
@@ -696,7 +677,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				continue
 			}
 			if e.Grade == graph.Bound {
-				if err := edit(e.File, e.Span, false); err != nil {
+				if err := edit(e.File, e.Span, false, propertySide(rn.Kind) || setsExport(n, e)); err != nil {
 					return err
 				}
 				continue

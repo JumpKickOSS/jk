@@ -262,7 +262,7 @@ func (s *session) startApp(ctx context.Context, program *protocol.RunCommand) er
 		s.warn(r.held.takenNote())
 	}
 	spec := ProcSpec{
-		Argv: append(slices.Clone(program.Argv), s.c.Args...), Dir: s.c.Dir, Label: "the app",
+		Argv: append(program.Captured(), s.c.Args...), Dir: s.c.Dir, Label: "the app",
 		Env: env(s.c.Env, s.c.AppDotEnv, s.exportsFor(s.c.AppName)),
 		Out: func(stream, line string) {
 			line = collapse(line)

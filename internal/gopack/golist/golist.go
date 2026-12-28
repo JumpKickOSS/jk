@@ -147,6 +147,12 @@ type Package struct {
 	EmbedPatterns      []string
 	TestEmbedPatterns  []string
 	XTestEmbedPatterns []string
+	// The flags of its #cgo lines, ${SRCDIR} written out.
+	CgoCFLAGS   []string
+	CgoCPPFLAGS []string
+	CgoCXXFLAGS []string
+	CgoFFLAGS   []string
+	CgoLDFLAGS  []string
 }
 
 // listFields are Package's field names, comma-separated: what go list -json is asked for.

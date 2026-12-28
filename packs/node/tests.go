@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -115,6 +116,115 @@ func (p *Pack) runsTests(root string, m *member) bool {
 	return !slices.ContainsFunc(p.members.In(root), func(u *member) bool {
 		return !u.root && osfile.Holds(m.dir, u.dir) && p.runsTests(root, u)
 	})
+}
+
+// noBuild are commands of a script that build nothing: they set a build up or clear its output.
+var noBuild = []string{"rm", "rimraf", "del", "del-cli", "shx", "mkdir", "mkdirp", "echo", "cd", "exit", "true"}
+
+// buildName finds the script "build" named to a command that runs the packages' scripts: turbo run
+// build, npm run build -ws, nx run-many -t build, moon run :build.
+var buildName = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(^|[\s=:,"'^])build($|[\s,"'])`) })
+
+// buildsPackages reads a workspace root's script by its commands, those of the root's other scripts it
+// runs among them: calls says that one has the packages run their own build scripts, which jk runs
+// itself, and own that one does work of its own (tsc -b, a bundler, a program), which no package's
+// script does.
+func (m *member) buildsPackages(script string) (own, calls bool) {
+	seen := map[string]bool{script: true}
+	var read func(text string)
+	read = func(text string) {
+		inside := false // after cd: a package's script is run by its name alone
+		for _, c := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("&|;()\n", r) }) {
+			words := strings.Fields(strings.NewReplacer(`"`, " ", "'", " ").Replace(c))
+			for len(words) > 0 && (assignment().MatchString(words[0]) || slices.Contains([]string{"cross-env", "npx", "corepack"}, words[0])) {
+				words = words[1:]
+			}
+			if len(words) == 0 {
+				continue
+			}
+			manager := slices.Contains(managers, words[0])
+			switch {
+			case slices.Contains(noBuild, words[0]) || slices.Contains(words, "--noEmit"):
+				inside = inside || words[0] == "cd"
+				continue
+			case !slices.Contains(words, "exec") && (packageScripts().MatchString(c) || manager && inside) && (buildName().MatchString(c) || words[0] == "wireit"):
+				calls = true
+				continue
+			}
+			// The root's own scripts it runs: npm run x, run-s x "y:*", concurrently "npm:x".
+			var runs []string
+			if manager || slices.Contains([]string{"run-s", "run-p", "npm-run-all", "npm-run-all2", "concurrently"}, words[0]) {
+				for _, w := range words[1:] {
+					w = strings.TrimPrefix(w, "npm:")
+					for _, s := range slices.Sorted(maps.Keys(m.pj.Scripts)) {
+						if ok, _ := path.Match(w, s); ok || w == s {
+							runs = append(runs, s)
+						}
+					}
+				}
+			}
+			if len(runs) == 0 {
+				own = true
+			}
+			for _, s := range runs {
+				if !seen[s] {
+					seen[s] = true
+					read(m.pj.Scripts[s])
+				}
+			}
+		}
+	}
+	read(m.pj.Scripts[script])
+	return own, calls
+}
+
+// rootBuild says that the build script of a workspace's root m, which no [node] build names, is not
+// run: context where the packages' own scripts do what it does, a warning with the remedy where it
+// builds packages that have none. ok is false when jk test has nothing to say: no package's entry
+// waits for the build.
+func (p *Pack) rootBuild(m *member, pc *planCtx) (_ protocol.Diagnostic, ok bool) {
+	script := m.buildScript()
+	var idle, waits []string // the packages no script builds, and those of them whose entries are built
+	for _, u := range p.members.In(pc.root) {
+		if u.installer != m.id || u.id == m.id {
+			continue
+		}
+		if _, ok := u.pj.Scripts[u.buildScript()]; ok {
+			continue
+		}
+		idle = append(idle, u.label)
+		if u.entersBuilt() {
+			waits = append(waits, u.label)
+		}
+	}
+	own, calls := m.buildsPackages(script)
+	if calls || pc.verb == "test" {
+		idle = waits
+	}
+	if !own || len(idle) == 0 {
+		return protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:build",
+			Message: fmt.Sprintf("%s: the workspace root's %q script is not run: jk builds each of its packages with its own scripts ([node] build in the root jk.toml runs it)", m.label, script)}, pc.verb != "test"
+	}
+	slices.Sort(idle)
+	names := strings.Join(idle, ", ")
+	if len(idle) > 4 {
+		names = strings.Join(idle[:3], ", ") + fmt.Sprintf(" and %d more", len(idle)-3)
+	}
+	file := "the root jk.toml"
+	if m.id != protocol.RootMember {
+		file = m.id + "/jk.toml"
+	}
+	return protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNotBuilt, Data: packsdk.MustJSON(map[string][]string{"members": idle}),
+		Message: fmt.Sprintf("%s: nothing builds %s: no %q script there, and jk does not run the workspace root's (%s). To have it run: [node] build = %q in %s",
+			m.label, names, script, clip(m.pj.Scripts[script], 80), script, file)}, true
+}
+
+// clip is text cut to n characters.
+func clip(text string, n int) string {
+	if r := []rune(text); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return text
 }
 
 // wholeTree is a workspace's root as its test script sees it: every package's sources are its own, and

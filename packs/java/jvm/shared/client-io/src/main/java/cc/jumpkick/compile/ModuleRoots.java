@@ -86,15 +86,19 @@ final class ModuleRoots {
     }
 
     /**
-     * The roots the workspace siblings on {@code module}'s class path of {@code scopes} bring to it
+     * The roots the workspace siblings on {@code module}'s class path bring to it
      * ({@link WorkspaceClasspath#siblings}): their packages, the optional dependencies their path
      * dependencies' features activate, and their language runtimes. Empty outside a workspace.
      */
     static Set<String> inherited(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, Lockfile lock) {
+        return inherited(module, moduleDir, MemberPaths.Shape.of(scopes), lock);
+    }
+
+    static Set<String> inherited(JkBuild module, @Nullable Path moduleDir, MemberPaths.Shape shape, Lockfile lock) {
         if (moduleDir == null) return Set.of();
         WorkspaceClasspath.Siblings siblings;
         try {
-            siblings = WorkspaceClasspath.siblings(moduleDir, module, scopes);
+            siblings = WorkspaceClasspath.siblings(moduleDir, module, shape);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the workspace of " + moduleDir + ": " + e.getMessage(), e);
         }
@@ -108,19 +112,23 @@ final class ModuleRoots {
     }
 
     /**
-     * The packages {@code module} declares {@code provided} and nowhere in {@code scopes}, whose rows
-     * a class path of {@code scopes} is walked without ({@link MemberPaths#withoutProvided}): what
-     * the module says is there where it runs is off it, with what it alone brings, whatever else
-     * brings it.
+     * The packages {@code module}'s own entries keep off a class path of {@code shape}, whose rows it
+     * is walked without ({@link MemberPaths.Shape#leaves}): what the module says is there where it
+     * runs, or optional, is off it, with what it alone brings, whatever else brings it.
      */
-    static Set<String> left(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, Lockfile lock) {
-        if (!MemberPaths.withoutProvided(scopes)) return Set.of();
+    static Set<String> left(JkBuild module, @Nullable Path moduleDir, MemberPaths.Shape shape, Lockfile lock) {
         Set<String> out = new LinkedHashSet<>();
-        for (Dependency dep : module.dependencies().of(Scope.PROVIDED)) addDeclared(out, dep, moduleDir, lock);
+        for (Scope scope : shape.leaving()) {
+            for (Dependency dep : module.dependencies().of(scope)) {
+                if (shape.leaves(scope, dep)) addDeclared(out, dep, moduleDir, lock);
+            }
+        }
         if (out.isEmpty()) return out;
         Set<String> kept = new LinkedHashSet<>();
-        for (Scope scope : scopes) {
-            for (Dependency dep : module.dependencies().of(scope)) addDeclared(kept, dep, moduleDir, lock);
+        for (Scope scope : shape.scopes()) {
+            for (Dependency dep : module.dependencies().of(scope)) {
+                if (shape.takes(scope, dep)) addDeclared(kept, dep, moduleDir, lock);
+            }
         }
         out.removeAll(kept);
         return out;

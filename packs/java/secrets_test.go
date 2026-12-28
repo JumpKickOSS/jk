@@ -136,3 +136,26 @@ func TestJavaStepSecretReachesTheToolAlone(t *testing.T) {
 		t.Errorf("an unset variable is not named: %v", b.diagnostics())
 	}
 }
+
+// A JVM whose output is redirected writes the system's encoding where nothing says otherwise, on Windows a
+// code page. jkd reads UTF-8, so there a letter outside ASCII was another and a secret with one was not
+// found. (Elsewhere jkd starts the pack's processes in a UTF-8 locale; JavaArgsTest shows the C locale.)
+func TestJavaStepOutputIsReadAsWritten(t *testing.T) {
+	const value = "fake-\u00fcber-pw-7c41"
+	f := setup(t)
+	f.stores = javatest.SeedLocal(t, t.TempDir(), append(slices.Clone(javatest.FixturePackages), "org/apache/groovy/groovy/6.0.0", "org/apache/groovy/groovy-bom/6.0.0"))
+	dir := fixture(t)
+	// The script spells the letters as escapes: not every command line carries them.
+	script := `throw new Exception("caf\u00e9 refused fake-\u00fcber-pw-7c41")`
+	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+"\n[java.generate.gen]\ntool = \"org.apache.groovy:groovy:6.0.0\"\nmain = \"groovy.ui.GroovyMain\"\ninputs = [\"gen.txt\"]\n"+
+		"args = [\"-e\", "+strconv.Quote(script)+", \"${out}\"]\nsecret-env = { DB_PASSWORD = \"env:APP_DB\" }\n")
+	write(t, filepath.Join(dir, "gen.txt"), "1\n")
+	b := newBuilder(t, f, dir, func(*pack.Config) {})
+	b.verb = "compile"
+	b.jobEnv = []string{"APP_DB=" + value, "PATH=" + os.Getenv("PATH")}
+	did, _ := b.build()
+	expect(t, "with a tool that fails", did, map[string]string{"plugin:generate-gen": "failed"})
+	if saying(b.diagnostics(), "caf\u00e9 refused ***") == nil {
+		t.Errorf("the failure does not say what the tool said, masked: %v", b.diagnostics())
+	}
+}

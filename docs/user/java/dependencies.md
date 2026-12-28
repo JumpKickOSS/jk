@@ -39,6 +39,19 @@ the workspace root's.
 it alone brings, as in Maven. Gradle's `compileOnly` does not do that, so `jk import` writes a `compileOnly`
 dependency that is on the project's `runtimeClasspath` as a plain one.
 
+Who brings it when jk itself starts the program is the framework's to say:
+
+| Module | `jk run`, `jk dev`, jar, image | War |
+|---|---|---|
+| Plain, Quarkus, Micronaut, Ktor | not there. A program that then fails is followed by a note naming what is provided and not on its class path | in no war: the servlet container brings it |
+| `[java.spring-boot]`, `[java.grails]` | there, since the program is its own container (`spring-boot-starter-tomcat` declared provided) | in `WEB-INF/lib-provided`, which `java -jar app.war` reads and a servlet container does not |
+
+**What is optional** is on the module's own class paths, and in what a plain module ships, except its war,
+as with Maven's war plugin. With Spring Boot it is in `jk run`, and in the jar, war and image up to Boot 3.5;
+from 4.0 it ships in none of them, as with Boot's own Maven plugin. A dependency that is both provided and
+`optional = true` is the compiler's and the tests' alone, whatever the framework (Gradle's `compileOnly`:
+Lombok). `TestJavaSpringBootServesWithWhatIsProvided` starts each and asks it over HTTP.
+
 **Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
 is out of the graph wherever that package comes in through another one, beside what the POM that asks for
 it excludes, as in Maven. Where your own table declares the package, its `exclude` list takes the place of
@@ -320,6 +333,8 @@ finds as the Java-only jk did: the repository's inline credential in your user c
 `JK_REPO_<ID>_USERNAME`/`_PASSWORD`/`_TOKEN` (each with `_FILE`) in the shell that ran `jk`,
 `settings.xml`'s `<server>`, the forge's token (over https only). A name-keyed login is sent only when
 something the project does not control binds the id to the repository's address.
+A login written into a repository's URL (`https://user:password@…`) is sent nowhere: `jk lock` and `jk publish`
+ignore it and say so. A login found and not sent is named, with what sends it, when the repository refuses.
 
 A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without
 it. A stored login that cannot be used (its file open to other users, say) is an error naming the

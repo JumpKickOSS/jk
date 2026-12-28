@@ -690,6 +690,38 @@ class GradleModelImporterTest {
                 .anyMatch(m -> m.contains("compileOnly core, org.x:brought went to [java.dependencies]"));
     }
 
+    /**
+     * start.spring.io's war: Gradle leaves out of the war all that {@code providedRuntime} brings, also what
+     * a starter brings too, and {@code compileOnly} is in neither the war nor what Boot runs.
+     */
+    @Test
+    void what_a_boot_war_leaves_out_is_provided_and_compile_only_is_the_compilers() {
+        JkBuild build = GradleModelImporter.importModel("""
+                {"gradle":"9.7.1","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1",
+                   "plugins":["java","war","org.springframework.boot","io.spring.dependency-management"],
+                   "pluginVersions":{"org.springframework.boot":"4.2.1"},
+                   "springBootBom":"org.springframework.boot:spring-boot-dependencies:4.2.1",
+                   "leftOut":["org.springframework.boot:spring-boot-tomcat:4.2.1:managed","org.x:both:1.2"],
+                   "configurations":[
+                     {"name":"providedRuntime","dependencies":[
+                       {"kind":"module","group":"org.springframework.boot","artifact":"spring-boot-starter-tomcat-runtime"}],"constraints":[]},
+                     {"name":"compileOnly","dependencies":[
+                       {"kind":"module","group":"org.projectlombok","artifact":"lombok"},
+                       {"kind":"module","group":"org.x","artifact":"both","version":"1.2"}],"constraints":[]}],
+                   "tasks":[]}]}
+                """, Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+
+        assertThat(build.dependencies().of(Scope.PROVIDED))
+                .extracting(Dependency::name, Dependency::isPlatformManaged, Dependency::optional)
+                .containsExactlyInAnyOrder(
+                        tuple("spring-boot-starter-tomcat-runtime", true, false),
+                        tuple("spring-boot-tomcat", true, false),
+                        tuple("lombok", true, true),
+                        tuple("both", false, false));
+    }
+
     /** concurrency-limits: a dependencies.lock holds spring-test 6.+ at a version that is not the newest. */
     @Test
     void a_dynamic_version_is_written_as_the_one_gradle_resolved() {

@@ -232,7 +232,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		Pack:     PackName,
 		Version:  p.opts.Version,
 		Depth:    protocol.DepthDelegate,
-		Manifest: protocol.ManifestUse{Toolchain: Kind, Keys: []string{"version", "out", "build", "test", "package-manager"}},
+		Manifest: protocol.ManifestUse{Toolchain: Kind, Keys: configKeys},
 		NativeFiles: []protocol.NativeFile{
 			{Pattern: "package.json", Role: "marker"},
 			{Pattern: "package.json", Role: "workspace", Contains: `"workspaces"`},
@@ -304,9 +304,9 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		if err := json.Unmarshal(raw, &tables); err != nil {
 			return res, rpc.Errorf(rpc.CodeInvalidParams, "tables: %v", err)
 		}
-		c, w, err := parseConfig(tables[PackName])
-		if err != nil {
-			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "node:config", ManifestKey: PackName})
+		c, w, bad := parseConfig(tables[PackName])
+		if bad != nil {
+			res.Diagnostics = append(res.Diagnostics, *bad)
 			continue
 		}
 		if i == 0 && rootIsPackage(in) {

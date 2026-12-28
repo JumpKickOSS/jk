@@ -48,9 +48,9 @@ class PomExporterTest {
                 .contains("[java.application] assembly: Log4j's Log4j2Plugins.dat not merged in Maven's fat jar");
     }
 
-    /** Maven's war plugin leaves a war's own optional jars out, and asks for a web.xml. */
+    /** Maven's war plugin leaves a war's own optional jars out, as jk does, and asks for a web.xml. */
     @Test
-    void a_war_holds_its_optional_dependencies_and_needs_no_web_xml() {
+    void a_war_keeps_what_is_optional_and_needs_no_web_xml() {
         String toml = """
                 name  = "web"
                 version = "1.0.0"
@@ -68,7 +68,7 @@ class PomExporterTest {
                 .doesNotContain("failOnMissingWebXml");
         assertThat(PomExporter.export(parse(toml + "\n[java.war]\n")).xml())
                 .contains("<failOnMissingWebXml>false</failOnMissingWebXml>")
-                .doesNotContain("<optional>");
+                .contains("<optional>true</optional>");
     }
 
     @Test

@@ -44,9 +44,10 @@ import (
 // list begins and ends, and what each call sees, comes from the syntax of the files edited, read
 // now (syntactic.SignatureSyntax). A use that is no call of it (passed as a value, called through
 // call or apply, a spread into its parameters, a use matched by name only) is not edited and is
-// listed as not done. The edits are proven by the compiler: the check build compiles every package
-// the change can reach, tests included (or the pack's proof checks every file it can reach), and
-// the compiler finds the function used at every site it was, in each file; else every file is
+// listed as not done. The edits are proven by the compiler: the check build passes (or the
+// pack's proof checks every file the change can reach), every file the compiler read whole before
+// it, tests too, it reads whole again, and it finds the function used at every site it was, in each
+// file; else every file is
 // restored. That proof is whole for a change of parameters whose every call was edited: tests run
 // only when asked (check), and then within a deadline.
 
@@ -262,15 +263,11 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 		sc = buildScope{}
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: v.Root, members: v.Members, edits: p.edits, graph: v.Graph, seeds: seeds,
-		check: check{v: v, what: "the edits", names: names, scope: sc,
+		check: check{v: v, what: "the edits", names: names, ids: seeds, scope: sc,
 			pack:    func(ms []string) (string, string, bool) { return proverOf(v, ms, p.primary.ID) },
 			planned: func(g *graph.Graph, _ map[string][]Edit, _ []Candidate) (bool, string) { return notPlanned(p.prove(g)) },
-			// Every package the change reaches compiled, tests included, and every call was edited:
-			// that is the proof. Tests run only when asked (trial.tests).
-			built: func(run tools.Run, scope buildScope) string {
-				return fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s", run.BuildNumber, scope.describe(), e.checks(ctx, r, run))
-			},
-			found: fmt.Sprintf("; the compiler finds %s used at every site it was", p.provenNames())}})
+			// That, with every call edited, is the proof: tests run only when asked (trial.tests).
+			found: fmt.Sprintf("; the compiler finds %s used at every site it was%s", p.provenNames(), p.testsHeld())}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {
 			msg := ref.msg + p.unnamedLines()
@@ -283,7 +280,24 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 		return "", err
 	}
 	p.rec = e.rec
-	return out.render(p.summaryLines(out.edited), nil, start, "", p.done()), nil
+	return out.render(p.summaryLines(out.edited), nil, start, "", p.done(out.aside)), nil
+}
+
+// testsHeld says that test files are among those the compiler found the functions used in after the
+// change (prove), each read whole again (checkedClean), "" where none uses them.
+func (p *sigPlan) testsHeld() string {
+	files := map[string]bool{}
+	for _, uses := range p.uses {
+		for f, n := range uses {
+			if n > 0 && query.TestPath(f) {
+				files[f] = true
+			}
+		}
+	}
+	if len(files) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %d test file%s included", len(files), plural(len(files)))
 }
 
 // refusalWhy is a refusal's first line, without its "Nothing was edited: ".
@@ -1319,21 +1333,17 @@ func (p *sigPlan) countNamesakes() {
 // within the workspace, and generated implementations no fact links); nil when seen holds it
 // already (another address's family). check says rules must allow the language.
 func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[string]bool, check bool, rules func(string) *protocol.RefactorRules, form callform.Form) (*sigTarget, error) {
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
+	var nodes []graph.Node
 	readAs := ""
-	if len(nodes) == 0 {
+	c := chooser{g: g, nobody: "Nothing was edited", each: true}
+	if sets, _ := c.sets(address); len(sets) == 0 {
 		nodes, readAs = aliasResolve(g, sc, address)
 	}
 	if len(nodes) == 0 {
-		msg := "Nothing was edited: no declaration in this workspace is " + address + "."
-		if len(closest) > 0 {
-			msg += " Close: " + labels(closest) + "."
+		var err error
+		if nodes, err = c.one(address, "declaration"); err != nil {
+			return nil, err
 		}
-		return nil, refuse("%s", msg)
-	}
-	if len(nodes) > 1 {
-		return nil, refuse("Nothing was edited: %s names %d declarations: %s; give one.", address, len(nodes), labels(nodes))
 	}
 	primary := nodes[0]
 	switch primary.Kind {
@@ -2144,7 +2154,7 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 
 // done is the closing line of a kept change: what is left, if anything, and what was not searched.
 // What was not run is said with the proof (testsNotRun).
-func (p *sigPlan) done() string {
+func (p *sigPlan) done(aside []string) string {
 	unsearched := " Not searched: calls by a name built at run time or through a value holding the function, files jk does not read."
 	nothing := "Nothing is left: the compiler finds every declaration and call it found before, each edited."
 	if len(p.threaded) > 0 {
@@ -2156,6 +2166,9 @@ func (p *sigPlan) done() string {
 	var left []string
 	if len(p.notDone) > 0 {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
+	}
+	if len(aside) > 0 {
+		left = append(left, firstPaths(aside, 5)+", which jk did not read")
 	}
 	if n := len(p.evals); n > 0 {
 		left = append(left, fmt.Sprintf("whether anything relied on the %d argument%s named above being evaluated once, as the compiler does not say", n, plural(n)))

@@ -14,7 +14,7 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.MemberPaths.Shape;
 import cc.jumpkick.plugin.ProjectFacts;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
@@ -661,7 +661,7 @@ final class Plugins {
                         SPEC_SCAN_MAIN,
                         main == null ? true : null,
                         Unshipped.SPEC,
-                        Unshipped.of(b, m.dir()).spec()),
+                        Unshipped.of(b, m.dir(), c.r().lock()).spec()),
                 "package");
         action.put("toolchainExact", true);
         List<Object> added = new ArrayList<>();
@@ -812,11 +812,17 @@ final class Plugins {
             } else if (input.equals("runtime-classpath")) {
                 for (Object o : compiled.runtime().get()) ins.add(withRole(o, "runtime-classpath"));
             } else if (input.equals("runtime-entries")) {
-                entries(m, members, r.runtime(), ClasspathResolver.RUNTIME, ins, entries);
+                entries(
+                        m,
+                        members,
+                        r.runtime(),
+                        Unshipped.of(m.build(), m.dir(), r.lock()).ships(),
+                        ins,
+                        entries);
             } else if (input.equals("test-runtime-entries")) {
                 List<Resolutions.Pkg> own = new ArrayList<>(r.testRuntime());
                 own.removeAll(r.testRunner());
-                entries(m, members, own, ClasspathResolver.TEST, ins, entries);
+                entries(m, members, own, Shape.of(ClasspathResolver.TEST), ins, entries);
             } else if (input.equals("repositories")) {
                 StepRoutes.of(repos).into(routes, keyed);
             }
@@ -826,18 +832,18 @@ final class Plugins {
 
     /**
      * The runtime entries a step or packager reads, in classpath order, added to {@code ins} and
-     * {@code entries}: each sibling member's jar, over the member's edges of {@code scopes}, then each package of {@code pkgs}, each with its coordinate and file name as jk's plugins
+     * {@code entries}: each sibling member's jar, on the class path of {@code shape}, then each package of {@code pkgs}, each with its coordinate and file name as jk's plugins
      * read them ({@code entry} lines).
      */
     static void entries(
             Members.Member m,
             Members members,
             List<Resolutions.Pkg> pkgs,
-            Set<Scope> scopes,
+            Shape shape,
             List<Object> ins,
             List<Object> entries) {
         int n = entries.size();
-        for (Members.Member s : members.closure(m.id(), scopes)) {
+        for (Members.Member s : members.closure(m.id(), shape)) {
             String name = "e" + n++;
             ins.add(J.obj("role", ROLE_ENTRY, "name", name, "action", Planner.prefix(s) + "java:jar", "output", "jar"));
             entries.add(J.obj(
@@ -1170,6 +1176,26 @@ final class Plugins {
             RepoGroup repos,
             Planner.Picked picked)
             throws IOException, InterruptedException {
+        return packager(m, b, r, javaHome, members, repos, picked, null);
+    }
+
+    /** A packager is asked for the module's war, over the web files of {@code web}, if it has any. */
+    record War(@Nullable Path web) {}
+
+    /**
+     * As above, or with {@code war} the packager's war of the module: one that starts by itself, with
+     * what where it runs may bring marked ({@link Unshipped#warLib}).
+     */
+    static @Nullable Packaging packager(
+            Members.Member m,
+            JkBuild b,
+            Resolutions.Resolved r,
+            String javaHome,
+            Members members,
+            RepoGroup repos,
+            Planner.Picked picked,
+            @Nullable War war)
+            throws IOException, InterruptedException {
         bundled();
         var found = ActivePlugins.packager(b, m.dir());
         if (found.isEmpty() || !ThirdPartyPlugins.jksOwn(found.get())) return null;
@@ -1179,8 +1205,10 @@ final class Plugins {
         if (decls.packager() == null) return null;
         List<Object> ins = new ArrayList<>();
         List<Object> entries = new ArrayList<>();
-        Unshipped unshipped = Unshipped.of(b, m.dir());
-        entries(m, members, unshipped.packaged(r.runtime()), ClasspathResolver.RUNTIME, ins, entries);
+        Unshipped unshipped = Unshipped.of(b, m.dir(), r.lock());
+        List<Resolutions.Pkg> held = war == null ? unshipped.packaged(r.runtime()) : unshipped.packages(r.runtime());
+        entries(m, members, held, unshipped.ships(), ins, entries);
+        if (war != null) Bundles.markProvided(m, r, members, unshipped, ins, entries);
         // The steps whose output the packager reads (In.stepOutput: Quarkus's augmentation), each
         // by its first output, the directory the worker hands over being the one that output lies in.
         // Only a product the bridge plans ({@link #plan}): a step output is optional to a packager
@@ -1255,7 +1283,13 @@ final class Plugins {
                                 SPEC_SCAN_MAIN,
                                 scanMain,
                                 Unshipped.SPEC,
-                                unshipped.spec())));
+                                unshipped.spec(),
+                                PluginFork.OUTPUT,
+                                war == null ? null : "war",
+                                PluginFork.WEBAPP,
+                                war == null || war.web() == null
+                                        ? null
+                                        : war.web().toString())));
         var shape = a.packaging();
         boolean program = shape != null && "jar".equals(shape.execMode()) && shape.selfContained();
         // What a packager lays beside the jar (Quarkus's fast-jar: the application tree, and the

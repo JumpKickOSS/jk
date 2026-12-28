@@ -108,6 +108,11 @@ The boot jar holds the tools that the release has: `java -Djarmode=tools -jar ap
 `-Djarmode=layertools` from 2.3 to 3.2, none before. `[java.spring-boot] include-tools = false` leaves
 them out. `jk image` does not need them.
 
+With `[java.war]` the war is Boot's too: `java -jar app.war` starts it, and a servlet container takes it.
+What is provided is in its `WEB-INF/lib-provided` ([dependencies.md](dependencies.md)). `[java.spring-boot]
+exclude = ["org.projectlombok:lombok"]` leaves packages out of the jar, war and image, as `<excludes>` does in
+Boot's Maven plugin; `jk import` writes it from there.
+
 What Spring Boot has for development is not shipped, though it is among the runtime dependencies
 (where `jk import` of a Maven project puts it): `spring-boot-devtools`, and jars whose manifest says
 they are an annotation processor, a starter without code or a development tool. The boot jar, the

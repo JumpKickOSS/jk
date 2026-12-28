@@ -443,6 +443,12 @@ func (i *Inventory) All() []catalog.SKU {
 			"ex/main.go":  "package main\n\nimport \"example.com/lib/v2/a\"\n\nfunc main() { var t a.T; _ = t }\n",
 		}, env: []string{"GOWORK=", "GOFLAGS="}, mv: move{symbol: "go gomod example.com/lib/v2 . `example.com/lib/v2/a`/T#", file: "lib/a/a.go", to: "b.T"}, modules: []string{"lib", "use", "ex"},
 			want: map[string][]string{"use/main.go": {"\"example.com/lib/b\"", "b.T"}, "ex/main.go": {"\"example.com/lib/v2/b\"", "b.T"}}},
+		{name: "a type used below testdata by a package a test imports, and by one nothing does", tree: with(shop, map[string]string{
+			"inventory/testdata/plug/plug.go": "package plug\n\nimport \"example.com/shop/inventory\"\n\nvar Stock = inventory.New()\n",
+			"inventory/testdata/bad/bad.go":   "package bad\n\nimport \"example.com/shop/inventory\"\n\nvar Stock int = inventory.New()\n",
+			"inventory/plug_test.go":          "package inventory_test\n\nimport \"example.com/shop/inventory/testdata/plug\"\n\nvar _ = plug.Stock\n",
+		}), mv: typeMove("stock.Inventory"),
+			want: map[string][]string{"inventory/testdata/plug/plug.go": {"\"example.com/shop/stock\"", "stock.New()"}, "inventory/testdata/bad/bad.go": {"inventory.New()"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()

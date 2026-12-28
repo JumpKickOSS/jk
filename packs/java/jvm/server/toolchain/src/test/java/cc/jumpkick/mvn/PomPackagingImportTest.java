@@ -237,13 +237,11 @@ class PomPackagingImportTest {
         assertThat(build.applicationOpt().orElseThrow().assembly())
                 .as("the Boot jar is plugin-owned, not the assembly fat jar")
                 .isFalse();
-        assertThat(messages)
-                .anyMatch(m -> m.startsWith("spring-boot-maven-plugin <excludes> org.projectlombok:lombok: skipped"))
-                .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
+        assertThat(messages).noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[java.spring-boot]\nversion = \"3.5.5\"\n")
+                .contains("[java.spring-boot]\nversion = \"3.5.5\"\nexclude = [\"org.projectlombok:lombok\"]\n")
                 .doesNotContain("platform =");
         assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("spring-boot")

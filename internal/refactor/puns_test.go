@@ -160,6 +160,38 @@ func TestRenameTakesAPunByNameApart(t *testing.T) {
 	}
 }
 
+// TestRenameAtAMocksShorthand: a mock's factory that gives an export by a shorthand sets the export
+// from another file, so the property takes the new name and the local it reads keeps its own; one
+// that gives the import itself renames both.
+func TestRenameAtAMocksShorthand(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"a local of its name", "const origin = 1;\nmock(\"./a\", () => ({ origin }));\n", "const origin = 1;\nmock(\"./a\", () => ({ source: origin }));\n"},
+		{"the import", "import { origin } from \"./a\";\nmock(\"./a\", () => ({ origin }));\n", "import { source } from \"./a\";\nmock(\"./a\", () => ({ source }));\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := punTree(t)
+			f := tr.file("src/u.ts", tc.src, graph.Exact)
+			f.Decls = []graph.Decl{{Symbol: "lang . . . p/u/o.", Kind: graph.KindConstant, Name: "mock", Span: span(tc.src, 2, "mock", 0)}}
+			at := span(tc.src, 2, "origin", 0)
+			f.Refs = []graph.Ref{{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelWrite, Span: at}}
+			if strings.HasPrefix(tc.src, "import") {
+				f.Refs = append(f.Refs, graph.Ref{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelImport, Span: span(tc.src, 1, "origin", 0)},
+					graph.Ref{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelRead, Span: at})
+			}
+			p, err := planRename(tr.graph(), tr.root, langRules, "p.origin", "source", noneBuilt, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := renamedText(t, p, "src/u.ts", tc.src); got != tc.want {
+				t.Errorf("after the rename:\n%s\nwant\n%s", got, tc.want)
+			}
+			if !slices.ContainsFunc(p.expected(pConst, p.Edits), func(s site) bool { return s.path == "src/u.ts" && s.pos == at.Start }) {
+				t.Errorf("the proof does not expect the new name at %v: %+v", at.Start, p.expected(pConst, p.Edits))
+			}
+		})
+	}
+}
+
 func must(b []byte, err error) []byte {
 	if err != nil {
 		panic(err)

@@ -371,3 +371,19 @@ func TestSlashInASubtestName(t *testing.T) {
 		t.Errorf("package container %+v", pc)
 	}
 }
+
+// A test program this machine cannot start (GOARCH of another) fails its package with the reason.
+func TestATestProgramThatCannotStart(t *testing.T) {
+	stream := `{"Action":"start","Package":"p"}
+{"Action":"output","Package":"p","Output":"fork/exec /t/p.test: exec format error\n"}
+{"Action":"output","Package":"p","Output":"FAIL\tp\t0.000s\n","OutputType":"frame"}
+{"Action":"fail","Package":"p","Elapsed":0}
+`
+	res, err := Parse(strings.NewReader(stream), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "package p failed outside any test: its test program could not be started: fork/exec /t/p.test: exec format error"; len(res.Diagnostics) != 1 || res.Diagnostics[0].Message != want {
+		t.Errorf("diagnostics %+v, want %q", res.Diagnostics, want)
+	}
+}

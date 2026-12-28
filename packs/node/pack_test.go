@@ -144,13 +144,14 @@ func TestParseConfig(t *testing.T) {
 	}{
 		{`{"version":24,"out":"dist","build":"build:prod"}`, 0, ""},
 		{`{"version":24,"dev-port":5173,"steps":[]}`, 2, ""},
-		{`{"nonsense":1}`, 0, "[node] nonsense: not a key"},
+		{`{"nonsense":1}`, 0, "[node] unknown key `nonsense` — expected one of: version, out, build, test, package-manager"},
+		{`{"biuld":"x"}`, 0, "[node] unknown key `biuld`; did you mean `build`?"},
 		{`{"out":"../x"}`, 0, "a path inside the member"},
 	}
 	for _, c := range cases {
 		_, warn, err := parseConfig(json.RawMessage(c.raw))
 		if c.err != "" {
-			if err == nil || !strings.Contains(err.Error(), c.err) {
+			if err == nil || !strings.Contains(err.Message, c.err) {
 				t.Errorf("%s: err %v, want %q", c.raw, err, c.err)
 			}
 			continue

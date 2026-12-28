@@ -54,6 +54,8 @@ type fileRec struct {
 	// reads (compiledonly.go) counts as changed since its build, which the fresh-facts step
 	// compiles, rather than as never compiled or left out by the compile.
 	Reported bool `json:"reported,omitempty"`
+	// Outside: the walk leaves the file out, and a pack said that a build compiles it (outside.go).
+	Outside bool `json:"outside,omitempty"`
 	// Mounts are the route mounts its syntactic fragments make, Scopes the router keys their
 	// routes are declared on (mounts.go).
 	Mounts []graph.MountFact `json:"mounts,omitempty"`
@@ -120,6 +122,9 @@ type fragRef struct {
 	// does not have its facts from it.
 	RawFiles int      `json:"rawFiles,omitempty"`
 	RawMore  []string `json:"rawMore,omitempty"`
+	// Problem: an exact fragment says its file was not read whole for a problem the pack's
+	// diagnostics located in it, not of itself: the same facts may come again without one, or with.
+	Problem bool `json:"problem,omitempty"`
 	// Basis is what the pack said the facts were read from (ExtractResult.Bases), handed back with
 	// the fragment (ExtractParams.HeldBases); "" when it said nothing, or the answer located a
 	// problem in the file (an answer by digest carries no problems).
@@ -207,6 +212,8 @@ type table struct {
 	// SourceFilters are, by member directory, the filters over those roots (nobuild.go), each
 	// root workspace-relative.
 	SourceFilters map[string][]protocol.SourceFilter `json:"sourceFilters,omitempty"`
+	// Unasked are wsState's: the pack says them again only with its next answer.
+	Unasked map[string]map[string]bool `json:"unasked,omitempty"`
 }
 
 // bulkRead is the number of files a refresh reads above which it is a bulk read (a first index,
@@ -379,9 +386,13 @@ type wsState struct {
 	// extractor reads (graph.Graph.Unread).
 	unread []graph.UnreadFile
 	// ign are the ignore rules the last walk read; unasked, by member and pack ("dir\x00pack"),
-	// the untracked files the pack's last exact answer covered (compiledIgnored).
+	// the untracked files the pack's last exact answer covered, and whether with facts
+	// (compiledIgnored).
 	ign     srctree.Ignores
-	unasked map[string][]string
+	unasked map[string]map[string]bool
+	// asideDirs are the directories the last walk left out that a pack's builds pass over
+	// (Workspace.AsideDirs).
+	asideDirs []string
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
 	sniffed map[string]sniffed
 	// tried is when each file due to be read again (fileRec.Stopped, fileRec.unstored) last was.
@@ -568,6 +579,7 @@ func (st *wsState) loadLocked() {
 	for _, r := range t.Reports {
 		st.reports[r.Action+"\x00"+r.Output] = r
 	}
+	st.unasked = t.Unasked
 	st.roots, st.filters, st.rootIdx, st.noBuildFiles, st.leftDirs, st.covered = t.SourceRoots, t.SourceFilters, nil, nil, nil, nil
 	st.graph = g
 	st.gen = t.Gen
@@ -723,6 +735,13 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 		return fmt.Errorf("graph: walk %s: %w", st.root, err)
 	}
 	st.ign = ign
+	st.asideDirs = nil
+	for _, sk := range left {
+		if sk.reason == "" {
+			st.asideDirs = append(st.asideDirs, sk.path)
+		}
+	}
+	st.addOutside(all)
 	walked := time.Since(start)
 	var reportsWall, linkWall time.Duration
 	reportLines := 0
@@ -1665,7 +1684,7 @@ func (st *wsState) persistLater() {
 // changes: the records and their refs are copied (they are changed in place), a report's lines are
 // not (setLines). Caller holds st.mu.
 func (st *wsState) tableNow(gen uint64) *table {
-	t := &table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots), SourceFilters: maps.Clone(st.filters)}
+	t := &table{Root: st.root, Gen: gen, IndexedAt: st.indexedAt, IndexWall: st.indexWall, SourceRoots: maps.Clone(st.roots), SourceFilters: maps.Clone(st.filters), Unasked: maps.Clone(st.unasked)}
 	n := 0
 	for _, rec := range st.files {
 		n += len(rec.Syn) + len(rec.Exact)
@@ -2085,6 +2104,11 @@ func (st *wsState) view() View {
 		v.Graph = v.Graph.WithApart(func(a, b string) bool {
 			ma, mb := ws.memberOf(a), ws.memberOf(b)
 			return ma != "" && mb != "" && ws.Apart(ma, mb)
+		})
+	}
+	if g, reg, out := v.Graph, st.reg, st.asideDirs; len(out) > 0 {
+		v.Graph = v.Graph.WithAside(func(ids []string) []string {
+			return aside(st.root, out, reg, func(p string) bool { _, ok := g.Node(graph.FileID(p)); return ok }, ids)
 		})
 	}
 	dirs := make([]string, 0, len(st.members))

@@ -86,6 +86,10 @@ func (p *Pipeline) installsPrint(ctx context.Context, kind string, hints toolcha
 	if err != nil {
 		return ""
 	}
+	return installsDigest(xs)
+}
+
+func installsDigest(xs []toolchain.Installed) string {
 	lines := make([]string, 0, len(xs))
 	for _, x := range xs {
 		lines = append(lines, fmt.Sprintf("%s\x00%s\x00%s\x00%s/%s", x.Identity, x.Home, x.Root, x.Platform.OS, x.Platform.Arch))

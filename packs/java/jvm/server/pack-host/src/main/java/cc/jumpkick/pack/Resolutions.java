@@ -128,8 +128,9 @@ final class Resolutions {
      * is the part of {@code testRuntime} only the test platform jk adds reaches ({@link
      * ClasspathResolver#testRunnerOnlyRows}): the test JVM loads it beside jk's runner, apart from the
      * tests' class path. {@code launched} is what {@code jk run} and {@code jk dev} start the program
-     * with: {@code runtime}, or with it the development scopes' packages when the member declares any
-     * ({@link ClasspathResolver#RUN}). {@code declaredProcessors} and {@code declaredTestProcessors}:
+     * with: {@code runtime}, or with it the development scopes' packages when the member declares any,
+     * and optional ones its framework does not ship. {@code warLib} is what of {@code runtime} is in the
+     * war's {@code WEB-INF/lib}, empty without a war. {@link Unshipped} says what each of the three is. {@code declaredProcessors} and {@code declaredTestProcessors}:
      * {@link ProcessorTables#declared}, of the main compile and of the tests'.
      */
     record Resolved(
@@ -142,6 +143,7 @@ final class Resolutions {
             List<Pkg> testProcessors,
             List<Pkg> runtime,
             List<Pkg> launched,
+            List<Pkg> warLib,
             boolean declaredProcessors,
             boolean declaredTestProcessors) {}
 
@@ -1149,13 +1151,15 @@ final class Resolutions {
         List<Pkg> runner = pkgs(cas, from, runnerRows(lock, eff, m.dir(), runRows));
         List<Pkg> proc = processors(cas, from, lock, eff, m, false);
         List<Pkg> testProc = processors(cas, from, lock, eff, m, true);
+        Unshipped unshipped = Unshipped.of(eff, m.dir(), lock);
         List<Pkg> runtime =
-                pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
-        boolean dev = !eff.dependencies().of(Scope.DEV).isEmpty()
-                || !eff.dependencies().of(Scope.TEST_DEV).isEmpty();
-        List<Pkg> launched = dev
-                ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUN, eff, m.dir())))
+                pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, unshipped.ships(), eff, m.dir())));
+        List<Pkg> launched = runsWithMore(eff, unshipped)
+                ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, unshipped.launches(), eff, m.dir())))
                 : runtime;
+        List<Pkg> warLib = eff.build().war() == null
+                ? List.of()
+                : pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, unshipped.warLib(), eff, m.dir())));
         return new Resolved(
                 lock,
                 main,
@@ -1166,8 +1170,19 @@ final class Resolutions {
                 testProc,
                 runtime,
                 launched,
+                warLib,
                 ProcessorTables.declared(eff, false),
                 ProcessorTables.declared(eff, true));
+    }
+
+    /** Whether {@code jk run} starts the program with entries of its own tables that it does not ship. */
+    private static boolean runsWithMore(JkBuild eff, Unshipped unshipped) {
+        for (Scope scope : unshipped.launches().scopes()) {
+            for (Dependency d : eff.dependencies().of(scope)) {
+                if (unshipped.launches().takes(scope, d) && !unshipped.ships().takes(scope, d)) return true;
+            }
+        }
+        return false;
     }
 
     /** The packages of the main compile's processor path, or of the tests' ({@link ProcessorTables}). */
@@ -1214,17 +1229,18 @@ final class Resolutions {
         } catch (IllegalArgumentException e) {
             return J.obj();
         }
-        RepoCredential found = login(realm, url);
+        Found found = find(realm, url);
         // The registry refused it: a helper's value is dropped, so the helper prints another.
         if (J.bool(p, "refused")
-                && CredentialHelpers.produced(found.secret())
-                && CredentialHelpers.forget(found.secret())) {
-            found = login(realm, url);
+                && CredentialHelpers.produced(found.login().secret())
+                && CredentialHelpers.forget(found.login().secret())) {
+            found = find(realm, url);
         }
-        return switch (found) {
+        return switch (found.login()) {
             case RepoCredential.Basic b -> J.obj("scheme", "basic", "username", b.username(), "secret", b.password());
             case RepoCredential.Bearer b -> J.obj("scheme", "bearer", "secret", b.token());
-            case RepoCredential.Anonymous a -> J.obj();
+            // One there is and that was not sent: the refusal that follows says so, not that there is none.
+            case RepoCredential.Anonymous a -> found.unsent() == null ? J.obj() : J.obj("unsent", found.unsent());
         };
     }
 
@@ -1243,6 +1259,13 @@ final class Resolutions {
      * naming it: jkd says so when the repository then refuses the request.
      */
     RepoCredential login(@Nullable String realm, URI url) {
+        return find(realm, url).login();
+    }
+
+    /** A login, and of an anonymous one the login found and not sent ({@link RepoCredentialResolver#unsent}). */
+    private record Found(RepoCredential login, @Nullable String unsent) {}
+
+    private Found find(@Nullable String realm, URI url) {
         // The caller's shell (bound as jk's request shell by the host), then this process's.
         Function<String, @Nullable String> env = BuildEnv.ambient();
         Optional<RepoCredential> inline = Optional.empty();
@@ -1259,7 +1282,8 @@ final class Resolutions {
         }
         JkdFetch.Caller through = jkd;
         ForgeTokens tokens = through == null ? ForgeTokens.NONE : through::forgeToken;
-        return RepoCredentialResolver.withEnv(env, tokens).resolve(realm, url, inline);
+        RepoCredentialResolver resolver = RepoCredentialResolver.withEnv(env, tokens);
+        return new Found(resolver.resolve(realm, url, inline), resolver.unsent());
     }
 
     /**

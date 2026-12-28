@@ -48,7 +48,8 @@ type proof struct {
 	checked string    // proven: what proved it, after "Checked by JumpKick: "
 	fail    failure   // not proven
 	run     tools.Run // the build, when one ran
-	apart   string    // what checked ends with of the projects the build did not cover (apartOf)
+	apart   string    // what checked ends with of what the build did not cover (apartOf, outsideOf)
+	left    []string  // the files not read that write the name (outsideOf)
 }
 
 // build is what checked says of the compiler's part: a build, and the steps it ran or did not.
@@ -250,7 +251,8 @@ type outcome struct {
 	taken   []Candidate // the candidates its edits include, each where the compiler pointed
 	first   string      // why the planned edits alone did not prove, when taken
 	checked string
-	tests   string // the tests' sentence or verdict (with its leading space or newline), or why none ran
+	aside   []string // proof.left
+	tests   string   // the tests' sentence or verdict (with its leading space or newline), or why none ran
 	// lead is the answer's first line when the tests did not finish ("" else).
 	lead string
 	// edited is the edited files as the answer lists them (editedLines): their changed lines as
@@ -412,7 +414,7 @@ func (e *call) write(ctx context.Context, t trial, taken []Candidate) (written, 
 func (e *call) kept(ctx context.Context, t trial, w written, first string) outcome {
 	edited, full := editedLines(t.root, w.edits, t.moves)
 	e.rec.add("Edited, each file with its changed lines as it now reads:", full)
-	out := outcome{taken: w.taken, first: first, checked: w.proof.checked,
+	out := outcome{taken: w.taken, first: first, checked: w.proof.checked, aside: w.proof.left,
 		edited: edited, edits: w.edits}
 	switch {
 	case !t.tests():

@@ -107,23 +107,3 @@ func TestJavaWhatEveryPathShips(t *testing.T) {
 		}
 	}
 }
-
-// A Boot application's provided dependency is out of its war though another package brings it too, as
-// the container's Tomcat is under spring-boot-starter-web.
-func TestJavaSpringBootWarProvided(t *testing.T) {
-	e := springBootEnvWith(t, nil)
-	root := fixture(t, "javaboot")
-	manifest := filepath.Join(root, "jk.toml")
-	writeFile(t, manifest, read(t, manifest)+"\n[java.war]\n\n[java.provided-dependencies]\naop = { group = \"org.springframework\", name = \"spring-aop\" }\n")
-	if r := firstJavaBuild(t, e, root, "-O", "jsonl", "build"); r.code != 0 {
-		t.Fatalf("jk build: %s", r)
-	}
-	war, err := os.ReadFile(findOut(t, root, "sb-1.0.0-SNAPSHOT.war"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := shippedJars(zipNames(t, war))
-	if slices.Contains(got, "spring-aop-7.0.10") || !slices.Contains(got, "spring-context-7.0.10") {
-		t.Errorf("the war ships %v, want spring-context and not spring-aop", got)
-	}
-}

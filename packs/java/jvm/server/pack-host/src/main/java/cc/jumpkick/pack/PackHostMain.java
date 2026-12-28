@@ -6,6 +6,7 @@ import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.guard.rules.GuardsPresence;
 import cc.jumpkick.host.ChildEnv;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.JdkCompilerAccess;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
@@ -411,6 +412,8 @@ public final class PackHostMain {
                     "-XX:+ExitOnOutOfMemoryError"));
             argv.addAll(JdkCompilerAccess.JVM_FLAGS);
             argv.addAll(JdkCompilerAccess.LOCALE_FLAGS);
+            // An annotation processor's System.err: jkd reads it as UTF-8.
+            argv.addAll(JavaArgs.UTF8_OUTPUT);
             // A diagnostic: JVM flags for profiling the compiler (JFR, GC logs), space-separated.
             String extra = ProcessEnv.get("JK_PACK_JAVAC_JVM_ARGS");
             if (extra != null && !extra.isBlank())
@@ -753,6 +756,8 @@ public final class PackHostMain {
                             "-XX:MinHeapFreeRatio=10",
                             "-XX:MaxHeapFreeRatio=30",
                             "-XX:TrimNativeHeapInterval=5000",
+                            JavaArgs.UTF8_OUTPUT.get(0),
+                            JavaArgs.UTF8_OUTPUT.get(1),
                             "-cp",
                             "${pack}/lib/*",
                             PackWorkerMain.class.getName(),

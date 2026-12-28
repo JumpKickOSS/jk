@@ -79,7 +79,7 @@ type fakeSource struct {
 }
 
 func (f *fakeSource) Workspace(ctx context.Context, dir string) (Workspace, error) {
-	w := Workspace{Root: f.root, Members: []Member{{Dir: ".", Packs: []string{"go"}}}, SkipDirs: map[string][]string{"go": {"vendor"}}, Syntax: f.syntax,
+	w := Workspace{Root: f.root, Members: []Member{{Dir: ".", Packs: []string{"go"}}}, SkipDirs: map[string][]string{"go": {"vendor"}}, AsideDirs: map[string][]string{"go": {"testdata"}}, Syntax: f.syntax,
 		Installed: map[string][]string{"go": {"vendor/tool/VERSION"}}}
 	if f.exact {
 		w.Extract = f.extract

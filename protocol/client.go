@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // ErrorObject is a JSON-RPC error object carried inside a message (internal/rpc.Error is the
 // runtime's own).
@@ -564,6 +567,10 @@ type SuiteLeft struct {
 // CodeSuiteLeft is the code of the diagnostic that carries a SuiteLeft.
 const CodeSuiteLeft = "core:suite-left"
 
+// NoTestRanSuffix ends the code of a pack's warning that a test container the tool passed ran no test
+// (go:no-test-ran): what sums the run up does not count the container as passed.
+const NoTestRanSuffix = ":no-test-ran"
+
 // FileWrite is one project file a job changed: its absolute path, and the SHA-256 (hex) of its
 // bytes right before the write and of those written, absent for no file. A caller that has to take
 // the job's writes back (jk release) knows by them what is the job's and what a person's.
@@ -603,6 +610,16 @@ type RunCommand struct {
 	Program string `json:"program"`
 	// Argv is absolute: placeholders expanded, the program's path first.
 	Argv []string `json:"argv"`
+	// Hint is the pack's Program.Hint, for a program that ends with a failure.
+	Hint string `json:"hint,omitempty"`
+	// CapturedArgs are Program.CapturedArgs.
+	CapturedArgs []string `json:"capturedArgs,omitempty"`
+}
+
+// Captured is the command for a program whose output is read as UTF-8 text and not handed the
+// caller's own streams.
+func (r *RunCommand) Captured() []string {
+	return slices.Insert(slices.Clone(r.Argv), min(1, len(r.Argv)), r.CapturedArgs...)
 }
 
 // Exit codes a JobOutcome carries (sysexits.h where one applies; 130 is the shell's 128+SIGINT).

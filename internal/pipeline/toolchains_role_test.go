@@ -526,3 +526,60 @@ func TestBinderBindsWhatAPlanNeeds(t *testing.T) {
 		t.Errorf("toolchain-download = false: fetched %v, notes %q", fetched, notes)
 	}
 }
+
+// An install made while the daemon runs is taken by the next job whose role's request it meets
+// and nothing did: one no install satisfied, and one an install of another line served. A request
+// already met on its own line is not looked for again.
+func TestBinderTakesAnInstallMadeSince(t *testing.T) {
+	root := t.TempDir()
+	runtimes := filepath.Join(root, "runtimes")
+	install := func(v string) {
+		writeFiles(t, filepath.Join(runtimes, "acme-"+v), map[string]string{"bin/acme": "#!/bin/sh\n", "VERSION": v + "\n"})
+	}
+	install("3.4.0")
+	d := staticDescriptor(t, runtimes)
+	d.Contract, d.Depth, d.Resolution = protocol.ContractVersion, protocol.DepthOwn, "none"
+	p, err := New(Config{Home: filepath.Join(root, "home"), HelperDir: t.TempDir(),
+		InProcess: []InProcessPack{{Descriptor: d, New: func() InProcessHost { return describeOnly{d} }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	mgr, err := p.managerAt(filepath.Join(root, "ws"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := mgr.Host("acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each call is a job of its own.
+	bound := func(request, level string) string {
+		t.Helper()
+		got, err := (&binder{p: p}).Bind(context.Background(), h, "app", []protocol.ToolchainRequest{
+			{Kind: "acmert", Request: request, Level: level, Role: "test", Stage: "test"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) == 0 {
+			return ""
+		}
+		return filepath.Base(got[0].Home)
+	}
+	for range 2 {
+		if other, none, own := bound("2", "2"), bound(">=5 <6", "5"), bound(">=3 <4", "3"); other != "acme-3.4.0" || none != "" || own != "acme-3.4.0" {
+			t.Fatalf("bound %q, %q and %q with only 3.4.0 installed", other, none, own)
+		}
+	}
+	install("5.0.0")
+	if got := bound(">=3 <4", "3"); got != "acme-3.4.0" {
+		t.Errorf("the request 3.4.0 meets is bound to %q", got)
+	}
+	if got := bound(">=5 <6", "5"); got != "acme-5.0.0" {
+		t.Errorf("the request nothing met is bound to %q once 5.0.0 is there", got)
+	}
+	install("2.1.0")
+	if got := bound("2", "2"); got != "acme-2.1.0" {
+		t.Errorf("the request another line served is bound to %q once 2.1.0 is there", got)
+	}
+}

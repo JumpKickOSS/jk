@@ -402,6 +402,8 @@ public final class GradleExporter {
         ImportReport.Builder report = exporting.report();
         // jk scope → Gradle configuration (inverse of GradleImporter.mapConfiguration).
         record Pair(Scope scope, String config) {}
+        // A framework that runs its own program does so with what is provided; its war leaves that out.
+        String runs = !runsProvided(jk) ? null : jk.build().war() != null ? "providedCompile" : "implementation";
         Pair[] order = {
             new Pair(Scope.EXPORT, "api"),
             // jk, like Maven, compiles a member against what the members it names compile against.
@@ -429,6 +431,9 @@ public final class GradleExporter {
             declared.addAll(jk.dependencies().of(pr.scope()));
             for (Dependency d : declared) {
                 if (GRADLE.dropped(d, report)) continue;
+                boolean brought = pr.scope() == Scope.PROVIDED && runs != null && !d.optional();
+                // On the tests' class path by the configuration it is in.
+                if (brought && pr.config().equals("testImplementation")) continue;
                 String projectPath = exporting.projectPaths().get(d.module());
                 if (projectPath != null) GRADLE.warnTests(d, report);
                 String notation = projectPath != null
@@ -437,7 +442,7 @@ public final class GradleExporter {
                 sb.append("    ")
                         .append(
                                 !optional(pr.scope(), d)
-                                        ? pr.config()
+                                        ? brought ? runs : pr.config()
                                         : pr.scope() == Scope.RUNTIME ? "optionalRuntime" : "optional")
                         .append('(')
                         .append(notation)
@@ -481,6 +486,12 @@ public final class GradleExporter {
         appendLeftOut(sb, jk, report);
     }
 
+    /** Whether the project's framework runs its program with what is provided, as Spring Boot and Grails do. */
+    private static boolean runsProvided(JkBuild jk) {
+        return jk.pluginConfig("spring-boot").isPresent()
+                || jk.pluginConfig("grails").isPresent();
+    }
+
     /**
      * What is provided and nothing else of the project's own declares, off the runtime class path:
      * Gradle's {@code compileOnly} leaves there what another dependency brings.
@@ -488,7 +499,7 @@ public final class GradleExporter {
     private static void appendLeftOut(StringBuilder sb, JkBuild jk, ImportReport.Builder report) {
         Set<String> left = new LinkedHashSet<>();
         for (Dependency d : jk.dependencies().of(Scope.PROVIDED)) {
-            if (!GRADLE.dropped(d, report)) left.add(d.module());
+            if (!GRADLE.dropped(d, report) && (d.optional() || !runsProvided(jk))) left.add(d.module());
         }
         for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
             for (Dependency d : jk.dependencies().of(scope)) left.remove(d.module());

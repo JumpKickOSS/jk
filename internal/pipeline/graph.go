@@ -60,6 +60,12 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			}
 			out.SkipDirs[d.Pack] = slices.Clone(d.Graph.SkipDirs)
 		}
+		if d.Graph != nil && len(d.Graph.AsideDirs) > 0 {
+			if out.AsideDirs == nil {
+				out.AsideDirs = map[string][]string{}
+			}
+			out.AsideDirs[d.Pack] = slices.Clone(d.Graph.AsideDirs)
+		}
 		if d.Graph != nil && d.Graph.Unextracted != nil && len(d.Graph.Unextracted.Suffixes) > 0 {
 			if out.Unextracted == nil {
 				out.Unextracted = map[string]protocol.UnextractedSources{}

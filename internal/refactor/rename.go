@@ -79,7 +79,7 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode, literals: literals,
 		graph: v.Graph, seeds: seeds,
-		check: check{v: v, what: "the edits", names: names, scope: sc.with(members(v.Members, p.through), len(v.Members)),
+		check: check{v: v, what: "the edits", names: names, ids: seeds, scope: sc.with(members(v.Members, p.through), len(v.Members)),
 			pack: func(ms []string) (string, string, bool) { return proverOf(v, ms, p.Renames[0].Old) },
 			planned: func(g *graph.Graph, edits map[string][]Edit, taken []Candidate) (bool, string) {
 				return notPlanned(p.prove(g, edits, append(slices.Clone(chosen), taken...)))
@@ -105,7 +105,7 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	if nd != "" && lo != "" {
 		nd += "\n" + lo
 	}
-	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, out.taken, lo)), nil
+	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, out.taken, out.aside, lo)), nil
 }
 
 // leftoverLine is the line naming the places the files g reads (after the rename) still write a
@@ -175,7 +175,7 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 // they are", summaryLines), and any other is a body's own name, not this declaration's. Where the
 // members of another type may be the renamed one's (Plan.fits), or uses were edited (taken, or
 // asked) or left by name only, something is left: a compiler answers for none of them.
-func renameDone(g *graph.Graph, p *Plan, taken []Candidate, lo string) string {
+func renameDone(g *graph.Graph, p *Plan, taken []Candidate, aside []string, lo string) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
 	prose := slices.ContainsFunc(p.Candidates, isProse)
@@ -191,6 +191,9 @@ func renameDone(g *graph.Graph, p *Plan, taken []Candidate, lo string) string {
 	}
 	if slices.ContainsFunc(p.Left, func(l LeftLocal) bool { return l.byName }) {
 		check = append(check, "the uses by name left above, which may be this one's")
+	}
+	if len(aside) > 0 {
+		check = append(check, firstPaths(aside, 5)+", which jk did not read")
 	}
 	if len(check) > 0 {
 		none = "Left to check by hand: " + strings.Join(check, "; ") + ". The compiler finds no use of the old name"

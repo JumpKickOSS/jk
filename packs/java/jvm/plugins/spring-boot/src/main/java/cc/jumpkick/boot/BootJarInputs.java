@@ -55,7 +55,9 @@ public record BootJarInputs(String bootVersion, String startClass, Path loaderJa
         for (RuntimeEntry entry : io.runtimeEntries()) {
             // A container entry with no classes.jar has nothing to nest under BOOT-INF/lib.
             Path jar = entry.jar();
-            if (jar != null) libs.add(new BootJarPackager.Lib(entry.fileName(), jar, entry.snapshot(), entry.group()));
+            if (jar != null)
+                libs.add(new BootJarPackager.Lib(
+                        entry.fileName(), jar, entry.snapshot(), entry.group(), entry.provided()));
             if (BOOT_GROUP.equals(entry.group()) && BOOT_ARTIFACT.equals(entry.artifact())) {
                 bootVersion = entry.version();
             }

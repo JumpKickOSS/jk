@@ -179,7 +179,7 @@ func TestRenameDone(t *testing.T) {
 			if strings.Contains(c.want, "Still spelled") {
 				lo = "Still spelled read (1 place, …)."
 			}
-			got := renameDone(c.g, c.p, c.taken, lo)
+			got := renameDone(c.g, c.p, c.taken, nil, lo)
 			if strings.HasPrefix(c.want, "Left to check") && strings.Contains(got, "Nothing is left") {
 				t.Errorf("says nothing is left: %s", got)
 			}

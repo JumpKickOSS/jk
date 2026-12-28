@@ -439,6 +439,8 @@ final class GradleModelImporter {
         for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         shipped(p, deps, local);
+        leftOut(p, deps, platformed);
+        compileOnly(p, deps);
         ruled(p, deps, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
@@ -857,6 +859,46 @@ final class GradleModelImporter {
                     + " dependency brings it to the runtime class path, which [java.provided-dependencies] is off");
         }
     }
+
+    /**
+     * Declares provided what Gradle's war plugin leaves out of the war together with what the build
+     * names there: jk leaves out what a table names and what that alone brings, so what another
+     * dependency brings too needs a line of its own.
+     */
+    private void leftOut(GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed) {
+        for (String entry : p.leftOut()) {
+            String[] parts = entry.split(":", 4);
+            if (parts.length < 3) continue;
+            String module = parts[0] + ":" + parts[1];
+            String shortName = shortNames.of(module).orElse(parts[1]);
+            Dependency d = platformed && parts.length == 4
+                    ? Dependency.platformManaged(shortName, module)
+                    : Dependency.of(shortName, module, VersionSelector.parse(parts[2]));
+            if (declares(deps, d)) continue;
+            List<Dependency> provided = deps.computeIfAbsent(Scope.PROVIDED, s -> new ArrayList<>());
+            if (provided.stream().noneMatch(e -> e.packageKey().equals(d.packageKey()))) provided.add(d);
+        }
+    }
+
+    /**
+     * Marks optional what a framework that runs its own program has as {@code compileOnly}: it runs and
+     * ships with what is provided ({@code providedRuntime}), and not with that.
+     */
+    private static void compileOnly(GradleModel.Project p, Map<Scope, List<Dependency>> deps) {
+        List<Dependency> provided = deps.get(Scope.PROVIDED);
+        if (provided == null || RUNS_PROVIDED.stream().noneMatch(p.plugins()::contains)) return;
+        Set<String> brought = new HashSet<>();
+        for (GradleModel.Configuration c : p.configurations()) {
+            if (!c.name().startsWith("provided")) continue;
+            for (GradleModel.Dependency d : c.dependencies()) brought.add(d.module());
+        }
+        for (String entry : p.leftOut()) brought.add(entry.split(":", 3)[0] + ":" + entry.split(":", 3)[1]);
+        provided.replaceAll(d -> d.isWorkspace() || brought.contains(d.module()) ? d : d.withOptional(true));
+    }
+
+    /** The Gradle plugins whose programs run with what {@code providedRuntime} has. */
+    private static final List<String> RUNS_PROVIDED =
+            List.of("org.springframework.boot", "org.apache.grails.gradle.grails-web");
 
     /** Whether a table of what ships declares {@code d} itself, so that its provided entry takes nothing away. */
     private static boolean declares(Map<Scope, List<Dependency>> deps, Dependency d) {

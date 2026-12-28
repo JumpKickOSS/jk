@@ -37,6 +37,8 @@ class UnshippedPackagingTest {
         assertThat(packaging("").developmentOnly()).isEmpty();
         assertThat(packaging("").runOnly()).isEmpty();
         assertThat(packaging("").unshippedJars()).isEmpty();
+        assertThat(packaging("").runsProvided()).isFalse();
+        assertThat(packaging("").shipsOptional()).isNull();
     }
 
     @Test
@@ -57,6 +59,10 @@ class UnshippedPackagingTest {
                     PluginTableRegistry.byTable(table).orElseThrow().packaging());
             assertThat(shape.developmentOnly()).containsExactly("org.springframework.boot:spring-boot-devtools");
             assertThat(shape.runOnly()).containsExactly("org.springframework.boot:spring-boot-docker-compose");
+            assertThat(shape.runsProvided()).isTrue();
+            assertThat(shape.shipsOptional())
+                    .isEqualTo(new PluginDescriptor.Packaging.ShipsOptional(
+                            "org.springframework.boot:spring-boot", "4.0"));
             assertThat(shape.unshippedJars())
                     .containsExactly(Map.entry(
                             "Spring-Boot-Jar-Type",

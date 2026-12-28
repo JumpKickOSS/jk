@@ -100,7 +100,7 @@ var everyRefactoring = []struct {
 		rules.Schemes = []string{"go"}
 		return refactored{root, map[string]*protocol.RefactorRules{"go": rules}, index,
 			tools.RefactorRequest{Op: "signature", Address: "inv.Inv.Reserve", Params: []string{"...", `reason string <- "auto"`}}, "go"}
-	}, "Checked by JumpKick: build #8 compiled every package it reaches, tests included"},
+	}, "Checked by JumpKick: build #8 passed"},
 	{"a move", func(t *testing.T) refactored {
 		tr, _ := moveTree(t)
 		// After: twice declared in Dest, with the two uses it had.

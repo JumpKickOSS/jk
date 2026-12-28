@@ -141,7 +141,9 @@ refuses your credential, the seed it issued before is no longer used; while it i
 
 - Step results jk would replay on the machine that made them: compiled classes, packaged
   archives, a passing check, a test result whose tests all passed. A failed test result is never
-  uploaded.
+  uploaded. A Go program is shared where its sources and
+  Go lie in the same places, or with `[go] trimpath = true`, which keeps those paths out of it
+  ([Paths in a program](workbench.md#go-which-go-builds-a-module)).
 - With each result its record: the step's kind, the toolchain, the content digests of its inputs
   and outputs, and the blobs it names. A setting that names an absolute path, in your home
   directory or anywhere else, is left out of the record, and a record that would still name one is

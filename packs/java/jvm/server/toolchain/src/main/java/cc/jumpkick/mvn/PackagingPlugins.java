@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -326,17 +327,15 @@ final class PackagingPlugins {
      * = false}: Boot's BOM would otherwise re-version the module's transitives where Maven does not.
      */
     private static @Nullable PluginConfig mapSpringBoot(Plugin boot, Model model, ImportReport.Builder report) {
+        Set<String> excluded = new LinkedHashSet<>();
         for (Xpp3Dom config : PluginFacts.configurations(boot)) {
             Xpp3Dom excludes = config.getChild("excludes");
-            if (excludes != null && excludes.getChildCount() > 0) {
-                List<String> names = new ArrayList<>();
+            if (excludes != null) {
                 for (Xpp3Dom exclude : excludes.getChildren()) {
                     String group = PluginFacts.child(exclude, "groupId");
                     String artifact = PluginFacts.child(exclude, "artifactId");
-                    if (artifact != null) names.add(group == null ? artifact : group + ":" + artifact);
+                    if (group != null && artifact != null) excluded.add(group + ":" + artifact);
                 }
-                report.warning("spring-boot-maven-plugin <excludes> " + String.join(", ", names)
-                        + ": skipped; the Boot jar nests every runtime dependency");
             }
             if (config.getChild("image") != null) {
                 report.warning("spring-boot-maven-plugin <image>: skipped; use jk image and [image]");
@@ -353,6 +352,7 @@ final class PackagingPlugins {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("version", version);
         if (managed == null) values.put("platform", false);
+        if (!excluded.isEmpty()) values.put("exclude", List.copyOf(excluded));
         return new PluginConfig("spring-boot", values);
     }
 

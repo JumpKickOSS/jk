@@ -336,9 +336,10 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	script := m.buildScript()
 	var compiled []string // the member's build, which its tests follow
 	if m.root && m.cfg.Build == "" {
-		if _, ok := m.pj.Scripts[script]; ok && w.build && pc.verb != "test" {
-			diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:build",
-				Message: fmt.Sprintf("%s: the workspace root's %q script is not run: jk builds each of its packages with its own scripts ([node] build in the root jk.toml runs it)", m.label, script)})
+		if _, ok := m.pj.Scripts[script]; ok && w.build {
+			if d, ok := p.rootBuild(m, pc); ok {
+				diags = append(diags, d)
+			}
 		}
 	} else if m.builds(w) {
 		o := m.out
