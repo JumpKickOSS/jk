@@ -58,7 +58,8 @@ class OwedTest {
                         + " a.B, a.C, a.D, a.E and 2 more");
         assertThat(owed.cases().getFirst())
                 .containsEntry("exception", "java.lang.IllegalStateException")
-                .containsEntry("stack", "at a.B");
+                .containsEntry("stack", "at a.B")
+                .containsEntry("selector", Map.of());
     }
 
     @Test

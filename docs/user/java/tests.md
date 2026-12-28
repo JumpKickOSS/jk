@@ -197,7 +197,8 @@ fails (a wrong `junit-platform.properties`, a missing licence), a class that can
 that throws, and a class that its engine passes over are failures, with the engine's own reason. No such
 run is cached. The same holds for Go and Node tests: a test that ends the program with status 0 is
 `aborted`, though `go test` or Jest calls the run passed. Maven's and Gradle's verdict stands, and
-failures they are set to ignore are a warning (`core:test-failures-ignored`).
+failures they are set to ignore are a warning (`core:test-failures-ignored`). Gradle passes a test process
+that a test ends with status 0: jk names the classes it left no result of (`gradle:tests-unreported`).
 
 What tests print never touches their results, which the test JVM writes to a file of its own: a test
 may print without a newline, print from many threads, close or replace `System.out`, write to

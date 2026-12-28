@@ -129,7 +129,9 @@ final class Owed {
             String said = "the test engine " + e.name + (e.status.equals("ABORTED") ? " gave up: " : " failed: ")
                     + (why.isBlank() ? J.str(e.thrown, "class", "it gave no reason") : why)
                     + (classes.isEmpty() ? "" : "; not run: " + named(classes));
-            out.add(aborted(e.name, said, e.thrown));
+            Map<String, Object> c = aborted(e.name, said, e.thrown);
+            c.put("selector", Map.of()); // no selection reaches an engine: only the whole run does
+            out.add(c);
         }
         over.forEach((c, engine) -> out.add(aborted(
                 c,
