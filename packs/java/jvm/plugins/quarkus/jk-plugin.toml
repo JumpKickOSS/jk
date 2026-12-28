@@ -92,6 +92,11 @@ descriptor   = "META-INF/quarkus-extension.properties"
 dependencies = "conditional-dependencies"
 condition    = "dependency-condition"
 
+# quarkus.http.test-port is 8081 unless the application says otherwise, and its tests may name it:
+# two applications' tests take turns.
+[contribute]
+test-ports = [8081]
+
 # Quarkus REST / CDI reflect on parameter names.
 [[contribute.compiler-args]]
 javac  = ["-parameters"]

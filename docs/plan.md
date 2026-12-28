@@ -1971,7 +1971,10 @@ JVMs (`contributesTestJvmArgs`) runs before the tests and its file's lines start
 (`StepJvmArgs`), the suite in one JVM when it asks (`TestJvms.one`); a packager writes and declares
 what it lays beside the jar (`quarkus-app/`, `lib/`, `app/`, `quarkus/`) and takes a main only if
 there is one; `jk image` ships a packager's runnable tree; the plugin's forks run on the host's JDK
-when the member's is older. Refused loudly: `jk native` of a Quarkus member. Absent: dev mode.
+when the member's is older. An entry says whether it is another member of the workspace, whose jar no
+repository has (`RuntimeEntry.member`), and the fixed ports a framework's tests bind
+(`[contribute] test-ports`) are locks its test actions hold (`CaseLaunches.portLocks`), so two such
+members take turns. Refused loudly: `jk native` of a Quarkus member. Absent: dev mode.
 Tests that failed before: `PluginsTest` (a product, a test-JVM step, Quarkus carried),
 `PluginForkTest`, `StepRoutesTest`, `TestJvmsTest`, the plugin's own `QuarkusAugmentArgsTest`, the
 Go `TestJavaSaysWhatItDoesNotBuild/quarkus` (now built and planned) and e2e `TestJavaQuarkus` (one

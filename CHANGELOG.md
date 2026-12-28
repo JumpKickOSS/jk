@@ -13,6 +13,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A Quarkus application that depends on other members of its workspace builds.** jk asked the repositories for the
   members, and the build, the tests and the image failed. A member whose CDI beans Quarkus does not see, for want of a
   `META-INF/beans.xml` or a Jandex index, is named when an injection fails.
+- **The tests of several Quarkus applications in one workspace pass.** They ran at once, and each binds port 8081: "Port already
+  bound". They take turns now, as under Maven and Gradle.
 - **`jk import` of a Gradle build carries or names every plugin it knows.** Hibernate's enhancement, JavaFX's modules and
   Dokka 2 are imported; Spotless, JaCoCo, Grails, Spring Boot's AOT plugin, the arguments of KSP and kapt, and Kotlin for Android and
   JavaScript are said. All were passed over in silence. From Maven, build-helper's `<sources>` are read from

@@ -212,6 +212,9 @@ a `META-INF/beans.xml` (an empty one will do) or a `META-INF/jandex.idx` in its 
 application names it under `quarkus.index-dependency`. When an injection fails for the lack of it, the
 error names the member. jk does not write a Jandex index itself.
 
+Quarkus's tests bind port 8081 unless `quarkus.http.test-port` says otherwise. The tests of two
+Quarkus members therefore never run at once, whatever port they configure; everything else does.
+
 ## Hibernate
 
 `[java.hibernate]` runs Hibernate's build-time bytecode enhancement:

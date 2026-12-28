@@ -221,7 +221,7 @@ func quarkusAnswers(t *testing.T, e *env, dir string, args []string, want string
 // application nobody uses. No repository has a member, whatever its coordinate: the augmentation
 // once asked the repositories for them, and no such application built. The fast-jar tree starts away
 // from the workspace, an edit in the library reaches the next build, and a library whose beans
-// Quarkus does not index is named with what it lacks.
+// Quarkus does not index is named with what it lacks. The tests of both applications bind the same port, and pass.
 func TestJavaQuarkusWorkspace(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skip("Quarkus's platform, bootstrap and extensions come from Maven Central: JK_E2E_NETWORK=1")
@@ -246,6 +246,15 @@ func TestJavaQuarkusWorkspace(t *testing.T) {
 		quarkusAnswers(t, e, away, []string{"-jar", "quarkus-run.jar"}, want)
 	}
 	start("Hello web, from the library")
+
+	// Both applications' tests bind one port of this machine (Quarkus's is 8081, here a free one):
+	// they take turns, though jkd runs both members at once.
+	for range 2 {
+		r := e.jk(dir, "-O", "jsonl", "test", "-r")
+		if n := passedCases(t, r.stdout); r.code != 0 || n != 4 {
+			t.Fatalf("jk test of two applications on one test port ran %d passing tests, want 4: %s", n, r)
+		}
+	}
 
 	write(t, filepath.Join(dir, "impl/src/main/resources/suffix.txt"), "edited")
 	if r := e.jk(dir, "build", "-S"); r.code != 0 {
@@ -308,6 +317,7 @@ public class PoliteGreeter implements Greeter {
 	writeAll(t, filepath.Join(dir, "impl/src/main/resources/suffix.txt"), "from the library")
 	writeAll(t, filepath.Join(dir, "impl/src/main/resources/META-INF/microprofile-config.properties"), "impl.word=Hello\n")
 	writeAll(t, filepath.Join(dir, "impl/src/main/resources/META-INF/beans.xml"), "<beans/>\n")
+	port := freeTCPPort(t)
 	for app, says := range map[string]string{"web": "greeter.greet(\"web\")", "admin": "\"admin\""} {
 		inject := ""
 		if app == "web" {
@@ -326,6 +336,25 @@ public class HelloResource {
     }
 }
 `)
+		writeAll(t, filepath.Join(dir, app, "src/main/resources/application.properties"), fmt.Sprintf("quarkus.http.test-port=%d\n", port))
+		for _, test := range []string{"FirstTest", "SecondTest"} {
+			writeAll(t, filepath.Join(dir, app, "src/test/java/demo", app, test+".java"), "package demo."+app+`;
+
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
+
+import io.quarkus.test.junit.QuarkusTest;
+import org.junit.jupiter.api.Test;
+
+@QuarkusTest
+class `+test+` {
+    @Test
+    void theEndpointAnswers() {
+        given().port(`+fmt.Sprint(port)+`).when().get("/hello").then().statusCode(200).body(containsString("`+app+`"));
+    }
+}
+`)
+		}
 	}
 }
 

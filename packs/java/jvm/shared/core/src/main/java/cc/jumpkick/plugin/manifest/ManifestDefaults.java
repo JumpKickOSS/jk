@@ -2,16 +2,18 @@
 package cc.jumpkick.plugin.manifest;
 
 import cc.jumpkick.config.JkBuildParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
+import org.tomlj.TomlArray;
 import org.tomlj.TomlTable;
 
 /**
  * The manifest keys a framework plugin sets a module's floors and defaults with: {@code [plugin]
  * min-java}, a string schema key's {@code one-of} and {@code min-version}, {@code
- * [contribute.test-system-properties]} and {@code [contribute.lib-dir]}.
+ * [contribute.test-system-properties]}, {@code contribute.test-ports} and {@code [contribute.lib-dir]}.
  */
 final class ManifestDefaults {
 
@@ -63,6 +65,22 @@ final class ManifestDefaults {
                     where + ": classpath-has cannot gate the layout (it is decided before resolution)");
         }
         return new PluginDescriptor.LibDir(when);
+    }
+
+    /** {@code contribute.test-ports}: a list of TCP ports. */
+    static List<Integer> testPorts(TomlTable contribute, String displayPath) {
+        if (!contribute.contains("test-ports")) return List.of();
+        String where = displayPath + ".contribute.test-ports";
+        TomlArray ports = contribute.isArray("test-ports") ? contribute.getArray("test-ports") : null;
+        if (ports == null) throw new JkBuildParseException(where + " must be a list of ports");
+        List<Integer> out = new ArrayList<>();
+        for (Object port : ports.toList()) {
+            if (!(port instanceof Long n) || n < 1 || n > 65_535) {
+                throw new JkBuildParseException(where + ": `" + port + "` is no port (1 to 65535)");
+            }
+            out.add(n.intValue());
+        }
+        return out;
     }
 
     /** {@code one-of} and {@code min-version} belong to string keys, and a default must be one of the values. */

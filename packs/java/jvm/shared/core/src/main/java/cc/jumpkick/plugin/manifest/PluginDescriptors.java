@@ -427,7 +427,8 @@ public final class PluginDescriptors {
                 lockClosures,
                 conditionalDependencies,
                 ManifestDefaults.testSystemProperties(contribute, displayPath),
-                ManifestDefaults.libDir(contribute, displayPath));
+                ManifestDefaults.libDir(contribute, displayPath),
+                ManifestDefaults.testPorts(contribute, displayPath));
     }
 
     /**

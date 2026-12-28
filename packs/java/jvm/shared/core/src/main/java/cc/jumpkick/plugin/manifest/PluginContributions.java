@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
@@ -111,6 +113,15 @@ public final class PluginContributions {
                 }
             }
             out.add(new JvmModuleUse(mods.modulePrefix(), List.copyOf(add)));
+        }
+        return out;
+    }
+
+    /** The fixed ports the tests of {@code build} bind by its plugins' defaults ({@code contribute.test-ports}), in order. */
+    public static SortedSet<Integer> testPorts(JkBuild build, @Nullable Path moduleDir) {
+        SortedSet<Integer> out = new TreeSet<>();
+        for (Active plugin : active(build, moduleDir)) {
+            out.addAll(plugin.manifest().contributions().testPorts());
         }
         return out;
     }
