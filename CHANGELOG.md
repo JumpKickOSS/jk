@@ -473,6 +473,13 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A Node package that only the workspace root's `build` script would build is named,** with the remedy
   (`[node] build = "build"` in the root `jk.toml`), by `jk build` and by `jk test` where its entry waits for that
   build. jk built nothing and said so to agents alone.
+- **`GOOS` and `GOARCH` in the terminal, or from `go env -w`, choose what `jk build` builds,** as for `go build`, and
+  the platform is named. It built for this machine under them. Tests or a program that this machine cannot
+  run are refused with the reason, where they failed "outside any test".
+- **An unknown key in `[go]`, `[go.image]` or `[node]` is named with its file, its line and the nearest key.** What a pack
+  says of any other key of its table has its place too.
+- **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,
+  the tests failed, and the answer said "Nothing is left".
 
 ## 0.75.0
 

@@ -286,9 +286,13 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 		} else if p.action == "fail" && c.Failed == 0 {
 			// Failed without a failing test: a crash in TestMain or init, or a timeout.
 			c.Failed = 1
+			why := ""
+			if said, _ := besideTests(p.output.String()); strings.HasPrefix(said, "fork/exec ") {
+				why, _, _ = strings.Cut(": its test program could not be started: "+said, "\n")
+			}
 			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{
 				Severity: protocol.SeverityError,
-				Message:  "package " + p.path + " failed outside any test",
+				Message:  "package " + p.path + " failed outside any test" + why,
 				Key:      "go:test:" + p.path,
 				Test:     &protocol.TestID{Container: []string{p.path}},
 				Stack:    trimOutput(p.output.String()),

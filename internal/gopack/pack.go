@@ -7,13 +7,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -284,7 +287,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		Depth:    protocol.DepthIntercept,
 		Manifest: protocol.ManifestUse{
 			Toolchain: Kind,
-			Keys:      []string{"version", "targets", "cgo", "tags", "vet", "trimpath", "image"},
+			Keys:      configKeys,
 		},
 		NativeFiles: []protocol.NativeFile{
 			{Pattern: "go.mod", Role: "truth"},
@@ -394,10 +397,18 @@ func (p *Pack) describe(ctx context.Context, in protocol.DescribeParams) (protoc
 
 // ---- members ----
 
+// configKeys and imageKeys are the keys of the [go] table and of [go.image].
+var (
+	configKeys = []string{"version", "targets", "cgo", "tags", "vet", "trimpath", "image"}
+	imageKeys  = []string{"programs"}
+)
+
+// codeConfig is the diagnostic of a [go] table the pack cannot take.
+const codeConfig = "go:config"
+
 // readConfig is a member's [go] table: the root's first, then the member's, a key the member
-// writes winning.
-func readConfig(rootTables, tables json.RawMessage) (Config, error) {
-	var cfg Config
+// writes winning. bad says what is wrong with one.
+func readConfig(rootTables, tables json.RawMessage) (cfg Config, bad *protocol.Diagnostic, _ error) {
 	for i, src := range []struct {
 		what string
 		raw  json.RawMessage
@@ -407,30 +418,70 @@ func readConfig(rootTables, tables json.RawMessage) (Config, error) {
 		}
 		var t map[string]json.RawMessage
 		if err := json.Unmarshal(src.raw, &t); err != nil {
-			return cfg, rpc.Errorf(rpc.CodeInvalidParams, "%s: %v", src.what, err)
+			return cfg, nil, rpc.Errorf(rpc.CodeInvalidParams, "%s: %v", src.what, err)
 		}
-		if raw, ok := t["go"]; ok {
-			dec := json.NewDecoder(strings.NewReader(string(raw)))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&cfg); err != nil {
-				return cfg, rpc.Errorf(rpc.CodeInvalidParams, "[go] table: %v", err)
+		if raw, ok := t[PackName]; ok {
+			if bad := decodeConfig(raw, &cfg); bad != nil {
+				return cfg, bad, nil
 			}
 			if i == 0 {
 				cfg.Image = ImageConfig{} // the root's programs are its own
 			}
 		}
 	}
-	return cfg, nil
+	return cfg, nil, nil
+}
+
+// decodeConfig lays the [go] table raw over cfg.
+func decodeConfig(raw json.RawMessage, cfg *Config) *protocol.Diagnostic {
+	unknown := func(table string, raw json.RawMessage, keys []string) *protocol.Diagnostic {
+		var t map[string]json.RawMessage
+		if json.Unmarshal(raw, &t) != nil {
+			return nil // no table: the decoding says so
+		}
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			if !slices.Contains(keys, k) {
+				d := packsdk.UnknownKey(codeConfig, table, k, keys)
+				return &d
+			}
+		}
+		return nil
+	}
+	if bad := unknown(PackName, raw, configKeys); bad != nil {
+		return bad
+	}
+	var image struct {
+		Image json.RawMessage `json:"image"`
+	}
+	if json.Unmarshal(raw, &image) == nil {
+		if bad := unknown(PackName+".image", image.Image, imageKeys); bad != nil {
+			return bad
+		}
+	}
+	err := json.Unmarshal(raw, cfg)
+	if err == nil {
+		return nil
+	}
+	d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: "[go]: " + err.Error(), Code: codeConfig, ManifestKey: PackName}
+	var wrong *json.UnmarshalTypeError
+	if errors.As(err, &wrong) && wrong.Field != "" {
+		want := map[reflect.Kind]string{reflect.String: "a string", reflect.Bool: "true or false", reflect.Slice: "a list of strings", reflect.Struct: "a table"}[wrong.Type.Kind()]
+		d.Message, d.ManifestKey = fmt.Sprintf("[go] %s: want %s, not %s", wrong.Field, want, wrong.Value), PackName+"."+wrong.Field
+	}
+	return &d
 }
 
 func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (protocol.MemberReadResult, error) {
-	cfg, err := readConfig(in.RootTables, in.Tables)
+	cfg, bad, err := readConfig(in.RootTables, in.Tables)
 	if err != nil {
 		return protocol.MemberReadResult{}, err
 	}
 	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg, in.Workspace)
 	if err != nil {
 		return res, err
+	}
+	if bad != nil {
+		res.Diagnostics = append([]protocol.Diagnostic{*bad}, res.Diagnostics...)
 	}
 	p.mu.Lock()
 	p.members[in.Member] = st
@@ -514,7 +565,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config, siblings []proto
 	}
 	for _, t := range cfg.Targets {
 		if _, ok := parseTarget(t); !ok {
-			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf("[go] targets: %q is not os/arch", t), Code: "go:config", ManifestKey: "go.targets"})
+			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf("[go] targets: %q is not os/arch", t), Code: codeConfig, ManifestKey: "go.targets"})
 		}
 	}
 	return res, st, nil
@@ -800,9 +851,12 @@ func (p *Pack) passFor(in protocol.ExtractParams) (pass, error) {
 	}
 	// The [go] tables come with the call (a plan need not have read the member first).
 	if len(in.Tables) > 0 || len(in.RootTables) > 0 {
-		c, err := readConfig(in.RootTables, in.Tables)
+		c, bad, err := readConfig(in.RootTables, in.Tables)
 		if err != nil {
 			return pass{}, err
+		}
+		if bad != nil {
+			return pass{}, rpc.Errorf(rpc.CodeRequestFailed, "%s", bad.Message)
 		}
 		cfg = c
 	}

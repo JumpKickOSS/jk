@@ -626,14 +626,14 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			oldText = primary.Name
 		}
 		mine := map[key]bool{}
-		edit := func(path string, s graph.Span, decl bool) error {
+		edit := func(path string, s graph.Span, decl, prop bool) error {
 			k := key{path, s}
 			if !mine[k] {
 				mine[k] = true
 				p.expect[rn.Old] = append(p.expect[rn.Old], site{path, s.Start})
 			}
 			if pe := puns[k]; pe != nil {
-				pe.add(rn.Old, rn.Kind, rn.To) // the pun's other name renamed too: one edit writes both
+				pe.add(rn.Old, prop, rn.To) // the pun's other name renamed too: one edit writes both
 				return nil
 			}
 			if done[k] {
@@ -657,7 +657,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			}
 			if isPun {
 				pe := &punEdit{path: path, span: s, old: oldText, pun: u}
-				pe.add(rn.Old, rn.Kind, rn.To)
+				pe.add(rn.Old, prop, rn.To)
 				puns[k] = pe
 				punOrder = append(punOrder, pe)
 				return nil
@@ -666,7 +666,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			return nil
 		}
 		for _, d := range declSpans(g, n) {
-			if err := edit(d.File, d.Span, true); err != nil {
+			if err := edit(d.File, d.Span, true, propertySide(rn.Kind)); err != nil {
 				return err
 			}
 		}
@@ -696,7 +696,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				continue
 			}
 			if e.Grade == graph.Bound {
-				if err := edit(e.File, e.Span, false); err != nil {
+				if err := edit(e.File, e.Span, false, propertySide(rn.Kind) || setsExport(n, e)); err != nil {
 					return err
 				}
 				continue

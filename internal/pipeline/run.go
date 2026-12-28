@@ -592,9 +592,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 		var pe *pack.PlanError
 		if errors.As(err, &pe) {
-			for _, d := range pe.Diagnostics {
-				r.diagnostic("", "", d.Diagnostic)
-			}
+			r.packDiagnostics(pe.Diagnostics)
 			for _, prob := range pe.Problems {
 				r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: prob, Code: "core:plan"})
 			}
@@ -618,9 +616,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		}
 		return protocol.JobOutcome{}, err
 	}
-	for _, d := range plan.Diagnostics {
-		r.diagnostic("", "", d.Diagnostic)
-	}
+	r.packDiagnostics(plan.Diagnostics)
 	form := callform.MCP // how a refusal says the call to make: the asking channel's
 	if job != nil && job.Request.Trigger == "cli" {
 		form = callform.CLI

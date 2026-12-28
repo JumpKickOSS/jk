@@ -483,7 +483,7 @@ func (v *agentView) reason() (reason string, decided int) {
 var (
 	noticeCodes    = []string{"notice", inputChangedCode, quarantineAddedCode, formCode, snapshotCode, imageCode}
 	noticeSuffixes = []string{testNotCachedSuffix, guardsNotRunSuffix, suiteUnreadableSuffix, casesUnknownSuffix, testRanAgainSuffix,
-		protocol.NoTestRanSuffix, notBuiltSuffix}
+		protocol.NoTestRanSuffix, notBuiltSuffix, buildTargetSuffix}
 )
 
 // notices are the run's notes that say it went without something, on every verdict.
@@ -999,6 +999,10 @@ const testRanAgainSuffix = ":test-ran-again"
 // notBuiltSuffix ends the code of a pack's warning that sources the run needs built are built by
 // nothing it ran (node:not-built): the tests may fail for it.
 const notBuiltSuffix = ":not-built"
+
+// buildTargetSuffix ends the code of a pack's notice that the build is for another platform than this
+// machine's, and what says so (go:build-target).
+const buildTargetSuffix = ":build-target"
 
 // quarantinedReason is why a passing run had failed tests in quarantined containers, "" when it
 // had none: the headline says it.
