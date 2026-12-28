@@ -19,6 +19,7 @@ import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.MainClassScanner;
 import cc.jumpkick.plugin.RepositoryRoute;
+import cc.jumpkick.plugin.RuntimeEntry;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.SpecWriter;
 import cc.jumpkick.plugin.protocol.StepLogins;
@@ -70,6 +71,9 @@ final class PluginFork {
 
     /** The key of an entry of a spec that where the program runs may bring. */
     static final String PROVIDED = "provided";
+
+    /** The key of an entry of a spec that is another member of the workspace. */
+    static final String MEMBER = "member";
 
     /** How a fork ended: its exit, its protocol replies other than labels, its error, its output tail. */
     record Result(int exit, List<String> replies, @Nullable String error, List<String> tail) {
@@ -626,8 +630,8 @@ final class PluginFork {
             boolean snapshot = version.endsWith("-SNAPSHOT");
             String group = J.str(e, "group", "");
             String artifact = J.str(e, "artifact", "");
-            if (J.bool(e, PROVIDED)) w.providedEntry(file, p, snapshot, group, artifact, version);
-            else w.entry(file, p, snapshot, null, group, artifact, version);
+            w.entry(new RuntimeEntry(
+                    file, p, snapshot, null, group, artifact, version, J.bool(e, PROVIDED), J.bool(e, MEMBER)));
         }
     }
 

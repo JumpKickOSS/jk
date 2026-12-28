@@ -1034,4 +1034,45 @@ class PluginContributionsTest {
                         new PluginContributions.JvmModuleUse("javafx.", List.of("javafx.controls", "javafx.web")));
         assertThat(PluginContributions.jvmModules(boot(""), null)).isEmpty();
     }
+
+    // ---- contribute.test-ports ---------------------------------------------------------------
+
+    @Test
+    void test_ports_parse_and_are_ports() {
+        String base = """
+                [plugin]
+                id = "fw"
+                table = "fw"
+
+                [contribute]
+                test-ports = %s
+                """;
+        assertThat(PluginDescriptors.parse(base.formatted("[8081, 9001]"), "fw.toml")
+                        .contributions()
+                        .testPorts())
+                .containsExactly(8081, 9001);
+        for (String bad : List.of("8081", "[0]", "[65536]", "[\"8081\"]")) {
+            assertThatThrownBy(() -> PluginDescriptors.parse(base.formatted(bad), "fw.toml"))
+                    .as(bad)
+                    .isInstanceOf(JkBuildParseException.class)
+                    .hasMessageContaining("test-ports");
+        }
+    }
+
+    @Test
+    void of_the_frameworks_quarkus_alone_binds_a_fixed_port_in_tests() {
+        assertThat(PluginContributions.testPorts(JkBuildParser.parse("""
+                                name = "app"
+                                version = "1.0.0"
+
+                                [java]
+                                group = "com.example"
+                                version = 25
+
+                                [java.quarkus]
+                                version = "4.0.2.1"
+                                """), null))
+                .containsExactly(8081);
+        assertThat(PluginContributions.testPorts(boot(""), null)).isEmpty();
+    }
 }

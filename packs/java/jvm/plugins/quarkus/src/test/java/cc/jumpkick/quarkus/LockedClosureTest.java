@@ -4,6 +4,7 @@ package cc.jumpkick.quarkus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.plugin.RuntimeEntry;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -107,13 +108,11 @@ class LockedClosureTest {
     }
 
     @Test
-    void workspace_jars_get_a_coordinate_synthesized_from_their_file_name(@TempDir Path dir) throws Exception {
+    void a_jar_without_a_coordinate_gets_one_from_its_file_name(@TempDir Path dir) throws Exception {
         Path sibling = dir.resolve("out/domain-0.3.1.jar");
         Path tsv = Files.write(
                 dir.resolve("runtime-jars.tsv"),
-                List.of(
-                        "unknown:unknown:0\t" + sibling,
-                        "org.acme:app-lib:1.0\t" + dir.resolve("store/repos/central/app-lib-1.0.jar")));
+                List.of("\t" + sibling, "org.acme:app-lib:1.0\t" + dir.resolve("store/repos/central/app-lib-1.0.jar")));
 
         LockedClosure closure = LockedClosure.parse(tsv);
 
@@ -122,6 +121,35 @@ class LockedClosureTest {
         assertThat(synthesized.workspace()).isTrue();
         assertThat(synthesized.jar()).isEqualTo(sibling);
         assertThat(closure.artifacts().get(1).workspace()).isFalse();
+    }
+
+    @Test
+    void a_workspace_member_keeps_its_coordinate_and_is_told_from_a_repositorys_artifact(@TempDir Path dir)
+            throws Exception {
+        Path lib = Files.writeString(dir.resolve("lib-1.0.0-SNAPSHOT.jar"), "");
+        Path plain = Files.writeString(dir.resolve("plain-0.jar"), "");
+        Path tsv = QuarkusPlugin.writeRuntimeList(
+                List.of(
+                        new RuntimeEntry(
+                                "lib-1.0.0-SNAPSHOT.jar",
+                                lib,
+                                true,
+                                null,
+                                "org.acme",
+                                "lib",
+                                "1.0.0-SNAPSHOT",
+                                false,
+                                true),
+                        new RuntimeEntry("plain-0.jar", plain, false, null, "org.plain", "plain", "0")),
+                dir.resolve("runtime-jars.tsv"));
+
+        List<LockedClosure.Artifact> artifacts = LockedClosure.parse(tsv).artifacts();
+
+        assertThat(artifacts)
+                .extracting(LockedClosure.Artifact::coords)
+                .containsExactly("org.acme:lib:1.0.0-SNAPSHOT", "org.plain:plain:0");
+        assertThat(artifacts).extracting(LockedClosure.Artifact::workspace).containsExactly(true, false);
+        assertThat(artifacts.getFirst().jar()).isEqualTo(lib);
     }
 
     @Test

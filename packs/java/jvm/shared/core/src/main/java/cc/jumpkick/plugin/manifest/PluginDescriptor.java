@@ -250,11 +250,16 @@ public record PluginDescriptor(
              */
             Map<String, String> testSystemProperties,
             /** {@code [contribute.lib-dir]}: when the module gets the lib-dir layout by default, or null. */
-            @Nullable LibDir libDir) {
+            @Nullable LibDir libDir,
+            /**
+             * {@code contribute.test-ports}: the fixed ports of this machine the framework's tests bind
+             * unless the application says otherwise. Members whose tests share one take turns.
+             */
+            List<Integer> testPorts) {
 
         public static final Contributions NONE = new Contributions(
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), null, null, List.of(), null, Map.of(), null);
+                List.of(), null, null, List.of(), null, Map.of(), null, List.of());
 
         public Contributions {
             platformDependencies = platformDependencies == null ? List.of() : List.copyOf(platformDependencies);
@@ -268,6 +273,7 @@ public record PluginDescriptor(
             providedClasspath = providedClasspath == null ? List.of() : List.copyOf(providedClasspath);
             sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
             lockClosures = lockClosures == null ? List.of() : List.copyOf(lockClosures);
+            testPorts = testPorts == null ? List.of() : List.copyOf(testPorts);
             testSystemProperties = testSystemProperties == null || testSystemProperties.isEmpty()
                     ? Map.of()
                     : Collections.unmodifiableMap(new LinkedHashMap<>(testSystemProperties));
@@ -306,7 +312,8 @@ public record PluginDescriptor(
                     && lockClosures.isEmpty()
                     && conditionalDependencies == null
                     && testSystemProperties.isEmpty()
-                    && libDir == null;
+                    && libDir == null
+                    && testPorts.isEmpty();
         }
     }
 

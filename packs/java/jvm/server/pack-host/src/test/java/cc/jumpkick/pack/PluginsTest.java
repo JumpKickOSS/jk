@@ -4,6 +4,8 @@ package cc.jumpkick.pack;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.model.MemberPaths.Shape;
 import cc.jumpkick.plugin.build.KeyProbe;
 import cc.jumpkick.runtime.PluginDeclarations;
 import cc.jumpkick.runtime.TaskDecl;
@@ -15,6 +17,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -81,6 +84,41 @@ class PluginsTest {
         Files.setLastModifiedTime(tool, old);
         assertThat(Plugins.toolDigest(tool)).isNotEqualTo(one);
         assertThatThrownBy(() -> Plugins.toolDigest(dir.resolve("gone.jar"))).isInstanceOf(IOException.class);
+    }
+
+    /**
+     * A member's jar and a repository's are told apart by their entries, not by their coordinates,
+     * which look alike: a plugin that resolves what it is given (Quarkus's augmentation) once asked
+     * the repositories for the member.
+     */
+    @Test
+    void aWorkspaceMembersEntrySaysItIsOne(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        List<Object> workspace = new ArrayList<>();
+        for (String id : List.of("lib", "app"))
+            workspace.add(J.obj("member", id, "name", id, "packs", List.of("java")));
+        for (String id : List.of("lib", "app")) {
+            Path d = Files.createDirectories(dir.resolve(id));
+            String deps = id.equals("app") ? "[java.dependencies]\nlib.workspace = true\n" : "";
+            Files.writeString(
+                    d.resolve("jk.toml"), "name = \"" + id + "\"\n[java]\nversion = 25\ngroup = \"g\"\n" + deps);
+            members.read(J.obj("member", id, "dir", d.toString(), "version", "1.0", "workspace", workspace));
+        }
+        Resolutions.Pkg dep =
+                new Resolutions.Pkg("maven:g:dep:jar:", "1.0", "", "dep-1.0.jar", null, null, "", 1, null);
+        List<Object> entries = new ArrayList<>();
+
+        Plugins.entries(
+                Objects.requireNonNull(members.get("app")),
+                members,
+                List.of(dep),
+                Shape.of(ClasspathResolver.RUNTIME),
+                new ArrayList<>(),
+                entries);
+
+        assertThat(J.maps(J.obj("entries", entries), "entries"))
+                .extracting(e -> e.get("group") + ":" + e.get("artifact") + " " + J.bool(e, PluginFork.MEMBER))
+                .containsExactly("g:lib true", "g:dep false");
     }
 
     @Test

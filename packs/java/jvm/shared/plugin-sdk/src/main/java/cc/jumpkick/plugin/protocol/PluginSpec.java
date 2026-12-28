@@ -124,7 +124,8 @@ public final class PluginSpec {
                             g == null ? "" : g,
                             a == null ? "" : a,
                             v == null ? "" : v,
-                            PluginProtocol.ROLE_PROVIDED.equals(Jsonl.str(line, PluginProtocol.ROLE))));
+                            PluginProtocol.ROLE_PROVIDED.equals(Jsonl.str(line, PluginProtocol.ROLE)),
+                            Jsonl.bool(line, PluginProtocol.MEMBER, false)));
                 }
                 case PluginProtocol.SOURCE -> s.sources.add(requiredPath(line, PluginProtocol.PATH));
                 case PluginProtocol.ARG -> s.args.add(requiredString(line, PluginProtocol.VALUE));
