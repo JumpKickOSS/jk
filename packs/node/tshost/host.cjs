@@ -34,8 +34,9 @@ const crypto = require('node:crypto');
 const cp = require('node:child_process');
 const { createRequire } = require('node:module');
 
-const { facts, fileKey, throwSite, resolvedAll, optionsKey, CODE_FILE } = require('./facts.cjs');
+const { facts, fileKey, throwSite, resolvedAll, unresolved, optionsKey, CODE_FILE } = require('./facts.cjs');
 const native = require('./native.cjs');
+const { Sources, stampOf } = require('./sources.cjs');
 const vue = require('./vue.cjs');
 const { moveEdits } = require('./move.cjs');
 const { proveChange } = require('./proof.cjs');
@@ -342,11 +343,13 @@ function compilerFor(dir) {
     return null;
   }
   const root = path.dirname(pkgFile);
-  const stamp = fs.statSync(pkgFile).mtimeMs;
+  // By its content: a package manager may give every version's file one time.
+  const stamp = fs.readFileSync(pkgFile, 'utf8');
   let c = compilers.get(root);
   if (c && c.stamp === stamp) return c;
   if (c) c.drop();
-  const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
+  if (!firstSeen.has(root)) firstSeen.set(root, stamp);
+  const pkg = JSON.parse(stamp);
   const lib = path.join(root, 'lib', 'typescript.js');
   const major = parseInt(String(pkg.version), 10);
   if (major < 7 && fs.existsSync(lib)) {
@@ -359,6 +362,10 @@ function compilerFor(dir) {
   compilers.set(root, c);
   return c;
 }
+
+// firstSeen are the stamps of the TypeScript packages as this process first saw them, by package
+// directory.
+const firstSeen = new Map();
 
 // ApiCompiler is a TypeScript loaded in this process, with its parsed files shared by the
 // projects whose options parse a file alike.
@@ -435,6 +442,13 @@ class NativeCompiler {
     this.stamp = stamp;
     this.bin = bin;
     this.session = entries ? new native.Session(root, version, entries) : null;
+  }
+
+  // replaced is whether another version was here when this process first looked: Node keeps a
+  // package's manifest, and the modules it imported, for the life of the process, so the API of
+  // this one cannot be loaded in it.
+  replaced() {
+    return firstSeen.get(this.root) !== this.stamp;
   }
 
   drop() {
@@ -526,6 +540,12 @@ function program(c, cwd, configPath, vt, inferred, want, overlay) {
   // An older compiler (3.9) marks a program that another was made from, and asserts that none is made
   // from it again; here one is, when the other had nothing new and was dropped.
   if (old && old.structureIsReused) old.structureIsReused = 0;
+  // An import that found no module is looked for again once a build has written what would answer it.
+  if (old) {
+    const now = new Set([...proj.unresolved].filter(([, waits]) => waits.some((f) => stampOf(f) !== null)).map(([p]) => p));
+    // Before TypeScript 5 the compiler asks by the second name.
+    if (now.size > 0) host.hasInvalidatedResolutions = host.hasInvalidatedResolution = (p) => now.has(p);
+  }
   const next = (proj.vue ? proj.vue.createProgram : ts.createProgram)({
     rootNames: parsed.fileNames, options: parsed.options, host, oldProgram: old,
     configFileParsingDiagnostics: configFileDiags, projectReferences: parsed.projectReferences,
@@ -542,6 +562,7 @@ function program(c, cwd, configPath, vt, inferred, want, overlay) {
   const builder = ts.createSemanticDiagnosticsBuilderProgram(next, host, proj.builder, configFileDiags);
   proj.builder = builder;
   proj.host = host;
+  proj.unresolved = unresolved(next, new Sources(path.parse(cwd).root));
   return { parsed, proj, builder, warm, kept: false, built: true, configDiags, shapes };
 }
 
@@ -792,9 +813,10 @@ function basisOf(c, proj, program, cwd) {
 const INSTALLED = ['node_modules/.package-lock.json', 'node_modules/.modules.yaml', 'node_modules/.yarn-state.yml',
   'node_modules/.yarn-integrity', 'bun.lock', 'bun.lockb', 'package.json'];
 
-// rooted is a basis (basisOf) of a pass under the workspace root.
-function rooted(basis, root) {
-  return basis === undefined ? undefined : crypto.createHash('sha256').update(basis + '\0' + path.resolve(root)).digest('hex').slice(0, 32);
+// rooted is a basis (basisOf) of a pass under the workspace root, where the built declarations the
+// program holds are traced as read says (sources.cjs).
+function rooted(basis, root, read) {
+  return basis === undefined ? undefined : crypto.createHash('sha256').update(basis + '\0' + path.resolve(root) + '\0' + read.stamp).digest('hex').slice(0, 32);
 }
 
 // around is the content hash of the installed trees' records in cwd and every directory above
@@ -971,6 +993,9 @@ async function answerExtract(id, p) {
   const factsMs = res.factsMs !== undefined ? ` (facts ${res.factsMs} ms, affected ${res.affectedMs} ms)` : '';
   log(`extract ${p.member}: ${answered} of ${(p.files || []).length} files (${res.reused || 0} reused${seeded}, ${(res.same || []).length} by digest), ${res.kept ? 'the last program' : 'a new program'}${programs}, ${Date.now() - began} ms${factsMs}`);
   if (res.same && res.same.length === 0) delete res.same;
+  const asked = new Set(p.files || []); // jkd sees those change itself
+  res.beside = [...(res.beside || [])].filter((f) => !asked.has(f)).sort();
+  if (res.beside.length === 0) delete res.beside;
   if (res.bases && res.bases.length === 0) delete res.bases;
   delete res.reused;
   delete res.seeded;
@@ -1009,12 +1034,13 @@ function passFailure(err, p) {
 }
 
 async function extract(id, p) {
+  const cwd = p.cwd || process.cwd();
+  const c = compilerFor(cwd);
+  if (c instanceof NativeCompiler && c.session && c.replaced()) return { retire: true };
   if (p.prove || p.moves) {
     const h = { compilerFor, isNative: (c) => c instanceof NativeCompiler, program, nearestConfig, projectOf };
     return p.prove ? proveChange(p, h) : moveEdits(p, h);
   }
-  const cwd = p.cwd || process.cwd();
-  const c = compilerFor(cwd);
   const note = (severity, message) => ({ diagnostics: [{ severity, code: 'node:facts', message }] });
   if (!c) return note('info', `no TypeScript compiler is installed for ${p.member} (typescript in node_modules): its facts stay syntactic`);
   if (c instanceof NativeCompiler && !c.session) {
@@ -1047,7 +1073,7 @@ async function extract(id, p) {
     return program(c, cwd, cfg, undefined, undefined, want);
   };
   const left = new Set((p.files || []).filter((f) => CODE_FILE.test(f)));
-  const out = { fragments: [], same: [], diagnostics: [], reused: 0, seeded: 0, read: [], kept: true, programs: [], bases: [], factsMs: 0, affectedMs: 0 };
+  const out = { fragments: [], same: [], diagnostics: [], reused: 0, seeded: 0, read: [], kept: true, programs: [], bases: [], beside: new Set(), factsMs: 0, affectedMs: 0 };
   const held = new Set(); // the files of the programs read (fileKey): none is a loose file
   // take reads the facts of the files left that got's program holds; false when cancelled.
   const take = (got, what) => {
@@ -1066,18 +1092,21 @@ async function extract(id, p) {
     const maps = proj.vue ? new vue.Maps(c.ts, proj.vue.generated) : undefined;
     // The first pass of a host that has just started may take what jkd holds of the project's
     // first program (facts.cjs, seed).
-    const first = proj.first && Object.assign({}, proj.first, { basis: rooted(proj.first.basis, p.root) });
+    const sources = new Sources(path.resolve(p.root));
+    const read = sources.read(builder.getProgram());
+    const first = proj.first && Object.assign({}, proj.first, { basis: rooted(proj.first.basis, p.root, read) });
     proj.first = undefined;
     const now = first && first.files.size === builder.getProgram().getSourceFiles().length && builder.getProgram().getSourceFiles().every((sf) => first.files.has(sf))
-      ? first.basis : rooted(basisOf(c, proj, builder.getProgram(), cwd), p.root);
+      ? first.basis : rooted(basisOf(c, proj, builder.getProgram(), cwd), p.root, read);
     const began = Date.now();
     const res = facts(c.ts, c.version, builder, parsed.options, 0, Object.assign({}, p, { files: [...left] }), () => cancelled.has(id), proj.facts, dtsOf(c.ts, proj, builder), maps,
-      { id: now, first });
+      { id: now, first }, sources, read);
     out.factsMs += Date.now() - began;
     if (!res) return false;
     if (res.basis && res.basis.files.length > 0) out.bases.push(res.basis);
     out.seeded += res.seeded;
     for (const f of res.answered) left.delete(f);
+    for (const f of res.beside) out.beside.add(f);
     for (const sf of builder.getProgram().getSourceFiles()) held.add(fileKey(sf));
     out.fragments.push(...res.fragments);
     out.same.push(...res.same);
@@ -1203,12 +1232,17 @@ async function extractNative(id, p, c, cwd, configPath) {
     }
     proj.facts = proj.facts || {};
     const v = native.view(mods, c.version, got.proj);
+    const sources = new Sources(path.resolve(p.root));
     // Each file is a step: the bound is on one file's questions, not on the whole project's.
     const res = facts(v.ts, c.version, v.builder, v.options, got.epoch, p, () => {
       c.session.step();
       return cancelled.has(id);
-    }, proj.facts);
-    if (res) res.kept = got.kept;
+    }, proj.facts, undefined, undefined, undefined, sources, sources.read(v.builder.getProgram()));
+    if (res) {
+      res.kept = got.kept;
+      c.session.awaits(configPath, res.awaited);
+      delete res.awaited;
+    }
     return res;
   } catch (err) {
     if (!c.session.stopped()) throw err;

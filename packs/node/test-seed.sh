@@ -11,6 +11,9 @@
 #                      Vitest alone (the tests lay their sources beside a copy)
 #   <dir>/fixtures/ts6 the same for TypeScript 6 alone, the last compiler with a JavaScript API:
 #                      the node pack's TypeScript host checks with it, warm between builds
+#   <dir>/fixtures/ts39, ts47, ts49, ts53, ts59, ts70
+#                      the same for TypeScript 3.9, 4.7, 4.9, 5.3, 5.9 and 7.0: the exact facts' tests run
+#                      on each (packs/node/facts_test.go, tsCompilers)
 #   <dir>/fixtures/vue the same for TypeScript 6, vue and vue-tsc: the host reads Vue components
 #                      through the project's own vue-tsc (the tests that need it skip without it)
 #
@@ -24,7 +27,7 @@
 #
 # npm (the one on PATH) runs with a private HOME and cache under the seed's parent (never ~/.npm,
 # ~/.cache or ~/.config), from the npm registry and GitHub. Without the seed the tests that need
-# it skip, and fail under CI. Versions are pinned below; the seed is about 200 MB, most of it Bun
+# it skip, and fail under CI. Versions are pinned below; the seed is about 310 MB, most of it Bun
 # (100 MB) and pnpm (66 MB). It is the machine's own: Bun and TypeScript 7's native compiler are
 # its OS's and architecture's, so each OS makes its seed whole (CI caches one per OS and architecture,
 # keyed on this file). On Windows it runs in Git Bash and prints a Windows path.
@@ -104,12 +107,26 @@ for p in $also; do # the compiler's and the bundler's native packages for that s
   rm -rf "$d/node_modules"
 done
 
-d="$seed/fixtures/ts6"
-mkdir -p "$d"
-printf '{\n  "name": "ts6-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s" }\n}\n' "$typescript6_v" >"$d/package.json"
-(cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
-    rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
-rm -rf "$d/node_modules"
+# typescript_fixture <name> <version> is a fixture depending on that TypeScript alone.
+typescript_fixture() {
+  d="$seed/fixtures/$1"
+  mkdir -p "$d"
+  printf '{\n  "name": "%s-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s" }\n}\n' "$1" "$2" >"$d/package.json"
+  (cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
+      rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
+  rm -rf "$d/node_modules"
+}
+typescript_fixture ts6 "$typescript6_v"
+typescript_fixture ts39 3.9.10
+typescript_fixture ts47 4.7.4
+typescript_fixture ts49 4.9.5
+typescript_fixture ts53 5.3.3
+typescript_fixture ts59 5.9.3
+typescript_fixture ts70 7.0.2
+for p in $also; do # its native compiler for that system
+  (cd "$seed/fixtures/ts70" && npm ci --no-audit --no-fund --ignore-scripts --os="${p%%-*}" --cpu="${p#*-}" >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
+  rm -rf "$seed/fixtures/ts70/node_modules"
+done
 
 d="$seed/fixtures/vue"
 mkdir -p "$d"

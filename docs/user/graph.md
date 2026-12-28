@@ -136,6 +136,15 @@ A declaration can also be used where its name is not written (Go and TypeScript)
 | TypeScript: a value passed as a type its class fits and does not name, `Partial` and `Pick` of one and types written in a function's body among them | Not complete, naming that type's member |
 | TypeScript: `o[k]`, `for in`, `Object.keys`, `keyof T`, a spread or a rest, `JSON.stringify`, a value given as `any` or `unknown`, a decorator | Not complete, with the reason and one place, when nothing uses it by name |
 
+A TypeScript package of a workspace is often read by another through what its build wrote
+(`"types": "dist/index.d.ts"`). Such a use counts as one of the source: jk follows the declaration
+map, else the package's `tsconfig.json` (`rootDir`, `outDir`, `declarationDir`), else, in a bundled
+file, the one module behind the package's entry that declares the name. Where none of these tells,
+the answer is not complete and names the use, `rename` leaves it and says so, and `delete` refuses.
+Build the package first: with no `dist` there is nothing to follow. A rename across packages is
+checked after the packages between them are built again, so one that no script of a member builds
+(only `tsc -b` at the root) is refused, with every file as it was.
+
 `get(item, "price")`, where the parameter takes the keys of `item`'s type, is a use that a rename
 edits; `"price" in item` is one matched by name.
 
@@ -176,11 +185,12 @@ with the `call(tool="move", …)` for a static member. `rename` edits every use 
 bound and lists uses no compiler saw as `c1, c2, …` to apply with `--also` / `also=`. A rename or a
 move changes no behaviour the compiler does not see, so the compile of every member it reaches is
 its proof and no test runs; the answer says so and names the call that runs them. While uses
-matched by name only remain, the edited members' tests run too (90 s at most), and the answer says
-why: when the build or the tests fail without those uses, it tries once more with them all and
-keeps that if it builds and its tests pass or fail less, naming each one it edited by name
-(`Edited by name only (1): src/keys.ts:6 (inferred); without them …`: by place, its line among
-the edited lines as it now reads). A field's rename names the parameters and locals of its name it
+matched by name only remain, the edited members' tests run too (90 s at most), and the answer gives
+their verdict. A use matched by name only may be of anything of that name, so it is left as written
+and listed, unless the compiler itself refuses the change at that very place: then it is edited with
+the rest, if that compiles, and named
+(`Edited by name only (1): src/keys.ts:6 (inferred); the compiler pointed at each when …`). The
+closing line is then "Left to check by hand: …", never "Nothing is left". A field's rename names the parameters and locals of its name it
 left (`Left as they are: owner in Statement.line(Account,Ledger) (named like it, outside
 Account).`). At a shorthand (`{ origin }`, `const { origin } = o`), one name for a property and its
 value, a rename writes the two apart so the other keeps its name: the value's gives `{ origin:
@@ -195,7 +205,7 @@ there undoes it, and the answer says so ("the build does not cover gcsfs (a proj
 Where it cannot be read whole and names what changed, the answer says "Not proven in gcsfs: …".
 When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
 by hand: …" in place of "Nothing is left".
-`--check` / `check=true` runs the tests whatever remains. Nothing is kept only when neither builds;
+`--check` / `check=true` runs the tests whatever remains. Nothing is kept when the change does not compile;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
 line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each
 file's line numbers. Each MCP edit takes `base_sha` and ends with `new_sha` ([mcp.md](mcp.md)).
@@ -204,10 +214,8 @@ A template's expressions are uses matched by name (`internal/graph/extract/templ
 `*{owner}` under `th:object`, `th:field` (a property names its field and its `getX`/`isX`
 accessors), Go's `{{.Total}}`, `{{range .Items}}`, `{{$o.Total}}` (fields or methods of Go
 declarations), and `{{ account.owner }}`, in `.html`, `.jsp`, `.ftl`, `.tmpl`, `.gotmpl`, `.gohtml`,
-`.mustache` and `.hbs` files. A rename lists them as candidates, which its tests can call for (they
-run while candidates remain); one
-read off a value named for the member's type (`account` for `Account.owner`) it edits with the
-planned edits, saying so. A comment or document writing the name as a use (`Ledger.post`,
+`.mustache` and `.hbs` files. A rename lists them as candidates and runs the tests while they remain;
+`also=c1` edits them. A comment or document writing the name as a use (`Ledger.post`,
 `ledger.post`, `{@link Account#getOwner}`, `[Statement.Total]`; a function's call `Reserve(…)` or
 `shop.Reserve`; a type's name as a word) is information, not work left. A mention is the name on
 its own or qualified (`Type.name`, `Type#name`, `Type::name`, after its package's path), never one
@@ -216,8 +224,7 @@ segment of a longer dotted, dashed, slashed or underscored token (the key `inven
 prose or in strings, unless it is a path to the file the rename moves (a Java type's
 `src/main/java/shop/Inventory.java`), which `also=comments` rewrites to the new path. The answer gives those
 mentions one line, `Left as written: 2 mentions in comments or docs (c3-c4: README.md:12,
-docs/x.md:3); also="comments" renames them.` (their count, ids and first three places), never
-takes one on a test's evidence, and says the rename is done when nothing in code is left;
+docs/x.md:3); also="comments" renames them.` (their count, ids and first three places), and says the rename is done when nothing in code is left;
 `also=comments` applies them. `-O jsonl`'s `code-rename` record lists every candidate whole
 (`candidates`: id, path, line, col, where, grade and the line it read). A string literal writing it so (`"Ledger.post(%s)"`,
 `t.Fatalf("Reserve(%d) = %v", …)`), in a Go, Java, TypeScript or JavaScript file, is listed

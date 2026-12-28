@@ -174,6 +174,11 @@ type memberRec struct {
 	// By is, per pack, the build of the extractor its exact facts of this member were made by
 	// (Workspace.ExtractorBuild).
 	By map[string]string `json:"by,omitempty"`
+	// Installed says which tools the last pass read the member with (syncInstalled).
+	Installed string `json:"installed,omitempty"`
+	// Beside are, per pack, the files outside every source tree that its exact facts of this member
+	// were read from, each as it was then (syncBeside).
+	Beside map[string][]besideFile `json:"beside,omitempty"`
 	// Rest: the member's quick facts landed and the rest of its pass is pending (not persisted:
 	// a new daemon's first pass is a whole one).
 	Rest bool `json:"-"`
@@ -854,6 +859,8 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	if st.syncMembers(w, touched) {
 		changed = true
 	}
+	st.syncInstalled(w)
+	st.syncBeside()
 	if st.syncExtractors(w) {
 		changed = true
 	}

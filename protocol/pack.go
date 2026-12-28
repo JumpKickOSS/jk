@@ -441,6 +441,11 @@ type GraphSupport struct {
 	// (vendored dependencies, say): the graph does not walk them there. The core skips no
 	// directory by name besides hidden ones and its own output directory.
 	SkipDirs []string `json:"skipDirs,omitempty"`
+	// Installed are files that say which tools the exact pass reads a member with, where the graph
+	// does not walk: paths relative to the member's directory or one above it, up to the
+	// workspace's root (the nearest there is counts). When the content of one changes, as a package
+	// manager installs another version, jkd reads the member's exact facts again.
+	Installed []string `json:"installed,omitempty"`
 	// Env names the variables of the asker's environment graph/extract receives
 	// (ExtractParams.Env), in PlanEnv's patterns; none: the pass is handed no environment, for
 	// facts no asker's environment changes. They are the identity of the pack's exact facts (a
@@ -2022,6 +2027,10 @@ type Proof struct {
 	// type-checks: 99 files checked again, no new error").
 	Said string `json:"said,omitempty"`
 	Why  string `json:"why,omitempty"`
+	// Errors are a refuted change's new errors, each at its place in the tree after the change
+	// (Location.File workspace-relative, a 1-based byte column): jkd edits a use it knows by name
+	// only where one of them points at it.
+	Errors []Diagnostic `json:"errors,omitempty"`
 }
 
 // Proof verdicts.
@@ -2088,6 +2097,11 @@ type ExtractResult struct {
 	// pack's own extractor), so that equal identities mean equal facts. jkd hands each file's back
 	// with its fragment (ExtractParams.HeldBases). A pack may leave it out.
 	Bases []FactBasis `json:"bases,omitempty"`
+	// Beside are the workspace files this answer was read from that no source tree holds, though a
+	// change of one changes the facts: what a build of another member writes and this member's
+	// compiler reads (declarations of a sibling package), there or yet to be written. jkd asks for
+	// the member's facts again once one of them changes, comes or goes.
+	Beside []string `json:"beside,omitempty"`
 	// Edits answer a call with Moves or MoveType: every edit the change needs, none for a file
 	// that needs none.
 	Edits []SpanEdit `json:"edits,omitempty"`
@@ -2106,6 +2120,10 @@ type ExtractResult struct {
 	Spellings []Spelling `json:"spellings,omitempty"`
 	// Proof answers a call with Prove.
 	Proof *Proof `json:"proof,omitempty"`
+	// Retire, from a worker (worker/extract): it answered nothing, for a tool it had loaded was
+	// replaced on disk since and it cannot load another in its place. jkd ends it and asks a fresh
+	// one.
+	Retire bool `json:"retire,omitempty"`
 	// Identity answers a call with Identity: an opaque string, equal exactly when the exact facts
 	// read under the two environments would be.
 	Identity string `json:"identity,omitempty"`

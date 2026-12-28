@@ -119,7 +119,7 @@ Searched: 4 files that could use it (4 .x).`)
 	check(t, "unused", Usages(g, "Shop#items").Text(0), `Usages of Shop.items: 0 sites in 0 files.
 Not complete: 2 of 4 files have only syntactic facts (no type checker read them), so a use there may be missed or matched by name: a/Cart.x, a/Job.x.
 Declared at a/Shop.x:9.
-Nothing uses it.
+No use found.
 Searched: 4 files that could use it (4 .x).`)
 	check(t, "unknown", Usages(g, "Shop.totl").Text(0), `No node matching 'Shop.totl' found.
 Closest names:
@@ -1083,6 +1083,30 @@ func TestUnlistedUsesAreNotComplete(t *testing.T) {
 	g := build(t, append(fs, user)...)
 	r := Usages(g, "p0.T.code")
 	if text := r.Text(0); r.Complete || !strings.Contains(text, "Not complete: 1 use by name") || !strings.Contains(text, "app/Run.x:4") || strings.Contains(text, "Nothing uses it") {
+		t.Errorf("complete %v:\n%s", r.Complete, text)
+	}
+}
+
+// A use bound to a declaration that a build wrote, whose source nothing tells, may be of any
+// declaration of the name: an answer about one says so and where. The same use with no such mark is
+// of something else (a library's), and so is one of another name.
+func TestUsesOfABuiltDeclarationAreNotComplete(t *testing.T) {
+	ask := func(to, context string) UsagesResult {
+		lib := frag("lib/T.x", graph.Exact, "code")
+		lib.Decls = []graph.Decl{{Symbol: "java . . . lib/T#", Kind: graph.KindType, Name: "T", Span: graph.SpanOn(1, 1, 2)},
+			{Symbol: "java . . . lib/T#start().", Kind: graph.KindMethod, Name: "start", Parent: "java . . . lib/T#", Span: graph.SpanOn(2, 1, 6)}}
+		user := frag("app/Run.x", graph.Exact, "code")
+		user.Decls = []graph.Decl{{Symbol: "java . . . app/Run#", Kind: graph.KindType, Name: "Run", Span: graph.SpanOn(1, 1, 4)}}
+		user.Refs = []graph.Ref{{From: "java . . . app/Run#", To: "java . . . " + to, Rel: graph.RelCall, Span: graph.SpanOn(4, 3, 8), Context: context}}
+		return Usages(build(t, lib, user), "lib.T.start")
+	}
+	for name, r := range map[string]UsagesResult{"no mark": ask("lib/out/T#start().", ""), "another name": ask("lib/out/T#stop().", graph.UseBuilt)} {
+		if text := r.Text(0); !r.Complete || !strings.Contains(text, "Nothing uses it") {
+			t.Errorf("%s: complete %v:\n%s", name, r.Complete, text)
+		}
+	}
+	r := ask("lib/out/T#start().", graph.UseBuilt)
+	if text := r.Text(0); r.Complete || !strings.Contains(text, "Not complete: 1 use through a declaration of the name that a build wrote") || !strings.Contains(text, "app/Run.x:4") || !strings.Contains(text, "No use found") || strings.Contains(text, "Nothing uses it") {
 		t.Errorf("complete %v:\n%s", r.Complete, text)
 	}
 }

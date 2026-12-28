@@ -301,6 +301,7 @@ func graphDecl() *protocol.GraphSupport {
 // ("pid=<pid> budget=<MiB> cwd=<dir> member=<m> files=<n> before=<passes>", before the passes
 // this process answered earlier: what a warm program would know). A first file "needs:<MiB>" dies
 // of memory on a worker given less; "killed" and "killed-once" die of a SIGKILL; "crash-once" dies the first time (as the execution's op);
+// "replaced" asks to be retired by a process that answered a pass before (its tool is another now);
 // "sleep" waits to be cancelled; "hold:<gate>" writes <gate>.held, then answers once <gate>
 // exists; "fragments:<n>:<KiB>" answers n fragments of about KiB each.
 func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p protocol.WorkerExtractParams) (protocol.ExtractResult, error) {
@@ -322,6 +323,9 @@ func extract(ctx context.Context, o Options, hello protocol.WorkerHelloParams, p
 			fmt.Fprintln(os.Stderr, "toy worker: crashing once on purpose")
 			os.Exit(3)
 		}
+	}
+	if first == "replaced" && extracted.Load() > 0 {
+		return protocol.ExtractResult{Retire: true}, nil
 	}
 	if first == "sleep" {
 		<-ctx.Done()

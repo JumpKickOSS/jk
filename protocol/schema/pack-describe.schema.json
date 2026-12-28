@@ -763,6 +763,14 @@
           },
           "description": "The asker's environment variables graph/extract receives in env (as planEnv: exact names, NAME* for a prefix, * for all); absent: none, for facts no asker's environment changes. They are the identity of the pack's exact facts, so a pack names what changes its answer, not what merely differs between shells."
         },
+        "installed": {
+          "type": "array",
+          "description": "Files that say which tools the exact pass reads a member with, where the graph does not walk: relative to the member's directory or one above it, up to the workspace's root (the nearest there is counts). When the content of one changes, jkd reads the member's exact facts again.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "envIdentity": {
           "type": "boolean",
           "description": "The pack answers graph/extract with identity set: the identity of the exact facts a pass under the call's env would read. jkd keys the facts on it, not on the variables' values, so environments the pack's tools resolve alike share one set of facts."

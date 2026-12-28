@@ -225,10 +225,18 @@ func TestTSHostFacts(t *testing.T) {
 	forEachCompiler(t, testTSHostFacts)
 }
 
-// tsCompilers are the seed's fixtures by compiler: TypeScript 6's JavaScript API, and 7's native
-// compiler through its own API.
+// tsCompilers are the seed's fixtures by compiler: the JavaScript API of old and new releases, and
+// the native compiler through its own API, whose modules and functions 7.0 and 7.1 name apart. A
+// facts test runs on each, since each lacks something another has. TestTSHostFactsNewestReleases
+// runs the same over the newest release of every minor, from the registry.
 var tsCompilers = []struct{ name, fixture, version string }{
+	{"ts3.9", "ts39", "typescript 3.9"},
+	{"ts4.7", "ts47", "typescript 4.7"},
+	{"ts4.9", "ts49", "typescript 4.9"},
+	{"ts5.3", "ts53", "typescript 5.3"},
+	{"ts5.9", "ts59", "typescript 5.9"},
 	{"ts6", "ts6", "typescript 6."},
+	{"ts7.0", "ts70", "typescript 7.0"},
 	{"ts7", "ts", "typescript 7."},
 }
 
@@ -237,6 +245,37 @@ func forEachCompiler(t *testing.T, test func(t *testing.T, dir, version string))
 	for _, c := range tsCompilers {
 		t.Run(c.name, func(t *testing.T) { test(t, seededProject(t, c.fixture, 1, false), c.version) })
 	}
+}
+
+// compilerOf is the major and minor version of the TypeScript the project at dir installed.
+func compilerOf(t *testing.T, dir string) (major, minor int) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "node_modules", "typescript", "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct{ Version string }
+	if err := json.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Sscanf(p.Version, "%d.%d", &major, &minor); err != nil {
+		t.Fatalf("version %q: %v", p.Version, err)
+	}
+	return major, minor
+}
+
+// configFor is a test's tsconfig.json as the TypeScript installed in dir can read it: before 4.7
+// there is no NodeNext, and 3.9's newest target is ES2020.
+func configFor(t *testing.T, dir, text string) string {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(dir, "node_modules", "typescript", "package.json")); err != nil {
+		return text
+	}
+	if major, minor := compilerOf(t, dir); major > 4 || major == 4 && minor >= 7 {
+		return text
+	}
+	return strings.NewReplacer(`"module":"NodeNext"`, `"module":"ES2020"`, `"moduleResolution":"NodeNext"`, `"moduleResolution":"node"`,
+		`"target":"ES2022"`, `"target":"ES2020"`).Replace(text)
 }
 
 // shortFixture is a shorthand property reading a const, its object of a declared type, a shorthand

@@ -99,6 +99,12 @@ func TestFailedExactPass(t *testing.T) {
 			asks: true, note: "until the pass on what changed since lands", status: "running again on what changed since",
 		},
 		{
+			name: "the compiler failed, then another was installed, where the graph does not walk",
+			fail: errors.New("the compiler lacks a function"),
+			then: func(t *testing.T, r *failRig) { writeFile(t, r.root, "vendor/tool/VERSION", "7.1.2\n") },
+			asks: true, note: "until the pass on what changed since lands", status: "running again on what changed since",
+		},
+		{
 			name: "the compiler failed, then a build passed",
 			fail: errors.New("toolchain k is not bound to an install"),
 			then: func(t *testing.T, r *failRig) {

@@ -308,6 +308,11 @@ const (
 	UseRepeated   = "repeated"   // a constant whose expression the user, with none, repeats
 )
 
+// UseBuilt is the context of a use read through a declaration that a build wrote for other members to
+// read: it names the source's declaration where the pack could tell it, else the built one, which no
+// source file declares ([Graph.Unlisted]).
+const UseBuilt = "built"
+
 // Contexts of a [RelMayUse] edge.
 const (
 	MayReflect = "reflect" // a type a value of which is given where any is taken: its fields may be read there

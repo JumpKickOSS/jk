@@ -130,6 +130,11 @@
           "items": {"$ref": "#/$defs/FactBasis"},
           "description": "What the facts of the files this answer covers (by fragment or by digest) were read from, where the pack can name it: an identity the pack makes of everything those facts depend on, so that equal identities mean equal facts. jkd hands each file's back with its fragment (heldBases). A pack may leave it out."
         },
+        "beside": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Workspace files this answer was read from that no source tree holds, though a change of one changes the facts: what a build of another member writes and this member's compiler reads (declarations of a sibling package), there or yet to be written. jkd asks for the member's facts again once one of them changes, comes or goes."
+        },
         "edits": {
           "type": "array",
           "items": {"$ref": "#/$defs/SpanEdit"},
@@ -164,6 +169,10 @@
         "identity": {
           "type": "string",
           "description": "The answer to a call with identity: opaque, equal exactly when the exact facts read under the two environments would be."
+        },
+        "retire": {
+          "type": "boolean",
+          "description": "From a worker: it answered nothing, for a tool it had loaded was replaced on disk since and it cannot load another in its place. jkd ends it and asks a fresh one."
         }
       },
       "additionalProperties": false
@@ -235,7 +244,12 @@
       "properties": {
         "verdict": {"type": "string", "enum": ["proven", "refuted", "unknown"]},
         "said": {"type": "string"},
-        "why": {"type": "string"}
+        "why": {"type": "string"},
+        "errors": {
+          "type": "array",
+          "items": {"$ref": "common.schema.json#/$defs/Diagnostic"},
+          "description": "A refuted change's new errors, each at its place in the tree after the change (a workspace-relative file, a 1-based byte column)."
+        }
       },
       "additionalProperties": false
     },

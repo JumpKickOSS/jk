@@ -166,6 +166,10 @@ func (m *Manager) extractOnce(ctx context.Context, h *Host, launch protocol.Work
 		lease.Done(false)
 	case err != nil:
 		lease.Done(warm && w.Alive())
+	case res.Retire:
+		// Another tool is installed where it loaded its own: nothing ran.
+		lease.Done(false)
+		return protocol.ExtractResult{}, &WorkerError{Worker: w.label, Action: what, How: "holds a tool that was replaced on disk", Stale: true}
 	default:
 		lease.Done(warm)
 	}

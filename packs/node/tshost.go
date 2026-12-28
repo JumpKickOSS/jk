@@ -61,6 +61,12 @@ var tsHostSource string
 //go:embed tshost/facts.cjs
 var tsFactsSource string
 
+//go:embed tshost/contextual.cjs
+var tsContextualSource string
+
+//go:embed tshost/sources.cjs
+var tsSourcesSource string
+
 //go:embed tshost/native.cjs
 var tsNativeSource string
 
@@ -79,6 +85,8 @@ func tsHostFiles() [][2]string {
 	return [][2]string{
 		{"host.cjs", strings.ReplaceAll(tsHostSource, "__JK_CONTRACT__", protocol.ContractVersion)},
 		{"facts.cjs", tsFactsSource},
+		{"contextual.cjs", tsContextualSource},
+		{"sources.cjs", tsSourcesSource},
 		{"native.cjs", tsNativeSource},
 		{"vue.cjs", tsVueSource},
 		{"move.cjs", tsMoveSource},
@@ -154,9 +162,10 @@ func tsHostLaunch(plat protocol.Platform, path string, budget int64) protocol.Wo
 // member around it that builds that language reads it.
 var tsGraph = &protocol.GraphSupport{
 	Exact: true, Languages: []string{"typescript", "javascript"}, SkipDirs: []string{"node_modules"},
-	Suffixes: tsSuffixes,
-	Worker:   &protocol.GraphWorker{Pool: PoolTS, ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
-	Refactor: tsRefactor,
+	Installed: []string{"node_modules/typescript/package.json"},
+	Suffixes:  tsSuffixes,
+	Worker:    &protocol.GraphWorker{Pool: PoolTS, ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
+	Refactor:  tsRefactor,
 }
 
 // tsRefactor are TypeScript's and JavaScript's rules for jkd's refactorings: an identifier (a

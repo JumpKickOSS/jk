@@ -218,10 +218,10 @@ class Main {
 		query, text string
 		at          []string
 	}{
-		{"d.Named", "No code uses it, but 2 strings name it (reflection, configuration or a message; nothing checks these):\n  d/Main.java:5,7", []string{"5:22", "7:10"}},
-		{"d.Shared", "No code uses it, but 1 string names it (reflection, configuration or a message; nothing checks these):\n  d/Main.java:6", []string{"6:22"}},
-		{"e.Shared", "Nothing uses it.", nil},
-		{"d.Alone", "Nothing uses it.", nil},
+		{"d.Named", "No use found, but 2 strings name it (reflection, configuration or a message; nothing checks these):\n  d/Main.java:5,7", []string{"5:22", "7:10"}},
+		{"d.Shared", "No use found, but 1 string names it (reflection, configuration or a message; nothing checks these):\n  d/Main.java:6", []string{"6:22"}},
+		{"e.Shared", "No use found.", nil},
+		{"d.Alone", "No use found.", nil},
 		{"Outer.Inner", "\n  d/Main.java:8", []string{"8:28"}},
 		{"d.Used", "1 site", nil},
 	} {

@@ -23,6 +23,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+const { Contextual, propertyName } = require('./contextual.cjs');
+
 const EXTRACTOR = 'ts-exact';
 const CODE_FILE = /\.((d\.)?[cm]?[jt]sx?|vue)$/;
 const JS_FILE = /\.[cm]?jsx?$/;
@@ -61,7 +63,12 @@ const JS_FILE = /\.[cm]?jsx?$/;
 // started), from which dts's notes start. A cache that holds nothing yet is then seeded with the
 // fragments jkd holds under first's identity (req.heldBases), each its file's facts in that
 // program; from there the cache reads again what any pass after a change would (seed).
-function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts, maps, basis) {
+//
+// sources (sources.cjs) traces the built declarations of the workspace's other packages to their
+// sources; read is what it says of this program (Sources.read), part of what the cache's entries
+// hold for. out.beside names the files this answer was read from that the graph may not see change:
+// those declarations, and the ones a build of a sibling has yet to write.
+function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts, maps, basis, sources, read) {
   const program = builder.getProgram();
   const root = path.resolve(req.root);
   const checker = program.getTypeChecker();
@@ -77,11 +84,19 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     else out.fragments.push(e.text);
     out.answered.push(rel);
   };
-  const k = version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options);
+  const k = version + '\0' + root + '\0' + epoch + '\0' + JSON.stringify(options) + '\0' + read.stamp;
+  const beside = new Set(read.files);
+  const awaited = new Set();
+  const awaits = (rel, missing) => {
+    for (const m of missing) for (const f of sources.awaited(m, path.dirname(path.join(root, rel)))) {
+      beside.add(f);
+      awaited.add(f);
+    }
+  };
   const first = basis && basis.first;
   out.seeded = first ? seed(cache, k, first, req, held, root, options) : 0;
   const entries = cacheFor(ts, program, checker, cache, k, now, dts, first);
-  const ids = new Ids(ts, checker, root, version, program);
+  const ids = new Ids(ts, checker, root, version, program, sources);
   for (const rel of req.files) {
     if (cancelled()) return null;
     if (!CODE_FILE.test(rel)) continue;
@@ -103,10 +118,12 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     if (kept && kept.sf === sf && (kept.text !== undefined || held.has(kept.sum))) {
       answer(kept, rel);
       out.diagnostics.push(...kept.diags);
+      awaits(rel, kept.missing || []);
       out.reused++;
       continue;
     }
     const diags = [];
+    const missing = []; // the modules no declaration was found of
     const js = vm ? vm.js : JS_FILE.test(rel);
     const checked = !js || checkJs(sf, options);
     if (checked) {
@@ -114,6 +131,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
       for (const d of ds) {
         if (d.category !== ts.DiagnosticCategory.Error || !d.file || d.start === undefined) continue;
         if (!maps && componentImport(d, options, root)) continue;
+        if ((d.code === 2307 || d.code === 7016) && d.length !== undefined) missing.push(d.file.text.slice(d.start, d.start + d.length).replace(/^['"`]|['"`]$/g, ''));
         // A component's errors are located in the component already (the tooling maps them).
         const [line, col] = vm && d.file === sf ? vm.lineCol(d.start) : [d.file.getLineAndCharacterOfPosition(d.start).line, byteCol(sf, d.start)];
         diags.push({
@@ -122,6 +140,8 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
         });
       }
     }
+    // A built declaration file a member holds is a file as it is written: its own names.
+    ids.own = sources.output(sf);
     const f = new FileFacts(ts, checker, ids, sf, rel, checked, maps);
     f.walk();
     const frag = f.fragment(digest(bytes), version);
@@ -132,8 +152,9 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     // the memory its objects do.
     // Its digest is of the bytes jkd receives (the text in UTF-8), which Held names.
     const text = JSON.stringify(frag);
-    const e = { sf, imports: importsOf(checker, sf), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags };
+    const e = { sf, imports: importsOf(checker, sf), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags, missing };
     answer(e, rel);
+    awaits(rel, missing);
     out.diagnostics.push(...diags);
     entries.set(key(abs), e);
   }
@@ -144,6 +165,8 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     e.imports = theirs[i];
   });
   if (basis && basis.id) out.basis = { id: basis.id, files: out.answered.slice() };
+  out.awaited = [...awaited];
+  out.beside = [...beside].map((f) => slash(path.relative(root, f))).sort();
   return out;
 }
 
@@ -189,11 +212,38 @@ function resolvedOf(program, sf) {
     if (typeof program.getResolvedModuleFromModuleSpecifier === 'function') {
       r = program.getResolvedModuleFromModuleSpecifier(lit, sf);
     } else if (typeof program.getResolvedModule === 'function') {
-      r = program.getResolvedModule(sf, lit.text, program.getModeForUsageLocation(sf, lit));
+      // 5.3 does not say by which mode it reads a specifier: undefined, CommonJS (1) or ESNext (99)
+      const modes = typeof program.getModeForUsageLocation === 'function' ? [program.getModeForUsageLocation(sf, lit)] : [undefined, 1, 99];
+      for (const m of modes) r = r || program.getResolvedModule(sf, lit.text, m);
     } else {
       return undefined;
     }
     out.push(r && r.resolvedModule && r.resolvedModule.resolvedFileName ? r.resolvedModule.resolvedFileName : null);
+  }
+  return out;
+}
+
+// unresolved are, for each file of program (by its resolved path) with an import that found no
+// module, or only JavaScript the program does not read, the files that would answer it once a build
+// writes them (sources.awaited): the compiler does not look again while the file is the same.
+function unresolved(program, sources) {
+  const out = new Map();
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !sf.imports || sf.imports.length === 0) continue;
+    const waits = [];
+    const look = (spec, to) => {
+      if (!to || /\.[cm]?jsx?$/.test(to) && !program.getSourceFile(to)) waits.push(...sources.awaited(spec, path.dirname(sf.fileName)));
+    };
+    if (sf.resolvedModules && typeof sf.resolvedModules.forEach === 'function') { // before 5.3 a file held its own
+      sf.resolvedModules.forEach((r, spec) => {
+        const m = r && (r.resolvedModule || r);
+        look(spec, m && m.resolvedFileName);
+      });
+    } else {
+      const to = resolvedOf(program, sf) || [];
+      (sf.imports || []).filter((l) => l.pos >= 0 && l.end >= 0).forEach((l, i) => look(l.text, i < to.length ? to[i] : '-'));
+    }
+    if (waits.length > 0) out.set(sf.resolvedPath, waits);
   }
   return out;
 }
@@ -538,7 +588,7 @@ function slash(p) {
 
 // Ids gives the global id of a declaration: its file's package and module, then its containers.
 class Ids {
-  constructor(ts, checker, root, version, program) {
+  constructor(ts, checker, root, version, program, sources) {
     this.ts = ts;
     this.checker = checker;
     this.root = root;
@@ -546,13 +596,16 @@ class Ids {
     this.program = program;
     this.mods = new Map(); // file name -> {pkg, module}
     this.pkgs = new Map(); // directory -> package fields of the package.json there, or null
+    this.sources = sources;
+    this.own = false; // whether a built declaration is named as the file it is in, not as its source
+    this.built = new Set(); // the ids of declarations a build wrote, as their sources' when they could be traced
   }
 
   // moduleOf is the package fields and module name of a source file.
   moduleOf(sf) {
     let m = this.mods.get(sf.fileName);
     if (m) return m;
-    const abs = path.resolve(sf.fileName);
+    const abs = this.sources.links.place(sf.fileName);
     if (this.program.isSourceFileDefaultLibrary(sf)) {
       m = { pkg: { manager: 'npm', name: 'typescript', version: this.version }, module: 'lib/' + moduleName(path.basename(abs)) };
     } else if (abs.split(path.sep).includes('node_modules')) {
@@ -601,17 +654,21 @@ class Ids {
     const own = descriptorOf(ts, decl, sym);
     if (!own) return null;
     descs.push(own);
+    let top = decl; // the outermost declaration named so far
     // A parameter property is its class's member.
     const start = ts.isParameter(decl) && isParameterProperty(ts, decl) ? decl.parent.parent : decl.parent;
     if (start !== decl.parent) {
       const d = descriptorOf(ts, start);
       if (!d) return null;
       descs.push(d);
+      top = start;
     }
     for (let n = start === decl.parent ? decl.parent : start.parent; n; n = n.parent) {
       if (ts.isSourceFile(n)) {
+        descs.reverse();
+        if (!this.own && this.sources.output(n)) return this.builtOf(n, top, descs);
         const m = this.moduleOf(n);
-        return symbolText(m.pkg, m.module, descs.reverse());
+        return symbolText(m.pkg, m.module, descs);
       }
       if (ts.isModuleBlock(n) || ts.isClassLike(n) || ts.isInterfaceDeclaration(n) || ts.isEnumDeclaration(n) || ts.isTypeLiteralNode(n) ||
           ts.isObjectLiteralExpression(n) || ts.isVariableDeclarationList(n) || ts.isVariableStatement(n) || ts.isExpressionStatement(n) ||
@@ -620,6 +677,7 @@ class Ids {
           const d = descriptorOf(ts, n);
           if (!d) return null;
           descs.push(d);
+          top = n;
         }
         continue;
       }
@@ -628,10 +686,12 @@ class Ids {
         const name = nameText(ts, n.name);
         if (name === null) return null;
         descs.push([name, NS]);
+        top = n;
         continue;
       }
       if (ts.isTypeAliasDeclaration(n)) {
         descs.push([n.name.text, TYPE]);
+        top = n;
         continue;
       }
       if (isTypeAround(ts, n)) continue;
@@ -644,6 +704,7 @@ class Ids {
           const d = descriptorOf(ts, f);
           if (!d) return null;
           descs.push(d);
+          top = f;
         } else if (!ts.isArrowFunction(f) && !ts.isFunctionExpression(f) && f.kind !== ts.SyntaxKind.FunctionType) {
           return null;
         }
@@ -653,6 +714,14 @@ class Ids {
       if (ts.isVariableDeclaration(n)) {
         if (!ts.isIdentifier(n.name)) return null;
         descs.push([n.name.text, TERM]);
+        top = n;
+        continue;
+      }
+      // An object's own object, which the declaration of a built one writes as a type.
+      if ((ts.isPropertySignature(n) || ts.isPropertyDeclaration(n)) && inTypeOf(n, decl) && this.sources.output(n.getSourceFile())) {
+        const d = descriptorOf(ts, n);
+        if (!d) return null;
+        descs.push(d);
         continue;
       }
       if (ts.isPropertyAssignment(n) && n.parent && ts.isObjectLiteralExpression(n.parent)) {
@@ -664,6 +733,24 @@ class Ids {
       return null; // a body, a parameter, a type's own scope: local
     }
     return null;
+  }
+
+  // builtOf is the id of a declaration in sf, a declaration file a build may have written: that of
+  // the source it was made from (sources.cjs), else its own.
+  builtOf(sf, top, descs) {
+    const p = this.sources.links.place(sf.fileName);
+    const name = descs[0][0];
+    const from = this.sources.of(p, name, this.lineOf(sf, top));
+    const id = from
+      ? symbolText({}, moduleName(slash(path.relative(this.root, from.file))), [[from.name, descs[0][1]], ...descs.slice(1)])
+      : symbolText({}, moduleName(slash(path.relative(this.root, p))), descs);
+    this.built.add(id);
+    return id;
+  }
+
+  // lineOf is the line of a declaration's name in sf, from 0.
+  lineOf(sf, decl) {
+    return sf.getLineAndCharacterOfPosition((decl.name || decl).getStart(sf)).line;
   }
 }
 
@@ -742,6 +829,7 @@ class FileFacts {
     this.free = new Map(); // an object literal's property -> its declaration, until a type is found to name it
     this.exported = exportedSymbols(ts, checker, sf);
     this.mays = new Set(); // what may recorded
+    this.contextual = new Contextual(ts, checker);
     this.sigs = new Map(); // ts.Symbol -> its declarations with parameters
     this.generics = new Map(); // ts.Symbol -> how each type parameter's keys are taken
     this.visitor = (c) => this.visit(c);
@@ -836,6 +924,11 @@ class FileFacts {
     return id ? [id] : [];
   }
 
+  // idsOfAll are the ids references to several symbols name, each once.
+  idsOfAll(symbols) {
+    return symbols.length === 1 ? this.idsOf(symbols[0]) : [...new Set(symbols.flatMap((s) => this.idsOf(s)))];
+  }
+
   ref(to, rel, node, grade, pos, end) {
     const a = pos === undefined ? node.getStart(this.sf) : pos;
     const b = end === undefined ? node.getEnd() : end;
@@ -854,6 +947,7 @@ class FileFacts {
     const from = this.from[this.from.length - 1];
     if (from) r.from = from;
     if (grade) r.grade = grade;
+    if (this.ids.built.has(to)) r.ctx = 'built';
     this.refs.push(r);
   }
 
@@ -890,6 +984,8 @@ class FileFacts {
       this.typeKey(n);
     } else if (ts.isStringLiteral(n) && n.parent && (ts.isImportDeclaration(n.parent) || ts.isExportDeclaration(n.parent)) && n.parent.moduleSpecifier === n) {
       this.moduleRef(n, ts.isImportDeclaration(n.parent) ? 'import' : 'exports');
+    } else if (ts.isStringLiteral(n) && n.parent && (n.parent.name === n || n.parent.propertyName === n || ts.isComputedPropertyName(n.parent))) {
+      this.quotedKey(n);
     }
     if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.overrides(n);
     this.unseen(n);
@@ -1287,7 +1383,8 @@ class FileFacts {
       } catch {
         return;
       }
-      if (v) for (const id of this.idsOf(this.resolve(v))) this.ref(id, 'read', n);
+      const rel = this.contextual.isAssigned(p.parent) ? 'write' : 'read'; // ({ x } = o) sets x
+      if (v) for (const id of this.idsOf(this.resolve(v))) this.ref(id, rel, n);
       return;
     }
     if (isDeclName(ts, n)) {
@@ -1296,14 +1393,11 @@ class FileFacts {
     }
     if (ts.isJsxAttribute(p) && p.name === n) {
       // <Badge kind={…}>: the property of the component's props that it sets.
-      let prop;
-      try {
-        const t = this.checker.getContextualType(p.parent);
-        prop = t && this.checker.getPropertyOfType(t, n.text);
-      } catch {
-        return;
-      }
-      for (const id of this.idsOf(prop)) this.ref(id, 'write', n);
+      for (const id of this.idsOfAll(this.contextual.properties(p.parent, n.text))) this.ref(id, 'write', n);
+      return;
+    }
+    if (ts.isBindingElement(p) && p.propertyName === n) {
+      this.patternKey(p.parent, n);
       return;
     }
     let s;
@@ -1346,29 +1440,53 @@ class FileFacts {
     if (ts.isBindingElement(p) && !p.propertyName && p.parent && ts.isObjectBindingPattern(p.parent)) {
       // const { x } = o: the local it declares and the property of o's type it reads, exact where
       // the file is checked (a rename of the property writes the two apart, x: y).
-      const t = checker.getTypeAtLocation(p.parent);
-      const prop = t && checker.getPropertyOfType(t, n.text);
-      for (const id of this.idsOf(prop)) this.ref(id, 'read', n, this.checked ? undefined : 'inferred');
+      this.patternKey(p.parent, n);
       return;
     }
-    if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isShorthandPropertyAssignment(p) || ts.isGetAccessorDeclaration(p) || ts.isSetAccessorDeclaration(p)) &&
-        p.parent && ts.isObjectLiteralExpression(p.parent)) {
-      const t = checker.getContextualType(p.parent);
-      if (!t) return;
-      const prop = checker.getPropertyOfType(t, n.text);
-      const own = checker.getSymbolAtLocation(n);
-      if (!prop || prop === own || withinLiteral(ts, prop, p.parent)) return;
-      const ids = this.idsOf(prop);
-      for (const id of ids) this.ref(id, 'write', n);
-      const d = this.free.get(p);
-      if (d && ids.length > 0) { // the type it is written for names it: a use of that one's
-        delete d.sub;
-        if (d.sym.startsWith('local ')) delete d.sig;
-      }
+    this.literalKey(n, p);
+  }
+
+  // patternKey records the property a pattern's name n reads (a binding pattern, or an object literal
+  // assigned to): exact where the file is checked.
+  patternKey(pattern, n) {
+    for (const id of this.idsOfAll(this.contextual.read(pattern, n.text))) this.key(id, 'read', n, this.checked ? undefined : 'inferred');
+  }
+
+  // literalKey records the property that p, one of an object literal's, names by n: the one of each
+  // type the literal is written for (contextual.cjs), or that it reads when it is assigned to.
+  literalKey(n, p) {
+    const ts = this.ts;
+    if (!(ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isShorthandPropertyAssignment(p) || ts.isGetAccessorDeclaration(p) || ts.isSetAccessorDeclaration(p)) ||
+        !p.parent || !ts.isObjectLiteralExpression(p.parent)) return;
+    if (this.contextual.isAssigned(p.parent)) {
+      this.patternKey(p.parent, n);
+      return;
+    }
+    const ids = this.idsOfAll(this.contextual.properties(p.parent, n.text));
+    for (const id of ids) this.key(id, 'write', n);
+    const d = this.free.get(p);
+    if (d && ids.length > 0) { // the type it is written for names it: a use of that one's
+      delete d.sub;
+      if (d.sym.startsWith('local ')) delete d.sig;
     }
   }
 
-  // stringKey records o['k'] where k names a property of o's type: a lead, never an edit.
+  // key is ref of a property's name, which may be written between quotes.
+  key(to, rel, n, grade) {
+    const q = this.ts.isIdentifier(n) ? 0 : 1;
+    this.ref(to, rel, n, grade, n.getStart(this.sf) + q, n.getEnd() - q);
+  }
+
+  // quotedKey records a string that names a property: { "k": v }, { ["k"]: v }, { "k": x } = o.
+  quotedKey(n) {
+    const ts = this.ts;
+    const p = ts.isComputedPropertyName(n.parent) ? n.parent.parent : n.parent;
+    if (ts.isBindingElement(p) && p.propertyName && propertyName(ts, p.propertyName) === n) this.patternKey(p.parent, n);
+    else if (p.name && propertyName(ts, p.name) === n) this.literalKey(n, p);
+  }
+
+  // stringKey records o['k'] where k names a property of o's type: the property the checker itself
+  // finds there, as for o.k, so an exact use.
   stringKey(n) {
     let s;
     try {
@@ -1376,7 +1494,9 @@ class FileFacts {
     } catch {
       return;
     }
-    for (const id of this.idsOf(this.resolve(s))) this.ref(id, 'reference', n, 'inferred', n.getStart(this.sf) + 1, n.getEnd() - 1);
+    // Before TypeScript 7 the checker finds none through ?. on a value that may be undefined.
+    const all = s ? [this.resolve(s)] : this.partsOf(n.parent.expression, n.text);
+    for (const p of all) for (const id of this.idsOf(p)) this.key(id, this.relOf(n, p), n, this.checked ? undefined : 'inferred');
   }
 
   // typeKey records a string literal type that names a property of a type: the key of an indexed
@@ -1446,6 +1566,15 @@ class FileFacts {
     }
   }
 
+  // partsOf are the properties called name of each type object may have.
+  partsOf(object, name) {
+    try {
+      return this.contextual.parts(this.checker.getTypeAtLocation(object)).map((t) => this.checker.getPropertyOfType(t, name)).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
   // moduleRef records an import's or a re-export's module: the module's id.
   moduleRef(n, rel) {
     const s = this.checker.getSymbolAtLocation(n);
@@ -1459,7 +1588,8 @@ class FileFacts {
     const ts = this.ts;
     let p = n.parent;
     let e = n;
-    if ((ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isQualifiedName(p) && p.right === n)) {
+    if ((ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isQualifiedName(p) && p.right === n) ||
+        (ts.isElementAccessExpression(p) && p.argumentExpression === n)) {
       e = p;
       p = p.parent;
     }
@@ -1831,20 +1961,6 @@ function signature(ts, n, sf) {
   return s;
 }
 
-// withinLiteral is whether every declaration of prop is a property of the literal holding o (o
-// itself, or one it is nested in through literals): a generic call's argument is its own
-// contextual type while its type argument is inferred, so the property found is the literal's own
-// or a sibling's, which the checker finds or not by the order it met them.
-function withinLiteral(ts, prop, o) {
-  let root = o;
-  while (root.parent && (ts.isObjectLiteralExpression(root.parent) || ts.isArrayLiteralExpression(root.parent) || ts.isPropertyAssignment(root.parent) || ts.isParenthesizedExpression(root.parent) || ts.isSpreadElement(root.parent) || ts.isShorthandPropertyAssignment(root.parent))) {
-    root = root.parent;
-  }
-  const sf = o.getSourceFile();
-  const ds = prop.declarations || [];
-  return ds.length > 0 && ds.every((d) => d.getSourceFile() === sf && d.pos >= root.pos && d.end <= root.end);
-}
-
 // docOf is the first sentence of a symbol's documentation comment.
 function docOf(ts, checker, s) {
   let text;
@@ -1953,4 +2069,4 @@ function throwSite(stack, tsRoot, hostDir) {
   return { compiler: false, fn: first };
 }
 
-module.exports = { facts, moduleName, symbolText, fileKey, throwSite, resolvedOf, resolvedAll, optionsKey, CODE_FILE };
+module.exports = { facts, moduleName, symbolText, fileKey, throwSite, resolvedOf, resolvedAll, unresolved, optionsKey, CODE_FILE };

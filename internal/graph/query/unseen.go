@@ -88,6 +88,9 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 			out = append(out, "a directive gives it to the linker or to another language ("+at+")")
 		}
 	}
+	if sets := Sets(g, n); len(sets) > 0 {
+		out = append(out, "it sets "+DeclaredLabels(g, sets)+", by which its value is read")
+	}
 	owner := n.Parent
 	if owner == "" { // a module's: read off the module as off a value
 		if s, err := graph.ParseSymbol(n.ID); err == nil && len(s.Descriptors) == 1+namespaces(s) {
@@ -98,6 +101,25 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 	if owner != "" {
 		out = append(out, wholeUses(g, owner, n.Kind == graph.KindField || n.Kind == graph.KindProperty)...)
 	}
+	return out
+}
+
+// Sets are the ids of the properties that n, a property of a value written in place, sets by its
+// name: those of the type the value is read as. Such a declaration has no name of its own.
+func Sets(g *graph.Graph, n graph.Node) []string {
+	if n.Kind != graph.KindProperty || n.Subkind == typeMember {
+		return nil
+	}
+	var out []string
+	for _, e := range g.FileEdges(n.File) {
+		if e.Rel != graph.RelWrite || e.Grade != graph.Bound || e.Span != n.Span || e.To == n.ID {
+			continue
+		}
+		if to, ok := g.Node(e.To); ok && to.Name == n.Name && (to.Kind == graph.KindProperty || !to.Declared()) && !slices.Contains(out, to.ID) {
+			out = append(out, to.ID)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

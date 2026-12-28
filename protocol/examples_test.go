@@ -371,7 +371,7 @@ var exampleResults = map[string][]any{
 		Pack: "web", Version: "1.0.0", Depth: DepthDelegate, Contract: ContractVersion,
 		Manifest: ManifestUse{Toolchain: "node"}, Resolution: "none",
 		Workers: []WorkerLaunch{{Pool: "ts", Argv: []string{"node", "host.js"}, Toolchain: "node", Memory: MemorySpec{DefaultBytes: 4 << 30}, Concurrency: 4, Reuse: "warm", Scope: ScopeWorkspace}},
-		Graph: &GraphSupport{Exact: true, Languages: []string{"typescript"}, Worker: &GraphWorker{Pool: "ts", ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
+		Graph: &GraphSupport{Exact: true, Languages: []string{"typescript"}, Installed: []string{"node_modules/typescript/package.json"}, Worker: &GraphWorker{Pool: "ts", ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
 			Refactor: &RefactorRules{Schemes: []string{"ts"}, FileMoves: &RefactorFileMoves{Edits: true, Directories: true}}},
 	}, &Descriptor{
 		Pack: "golang", Version: "1.0.0", Depth: DepthIntercept, Contract: ContractVersion,
@@ -487,8 +487,11 @@ var exampleResults = map[string][]any{
 			Moves:     []PathMove{{From: "src/inventory/inventory.x", To: "src/stock/inventory.x"}},
 			Spellings: []Spelling{{Old: "acme.inventory.Inventory", New: "acme.stock.Inventory"}}}},
 	"worker/extract": {&ExtractResult{Fragments: []json.RawMessage{exFragment}, Partial: true},
+		&ExtractResult{Retire: true},
+		&ExtractResult{Proof: &Proof{Verdict: ProofRefuted, Why: "src/a.ts:3 has an error it did not have", Errors: []Diagnostic{exDiag}}},
 		&ExtractResult{Fragments: []json.RawMessage{exFragment}, Same: []string{exHeld},
-			Bases: []FactBasis{{ID: "8a0f2c6d1e9b7a35", Files: []string{"web/src/main.ts", "web/src/util.ts"}}}}},
+			Bases:  []FactBasis{{ID: "8a0f2c6d1e9b7a35", Files: []string{"web/src/main.ts", "web/src/util.ts"}}},
+			Beside: []string{"core/dist/index.d.ts"}}},
 	"pack/shutdown": {&PackShutdownResult{}},
 
 	"worker/hello": {&WorkerHelloResult{Contract: ContractVersion, PID: 777, Runtime: "temurin-25.0.4", Concurrency: 4}},

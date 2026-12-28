@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const { syncBuiltinESMExports } = require('node:module');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { Links } = require('./sources.cjs');
 const { Worker } = require('node:worker_threads');
 
 // boundMs is how long one step of a pass (a snapshot, or one file's questions) may wait on the
@@ -151,8 +152,9 @@ class Session {
     let changes;
     const around = stamps(AROUND.map((f) => path.join(cwd, f)));
     let fresh = !st;
-    if (!st || st.around !== around) {
-      // A changed configuration or tree: a new process reads the project afresh (7.0.2, told to
+    if (!st || st.around !== around || (st.awaited || []).some((f) => stamp(f) !== null)) {
+      // A changed configuration or tree, or a declaration an import found none of (awaits) that is
+      // there now, which 7.0.2 does not look for again: a new process reads the project afresh (7.0.2, told to
       // invalidate everything, kept the compiler options it had read).
       const epoch = st ? st.epoch + 1 : 0;
       if (st) {
@@ -195,12 +197,18 @@ class Session {
     const proj = this.entries.stable ? snap.getConfiguredProject(configPath) : snap.getProject(configPath);
     if (!proj) return null;
     st.own = new Map();
-    for (const f of proj.program.getSourceFileNames()) {
-      if (path.resolve(f).split(path.sep).includes('node_modules')) continue;
+    for (const f of ownFiles(proj.program)) {
       const s = stamp(f);
       if (s !== null) st.own.set(path.resolve(f), s);
     }
     return { proj, epoch: st.epoch, kept: !fresh && !changes };
+  }
+
+  // awaits names the files that would answer the imports of the project at configPath that found
+  // no module, once a build writes them.
+  awaits(configPath, files) {
+    const st = this.projects.get(configPath);
+    if (st) st.awaited = files;
   }
 }
 
@@ -217,6 +225,13 @@ function stamps(files) {
   return files.map((f) => stamp(f) || '-').join(' ');
 }
 
+// ownFiles are the files of program but those of installed packages; one of a workspace package
+// that node_modules links to is no installed package's.
+function ownFiles(program) {
+  const links = new Links();
+  return program.getSourceFileNames().filter((f) => !links.place(f).split(path.sep).includes('node_modules'));
+}
+
 // view is the project's program and checker as facts.cjs reads them (the JavaScript API's names
 // and shapes): own are the paths of the project's own source files, the ones it is asked about.
 function view(mods, version, proj) {
@@ -226,6 +241,9 @@ function view(mods, version, proj) {
   const ts = Object.create(null);
   for (const [k, f] of Object.entries(is)) if (typeof f === 'function') ts[k] = f;
   const kind = (k) => (n) => !!n && n.kind === k;
+  const functionLike = new Set([SK.FunctionDeclaration, SK.FunctionExpression, SK.ArrowFunction, SK.MethodDeclaration, SK.MethodSignature,
+    SK.Constructor, SK.GetAccessor, SK.SetAccessor, SK.CallSignature, SK.ConstructSignature, SK.IndexSignature, SK.FunctionType,
+    SK.ConstructorType, SK.JSDocSignature]);
   Object.assign(ts, {
     SyntaxKind: SK,
     SymbolFlags: sync.SymbolFlags,
@@ -235,6 +253,7 @@ function view(mods, version, proj) {
     isParameter: kind(SK.Parameter),
     isMethodSignature: kind(SK.MethodSignature),
     isPropertySignature: kind(SK.PropertySignature),
+    isFunctionLike: (n) => !!n && functionLike.has(n.kind),
     isClassLike: (n) => !!n && (n.kind === SK.ClassDeclaration || n.kind === SK.ClassExpression),
     forEachChild: (n, cb) => n.forEachChild(cb),
     isExternalModule: (sf) => !!sf.externalModuleIndicator,
@@ -295,6 +314,14 @@ function view(mods, version, proj) {
     getPropertiesOfType: (t) => checker.getPropertiesOfType(t).map(wrap),
     getContextualType: (n) => checker.getContextualType(n),
     getPropertyOfType: (t, name) => wrap(checker.getPropertyOfType(t, name)),
+    getTypeOfSymbolAtLocation: (s, n) => checker.getTypeOfSymbolAtLocation(s.raw, n),
+    getBaseConstraintOfType: (t) => checker.getBaseConstraintOfType(t),
+    isTypeAssignableTo: (from, to) => checker.isTypeAssignableTo(from, to),
+    getSignaturesOfType: (t, kind) => checker.getSignaturesOfType(t, kind),
+    getReturnTypeOfSignature: (sig) => checker.getReturnTypeOfSignature(sig),
+    getResolvedSignature: (n) => checker.getResolvedSignature(n),
+    // declarationOf is a signature's declaration (Signature.declaration of the JavaScript API).
+    declarationOf: (sig) => (sig.declaration ? sig.declaration.resolve(proj) : undefined),
     getExportsOfModule: (s) => checker.getExportsOfModule(s.raw).map(wrap),
     // declaredSymbol is the symbol a declaration without a name declares (the JavaScript API's
     // node.symbol): a constructor's, its class's member __constructor.
@@ -310,8 +337,7 @@ function view(mods, version, proj) {
     getTypeChecker: () => ch,
     // The project's own files: those under node_modules and the default library are read only
     // through what the own files name, and change only with what the session stamps around them.
-    getSourceFiles: () => program.getSourceFileNames().filter((f) => !path.resolve(f).split(path.sep).includes('node_modules'))
-      .map((f) => program.getSourceFile(f)).filter((sf) => sf && !program.isSourceFileDefaultLibrary(sf)),
+    getSourceFiles: () => ownFiles(program).map((f) => program.getSourceFile(f)).filter((sf) => sf && !program.isSourceFileDefaultLibrary(sf)),
     isSourceFileFromExternalLibrary: (sf) => program.isSourceFileFromExternalLibrary(sf),
     isSourceFileDefaultLibrary: (sf) => program.isSourceFileDefaultLibrary(sf),
     getSyntacticDiagnostics: (sf) => program.getSyntacticDiagnostics(sf.fileName).map((d) => diagnostic(d, sf)),
