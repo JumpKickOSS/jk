@@ -1268,7 +1268,7 @@ func (ld *exportLoader) loadLocked(p *packages.Package) {
 	}
 	tp := ld.placeholder(p)
 	if p.ExportFile == "" {
-		ld.errs[p.ID] = fmt.Errorf("no export data for %s", p.PkgPath)
+		ld.errs[p.ID] = noExport(p)
 		return
 	}
 	view := map[string]*types.Package{}
@@ -1299,6 +1299,42 @@ func (ld *exportLoader) loadLocked(p *packages.Package) {
 	if _, err := gcexportdata.Read(r, ld.fset, view, p.PkgPath); err != nil {
 		ld.errs[p.ID] = fmt.Errorf("reading %s: %v", p.ExportFile, err)
 	}
+}
+
+// noExport is the error of a package go list wrote no export data for, with the go command's reason:
+// its own, or that of a package it imports, which then did not compile either.
+func noExport(p *packages.Package) error {
+	seen := map[string]bool{}
+	var why func(p *packages.Package) string
+	why = func(p *packages.Package) string {
+		if seen[p.ID] {
+			return ""
+		}
+		seen[p.ID] = true
+		if len(p.Errors) > 0 {
+			e := p.Errors[0]
+			msg := strings.TrimSpace(e.Msg)
+			if e.Pos != "" && e.Pos != "-" {
+				msg = e.Pos + ": " + msg
+			}
+			if more := len(p.Errors) - 1; more > 0 {
+				msg += fmt.Sprintf(" (and %d more)", more)
+			}
+			return msg
+		}
+		for _, path := range slices.Sorted(maps.Keys(p.Imports)) {
+			if ip := p.Imports[path]; ip.ExportFile == "" && ip.PkgPath != "unsafe" {
+				if w := why(ip); w != "" {
+					return ip.PkgPath + ": " + w
+				}
+			}
+		}
+		return ""
+	}
+	if w := why(p); w != "" {
+		return fmt.Errorf("no export data for %s: %s", p.PkgPath, w)
+	}
+	return fmt.Errorf("no export data for %s, and go list gave no reason", p.PkgPath)
 }
 
 // get is p's types, loaded by load before the checkers started.

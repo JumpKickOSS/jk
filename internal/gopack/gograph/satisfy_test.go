@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
 )
 
 // extractTree extracts the module (or modules) of tree, by workspace-relative path.
@@ -338,6 +339,42 @@ func TestSatisfiedAcrossMembers(t *testing.T) {
 	for _, f := range res.Fragments {
 		if err := f.Validate(); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// A dependency go list could not compile has no export data: the diagnostic says why, in the go
+// command's words.
+func TestMissingExportDataSaysWhy(t *testing.T) {
+	goBin := needGo(t)
+	root := t.TempDir()
+	for p, src := range map[string]string{
+		"go.work":      "go 1.24\n\nuse (\n\t./app\n\t./mid\n\t./far\n)\n",
+		"far/go.mod":   "module example.com/far\n\ngo 1.24\n",
+		"far/far.go":   "package far\n\nfunc F() { x := 1 }\n",
+		"mid/go.mod":   "module example.com/mid\n\ngo 1.24\n",
+		"mid/mid.go":   "package mid\n\nimport \"example.com/far\"\n\nvar M = far.F\n",
+		"app/go.mod":   "module example.com/app\n\ngo 1.24\n",
+		"app/app.go":   "package app\n\nimport \"example.com/far\"\n\nvar _ = far.F\n",
+		"app/b/app.go": "package b\n\nimport \"example.com/mid\"\n\nvar _ = mid.M\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Member{GoBin: goBin, Env: []string{"GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local"}, Root: root, Dir: filepath.Join(root, "app"), Platforms: []string{}}
+	res, err := m.Extract(context.Background(), []string{"app/app.go", "app/b/app.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range []string{"example.com/far", "example.com/mid"} {
+		if !slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool {
+			return strings.Contains(d.Message, "no export data for "+pkg) && strings.Contains(d.Message, "declared and not used: x")
+		}) {
+			t.Errorf("no reason for %s in %+v", pkg, res.Diagnostics)
 		}
 	}
 }
