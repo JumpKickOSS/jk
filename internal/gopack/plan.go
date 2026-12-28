@@ -133,6 +133,7 @@ type planCtx struct {
 	offline   bool
 	cacheProg string
 	watch     string // the jk gotest program a test action runs go test under ("" for none)
+	mod       *ModFile
 	pkgs      []*golist.Package
 	byID      map[string]*golist.Package
 	hasGoSum  bool
@@ -168,7 +169,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 		return nil, nil, nil, nil // a go.work member: its modules plan themselves
 	}
 	pc := &planCtx{
-		member: m.Member, dir: m.Dir, config: st.config, req: reqSec, request: in.Request,
+		member: m.Member, dir: m.Dir, mod: st.mod, config: st.config, req: reqSec, request: in.Request,
 		offline: offline, cacheProg: p.cacheProg(), watch: p.watchProg(), host: in.Platform, jobEnv: in.Env, sel: sel,
 	}
 	goBin := ""
@@ -779,12 +780,71 @@ func (pc *planCtx) env(target *protocol.Platform) map[string]string {
 	return env
 }
 
+// testEnv is what jk adds to the environment of go test, which the tests see: nothing that go test run
+// by hand would not show them, but what the project's [go] cgo or an offline job says, and what the
+// command cannot do without here.
+func (pc *planCtx) testEnv() map[string]string {
+	all, env := pc.env(nil), map[string]string{}
+	keep := func(name string, yes bool) {
+		if v, ok := all[name]; ok && yes {
+			env[name] = v
+		}
+	}
+	keep("CGO_ENABLED", pc.config.Cgo != nil)
+	keep("GOPROXY", pc.offline)
+	keep("GOCACHEPROG", true)
+	keep("GOTOOLCHAIN", pc.goSwitches())
+	return env
+}
+
+// goSwitches reports whether the bound go would run another toolchain in its place, left to itself
+// (GOTOOLCHAIN): the user's setting names a version, or go.mod or go.work asks for a newer one than is
+// bound. What cannot be read or compared counts as one.
+func (pc *planCtx) goSwitches() bool {
+	bound, _, ok := ParseToken(pc.toolchain)
+	if !ok || pc.goenv == nil || pc.mod == nil {
+		return true
+	}
+	setting, err := pc.goenv.setting(pc.jobEnv, "GOTOOLCHAIN")
+	if err != nil {
+		return true
+	}
+	if setting == "local" {
+		return false
+	}
+	if name, _, _ := strings.Cut(setting, "+"); !slices.Contains([]string{"", "auto", "path", "local", "go" + bound}, name) {
+		return true
+	}
+	files := []*ModFile{pc.mod}
+	if w := pc.goenv.work; w != "" {
+		b, err := os.ReadFile(w)
+		if err != nil {
+			return true
+		}
+		work, err := ParseModFile(w, b)
+		if err != nil {
+			return true
+		}
+		files = append(files, work)
+	}
+	return slices.ContainsFunc(files, func(f *ModFile) bool {
+		return f.Go != "" && CompareVersions(f.Go, bound) > 0 || f.Toolchain != "" && CompareVersions(f.Toolchain, bound) > 0
+	})
+}
+
 // freshTestEnv is the test step's environment when jk asks its tests to run (jk test --rerun, -F,
-// a key whose last run went red): -count=1 in GOFLAGS makes go skip its test cache, which would
-// otherwise answer "(cached)" for a package whose test binary did not change. First in GOFLAGS,
-// so a -count of the caller's there or on the command line wins. Not key material: the run is
-// the plain step's, so a red one holds its key red and a green one is kept as its result.
+// a key whose last run went red): go's -count=1 skips its test cache, which would otherwise answer
+// "(cached)" for a package whose test binary did not change. jk gotest gives go the flag and keeps the
+// variable that asks for it from the tests; without it the flag is first in GOFLAGS. A -count of the
+// caller's, on the command line or in GOFLAGS, wins. Not key material: the run is the plain step's, so
+// a red one holds its key red and a green one is kept as its result.
 func (pc *planCtx) freshTestEnv() map[string]string {
+	if pc.watch != "" {
+		if slices.ContainsFunc(pc.goFlags(), func(f string) bool { return strings.HasPrefix(strings.TrimLeft(f, "-"), "count") }) {
+			return nil
+		}
+		return map[string]string{testwatch.FreshEnv: "1"}
+	}
 	return map[string]string{"GOFLAGS": strings.Join(append([]string{"-count=1"}, pc.goFlags()...), " ")}
 }
 
@@ -807,6 +867,9 @@ func (pc *planCtx) testArgv(args []string) []string {
 	}
 	if pc.goenv != nil {
 		argv = append(argv, "-goroot", pc.goenv.goroot, "-modcache", pc.goenv.modcache)
+	}
+	if pc.jobEnv["GOROOT"] == "" {
+		argv = append(argv, "-withhold", "GOROOT") // the bound toolchain's: jkd sets it for every step
 	}
 	return append(append(argv, "--"), goArgv(args...)...)
 }
@@ -1167,7 +1230,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
 		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
 		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
-		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.env(nil))},
+		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.testEnv())},
 		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},
 	}

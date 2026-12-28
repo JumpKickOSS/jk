@@ -69,6 +69,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   none. Cases of `node --test` have their file on Node 20 and 22 too, and quotes in a name are right.
 - **A Node without corepack says how to get the pnpm or Yarn that `packageManager` pins:** Node 25 and
   later come without it.
+- **Go tests see your environment, as under `go test`,** without the `CGO_ENABLED`, `GOARCH`, `CC` and other
+  values jk worked out for its own builds.
 - **An ordinary value in a `.env` file is not masked any more.** `COMPOSE_PROJECT_NAME=backend` made `***`
   of paths and test names. Masked are the values of names that say so (`API_KEY`, `DB_PASSWORD`), and
   what looks like a secret under any other name: a URL's password, a private key, a token, a random string.

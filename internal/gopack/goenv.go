@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -26,7 +29,9 @@ import (
 // client's environment misses the other two: static and dynamic binaries swapped places under one
 // link key. So every plan resolves go env -json once, in the job's environment, keys the effective
 // values that change what is built (keyedGoEnv) as one key item, and hands them to every go
-// process explicitly, so the file and the defaults cannot differ between plan and run.
+// process that builds, vets or lists explicitly, so the file and the defaults cannot differ between
+// plan and run. go test is not handed them: the tests would see them, where go test shows them the
+// user's environment alone. It works out the same values from that environment and the same file.
 
 // unkeyedGoEnv are the go env values that do not change what is compiled or linked: where caches
 // and downloads live, how modules are fetched and verified (go.sum pins what is fetched),
@@ -57,6 +62,8 @@ type goEnv struct {
 	ccTag   string // the compiler's stamp, folded: an upgrade in place changes it
 	// goroot and modcache are where the toolchain and the module cache are.
 	goroot, modcache string
+	// file is the go env -w file ("" for none, or GOENV=off).
+	file string
 	// work is the go.work the member builds under ("" for none, or GOWORK=off).
 	work string
 }
@@ -156,6 +163,7 @@ func (c *goEnvCache) resolve(ctx context.Context, r golist.Runner, goBin, dir st
 	}
 	files := append(workCandidates(dir, ge.work), goBin)
 	if f := all["GOENV"]; f != "" && f != "off" {
+		ge.file = f
 		files = append(files, f)
 	}
 	if ge.cgo() {
@@ -201,6 +209,33 @@ func workCandidates(dir, work string) []string {
 			return out
 		}
 	}
+}
+
+// setting is what the environment, the go env -w file, or the toolchain's own go.env gives a go
+// setting, "" for none: the order the go command asks them in.
+func (e *goEnv) setting(jobEnv map[string]string, name string) (string, error) {
+	if v := jobEnv[name]; v != "" {
+		return v, nil
+	}
+	files := []string{filepath.Join(e.goroot, "go.env")}
+	if e.file != "" {
+		files = slices.Insert(files, 0, e.file)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if k, v, _ := strings.Cut(strings.TrimSpace(l), "="); k == name && v != "" {
+				return v, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func firstField(s string) string {
