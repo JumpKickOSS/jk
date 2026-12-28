@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -174,6 +175,7 @@ final class MemberActions {
         // TestSuites.compiled); none for the default suite alone.
         suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
         boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
+        if (want.tests()) sayUncompiledTests(suiteRoots);
         boolean fixtures = want.tests() && hasFixtures(m);
         if (want.tests() && !fixtures) missingFixtures();
         // A module without main sources still compiles (to an empty tree) when a sibling or its
@@ -186,7 +188,7 @@ final class MemberActions {
         if (!want.tests()) return out;
         // Tests that declare a module compile, as they run, against the siblings' jars: a module
         // whose descriptor is a multi-release entry is one only inside its jar (TestModules).
-        boolean modular = TestModules.declared(m.dir().resolve(l.testRoot()));
+        boolean modular = l.modularTests(m);
         List<Planner.SiblingOutput> testSiblings =
                 withCompiledTests(seams.graph().siblings(m, ClasspathResolver.COMPILE_TEST, modular, modular));
         if (fixtures) compileFixtures(args.main(), release, testSiblings, out);
@@ -248,26 +250,27 @@ final class MemberActions {
     }
 
     /**
-     * The main root's sources as inputs ({@link JavaSources}: the declared {@code [java.build]
-     * include-src} and {@code exclude-src} applied), less the main root's {@code module-info.java}
-     * when a {@code [java.multi-release]} entry compiles it (its root is the main one, and its includes,
+     * The main roots' Java as inputs ({@link JavaSources}: the declared {@code [java.build]
+     * include-src} and {@code exclude-src} applied), less a main root's {@code module-info.java}
+     * when a {@code [java.multi-release]} entry compiles it (its root is that main one, and its includes,
      * if any, take the descriptor). The descriptor is then that entry's, in {@code
      * META-INF/versions/}, as guava's POM excludes it from its default compile; the main compile
      * and the javadoc leave it out.
      */
     static List<Map<String, Object>> mainSourceInputs(Members.Member m) {
-        String root = mainRoot(Planner.Layout.of(m).mainSources());
         String descriptor = versionedDescriptor(m);
-        return JavaSources.inputs(
-                "source",
-                root,
-                SourceFilter.of(m.build().build(), false),
-                descriptor == null ? List.of() : List.of(descriptor));
+        SourceFilter filter = SourceFilter.of(m.build().build(), false);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String root : Planner.Layout.of(m).mainJava()) {
+            out.addAll(
+                    JavaSources.inputs("source", root, filter, descriptor == null ? List.of() : List.of(descriptor)));
+        }
+        return out;
     }
 
-    /** The main root's {@code module-info.java}, member-relative, when a [java.multi-release] entry takes it ({@link #mainSourceInputs}); else null. */
+    /** A main root's {@code module-info.java}, member-relative, when a [java.multi-release] entry takes it ({@link #mainSourceInputs}); else null. */
     static @Nullable String versionedDescriptor(Members.Member m) {
-        String root = mainRoot(Planner.Layout.of(m).mainSources());
+        List<String> roots = Planner.Layout.of(m).mainJava();
         for (ReleaseSources e : m.build().build().multiRelease()) {
             boolean takes = e.include().isEmpty()
                     || e.include().stream()
@@ -276,23 +279,19 @@ final class MemberActions {
                                     .matches(Path.of(MODULE_INFO)));
             if (!takes) continue;
             for (String src : e.src()) {
-                if (Path.of(src).normalize().equals(Path.of(root).normalize())) return root + "/" + MODULE_INFO;
+                for (String root : roots) {
+                    if (Path.of(src).normalize().equals(Path.of(root))) return root + "/" + MODULE_INFO;
+                }
             }
         }
         return null;
     }
 
-    /** Where a module descriptor of the main classes may be: the main root and the versioned ones. */
+    /** Where a module descriptor of the main classes may be: the main roots and the versioned ones. */
     private List<String> descriptorRoots() {
-        List<String> out = new ArrayList<>(List.of(mainRoot(l.mainSources())));
+        List<String> out = new ArrayList<>(l.mainJava());
         for (ReleaseSources e : b.build().multiRelease()) out.addAll(e.src());
         return out;
-    }
-
-    /** The main source root: the main sources' glob up to its first wildcard segment. */
-    private static String mainRoot(String glob) {
-        int star = glob.indexOf("/*");
-        return star < 0 ? glob : glob.substring(0, star);
     }
 
     /**
@@ -334,7 +333,11 @@ final class MemberActions {
         List<String> extraMain = new ArrayList<>(b.build().extraSrc());
         extraMain.addAll(PluginRoots.of(m, false));
         List<Object> outsideMain = extraSources(ins, extraMain, false);
-        sayNoneTaken(mainRoot(l.mainSources()), extraMain, false);
+        sayNoneTaken(l.mainJava(), extraMain, false);
+        List<String> javaMain = new ArrayList<>(l.mainJava());
+        javaMain.addAll(extraMain);
+        for (ReleaseSources e : b.build().multiRelease()) javaMain.addAll(e.src());
+        sayUncompiled(Part.MAIN, javaMain, List.of(), "src/main/", "[java.build] extra-src");
         Resources mainRes = Resources.main(m, l, BuildInfoFiles.of(m, seams.picked(), diags));
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
@@ -569,7 +572,11 @@ final class MemberActions {
             throws IOException {
         List<Object> ins = new ArrayList<>();
         FixtureRoots roots = Objects.requireNonNull(fixtureRoots(m), "fixtures planned without roots");
-        ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(roots.sources())));
+        String fixturesHome = roots.sources().endsWith("java")
+                ? roots.sources().substring(0, roots.sources().length() - "java".length())
+                : roots.sources() + "/";
+        sayUncompiled(Part.FIXTURES, roots.java(), List.of(), fixturesHome, null);
+        for (String root : roots.java()) ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(root)));
         Resources resources = Resources.fixtures(roots);
         resources.addInputs(ins);
         Planner.classpath(ins, compile, "classes", true);
@@ -651,13 +658,13 @@ final class MemberActions {
             throws IOException {
         List<Object> ins = new ArrayList<>();
         SourceFilter testFilter = SourceFilter.of(b.build(), true);
-        ins.addAll(JavaSources.inputs("source", l.testRoot(), testFilter));
+        for (String root : l.testJava()) ins.addAll(JavaSources.inputs("source", root, testFilter));
         for (String root : suiteRoots) ins.addAll(JavaSources.inputs("source", root, testFilter));
         ins.addAll(testGenerated);
         List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc(), true);
         List<String> beside = new ArrayList<>(suiteRoots);
         beside.addAll(b.build().testExtraSrc());
-        sayNoneTaken(l.testRoot(), beside, true);
+        sayNoneTaken(l.testJava(), beside, true);
         Resources testRes = Resources.test(m, l);
         testRes.addInputs(ins);
         Planner.classpath(ins, compile, "classes", true);
@@ -667,7 +674,7 @@ final class MemberActions {
         ins.addAll(provided.testCompile().inputs());
         processors(ins, r.testProcessors(), true);
         Langs.Tool scalaTest = langs(Part.TESTS, testRelease, ins, compile, out);
-        String moduleVersion = Versions.moduleVersion(m, List.of(l.testRoot()), testArgs, seams.picked());
+        String moduleVersion = Versions.moduleVersion(m, l.testJava(), testArgs, seams.picked());
         Map<String, Object> compileTestAction = J.obj(
                 "id",
                 compileTest,
@@ -737,13 +744,15 @@ final class MemberActions {
 
     /**
      * Whether {@code s} has tests to compile (its test compile is planned when tests are wanted):
-     * Java under its test root or the selection's suite roots ({@code suiteRoots}), or Kotlin,
+     * Java under its test roots or the selection's suite roots ({@code suiteRoots}), or Kotlin,
      * Groovy or Scala test sources. Its {@code [java.test] extra-src} roots are reported as read,
      * empty and absent ones too: the first source there is a test to compile.
      */
     private boolean compilesTests(Members.Member s, List<String> suiteRoots) {
         for (String root : s.build().build().testExtraSrc()) seams.picked().readRoot(s.dir(), root);
-        if (Planner.hasFiles(s.dir(), Planner.Layout.of(s).testRoot(), ".java")) return true;
+        for (String root : Planner.Layout.of(s).testJava()) {
+            if (Planner.hasFiles(s.dir(), root, ".java")) return true;
+        }
         for (String root : suiteRoots) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
@@ -786,7 +795,7 @@ final class MemberActions {
         if (roots == null) return false;
         for (String root : roots.languages()) seams.picked().readRoot(s.dir(), root);
         seams.picked().readRoot(s.dir(), roots.resources());
-        return Planner.hasFiles(s.dir(), roots.sources(), ".java")
+        return roots.java().stream().anyMatch(r -> Planner.hasFiles(s.dir(), r, ".java"))
                 || Planner.hasFiles(s.dir(), roots.resources(), "")
                 || Langs.mix(s, Part.FIXTURES).any();
     }
@@ -855,14 +864,35 @@ final class MemberActions {
     }
 
     /** Warns when the declared source globs leave out every Java source there is ({@link JavaSources#noneTaken}). */
-    private void sayNoneTaken(String root, List<String> extras, boolean test) {
+    private void sayNoneTaken(List<String> layout, List<String> extras, boolean test) {
         SourceFilter filter = SourceFilter.of(b.build(), test);
         if (filter.isAll()) return;
-        Set<String> roots = new LinkedHashSet<>(List.of(root));
+        Set<String> roots = new LinkedHashSet<>(layout);
         roots.addAll(extras);
         for (String r : roots) seams.picked().readRoot(m.dir(), r);
         String said = JavaSources.noneTaken(m.dir(), roots, filter, test ? null : versionedDescriptor(m), test);
         if (said != null) diags.add(diagnostic("warning", "java:no-sources", m.name() + ": " + said));
+    }
+
+    /** Warns of each source in the folders of the test compile that it does not take ({@link UncompiledSources}). */
+    private void sayUncompiledTests(List<String> suiteRoots) {
+        List<String> java = new ArrayList<>(l.testJava());
+        java.addAll(suiteRoots);
+        java.addAll(b.build().testExtraSrc());
+        List<String> suites = seams.picked().suiteRoots(m, seams.picked().pick()::kotlinSuiteRoots);
+        sayUncompiled(Part.TESTS, java, suites, "src/test/", "[java.test] extra-src");
+    }
+
+    /**
+     * Warns of each source in {@code part}'s folders that no compile takes ({@link UncompiledSources});
+     * {@code base} is where the languages' folders of the traditional layout lie.
+     */
+    private void sayUncompiled(Part part, List<String> java, List<String> beside, String base, @Nullable String extra) {
+        List<String> others = Langs.roots(m, part);
+        UnaryOperator<String> home = l -> m.simpleLayout() ? others.getFirst() : base + l;
+        for (String said : UncompiledSources.said(m.dir(), java, others, beside, home, extra)) {
+            diags.add(diagnostic("warning", "java:not-compiled", m.name() + ": " + said));
+        }
     }
 
     /**

@@ -32,6 +32,13 @@ public record FixtureRoots(String sources, String resources, boolean declared) {
         return List.of(sources, parent + "kotlin", parent + "groovy", parent + "scala");
     }
 
+    /** The roots among {@link #languages} whose {@code .java} files are compiled ({@link ModuleLayout#JAVA_DIRS}). */
+    public List<String> java() {
+        if (!sources.equals("java") && !sources.endsWith("/java")) return List.of(sources);
+        String parent = sources.substring(0, sources.length() - "java".length());
+        return ModuleLayout.JAVA_DIRS.stream().map(d -> parent + d).toList();
+    }
+
     private static FixtureRoots at(String root, boolean declared) {
         String r = root.replace('\\', '/');
         while (r.endsWith("/")) r = r.substring(0, r.length() - 1);

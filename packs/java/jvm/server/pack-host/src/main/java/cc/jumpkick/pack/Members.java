@@ -12,6 +12,7 @@ import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.lock.LockView;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
@@ -908,6 +909,15 @@ final class Members {
                         List.of()));
             }
         }
+        // The Java in a root of another language's whose Java no compile takes (Kotlin's).
+        Set<String> java = javaRoots(m);
+        for (Part part : Part.values()) {
+            for (String root : Langs.roots(m, part)) {
+                if (java.contains(root)) continue;
+                byRoot.remove(root);
+                out.add(J.obj("root", root, "ext", List.of(".java"), "include", List.of(), "exclude", List.of("**")));
+            }
+        }
         byRoot.forEach((root, f) -> {
             if (f == null) return;
             List<Object> include = new ArrayList<>();
@@ -916,6 +926,21 @@ final class Members {
             for (String g : f.exclude()) exclude.add(SourceFilter.excludeGlob(g));
             out.add(J.obj("root", root, "ext", List.of(".java"), "include", include, "exclude", exclude));
         });
+        return out;
+    }
+
+    /** The member-relative roots whose {@code .java} files a compile of {@code m} takes. */
+    static Set<String> javaRoots(Member m) {
+        BuildBlock build = m.build().build();
+        Planner.Layout l = Planner.Layout.of(m);
+        Set<String> out = new LinkedHashSet<>(l.mainJava());
+        out.addAll(l.testJava());
+        FixtureRoots fixtures = FixtureRoots.of(build, m.simpleLayout());
+        if (fixtures != null) out.addAll(fixtures.java());
+        for (String extra : build.extraSrc()) out.add(slashed(extra));
+        for (String extra : build.testExtraSrc()) out.add(slashed(extra));
+        for (ReleaseSources e : build.multiRelease()) for (String src : e.src()) out.add(slashed(src));
+        out.addAll(PluginRoots.of(m, false));
         return out;
     }
 

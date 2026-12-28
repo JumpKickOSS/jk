@@ -11,6 +11,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.layout.InputTrees;
+import cc.jumpkick.layout.ModuleLayout;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.BuildBlock;
@@ -1099,18 +1100,25 @@ final class Planner {
         return false;
     }
 
-    /** Where a member's sources and resources are, as member-relative globs. */
-    record Layout(String mainSources, String mainResources, String testRoot, String testSources, String testResources) {
+    /**
+     * Where a member's Java and its resources are, member-relative: the main and the test roots whose
+     * {@code .java} files javac compiles, Java's own first ({@link ModuleLayout#JAVA_DIRS}).
+     */
+    record Layout(List<String> mainJava, String mainResources, List<String> testJava, String testResources) {
         static Layout of(Members.Member m) {
-            if (m.simpleLayout()) {
-                return new Layout("src/**/*.java", "resources", "test/src", "test/src/**/*.java", "test/resources");
-            }
-            return new Layout(
-                    "src/main/java/**/*.java",
-                    "src/main/resources",
-                    "src/test/java",
-                    "src/test/java/**/*.java",
-                    "src/test/resources");
+            boolean simple = m.simpleLayout();
+            Path dir = m.dir();
+            List<String> tests = TestSuites.javaRoots(dir, simple, TestSuites.DEFAULT).stream()
+                    .map(r -> dir.relativize(r).toString().replace('\\', '/'))
+                    .toList();
+            return simple
+                    ? new Layout(ModuleLayout.mainJavaRoots(true), "resources", tests, "test/resources")
+                    : new Layout(ModuleLayout.mainJavaRoots(false), "src/main/resources", tests, "src/test/resources");
+        }
+
+        /** Whether the tests of {@code m} declare a module of their own. */
+        boolean modularTests(Members.Member m) {
+            return testJava.stream().anyMatch(r -> TestModules.declared(m.dir().resolve(r)));
         }
     }
 }

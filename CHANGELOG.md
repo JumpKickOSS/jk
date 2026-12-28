@@ -472,6 +472,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   module on one daemon failed with "Unknown property … in result type": jk kept the processors' classes loaded, and
   Lombok notes in a static field that it has run. Annotation processors and javac plugins now start anew for each compile, as in
   Maven and Gradle; only Error Prone's and NullAway's classes stay loaded. A full rebuild with Lombok takes longer for it.
+- **Java files in `src/main/groovy`, `src/main/scala` and their test folders are compiled**, as Gradle and Maven do.
+  They were left out of the jar and the tests of a green build. A source that nothing compiles (Java in
+  `src/main/kotlin`, Kotlin in an `extra-src` folder) is now a warning, `java:not-compiled`.
 
 ## 0.75.0
 

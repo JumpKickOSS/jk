@@ -94,7 +94,7 @@ final class CaseLaunches {
         // Tests with a module descriptor of their own run on the module path (CaseRun, TestModules),
         // where a sibling is the module its jar is: they read the siblings' jars. Other tests read
         // the classes trees, ready before a jar is written.
-        boolean modular = TestModules.declared(m.dir().resolve(a.l.testRoot()));
+        boolean modular = a.l.modularTests(m);
         for (Planner.SiblingOutput s :
                 a.withCompiledTests(a.seams.graph().siblings(m, ClasspathResolver.TEST, true, modular))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));

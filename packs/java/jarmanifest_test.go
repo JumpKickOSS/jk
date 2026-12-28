@@ -49,6 +49,23 @@ Automatic-Module-Name = "com.example.renamed"
 // jarManifest is META-INF/MANIFEST.MF of the jar named name under out.
 func jarManifest(t *testing.T, out, name string) string {
 	t.Helper()
+	z := openJar(t, out, name)
+	defer z.Close()
+	for _, f := range z.File {
+		if f.Name == "META-INF/MANIFEST.MF" {
+			r, _ := f.Open()
+			b, _ := io.ReadAll(r)
+			r.Close()
+			return string(b)
+		}
+	}
+	t.Fatalf("%s has no manifest", name)
+	return ""
+}
+
+// openJar opens the jar named name under out.
+func openJar(t *testing.T, out, name string) *zip.ReadCloser {
+	t.Helper()
 	var jar string
 	_ = filepath.WalkDir(out, func(p string, e fs.DirEntry, err error) error {
 		if err == nil && filepath.Base(p) == name {
@@ -63,15 +80,5 @@ func jarManifest(t *testing.T, out, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer z.Close()
-	for _, f := range z.File {
-		if f.Name == "META-INF/MANIFEST.MF" {
-			r, _ := f.Open()
-			b, _ := io.ReadAll(r)
-			r.Close()
-			return string(b)
-		}
-	}
-	t.Fatalf("%s has no manifest", jar)
-	return ""
+	return z
 }

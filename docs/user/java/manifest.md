@@ -40,8 +40,11 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[workspace.java.dependencies]` | The workspace's version catalog |
 | `[profiles.<name>.java]` | A profile's Java settings |
 
-**Which sources compile.** Every `.java` file under a source root compiles, unless the build says
-otherwise: `[java.build] include-src` narrows the main compile to the files its globs match and
+**Which sources compile.** Java is compiled from `src/main/java`, and from `src/main/groovy` and
+`src/main/scala` beside those languages, as with Gradle and Maven; the tests' from the same folders of
+`src/test`. Not from `src/main/kotlin`: name it in `[java.build] extra-src` if its Java is to be
+compiled. A source in a member's folders that nothing compiles gets a warning (`java:not-compiled`).
+Every `.java` file under a source root compiles, unless the build says otherwise: `[java.build] include-src` narrows the main compile to the files its globs match and
 `exclude-src` leaves files out after that; `[java.test] include-src` and `exclude-src` do the same
 for the tests. A glob is over a file's path under the root it is in (`src/main/java`, an
 `extra-src` root), `**/` also matching at the root, a trailing `/` a whole directory: what
