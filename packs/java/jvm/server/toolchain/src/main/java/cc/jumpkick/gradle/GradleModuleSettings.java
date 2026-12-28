@@ -224,20 +224,28 @@ final class GradleModuleSettings {
 
     /**
      * {@code applicationDefaultJvmArgs} as {@code [java.application] jvm-args}: a path in the checkout from the
-     * module's directory, and a row for one with any other path of this machine.
+     * module's directory, with a row, for the program starts in the caller's; and a row for one with any other
+     * path of this machine.
      */
     static List<String> applicationJvmArgs(GradleModel.Project p, PortablePaths paths, ImportReport.Builder report) {
         List<String> args = new ArrayList<>();
         List<String> machine = new ArrayList<>();
+        List<String> relative = new ArrayList<>();
         for (String arg : p.jvmArgs()) {
             String portable = paths.portable(arg);
             if (portable == null) machine.add(arg);
             else args.add(portable);
+            if (portable != null && !portable.equals(arg)) relative.add(portable);
         }
         if (!machine.isEmpty()) {
             report.warning("applicationDefaultJvmArgs " + String.join(" ", machine)
                     + " name a path on this machine and are not imported; add what the program needs to"
                     + " [java.application] jvm-args");
+        }
+        if (!relative.isEmpty()) {
+            report.warning("applicationDefaultJvmArgs " + String.join(" ", relative)
+                    + ": written from the module's directory; start the program there, for its paths are read from"
+                    + " where jk run is called");
         }
         return args;
     }

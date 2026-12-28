@@ -290,7 +290,10 @@ class GradleClassPathNetworkTest {
 
         assertThat(Objects.requireNonNull(r.root().application()).jvmArgs()).containsExactly("-Xmx77m", "-Dhere=data");
         assertThat(rows(r))
-                .containsExactly(
-                        "task run's jvmArgs -Ddev=1: not imported", "task run's system properties k: not imported");
+                .containsExactlyInAnyOrder(
+                        "applicationDefaultJvmArgs -Dhere=data: written from the module's directory; start the program"
+                                + " there, for its paths are read from where jk run is called",
+                        "task run's jvmArgs -Ddev=1: not imported",
+                        "task run's system properties k: not imported");
     }
 }
