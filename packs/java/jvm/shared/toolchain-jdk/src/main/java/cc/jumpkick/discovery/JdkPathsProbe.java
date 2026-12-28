@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
@@ -20,7 +20,7 @@ public final class JdkPathsProbe extends HomeListProbe {
     private final Function<String, @Nullable String> env;
 
     public JdkPathsProbe() {
-        this(JkDirs::env);
+        this(BuildEnv::get);
     }
 
     JdkPathsProbe(Function<String, @Nullable String> env) {

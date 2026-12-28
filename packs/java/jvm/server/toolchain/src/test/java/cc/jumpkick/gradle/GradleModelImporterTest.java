@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The project model Gradle evaluates — every project, its configurations' declared dependencies,
@@ -584,6 +586,32 @@ class GradleModelImporterTest {
         assertThat(messages(result.report()))
                 .anyMatch(m -> m.contains("includeBuild ../tools: not imported"))
                 .anyMatch(m -> m.contains("com.google.guava:guava is built by an included build"));
+    }
+
+    /**
+     * jk locks kotlin-stdlib at the compiler's version: a compiler older than the library Gradle
+     * resolved is written as that one, below jk's oldest or not, and any other is the build's own.
+     */
+    @ParameterizedTest
+    @CsvSource({"2.4.10,2.4.21,2.4.21", "2.3.0,2.4.21,2.4.21", "2.3.0,2.3.0,2.4.10", "2.4.21,2.4.21,2.4.21"})
+    void kotlin_is_no_older_than_the_library_gradle_resolved(String plugin, String library, String wrote) {
+        String model = """
+                {"gradle":"9.5.1","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["org.jetbrains.kotlin.jvm"],
+                   "pluginVersions":{"org.jetbrains.kotlin.jvm":"PLUGIN"},"kotlinVersion":"PLUGIN",
+                   "resolved":["org.jetbrains.kotlin:kotlin-stdlib@LIBRARY","org.x:lib@3.1"],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"org.x","artifact":"lib","version":"3.1"}],"constraints":[]}],
+                   "tasks":[]}]}
+                """.replace("PLUGIN", plugin).replace("LIBRARY", library);
+
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel(model, Path.of("/work/m"), RefreshVersions.NONE);
+
+        assertThat(Objects.requireNonNull(result.root().project().kotlin()).raw())
+                .isEqualTo(wrote);
+        assertThat(messages(result.report()).stream().filter(m -> m.contains("wrote kotlin = \"" + wrote + "\"")))
+                .hasSize(plugin.equals(wrote) ? 0 : 1);
     }
 
     /**

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.runtime.TaskDecl;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -40,12 +41,24 @@ final class StepJvmArgs {
     /** A jar of the tests' classpath as {@code [java.test] jvm-args} names it, by group and artifact. */
     private static final Pattern JAR = Pattern.compile("\\$\\{jar:([^:{}\\s]+:[^:{}\\s]+)}");
 
+    /** {@code [java.test] jvm-args} of the manifest {@code file} names a jar the tests do not have. */
+    static final class NoSuchJar extends RuntimeException {
+        final Path file;
+
+        NoSuchJar(Path file, String module) {
+            super("[java.test] jvm-args names ${jar:" + module + "}, and " + module
+                    + " is not on the tests' runtime class path: jk add " + module + " --test, or name one that is");
+            this.file = file;
+        }
+    }
+
     /**
      * Each jar the arguments {@code args} name as an input of the test, from {@code packages}, the
      * tests' runtime classpath: an agent ({@code -javaagent:${jar:org.jmockit:jmockit}}) is a file the
-     * JVM opens by path, and the path is this machine's. One the classpath does not have is refused.
+     * JVM opens by path, and the path is this machine's. One the classpath does not have is refused
+     * ({@link NoSuchJar}), in the manifest of the member in {@code dir}.
      */
-    static void jars(List<Object> ins, String member, List<String> args, List<Resolutions.Pkg> packages) {
+    static void jars(List<Object> ins, Path dir, List<String> args, List<Resolutions.Pkg> packages) {
         Set<String> named = new LinkedHashSet<>();
         for (String arg : args) {
             Matcher m = JAR.matcher(arg);
@@ -55,10 +68,7 @@ final class StepJvmArgs {
             Resolutions.Pkg p = packages.stream()
                     .filter(k -> k.id().equals("maven:" + module))
                     .findFirst()
-                    .orElseThrow(() -> new Rpc.Failure(
-                            Rpc.REQUEST_FAILED,
-                            member + ": a jvm-args entry of the tests names ${jar:" + module + "}, and " + module
-                                    + " is not on the tests' runtime classpath; add it to [java.test-dependencies]"));
+                    .orElseThrow(() -> new NoSuchJar(dir.resolve(ManifestNames.MANIFEST), module));
             ins.add(J.obj("role", ROLE_JAR, "name", module, "package", p.id(), "version", p.version()));
         }
     }

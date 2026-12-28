@@ -869,11 +869,14 @@ public final class LockOrchestrator {
      * Function, Function)}); main's version of a module is the one that classpath holds.
      */
     private static ScopeSolves.TestRoots testRoots(JkBuild project) {
-        return (main, test) ->
-                TestEngines.injectedRoots(project, keys -> LockfileAssembler.reachableFrom(keys, main, test), ga -> {
+        return (main, test) -> TestEngines.injectedRoots(
+                project,
+                keys -> LockfileAssembler.reachableFrom(keys, main, test),
+                ga -> {
                     String held = versionOf(main, ga);
                     return held != null ? held : versionOf(test, ga);
-                });
+                },
+                ga -> versionOf(main, ga));
     }
 
     /** The package keys of every dependency {@code project} declares, in any scope. */

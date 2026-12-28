@@ -230,6 +230,16 @@ public final class PackHostMain {
             });
         }
 
+        /**
+         * {@code h} in the environment of whoever asked, bound as jk's request shell. This host was
+         * started for the first terminal that asked, with little of its environment; each request is
+         * answered as its own terminal names Gradle's user home, Maven's installation, a login or a
+         * proxy.
+         */
+        private Rpc.Handler asked(Rpc.Handler h) {
+            return (p, c) -> RequestShell.where(JkdFetch.askersEnv(rpc), () -> h.handle(p, c));
+        }
+
         void register() {
             // The plugin trust list comes from jkd, checked there, never from the file (JkdTrust).
             JkdTrust.over(rpc);
@@ -242,13 +252,13 @@ public final class PackHostMain {
                     }));
             rpc.on(
                     "deps/resolve",
-                    (p, c) -> reading(p, w -> {
+                    asked((p, c) -> reading(p, w -> {
                         Map<String, Object> r = w.resolutions.resolve(p, events(J.str(p, "token")));
                         // A member's resolve jkd's cancel interrupted is no error of that member's:
                         // the request ends as cancelled (Rpc.run).
                         if (c.cancelled) throw new CancellationException("cancelled");
                         return r;
-                    }));
+                    })));
             // Planned in the job's environment (planEnv "*"), bound as jk's request shell: [test] env's
             // ${VAR} and the machine's names expand from the caller's, not this host's.
             rpc.on(
@@ -258,43 +268,36 @@ public final class PackHostMain {
             rpc.onNotification("workspace/hold", p -> workspaces.hold(p, J.bool(p, "held")));
             rpc.on("test/collect", (p, c) -> collect(p));
             // The deps/* family: queries and edits through jk's own dependency code (Deps).
-            rpc.on("deps/tree", (p, c) -> reading(p, w -> w.deps.tree(p)));
-            rpc.on("deps/why", (p, c) -> reading(p, w -> w.deps.why(p)));
-            rpc.on("deps/outdated", (p, c) -> reading(p, w -> w.deps.outdated(p)));
-            rpc.on("deps/edit", (p, c) -> reading(p, w -> w.deps.edit(p)));
-            rpc.on("toolchain/catalog", (p, c) -> JdkCatalogs.catalog(p));
+            rpc.on("deps/tree", asked((p, c) -> reading(p, w -> w.deps.tree(p))));
+            rpc.on("deps/why", asked((p, c) -> reading(p, w -> w.deps.why(p))));
+            rpc.on("deps/outdated", asked((p, c) -> reading(p, w -> w.deps.outdated(p))));
+            rpc.on("deps/edit", asked((p, c) -> reading(p, w -> w.deps.edit(p))));
+            rpc.on("toolchain/catalog", asked((p, c) -> JdkCatalogs.catalog(p)));
             // jkx and jk tool: a coordinate resolved with jk's ToolResolver to a program (Tools).
-            rpc.on("tool/resolve", (p, c) -> Tools.resolve(p, toolsThrough));
+            rpc.on("tool/resolve", asked((p, c) -> Tools.resolve(p, toolsThrough)));
             // A login jkd's own store lacks, as jk resolves one (Resolutions.credsLookup).
             // Bound as jk's request shell, so JK_REPO_<ID>_* and its _HOST binding are the caller's.
             rpc.on(
                     "creds/lookup",
                     (p, c) -> reading(p, w -> RequestShell.where(jobEnv(p), () -> w.resolutions.credsLookup(p))));
             // The project/* family: templates, a new project or member, an import (Projects). What they
-            // start themselves (Gradle, git) goes through the asker's proxies.
-            rpc.on(
-                    "project/templates",
-                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.templates(p))));
-            rpc.on(
-                    "project/new",
-                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.create(p))));
-            rpc.on(
-                    "project/lint",
-                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.lint(p))));
-            rpc.on(
-                    "project/import",
-                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.importBuild(p))));
+            // start themselves (Gradle, git) gets the asker's variables too, its proxies among them.
+            rpc.on("project/templates", asked((p, c) -> Projects.plain(() -> projects.templates(p))));
+            rpc.on("project/new", asked((p, c) -> Projects.plain(() -> projects.create(p))));
+            rpc.on("project/lint", asked((p, c) -> Projects.plain(() -> projects.lint(p))));
+            rpc.on("project/import", asked((p, c) -> Projects.plain(() -> projects.importBuild(p))));
             // One program, two roles (JK_PACK_JAVA_ONE_HOST=1): the host also serves the tools
             // pools, compiling and driving tests on its own threads (descriptor: servedBy host).
             if (oneHost()) PackWorkerMain.serveOn(rpc, PackWorkerMain.POOL_JAVAC, true);
             // An IDE's model of the members, from the resolution jkd laid down (IdeModels).
-            rpc.on("ide/model", (p, c) -> reading(p, w -> w.ideModels.model(p)));
+            rpc.on("ide/model", asked((p, c) -> reading(p, w -> w.ideModels.model(p))));
             // A type or file move's change: javac's reading of the workspace's sources (TypeMoves).
             // The exact facts themselves come with the compiles (GraphFacts).
             rpc.on("graph/extract", (p, c) -> TypeMoves.answer(p));
             rpc.on(
                     "project/export",
-                    (p, c) -> workspaces.with(p, w -> w.manifests.readingAsWorkspace(() -> w.exports.export(p))));
+                    asked((p, c) ->
+                            workspaces.with(p, w -> w.manifests.readingAsWorkspace(() -> w.exports.export(p)))));
             rpc.on("pack/shutdown", (p, c) -> {
                 rpc.stopAfterReply();
                 return new LinkedHashMap<String, Object>();
@@ -855,17 +858,6 @@ public final class PackHostMain {
     /** Notifications of one request. */
     interface Events {
         void emit(String type, Map<String, Object> fields);
-    }
-
-    /**
-     * This host's environment with the proxies of the request's asker ({@code env}: jkd sends a
-     * project/* request those variables and no other). The host's own names no proxy.
-     */
-    static Map<String, String> proxied(Map<String, Object> p) {
-        Map<String, String> out = ChildEnv.map();
-        out.putAll(ProcessEnv.all());
-        J.map(p, "env").forEach((k, v) -> out.put(k, String.valueOf(v)));
-        return out;
     }
 
     /**

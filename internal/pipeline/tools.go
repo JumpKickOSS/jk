@@ -17,14 +17,15 @@ import (
 // directory, so a host already running for it answers; outside every workspace it is one rooted
 // at <home>/tools.
 func (p *Pipeline) ResolveTool(ctx context.Context, in protocol.ToolResolveParams) (protocol.ToolResolveResult, error) {
-	var asked []string
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	var serve []string
 	for _, d := range p.descs {
 		if slices.Contains(d.Methods, "tool/resolve") {
-			asked = append(asked, d.Pack)
+			serve = append(serve, d.Pack)
 		}
 	}
-	slices.Sort(asked)
-	if len(asked) == 0 {
+	slices.Sort(serve)
+	if len(serve) == 0 {
 		return protocol.ToolResolveResult{}, rpc.Errorf(rpc.CodeUnsupported, "no installed pack runs tools by name or coordinate (none serves tool/resolve)")
 	}
 	root := filepath.Join(p.cfg.Home, "tools")
@@ -37,7 +38,7 @@ func (p *Pipeline) ResolveTool(ctx context.Context, in protocol.ToolResolveParam
 	if err != nil {
 		return protocol.ToolResolveResult{}, err
 	}
-	for _, id := range asked {
+	for _, id := range serve {
 		h, err := mgr.Host(id)
 		if err != nil {
 			return protocol.ToolResolveResult{}, err
@@ -60,5 +61,5 @@ func (p *Pipeline) ResolveTool(ctx context.Context, in protocol.ToolResolveParam
 			return r, nil
 		}
 	}
-	return protocol.ToolResolveResult{}, rpc.Errorf(rpc.CodeInvalidParams, "%s", errors.New("no pack knows the tool '"+in.Spec+"' (asked: "+strings.Join(asked, ", ")+")"))
+	return protocol.ToolResolveResult{}, rpc.Errorf(rpc.CodeInvalidParams, "%s", errors.New("no pack knows the tool '"+in.Spec+"' (asked: "+strings.Join(serve, ", ")+")"))
 }

@@ -79,7 +79,12 @@ type Error struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
+// Error is the message alone where the request was understood and failed: those are the handler's own
+// words for a person. Any other code is a fault between the two ends, and is named.
 func (e *Error) Error() string {
+	if e.Code == CodeRequestFailed && e.Message != "" {
+		return e.Message
+	}
 	if name := CodeName(e.Code); name != "" {
 		return fmt.Sprintf("rpc error %d (%s): %s", e.Code, name, e.Message)
 	}

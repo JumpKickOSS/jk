@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
  * only points at.
  *
  * <p>{@value #ALLOWLIST_ENV} narrows the chain to a comma-separated list of probe names ({@code
- * java-home,jk}, …), read through {@link JkDirs#env} so a test can set it for one JVM or one test.
+ * java-home,jk}, …), read through {@link BuildEnv#get} so a test can set it for one JVM or one test.
  * The test tiers set it so a suite never sees the version managers' or the OS's installs on the
  * developer's machine, only the JDK the build itself runs on and jk's own root. Unset means the
  * full chain. A list that names no real probe leaves the chain empty rather than quietly widening
@@ -35,7 +35,7 @@ public final class Probes {
     private Probes() {}
 
     public static List<LocalToolProbe> defaultChain() {
-        return restrict(fullChain(new JkProbe(), null), JkDirs.env(ALLOWLIST_ENV));
+        return restrict(fullChain(new JkProbe(), null), BuildEnv.get(ALLOWLIST_ENV));
     }
 
     /**
@@ -43,7 +43,7 @@ public final class Probes {
      * root of the build being run, when it is not null.
      */
     public static List<LocalToolProbe> defaultChain(Path sharedRoot, @Nullable Path buildRoot) {
-        return restrict(fullChain(JkProbe.sharedRoot(sharedRoot), buildRoot), JkDirs.env(ALLOWLIST_ENV));
+        return restrict(fullChain(JkProbe.sharedRoot(sharedRoot), buildRoot), BuildEnv.get(ALLOWLIST_ENV));
     }
 
     /** The built-in order plus ServiceLoader extensions, before any allowlist applies. */

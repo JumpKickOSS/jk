@@ -153,6 +153,8 @@ final class LanguagePlugins {
             "org.codehaus.groovy:groovy-all",
             "org.apache.groovy:groovy-bom");
 
+    private static final String KOTLIN_LIBRARY = "org.jetbrains.kotlin:kotlin-stdlib";
+
     private static final List<String> SCALA_LIBRARIES =
             List.of("org.scala-lang:scala3-library_3", "org.scala-lang:scala-library");
 
@@ -247,6 +249,19 @@ final class LanguagePlugins {
         if (version == null) version = ImportedCompiler.testLibraryFor(compiler, deps);
         if (version != null)
             ImportedCompiler.raiseTestLibraries(compiler, deps, VersionSelector.parse(version), report);
+    }
+
+    /** The version of kotlin-stdlib a build manages, a BOM it imports included; null where it manages none. */
+    static @Nullable String kotlinLibrary(Model model) {
+        DependencyManagement managed = model.getDependencyManagement();
+        if (managed == null) return null;
+        return managed.getDependencies().stream()
+                .filter(d ->
+                        KOTLIN_LIBRARY.equals(d.getGroupId() + ":" + d.getArtifactId()) && d.getClassifier() == null)
+                .map(d -> PluginFacts.usable(d.getVersion()))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
     }
 
     /** The version of the first of {@code modules} the POM depends on or manages. */

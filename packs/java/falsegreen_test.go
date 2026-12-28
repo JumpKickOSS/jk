@@ -112,7 +112,11 @@ class SlowTest {
 				t.Errorf("%d cases: the row proves nothing", n)
 			}
 			if c.code != "" {
-				if d := diagnosticWith(b.diagnostics(), c.code, ""); d == nil || d.Severity != c.severity {
+				said := ""
+				if c.did == "failed" {
+					said = "com.example.OrphanTest: add the engine of the framework to [java.test-dependencies]"
+				}
+				if d := diagnosticWith(b.diagnostics(), c.code, said); d == nil || d.Severity != c.severity {
 					t.Errorf("no %s %s: %v", c.severity, c.code, b.diagnostics())
 				}
 			}

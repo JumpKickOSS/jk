@@ -87,7 +87,7 @@ final class TestClassShape {
      * JUnit 3's {@code Test}, {@code TestCase} or {@code TestSuite}, and a {@code suite()} method's
      * return type.
      */
-    private static final List<String> JUNIT4_WORDS = List.of(
+    static final List<String> JUNIT4_WORDS = List.of(
             "Lorg/junit/Test;",
             "Lorg/junit/runner/RunWith;",
             "Lorg/junit/Ignore;",
@@ -104,20 +104,43 @@ final class TestClassShape {
      * loader. A class or supertype that cannot be read may: nothing proves it holds none.
      */
     boolean mayBeJUnit4(String binaryName) {
+        return says(binaryName, JUNIT4_WORDS, true);
+    }
+
+    /**
+     * Whether the class file for {@code binaryName}, a class nested in it or a supertype of theirs
+     * holds one of {@code words}: a word ending in {@code /} is the start of one. A class that cannot
+     * be read says nothing.
+     */
+    boolean says(String binaryName, List<String> words) {
+        if (says(binaryName, words, false)) return true;
+        for (TestClassRule.Type nested : nested(binaryName)) if (says(nested.name(), words, false)) return true;
+        return false;
+    }
+
+    private boolean says(String binaryName, List<String> words, boolean unread) {
         Set<String> seen = new HashSet<>();
         List<String> todo = new ArrayList<>(List.of(binaryName.replace('.', '/')));
         while (!todo.isEmpty()) {
             String internal = todo.remove(todo.size() - 1);
             if (internal.startsWith("java/") || !seen.add(internal)) continue;
-            if (seen.size() > 256) return true;
+            if (seen.size() > 256) return unread;
             Facts f = facts.computeIfAbsent(internal, n -> Optional.ofNullable(readFacts(n)))
                     .orElse(null);
-            if (f == null) return true;
-            for (String word : JUNIT4_WORDS) if (f.strings().contains(word)) return true;
+            if (f == null) {
+                if (unread) return true;
+                continue;
+            }
+            for (String word : words) if (holds(f.strings(), word)) return true;
             if (f.superName() != null) todo.add(f.superName());
             todo.addAll(f.interfaces());
         }
         return false;
+    }
+
+    private static boolean holds(Set<String> strings, String word) {
+        if (!word.endsWith("/")) return strings.contains(word);
+        return strings.stream().anyMatch(s -> s.startsWith(word));
     }
 
     private @Nullable Facts readFacts(String internalName) {

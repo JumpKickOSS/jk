@@ -207,7 +207,7 @@ var exampleParams = map[string][]any{
 		&FetchParams{URL: "https://s3.eu-west-1.amazonaws.com/corp/lib-1.2.pom", Token: "r1", Signed: map[string]string{"Authorization": "AWS4-HMAC-SHA256 made-up", "X-Amz-Date": "20261226T120000Z"}}},
 	"creds/login":       {&CredsLoginParams{Realm: "corp", URL: "https://nexus.corp.example/repository/maven/", Token: "r1", Root: "/work"}},
 	"creds/forge":       {&CredsForgeParams{Forge: "github", Host: "github.com", Token: "r2", Root: "/work"}},
-	"job/env":           {&JobEnvParams{Names: []string{"AWS_REGION"}, Token: "r2", Root: "/work"}},
+	"job/env":           {&JobEnvParams{Names: []string{"AWS_REGION"}, Token: "r2", Root: "/work"}, &JobEnvParams{All: true, Token: "r3"}},
 	"creds/lookup":      {&CredsLookupParams{Token: "r2", Root: "/work", Realm: "corp", URL: "https://nexus.corp.example/repository/maven/com/acme/lib/1.2/lib-1.2.pom", Env: map[string]string{"CI": "1"}}},
 	"project/templates": {&TemplatesParams{Dir: "/work", Lang: "java"}},
 	"project/new": {&NewProjectParams{Dir: "/work", Target: "/work/svc", Template: "app", Lang: "java", Params: map[string]string{"group": "com.acme"}},

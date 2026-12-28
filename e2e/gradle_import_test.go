@@ -3,6 +3,7 @@ package e2e
 import (
 	"archive/zip"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -176,6 +177,49 @@ func TestJavaImportGradleBuild(t *testing.T) {
 	}
 	if passed := passedCases(t, r.stdout); passed != 1 {
 		t.Fatalf("jk test with the imported argument ran %d passing tests, want 1:\n%s", passed, r)
+	}
+}
+
+// TestJavaImportUsesTheTerminalsGradleHome: jkd and its pack host were started from a terminal with no
+// GRADLE_USER_HOME; an import asked from one that has it runs Gradle there, reads that home's
+// gradle.properties (a login, a JDK) and leaves ~/.gradle alone. JK_IMPORT_ENV is the terminal's too.
+func TestJavaImportUsesTheTerminalsGradleHome(t *testing.T) {
+	gradleHome, version := localGradle(t)
+	e := javaEnv(t)
+	e.vars = append(e.vars, "JK_JDK_PROBES=jk")
+	srvURL, _ := serveGradle(t, gradleHome, version)
+	project := func() string {
+		dir := t.TempDir()
+		writeAll(t, filepath.Join(dir, "gradle/wrapper/gradle-wrapper.properties"),
+			"distributionUrl="+strings.ReplaceAll(srvURL, ":", "\\:")+"/gradle-"+version+"-bin.zip\n")
+		writeAll(t, filepath.Join(dir, "settings.gradle.kts"), "rootProject.name = \"shop\"\n")
+		writeAll(t, filepath.Join(dir, "build.gradle.kts"), "plugins {\n    `java-library`\n}\n"+
+			"file(\"seen.txt\").writeText(listOf(gradle.gradleUserHomeDir.path, providers.gradleProperty(\"shopUser\").getOrElse(\"none\"), System.getenv(\"SHOP_REALM\") ?: \"none\").joinToString(\"\\n\"))\n")
+		return dir
+	}
+	home := filepath.Join(e.user, ".gradle")
+	first := project()
+	if r := e.jk(first, "import"); r.code != 0 {
+		t.Fatalf("jk import: %s", r)
+	}
+	if got, want := read(t, filepath.Join(first, "seen.txt")), home+"\nnone\nnone"; got != want {
+		t.Errorf("Gradle saw %q, want %q", got, want)
+	}
+	if err := os.RemoveAll(home); err != nil {
+		t.Logf("a Gradle daemon still holds %s: %v", home, err)
+	}
+	own := t.TempDir()
+	writeAll(t, filepath.Join(own, "gradle.properties"), "shopUser=ci\n")
+	second := project()
+	r := e.run(second, []string{"GRADLE_USER_HOME=" + own, "JK_IMPORT_ENV=SHOP_REALM", "SHOP_REALM=corp"}, filepath.Join(bin, exe("jk")), "import")
+	if r.code != 0 {
+		t.Fatalf("jk import with GRADLE_USER_HOME set: %s", r)
+	}
+	if got, want := read(t, filepath.Join(second, "seen.txt")), own+"\nci\ncorp"; got != want {
+		t.Errorf("Gradle saw %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(home, "caches")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the import touched ~/.gradle though GRADLE_USER_HOME names another: %v", err)
 	}
 }
 

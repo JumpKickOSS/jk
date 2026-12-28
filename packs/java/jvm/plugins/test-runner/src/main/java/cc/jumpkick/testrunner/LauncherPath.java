@@ -513,7 +513,7 @@ final class LauncherPath {
      * filter matched and the tag filter then dropped is reported by name — with the tags that
      * dropped it and the flag that runs it — instead of vanishing into a green run that ran
      * nothing of what was named. Found by discovering the named classes once more without the
-     * tag filter and taking the difference; only when both a class filter and a tag filter are
+     * tag filter and taking the difference; only when the person named classes and a tag filter is
      * in force, so an ordinary run costs nothing.
      */
     private static void warnTagExcluded(
@@ -523,7 +523,7 @@ final class LauncherPath {
             Adapter adapter) {
         List<String> inc = expressions(tags.include());
         List<String> exc = expressions(tags.exclude());
-        if (inc.isEmpty() && exc.isEmpty()) return;
+        if (!tags.classesNamed() || (inc.isEmpty() && exc.isEmpty())) return;
         LauncherDiscoveryRequestBuilder selection = named.get();
         if (selection == null) return;
         TestPlan unfiltered;
@@ -562,10 +562,10 @@ final class LauncherPath {
     /** The warning's text: each dropped class with its tags, then the flag that would run them. */
     static String tagExcludedMessage(
             Map<String, Set<String>> dropped, List<String> includeTags, List<String> excludeTags) {
-        StringBuilder sb = new StringBuilder("--class named ")
+        StringBuilder sb = new StringBuilder("the tags leave out ")
                 .append(dropped.size())
                 .append(dropped.size() == 1 ? " class" : " classes")
-                .append(" the tag filter excluded: ");
+                .append(" -S names: ");
         Set<String> allTags = new TreeSet<>();
         boolean first = true;
         for (Map.Entry<String, Set<String>> e : dropped.entrySet()) {
@@ -575,12 +575,12 @@ final class LauncherPath {
             allTags.addAll(e.getValue());
         }
         if (!excludeTags.isEmpty() && !allTags.isEmpty()) {
-            sb.append("; drop --exclude-tags ")
+            sb.append("; drop -E ")
                     .append(String.join(",", excludeTags))
                     .append(" to run ")
                     .append(dropped.size() == 1 ? "it" : "them");
         } else {
-            sb.append("; drop --include-tags ")
+            sb.append("; drop -I ")
                     .append(String.join(",", includeTags))
                     .append(" to run ")
                     .append(dropped.size() == 1 ? "it" : "them");
@@ -628,8 +628,10 @@ final class LauncherPath {
     private static void warnIfEmptyPlan(Path scanClasspath, @Nullable String filter, boolean anyTest, Adapter adapter) {
         if (filter != null && !filter.isBlank()) return;
         if (anyTest) return;
-        long classes = countClassFiles(scanClasspath);
-        if (classes <= 0) return;
+        if (countClassFiles(scanClasspath) > 0) warnEmpty(scanClasspath, adapter);
+    }
+
+    private static void warnEmpty(Path scanClasspath, Adapter adapter) {
         // Protocol warning, not stderr: passthrough stderr is muted unless --verbose and the
         // crash buffer only surfaces on non-zero exit — an empty plan exits 0.
         List<String> plain = classesDeclaringNoTest(scanClasspath);
@@ -637,7 +639,7 @@ final class LauncherPath {
             adapter.emitWarning(NO_TEST_CLASSES, noTestClassesMessage(plain, scanClasspath));
             return;
         }
-        adapter.emitWarning(NO_TESTS_DISCOVERED, noTestsMessage(classes, scanClasspath));
+        adapter.emitWarning(NO_TESTS_DISCOVERED, noTestsMessage(scanClasspath));
     }
 
     /**
@@ -656,7 +658,10 @@ final class LauncherPath {
         Claims.Unrun unrun =
                 claims.unrun(root, ClassSelection.of(filter), engines.vintage(), seen.classes, contextLoader());
         if (!unrun.junit4().isEmpty()) adapter.emitWarning(JUNIT4_UNRUN, unrunMessage(unrun.junit4()));
-        if (!unrun.others().isEmpty()) adapter.emitWarning(TESTS_UNCLAIMED, Claims.message(unrun.others()));
+        if (!unrun.others().isEmpty()) {
+            String commands = EngineAdvice.commands(root, unrun.others(), contextLoader());
+            adapter.emitWarning(TESTS_UNCLAIMED, Claims.message(unrun.others(), commands));
+        }
     }
 
     /** The classes of {@link #warnUnrun}, and what makes them run. */
@@ -675,9 +680,7 @@ final class LauncherPath {
     private static @Nullable List<String> classesDeclaringNoTest(Path root) {
         List<String> names = DiscoveryFailures.topLevelClassNames(root);
         if (names.isEmpty()) return null;
-        ClassLoader loader = Thread.currentThread().getContextClassLoader();
-        if (loader == null) loader = ClassLoader.getSystemClassLoader();
-        TestClassShape shape = new TestClassShape(root, loader);
+        TestClassShape shape = new TestClassShape(root, contextLoader());
         for (String name : names) {
             if (shape.isTestClass(name)) return null;
         }
@@ -688,11 +691,11 @@ final class LauncherPath {
     static final String NO_ENGINE = "without at least one TestEngine";
 
     /**
-     * True when {@code noLauncher} is the Platform's no-engine refusal and the root's classes declare
-     * no test, in which case the empty run — a discovery of nothing and the {@link #NO_TEST_CLASSES}
-     * warning — has been announced through {@code adapter}: with no framework declared there was
-     * none the engine could have served, so the run is empty, not broken. A root with a declared
-     * test, or a class filter, is left to fail: there the missing engine is the failure.
+     * True when {@code noLauncher} is the Platform's no-engine refusal and the run has said what it
+     * is through {@code adapter}: a discovery of nothing, and {@link #NO_TEST_CLASSES} where the root's
+     * classes declare no test, since there was none an engine could have served, or {@link
+     * #NO_TESTS_DISCOVERED}, which fails the run, with what to add for those that do. A class filter
+     * is left to fail.
      */
     static boolean emptyRunWithoutEngine(
             RuntimeException noLauncher,
@@ -707,10 +710,8 @@ final class LauncherPath {
             RuntimeException noLauncher, Path scanClasspath, @Nullable String filter, Adapter adapter) {
         if (!String.valueOf(noLauncher.getMessage()).contains(NO_ENGINE)) return false;
         if (filter != null && !filter.isBlank()) return false;
-        List<String> plain = classesDeclaringNoTest(scanClasspath);
-        if (plain == null) return false;
         adapter.emitDiscoveryTotal(0, 0);
-        adapter.emitWarning(NO_TEST_CLASSES, noTestClassesMessage(plain, scanClasspath));
+        warnEmpty(scanClasspath, adapter);
         return true;
     }
 
@@ -728,11 +729,17 @@ final class LauncherPath {
         return sb.toString();
     }
 
-    /** The failure line: the class count, then where to look. */
-    static String noTestsMessage(long classes, Path scanClasspath) {
-        return "no tests discovered in " + classes + (classes == 1 ? " class" : " classes") + " under "
-                + scanClasspath + ", though they declare some: no test engine on the test class path runs them"
-                + "\n  add their framework's engine to [java.test-dependencies]";
+    /** The failure line: the classes that declare a test, then what to add for the engine of each framework. */
+    static String noTestsMessage(Path scanClasspath) {
+        ClassLoader loader = contextLoader();
+        TestClassShape shape = new TestClassShape(scanClasspath, loader);
+        List<String> declaring = DiscoveryFailures.topLevelClassNames(scanClasspath).stream()
+                .filter(shape::isTestClass)
+                .toList();
+        int n = declaring.size();
+        return "no tests discovered in " + n + (n == 1 ? " test class" : " test classes") + " under " + scanClasspath
+                + ": no engine on the test class path finds a test in " + (n == 1 ? "it" : "them")
+                + EngineAdvice.lines(scanClasspath, declaring, loader);
     }
 
     /**

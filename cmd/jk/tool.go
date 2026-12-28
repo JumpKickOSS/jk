@@ -116,7 +116,7 @@ func (c *client) resolveTool(ctx context.Context, inv *args.Invocation, spec str
 	}
 	defer conn.Close()
 	err = conn.Call(ctx, "tool/resolve", protocol.ToolResolveParams{Spec: spec, With: with, Main: main, Dir: dir,
-		Offline: c.boolSetting(inv, "offline")}, &r)
+		Offline: c.boolSetting(inv, "offline"), Env: envMap(c.environ())}, &r)
 	if err != nil && trust.IsURL(spec) && strings.Contains(err.Error(), "no pack knows") {
 		return r, "", errors.New("running a tool from a URL is not built in this jk (only the trust gate for one is): " + spec)
 	}

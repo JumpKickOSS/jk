@@ -12,8 +12,8 @@ import org.jspecify.annotations.Nullable;
  * Whether the JUnit Platform would find tests in a class, judged from class-file facts without
  * loading it: a concrete class that, a supertype or a nested class of which wears a test
  * annotation (Jupiter's, JUnit 4's, TestNG's, or a project annotation composed of one) on itself
- * or a member, or that extends a specification base (Spock's, Kotest's, JUnit 3's {@code
- * TestCase}). The test runner, the engine's test index and the guard facts all ask this one rule.
+ * or a member, or that extends a specification base (Spock's, Kotest's, ScalaTest's, JUnit 3's
+ * {@code TestCase}). The test runner, the engine's test index and the guard facts all ask this one rule.
  * Names are binary names ({@code a.b.Outer$Inner}).
  */
 public final class TestClassRule {
@@ -56,7 +56,8 @@ public final class TestClassRule {
             "org.testng.annotations.Test");
 
     /** Supertypes whose concrete subclasses are specifications with no test annotation of their own. */
-    public static final Set<String> TEST_BASES = Set.of("spock.lang.Specification", "junit.framework.TestCase");
+    public static final Set<String> TEST_BASES =
+            Set.of("spock.lang.Specification", "junit.framework.TestCase", "org.scalatest.Suite");
 
     /** Kotest's spec styles all live under this package. */
     public static final String KOTEST_SPECS = "io.kotest.core.spec.";

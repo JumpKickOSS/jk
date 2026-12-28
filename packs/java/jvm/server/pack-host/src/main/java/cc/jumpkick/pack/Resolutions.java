@@ -43,10 +43,12 @@ import cc.jumpkick.repo.RepoArtifactStore;
 import cc.jumpkick.repo.RepoCredentialResolver;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.repo.transport.RepoTransports;
+import cc.jumpkick.resolver.CompilerConflict;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import cc.jumpkick.resolver.LockOrchestrator;
 import cc.jumpkick.resolver.MemberSolves;
 import cc.jumpkick.resolver.ResolveObserver;
+import cc.jumpkick.resolver.pubgrub.UnsatisfiableException;
 import cc.jumpkick.run.ContextPropagator;
 import cc.jumpkick.runtime.LockClosures;
 import cc.jumpkick.runtime.LockPipeline;
@@ -747,24 +749,40 @@ final class Resolutions {
             ResolveObserver warning = warning(warn);
             lo.withAskedSince(ask.begun());
             if (locked != null && !anew) lo.withReplaced(locked);
-            if (locked != null && ("lock".equals(ask.mode()) || some)) {
-                Lockfile prior = locked;
-                if (some) {
-                    List<Lockfile.Artifact> kept = new ArrayList<>();
-                    for (Lockfile.Artifact a : prior.artifacts()) {
-                        if (update.stream().noneMatch(q -> Deps.matches(a, q))) kept.add(a);
+            try {
+                if (locked != null && ("lock".equals(ask.mode()) || some)) {
+                    Lockfile prior = locked;
+                    if (some) {
+                        List<Lockfile.Artifact> kept = new ArrayList<>();
+                        for (Lockfile.Artifact a : prior.artifacts()) {
+                            if (update.stream().noneMatch(q -> Deps.matches(a, q))) kept.add(a);
+                        }
+                        prior = prior.withArtifacts(kept);
                     }
-                    prior = prior.withArtifacts(kept);
+                    if (!anew) lo.withHeldRows(prior);
+                    lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning);
+                } else if (locked != null && ask.updates()) {
+                    // jk update moves forward: the lock it replaces is a floor, never a preference, and
+                    // the repositories' version lists are asked afresh (resolveMember).
+                    lock = lo.lockFloating(Variants.unionDependencies(eff), locked, List.of(), true, warning);
+                } else {
+                    // Every variant value's dependencies at once: one lock serves each selection.
+                    lock = lo.lock(Variants.unionDependencies(eff), List.of(), true, warning);
                 }
-                if (!anew) lo.withHeldRows(prior);
-                lock = lo.lockConservative(Variants.unionDependencies(eff), prior, List.of(), true, warning);
-            } else if (locked != null && ask.updates()) {
-                // jk update moves forward: the lock it replaces is a floor, never a preference, and
-                // the repositories' version lists are asked afresh (resolveMember).
-                lock = lo.lockFloating(Variants.unionDependencies(eff), locked, List.of(), true, warning);
-            } else {
-                // Every variant value's dependencies at once: one lock serves each selection.
-                lock = lo.lock(Variants.unionDependencies(eff), List.of(), true, warning);
+            } catch (UnsatisfiableException e) {
+                throw CompilerConflict.explained(
+                        e,
+                        tools,
+                        eff.project(),
+                        raised -> MemberSolve.orchestrator(
+                                        repos,
+                                        m,
+                                        applied,
+                                        siblingModules(m),
+                                        MemberSolve.settings(members, m, eff),
+                                        raised)
+                                .withAskedSince(ask.begun())
+                                .lock(Variants.unionDependencies(eff), List.of(), true, ResolveObserver.NOOP));
             }
             PhaseTrace.mark("pack/resolve-solve", started, "member", m.id());
             lock = MemberSolve.stamped(lock, tools);

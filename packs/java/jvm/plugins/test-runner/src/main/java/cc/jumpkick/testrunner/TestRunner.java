@@ -115,7 +115,8 @@ public final class TestRunner {
             String header = "jk-test-runner: " + t.getClass().getName() + ": " + t.getMessage();
             System.err.println(header);
             if (String.valueOf(t.getMessage()).contains("without at least one TestEngine")) {
-                System.err.println("  no test engine; add junit-jupiter or junit:junit to [java.test-dependencies]");
+                System.err.println(
+                        "  no test engine: jk add org.junit.jupiter:junit-jupiter --test, or junit:junit for JUnit 4 tests");
             }
             t.printStackTrace(System.err);
             // The engine keeps a bounded head and tail of this stream: the header goes out again
@@ -228,6 +229,7 @@ public final class TestRunner {
             List<SuitesLeft.Left> left = new ArrayList<>();
             String commands = null;
             boolean nestedClasses = false;
+            boolean classesNamed = false;
             for (var a : argv) {
                 if (a.startsWith("--scan-classpath=")) {
                     scan = Path.of(a.substring("--scan-classpath=".length()));
@@ -253,6 +255,8 @@ public final class TestRunner {
                     members.add(SuiteMembers.parse(a.substring("--member=".length())));
                 } else if (a.startsWith("--left=")) {
                     left.add(SuitesLeft.Left.parse(a.substring("--left=".length())));
+                } else if (a.equals("--classes-named")) {
+                    classesNamed = true;
                 } else if (a.equals("--nested-classes")) {
                     nestedClasses = true;
                 } else {
@@ -279,7 +283,7 @@ public final class TestRunner {
                     listOnly,
                     pull,
                     workerId,
-                    new TagFilters(includeTags, excludeTags, members, left),
+                    new TagFilters(includeTags, excludeTags, members, left, classesNamed),
                     commands,
                     nestedClasses);
         }

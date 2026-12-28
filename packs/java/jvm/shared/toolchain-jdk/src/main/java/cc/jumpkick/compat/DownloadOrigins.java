@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.ReferenceResolver;
 import cc.jumpkick.credential.RepoCredential;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.repo.RepoCredentialResolver;
@@ -105,7 +105,7 @@ public final class DownloadOrigins {
      * origin's credential; nothing for any other URI.
      */
     public static Function<URI, Optional<String>> authorization(List<DownloadOrigin> origins) {
-        return authorization(origins, RepoCredentialResolver.withEnv(JkDirs::env));
+        return authorization(origins, RepoCredentialResolver.withEnv(BuildEnv::get));
     }
 
     public static Function<URI, Optional<String>> authorization(

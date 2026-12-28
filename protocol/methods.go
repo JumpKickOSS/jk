@@ -387,7 +387,7 @@ var Methods = []Method{
 		NewParams: newOf[CredsForgeParams](), NewResult: newOf[CredsLookupResult]()},
 	{Name: "job/env", Contract: ContractPack, From: fromPack,
 		Params: def(sResolve, "JobEnvParams"), Result: def(sResolve, "JobEnvResult"),
-		Summary:   "Variables of the environment of the job a pack's request serves, by name.",
+		Summary:   "Variables of the environment of the job a pack's request serves, by name or all of them.",
 		NewParams: newOf[JobEnvParams](), NewResult: newOf[JobEnvResult]()},
 	{Name: "deps/tree", Contract: ContractPack, From: fromJkd,
 		Params: def(sDeps, "DepsParams"), Result: def(sDeps, "DepsResult"),

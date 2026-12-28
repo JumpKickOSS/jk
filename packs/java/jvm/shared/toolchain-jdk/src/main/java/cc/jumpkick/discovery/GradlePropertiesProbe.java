@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.Log;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,7 +22,7 @@ public final class GradlePropertiesProbe extends HomeListProbe {
 
     /** The Gradle user home's file, plus {@code buildRoot}'s when not null. */
     public GradlePropertiesProbe(@Nullable Path buildRoot) {
-        this(JkDirs::env, System.getProperty("user.home"), buildRoot);
+        this(BuildEnv::get, System.getProperty("user.home"), buildRoot);
     }
 
     GradlePropertiesProbe(Function<String, @Nullable String> env, String userHome, @Nullable Path buildRoot) {

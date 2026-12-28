@@ -4,8 +4,8 @@ package cc.jumpkick.jdk;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.config.WorkspaceScan;
-import cc.jumpkick.discovery.MiseProbe;
 import cc.jumpkick.discovery.Probes;
+import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import java.io.IOException;
@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
@@ -71,7 +72,7 @@ public final class JdkEnsure {
 
     /**
      * One {@link JdkRegistry} per JDK root, {@linkplain #gradlePropertiesRoot build root} and request
-     * probe environment ({@link #REQUEST_PROBE_ENV}), for the life of the process.
+     * environment ({@link #requestProbeEnv}), for the life of the process.
      *
      * <p>The registry's hit-list memo is a per-instance field. {@code ensure} is called
      * <em>per module</em>; a fresh registry each time would cold-scan eleven probes (jk dir, SDKMAN,
@@ -95,7 +96,7 @@ public final class JdkEnsure {
         Path root = (jdksDirOverride != null ? jdksDirOverride : requestJdksRoot())
                 .toAbsolutePath()
                 .normalize();
-        if (jdksDirOverride != null) return shared(new Key(root, null, List.of()), k -> new JdkRegistry(root));
+        if (jdksDirOverride != null) return shared(new Key(root, null, ""), k -> new JdkRegistry(root));
         Path buildRoot = gradlePropertiesRoot(projectDir);
         return shared(
                 new Key(root, buildRoot, requestProbeEnv()),
@@ -103,22 +104,15 @@ public final class JdkEnsure {
     }
 
     /**
-     * The names the probe chain reads from the request's environment rather than this process's:
-     * {@code JAVA_HOME} ({@link cc.jumpkick.discovery.EnvVarProbe}, at listing time) and mise's data
-     * directory ({@link cc.jumpkick.discovery.MiseProbe}, when the chain is made). The JDK root is
-     * the request's already, and the other probes read this process's environment.
+     * This request's environment, by digest: part of a shared registry's identity, so a listing made
+     * under one request's environment never answers a request whose environment names other JDKs. All of
+     * it, since Gradle's {@code fromEnv} list and a {@code toolchains.xml} read any variable they name.
      */
-    static final List<String> REQUEST_PROBE_ENV = List.of("JAVA_HOME", "MISE_DATA_DIR", MiseProbe.DATA_HOME_ENV);
-
-    /**
-     * This request's values of {@link #REQUEST_PROBE_ENV}, in order, unset as null: part of a shared
-     * registry's identity, so a listing made under one request's environment never answers a request
-     * whose environment names other JDKs.
-     */
-    private static List<@Nullable String> requestProbeEnv() {
-        List<@Nullable String> values = new ArrayList<>(REQUEST_PROBE_ENV.size());
-        for (String name : REQUEST_PROBE_ENV) values.add(BuildEnv.get(name));
-        return values;
+    private static String requestProbeEnv() {
+        StringBuilder all = new StringBuilder();
+        new TreeMap<>(BuildEnv.callerEnv())
+                .forEach((k, v) -> all.append(k).append('=').append(v).append('\0'));
+        return Hashing.sha256Hex(all.toString());
     }
 
     /**
@@ -145,9 +139,9 @@ public final class JdkEnsure {
 
     /**
      * A shared registry's identity: its JDK root, the build root whose properties it reads, and the
-     * request's values of the environment the probes read ({@link #requestProbeEnv}).
+     * request's environment, which the probes read ({@link #requestProbeEnv}).
      */
-    private record Key(Path root, @Nullable Path buildRoot, List<@Nullable String> probeEnv) {}
+    private record Key(Path root, @Nullable Path buildRoot, String probeEnv) {}
 
     /** The managed JDK root for this request: the caller's shell first, then this process's. */
     private static Path requestJdksRoot() {

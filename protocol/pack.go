@@ -851,6 +851,8 @@ type ToolResolveParams struct {
 	// Dir is the client's working directory.
 	Dir     string `json:"dir,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+	// Env (client → jkd) is the asker's environment, as ImportParams.Env.
+	Env map[string]string `json:"env,omitempty"`
 	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
 	Token string `json:"token,omitempty"`
 }
@@ -1232,16 +1234,20 @@ type CredsLoginParams struct {
 }
 
 // JobEnvParams: job/env (pack → jkd). Variables of the environment of the job or request that Token
-// names (Root as for fetch/get), which the pack's own process does not have: what the user's
-// configuration or a signature names. No secret jkd keeps from packs is among them.
+// names (Root as for fetch/get), which the pack's own process does not have: it was started for
+// whoever asked first, and answers each request in the environment of the one that asks it. No secret
+// jkd keeps from packs is among them.
 type JobEnvParams struct {
-	Names []string `json:"names"`
-	Token string   `json:"token,omitempty"`
-	Root  string   `json:"root,omitempty"`
+	Names []string `json:"names,omitempty"`
+	// All asks for every variable in place of Names.
+	All   bool   `json:"all,omitempty"`
+	Token string `json:"token,omitempty"`
+	Root  string `json:"root,omitempty"`
 }
 
 // JobEnvResult answers job/env: the Names that are set. Unknown says jkd holds no environment for the
-// call (jkd's own background work).
+// call (its asker sent none, or it is jkd's own background work): to All, Vars are then the proxies
+// jkd's own requests for the call go through, which the pack's environment does not name.
 type JobEnvResult struct {
 	Vars    map[string]string `json:"vars,omitempty"`
 	Unknown bool              `json:"unknown,omitempty"`

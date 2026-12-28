@@ -277,10 +277,10 @@ public final class GenerateOps {
                     e.getValue(),
                     modules.values(),
                     pins,
-                    addsJupiter(e.getKey(), e.getValue(), locks));
+                    addedTests(e.getKey(), e.getValue(), locks));
             views.put(e.getKey(), tool.apply(view, pins));
         }
-        JkBuild view = ExportView.of(dir, root, root, modules.values(), all, addsJupiter(dir, root, locks));
+        JkBuild view = ExportView.of(dir, root, root, modules.values(), all, addedTests(dir, root, locks));
         return new Loaded(tool.apply(view, all), views, loaded.renamed());
     }
 
@@ -308,9 +308,9 @@ public final class GenerateOps {
                 List.of("warning|name: " + name + " is a member's too; the root is written as " + name + "-parent"));
     }
 
-    private static boolean addsJupiter(Path dir, JkBuild build, Locks locks) {
+    private static Set<String> addedTests(Path dir, JkBuild build, Locks locks) {
         Lockfile lock = locks.of(dir);
-        return lock != null && ClasspathResolver.addsJupiter(lock, build, dir);
+        return lock == null ? Set.of() : ClasspathResolver.addedTests(lock, build, dir);
     }
 
     private static Layout resolveLayout(Path dir, JkBuild build) {

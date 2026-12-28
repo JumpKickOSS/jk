@@ -5,6 +5,7 @@ import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.LanguageCompiler;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,48 @@ public final class ImportedKotlin {
 
     /** The group of the Kotlin libraries released with the compiler (kotlin-stdlib, kotlin-reflect, kotlin-test, …). */
     private static final String KOTLIN_GROUP = "org.jetbrains.kotlin:";
+
+    /** The library whose version says which Kotlin a graph was built for. */
+    private static final String STDLIB = KOTLIN_GROUP + "kotlin-stdlib";
+
+    /**
+     * The {@code kotlin} to write for a build that compiles with {@code declared}: the one {@link
+     * ImportedCompiler#accepted} gives, or the {@code library} version the build's own resolved graph
+     * has of kotlin-stdlib when that is newer. jk locks the library at the compiler's version, so an
+     * older compiler could not be locked beside a dependency that needs the newer library.
+     */
+    public static VersionSelector resolved(
+            VersionSelector declared, Map<String, String> graph, ImportReport.Builder report) {
+        return raised(declared, graph.get(STDLIB), null, report);
+    }
+
+    /**
+     * As {@link #resolved} for a build whose graph is not known, only what it {@code manages} of
+     * kotlin-stdlib (a BOM's version): a library behind the BOM's own may need a newer one yet, so a
+     * compiler older than that is written as the one jk compiles with when none is named.
+     */
+    public static VersionSelector managed(
+            VersionSelector declared, @Nullable String manages, ImportReport.Builder report) {
+        return raised(declared, manages, LanguageCompiler.KOTLIN.standard(), report);
+    }
+
+    private static VersionSelector raised(
+            VersionSelector declared, @Nullable String library, @Nullable String atLeast, ImportReport.Builder report) {
+        ImportReport.Builder own = ImportReport.builder();
+        VersionSelector wrote = ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declared, own);
+        if (library == null
+                || !Character.isDigit(library.isEmpty() ? ' ' : library.charAt(0))
+                || !(wrote instanceof VersionSelector.Exact exact)
+                || Versions.compare(library, exact.version()) <= 0) {
+            return ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declared, report);
+        }
+        String version = atLeast != null && Versions.compare(atLeast, library) > 0 ? atLeast : library;
+        String from = declared instanceof VersionSelector.Exact e ? e.version() : declared.raw();
+        report.warning("Kotlin " + from + " is older than the kotlin-stdlib " + library
+                + " of the build's dependencies; wrote kotlin = \"" + version
+                + "\". Check for new compiler warnings and errors");
+        return VersionSelector.parse(version);
+    }
 
     /** {@link #raisePins(Map, VersionSelector, VersionSelector, ImportReport.Builder, Map)} with no resolved graph. */
     public static void raisePins(

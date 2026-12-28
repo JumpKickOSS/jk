@@ -2,6 +2,7 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.host.ChildEnv;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import java.nio.file.Path;
@@ -286,7 +287,7 @@ public final class BuildEnv {
      */
     public static Function<String, @Nullable String> over(@Nullable Map<String, String> clientEnv) {
         RequestShell shell = RequestShell.current();
-        Function<String, @Nullable String> below = shell != null ? shell::get : ProcessEnv::get;
+        Function<String, @Nullable String> below = shell != null ? shell::get : JkDirs::env;
         if (clientEnv == null || clientEnv.isEmpty()) return below;
         return name -> {
             String fromClient = clientEnv.get(name);

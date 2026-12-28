@@ -134,7 +134,9 @@ public record ForkSpec(
         String filter = JUnitClassFilter.filter(classFilter(), excludeBody(List.of()), suites.body());
         if (filter != null) out.add("--filter=" + filter);
         out.addAll(methodArgs());
-        out.addAll(tagArgs(extraExcludes));
+        List<String> tags = tagArgs(extraExcludes);
+        out.addAll(tags);
+        if (!classPatterns.isEmpty() && !tags.isEmpty()) out.add(CLASSES_NAMED_ARG);
         for (String member : suites.members()) out.add("--member=" + member);
         if (nestedClasses) out.add(NESTED_CLASSES_ARG);
         return List.copyOf(out);
@@ -153,6 +155,9 @@ public record ForkSpec(
         if (classPatterns.isEmpty()) for (String suite : unknown) out.add(LEFT_ARG + suite);
         return List.copyOf(out);
     }
+
+    /** The runner's argument for a run whose person named classes, which it says when the tags leave them out. */
+    public static final String CLASSES_NAMED_ARG = "--classes-named";
 
     /** The runner's argument naming a suite the run leaves out. */
     public static final String LEFT_ARG = "--left=";

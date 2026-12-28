@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.FilterResult;
 import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.TestSource;
@@ -96,13 +97,14 @@ final class Claims implements PostDiscoveryFilter {
         return new Unrun(old, List.copyOf(others));
     }
 
-    /** The words for {@link Unrun#others}. */
-    static String message(List<String> unrun) {
+    /** The words for {@link Unrun#others}; {@code commands} bring their engines, where the classes say ({@link EngineAdvice}). */
+    static String message(List<String> unrun, @Nullable String commands) {
         return (unrun.size() == 1 ? "a test class was" : unrun.size() + " test classes were")
                 + " not run: "
                 + named(unrun)
                 + "; no engine on the test class path finds a test in "
-                + (unrun.size() == 1 ? "it" : "them");
+                + (unrun.size() == 1 ? "it" : "them")
+                + (commands == null ? "" : " (" + commands + " brings one)");
     }
 
     /** {@code classes}, the first of them by name and the rest by number. */

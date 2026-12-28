@@ -429,7 +429,7 @@ final class GradleModelImporter {
             ImportedKotlin.raisePins(
                     deps,
                     declared,
-                    ImportedCompiler.accepted(LanguageCompiler.KOTLIN, declared, ImportReport.builder()),
+                    ImportedKotlin.resolved(declared, p.resolved(), ImportReport.builder()),
                     local,
                     p.resolved());
         }
@@ -477,8 +477,7 @@ final class GradleModelImporter {
                 .kotlin(
                         kotlin == null
                                 ? null
-                                : ImportedCompiler.accepted(
-                                        LanguageCompiler.KOTLIN, VersionSelector.parse(kotlin), local))
+                                : ImportedKotlin.resolved(VersionSelector.parse(kotlin), p.resolved(), local))
                 .groovy(groovy)
                 .scala(scala)
                 .description(p.description() != null ? p.description() : GradleModuleSettings.pomDescription(p));

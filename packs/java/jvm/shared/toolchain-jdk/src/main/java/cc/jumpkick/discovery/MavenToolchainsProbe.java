@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.Log;
 import java.nio.file.Path;
 import java.util.List;
@@ -18,7 +18,7 @@ public final class MavenToolchainsProbe extends HomeListProbe {
     private final Function<String, @Nullable String> env;
 
     public MavenToolchainsProbe() {
-        this(Path.of(System.getProperty("user.home"), ".m2", "toolchains.xml"), JkDirs::env);
+        this(Path.of(System.getProperty("user.home"), ".m2", "toolchains.xml"), BuildEnv::get);
     }
 
     MavenToolchainsProbe(Path file, Function<String, @Nullable String> env) {

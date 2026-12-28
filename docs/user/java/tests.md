@@ -12,8 +12,17 @@ version the module's platforms manage or else the latest, and pins it. It stays 
 dependencies bring no framework, so `jk add mockito-core --test` changes no test. It goes once one of
 them, or anything they need, is Jupiter, TestNG or another JUnit Platform engine (Spock, Kotest,
 `spring-boot-starter-test`), or `junit:junit` is declared: that framework and its version are then the
-module's. A declared `junit:junit` gets the Vintage engine and a declared `testng` its engine. A
-`junit:junit` that only a library brings (Testcontainers does) is no framework of the module.
+module's.
+
+JUnit 4 and TestNG have no engine of their own, so `jk lock` adds it (Vintage, `testng-engine`) from what
+the test class path holds: a declared `junit:junit` or `testng`, kotlin-test's library for one
+(`kotlin-test-junit`, `kotlin-test-testng`), and one that a library brings where nothing brings Jupiter or
+another engine. JUnit 3 classes and Spock 1 run on Vintage too. Where only a library brings JUnit 4
+(Testcontainers does) and nothing else does, the module has Jupiter and Vintage both. A JUnit 4 older than
+4.12 that your main dependencies bring gets no engine, which would not run it.
+
+`org.jetbrains.kotlin:kotlin-test` in the test dependencies gets the library of the module's framework
+(`kotlin-test-junit5`, `-junit` or `-testng`), as the Kotlin Gradle plugin adds it.
 
 ## Selecting tests
 
@@ -192,9 +201,9 @@ A run whose results do not add up all the same (a test that started and has no e
 could not be written) is failed (`java:test-results-lost`), the test's outcome `aborted`: it is never
 taken for passed, passed on a re-run or flaky, and a quarantine does not excuse it.
 
-Test classes that declare tests of which none is found (no engine on the class path runs them: JUnit 4
-classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
-to `[java.test-dependencies]`. When other tests did run, JUnit 4 classes no engine ran are a warning that
+Test classes that declare tests of which none is found (no engine on the class path runs them) fail the
+run too (`java:no-tests-discovered`); the error names each framework, its classes and the `jk add` that brings
+the engine. When other tests did run, JUnit 4 classes no engine ran are a warning that
 names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage engine in Jupiter's
 version. Any other test class in which no engine finds a test is named too (`java:tests-unclaimed`). A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.

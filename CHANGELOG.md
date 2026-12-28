@@ -7,6 +7,28 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs
+  `junit:junit` or TestNG left the tests without an engine: "no tests discovered". `jk lock` now adds the
+  engine from what the test class path holds, in imported and hand-written projects, and `kotlin-test`
+  gets the library of the module's framework. Run `jk lock` in a project whose tests were not found.
+- **Test classes no engine runs are said with the command that fixes it**, by framework:
+  `Kotest (com.acme.CartSpec): jk add io.kotest:kotest-runner-junit5@5.9.1 --test`. A ScalaTest class no engine
+  runs now fails the run, which was green.
+- **`jk test -I fast` no longer warns that `-S` named a class the tags leave out when nothing was named.**
+  Where `-S` did name one, the warning says which class and what to do.
+- **`jk import` uses your terminal's `GRADLE_USER_HOME`**, and leaves `~/.gradle` alone when it is set. The daemon
+  kept the environment of the terminal that started it for imports, dependency commands, `jkx` and
+  JDK discovery: `GRADLE_USER_HOME`, `M2_HOME`, `JK_REPO_<NAME>_*`, `${env.X}` in `settings.xml`, `JK_IMPORT_ENV`,
+  `JK_JDK_PATHS`. They now come from the terminal that asks.
+- **A Kotlin older than the dependencies need is answered with the version to write**: `Set kotlin = "2.4.21" in
+  [java]`, with the dependency that needs it, where the error spoke of a constraint on `kotlin-stdlib` nobody had
+  written. The same for `groovy` and `scala`, and for a version nobody released. `jk import` writes a Kotlin the
+  build's libraries lock with: Quarkus 4 applications did not.
+- **`kotlin = "abc"` is said to be no version, and `groovy = "5"` or `scala = "3"` to name no release**, with the
+  range to write (`"^5"`). A dependency's version cut short that way gets the same hint.
+- **Shorter errors.** A `${jar:…}` in `[java.test] jvm-args` that the tests do not have, a KSP processor whose
+  service file names a missing class, and any other failure of a language pack's request are each said in a
+  sentence, without the request's error code or a stack trace.
 - **Secrets a build prints are masked in every file jk keeps, before it is written.** A test that printed a
   value of `.env` or a proxy's password left it in the test report under `target` or the jk home, in the
   cache and in jkd's log, where the terminal showed `***`. Captured output, the test runners' reports,

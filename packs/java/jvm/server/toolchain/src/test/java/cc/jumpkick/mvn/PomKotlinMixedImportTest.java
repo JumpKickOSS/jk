@@ -13,6 +13,8 @@ import java.nio.file.Path;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * A POM with {@code kotlin-maven-plugin} beside Java main sources is a mixed module: {@code java =}
@@ -103,6 +105,31 @@ class PomKotlinMixedImportTest {
                 .contains("\nkotlin   = \"2.4.20\"\n")
                 .doesNotContain("java     = ");
         assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("mixed"));
+    }
+
+    /**
+     * jk locks kotlin-stdlib at the compiler's version, so a compiler older than the one a BOM manages
+     * could not be locked beside its libraries: Quarkus 4.0's need a Kotlin newer than its BOM names.
+     */
+    @ParameterizedTest
+    @CsvSource({"2.3.0,2.4.20,true", "2.4.10,2.4.20,true", "2.4.20,2.4.20,false", "2.5.0,2.4.20,false"})
+    void a_kotlin_older_than_the_managed_library_is_written_as_the_newest_jk_knows(
+            String plugin, String managed, boolean raised, @TempDir Path tempDir) throws Exception {
+        String pom = pom(KOTLIN_PLUGIN.replace("2.4.20", plugin)).replace("  <build>", """
+                  <dependencyManagement><dependencies><dependency>
+                    <groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>MANAGED</version>
+                  </dependency></dependencies></dependencyManagement>
+                  <build>""".replace("MANAGED", managed));
+
+        PomImporter.Result result = TestImporters.importXml(tempDir, pom);
+
+        String wrote = raised ? LanguageCompiler.KOTLIN.standard() : plugin;
+        assertThat(result.jkBuild().project().kotlin())
+                .extracting(VersionSelector::raw)
+                .isEqualTo(wrote);
+        assertThat(TestImporters.messages(result).stream()
+                        .filter(m -> m.startsWith("Kotlin " + plugin + " is older than the kotlin-stdlib " + managed)))
+                .hasSize(raised ? 1 : 0);
     }
 
     /** A POM on a Kotlin below jk's floor imports at the floor, the compiler jk drives for it, with a row saying so. */
