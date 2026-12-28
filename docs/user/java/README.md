@@ -39,7 +39,7 @@ project; one anywhere else is named by its path.
 **Moving a Maven or Gradle build to jk: run `jk import`, then ask a coding agent to finish.** The
 import carries over the common cases, which is most builds' most part (the aim is 80% and up). It
 cannot foresee every custom build script, plugin and quirk, and it does not pretend to: its report
-names what it left out. Hand the rest to your agent ("`jk import` has run; read its report, then make
+names what it left out, down to a setting of a plugin it knows that has no key in `jk.toml`. Hand the rest to your agent ("`jk import` has run; read its report, then make
 `jk build` and `jk test` pass, with the same tests as `mvn test` ran"). `jk skill import` tells the
 agent how to go about it. The old build's files stay where they are, so the two can be compared.
 
