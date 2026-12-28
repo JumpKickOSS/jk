@@ -60,7 +60,7 @@ class JavaArgsTest {
                 .containsExactly("javadoc.exe", "-J" + flags.get(0), "-J" + flags.get(1), "@args");
         List<String> once = JavaArgs.printingUtf8(List.of("java", "Main"));
         assertThat(JavaArgs.printingUtf8(once)).isEqualTo(once);
-        assertThat(JavaArgs.printingUtf8(List.of("git", "log"))).containsExactly("git", "log");
+        assertThat(JavaArgs.printingUtf8(List.of("node", "app.js"))).containsExactly("node", "app.js");
         assertThat(JavaArgs.printingUtf8(List.of())).isEmpty();
     }
 
