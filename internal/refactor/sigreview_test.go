@@ -198,7 +198,7 @@ func TestSignatureSecondReview(t *testing.T) {
 					all.WriteString(fl.src)
 				}
 			}
-			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil)
 			for _, w := range tc.want {
 				if !strings.Contains(all.String(), w) {
 					t.Errorf("lacks %q:\n%s", w, all.String())

@@ -335,11 +335,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 		return "", passFailed(v, err)
 	}
 	var unchecked *graphUnread
-	var names []string
+	var names, ids []string
 	for _, n := range d.Symbols {
-		names = append(names, n.Name)
+		names, ids = append(names, n.Name), append(ids, n.ID)
 	}
-	pr, err := e.proven(ctx, r, d.changes, true, check{v: v, what: "the delete", names: names,
+	pr, err := e.proven(ctx, r, d.changes, true, check{v: v, what: "the delete", names: names, ids: ids,
 		planned: func(g *graph.Graph, _ map[string][]Edit, _ []Candidate) (bool, string) {
 			for _, n := range d.Symbols {
 				if m, ok := g.Node(n.ID); ok && m.Declared() {
@@ -371,7 +371,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	for _, p := range d.remove {
 		fmt.Fprintf(&b, "\n  %s removed", p)
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", pr.build(), since(start), pr.apart)
+	used := "nothing in the workspace used it"
+	if len(pr.left) > 0 {
+		used = "nothing jk read in the workspace used it"
+	}
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", used, pr.build(), since(start), pr.apart)
 	if unchecked != nil {
 		// The build passed without the declaration, so the delete stands.
 		fmt.Fprintf(&b, "\nNot checked: whether the graph still finds %s declared, as reading it after the delete failed (%s).", d.Address, why(unchecked.err))

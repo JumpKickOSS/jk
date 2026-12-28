@@ -755,6 +755,13 @@
             "type": "string"
           }
         },
+        "asideDirs": {
+          "type": "array",
+          "description": "Directory names the pack's builds pass over but for the sources something they compile imports: not walked either. The exact tier covers, unasked, the files there a build compiles, and answers name the others that write the name asked about.",
+          "items": {
+            "type": "string"
+          }
+        },
         "env": {
           "type": "array",
           "items": {

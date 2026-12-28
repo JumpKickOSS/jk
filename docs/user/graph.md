@@ -104,6 +104,15 @@ which records no references. These do not withhold complete from an answer about
 outline, anchors or read of a file the graph did not read says so ("Not complete: … was not read
 by the graph (why)") rather than answering as if it were empty.
 
+**Go files outside the walk.** The graph reads every Go file that the go command compiles for the
+project's packages and tests. That includes a package below `testdata`, or in a directory whose name
+starts with `_` or `.`, once something imports it, and a file `.gitignore` names (generated code, a
+generated `_test.go`). `rename` edits those too, and says which of the files edited are ignored, since
+what generates them would write the old name again. A file below `testdata` that nothing imports is
+not read, because broken code is often kept there on purpose: where it writes the name asked about, the answer names it
+under `Not searched`, and a rename or a delete says `Not read: …`, never "Nothing is left". A
+compiled file that is a symbolic link is not read either, and the answer is then not complete.
+
 A method may be called through an interface its type never names, so an answer about one also says
 what it implements or overrides. An interface of the workspace is named with the uses through it, at
 every level up; one that nothing calls is still named ("No use found, but it implements …"), as a type
@@ -280,8 +289,10 @@ change with it, and every call of any of them. A use that is no call it can rewr
 and is listed as not done: the function passed or assigned as a value, a call through `call`,
 `apply` or `bind`, a list spread into its parameters, a call that leaves out a parameter its new
 argument needs, a use matched by name only. The edits are proven as a rename's (the check build
-passes and the compiler finds the function used, in each file, as often as before) or every file
-is restored, and the answer lists the not-done uses either way. A change of parameters may change
+passes, the type checker reads every file again, tests too, with no new problem, and it finds the
+function used, in each file, as often as before) or every file is restored, and the answer lists the
+not-done uses either way. So a test that passes the function as a value, and no longer compiles,
+undoes the change. A change of parameters may change
 behaviour, but no selection of the tests it reaches is sound yet: the tests run only with
 `--check` / `check=true`, and the answer says they did not. Without `propagate`, a new parameter
 whose calls all get the stated value is said with what `propagate` would do instead (`Passed

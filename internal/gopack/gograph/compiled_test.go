@@ -2,7 +2,9 @@ package gograph
 
 import (
 	"context"
+	"maps"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -45,6 +47,77 @@ func extractAsked(t *testing.T, files map[string]string, asked []string, other s
 		}
 	}
 	return out
+}
+
+// uses are the files whose references go to a symbol of descriptor (`pkg`/Name.).
+func uses(frags map[string]*graph.Fragment, descriptor string) []string {
+	var out []string
+	for _, p := range slices.Sorted(maps.Keys(frags)) {
+		if slices.ContainsFunc(frags[p].Refs, func(r graph.Ref) bool { return strings.HasSuffix(r.To, descriptor) }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// TestCompiledBeside: every file a compile of the member reads has its facts, wherever it lies and
+// whether it was asked about or not; what only lies there is said to be compiled by nothing.
+func TestCompiledBeside(t *testing.T) {
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	mod := "module example.com/m\n\ngo 1.22\n"
+	reg := "package reg\n\n// F is used.\nfunc F() int { return 1 }\n"
+	caller := func(pkg string) string {
+		return "package " + pkg + "\n\nimport \"example.com/m/reg\"\n\nvar X = reg.F()\n"
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		asked []string
+		other string
+		want  []string // the files using reg.F
+		never []string // the files answered with no facts
+	}{
+		{name: "a test imports a package below testdata, and that one another", files: map[string]string{
+			"go.mod": mod, "reg/reg.go": reg,
+			"reg/reg_test.go":             "package reg_test\n\nimport _ \"example.com/m/reg/testdata/plug\"\n",
+			"reg/testdata/plug/plug.go":   "package plug\n\nimport (\n\t\"example.com/m/reg\"\n\t_ \"example.com/m/reg/testdata/deep\"\n)\n\nvar X = reg.F()\n",
+			"reg/testdata/deep/deep.go":   caller("deep"),
+			"reg/testdata/alone/alone.go": caller("alone"),
+			"reg/testdata/bad/bad.go":     "package bad\n\nfunc {\n",
+		}, want: []string{"reg/testdata/deep/deep.go", "reg/testdata/plug/plug.go"}, never: []string{"reg/testdata/alone/alone.go", "reg/testdata/bad/bad.go"}},
+		{name: "a package in an underscore directory", files: map[string]string{
+			"go.mod": mod, "reg/reg.go": reg, "_in/x/x.go": caller("x"), "_in/y/y.go": caller("y"),
+			"use/use.go": "package use\n\nimport _ \"example.com/m/_in/x\"\n",
+		}, want: []string{"_in/x/x.go"}, never: []string{"_in/y/y.go"}},
+		{name: "imported on another platform only", files: map[string]string{
+			"go.mod": mod, "reg/reg.go": reg, "use/use.go": "package use\n", "use/use_" + other + ".go": "package use\n\nimport _ \"example.com/m/use/testdata/x\"\n",
+			"use/testdata/x/x.go": caller("x"),
+		}, other: other, want: []string{"use/testdata/x/x.go"}},
+		{name: "files not asked about", files: map[string]string{
+			"go.mod": mod, "reg/reg.go": reg, "reg/z_gen_test.go": "package reg\n\nvar gen = F()\n", "mocks/m.go": caller("mocks"),
+			"use/use.go": "package use\n\nimport _ \"example.com/m/reg\"\n", "use/x_gen.go": caller("use"), "node_modules/n/n.go": "package n\n\nvar N = 1\n",
+			"reg/testdata/plug/plug.go": caller("plug"), "use/use_test.go": "package use\n\nimport _ \"example.com/m/reg/testdata/plug\"\n",
+		}, asked: []string{"reg/reg.go", "use/use.go", "use/use_test.go"},
+			want: []string{"mocks/m.go", "reg/testdata/plug/plug.go", "reg/z_gen_test.go", "use/x_gen.go"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			frags := extractAsked(t, c.files, c.asked, c.other)
+			if got := uses(frags, "`example.com/m/reg`/F()."); !slices.Equal(got, c.want) {
+				t.Errorf("uses of F in %v, want %v", got, c.want)
+			}
+			for _, p := range c.never {
+				if f := frags[p]; f == nil || len(f.Decls)+len(f.Refs) > 0 {
+					t.Errorf("%s: %+v, want an answer of no facts", p, f)
+				}
+			}
+			if frags["node_modules/n/n.go"] != nil {
+				t.Error("a package nothing asked about uses, or is used by, was read")
+			}
+		})
+	}
 }
 
 // TestDefinedTypes: a call or a field reached through a type defined as another is a use of the

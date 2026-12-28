@@ -444,6 +444,14 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Cached warnings and reports name the checkout you are in.** A build that took a compile, lint or test result
   from the cache named the files of the checkout that made it, in the terminal and in
   `target/compile-diagnostics.jsonl`. Results kept before still do: delete `~/.jk/cache` to be rid of them.
+- **`usages`, `rename` and `delete` read every Go file that the go command compiles.** A package below
+  `testdata`, or in a directory starting with `_` or `.`, that a test or a package imports was not read, nor was
+  a file that `.gitignore` names: `usages` said "Complete", `rename` said "Nothing is left" and left code that did not compile,
+  and `delete` removed what was used. They are read and edited now, by a move of a Go type too. A file
+  below `testdata` that nothing imports is named where it writes the name.
+- **`jk code signature` undoes the change when a Go test no longer compiles.** With a function that a test passes
+  as a value, it kept the edits and said "compiled every package it reaches, tests included". The answer
+  now says what was checked. A rename and a delete had the same gap.
 - **A call through a Go type defined from an interface (`type Cache a.Store`) is a use of the interface's method**, and so
   is one through a chain or an embedding of such types. `usages` said "Nothing uses it", and `rename` and
   `signature` undid themselves. A field through a type defined from a type its package does not export counts too.

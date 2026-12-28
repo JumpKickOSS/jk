@@ -317,6 +317,9 @@ func (gp *gaps) noBuildLine(c graph.Coverage) string {
 // whyOutline is why an answer about uses did not search a file only the outline tier read.
 const whyOutline = "read at the outline tier only, which records no references"
 
+// whyAside is why an answer about uses did not count a source file that writes the name.
+const whyAside = "it writes the name, but nothing a build compiles imports it"
+
 // addOutlineUnsearched counts, for an answer about uses, the files only the outline tier read as
 // not searched: that tier records declarations and anchors, never a use of a symbol.
 func (gp *gaps) addOutlineUnsearched(c *graph.Coverage, g *graph.Graph) {
@@ -1468,6 +1471,13 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		all := slices.Concat(r.Targets, r.Mirrors)
 		r.Coverage, r.gaps = scopedCoverage(g, all, schemesOf(all)...)
 		r.gaps.addOutlineUnsearched(&r.Coverage, g)
+		var ids []string
+		for _, t := range r.Targets {
+			ids = append(ids, t.ID)
+		}
+		for _, p := range g.Aside(ids) {
+			r.gaps.unsearchedFile(&r.Coverage, p, whyAside)
+		}
 		r.gaps.searchedLast = true
 		r.gaps.dispatch = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return n.Kind == graph.KindMethod })
 	}
