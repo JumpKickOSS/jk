@@ -185,6 +185,44 @@ class LockOrchestratorSiblingPinsTest {
     }
 
     /**
+     * What a sibling declares is a transitive version for the member that depends on it, whatever the
+     * member's tests pin: old has leaf 1.0, app uses old, fresh, which needs leaf 2.0, and leaf 1.0
+     * in its tests. The lock takes the newer, as without the line in the tests.
+     */
+    @Test
+    void a_siblings_pin_yields_to_what_the_graph_needs_when_the_members_tests_pin_it_too(@TempDir Path tempDir)
+            throws Exception {
+        upstream.metadata("com.foo", "fresh", "1.0");
+        upstream.pom("com.foo", "fresh", "1.0", """
+                <project>
+                  <groupId>com.foo</groupId>
+                  <artifactId>fresh</artifactId>
+                  <version>1.0</version>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.foo</groupId><artifactId>leaf</artifactId><version>2.0</version>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+        upstream.jar("com.foo", "fresh", "1.0");
+        Dependency leaf = new Dependency("com.foo:leaf", VersionSelector.parse("=1.0"));
+        Dependency fresh = new Dependency("com.foo:fresh", VersionSelector.parse("=1.0"));
+        JkBuild old = manifest("old", Map.of(Scope.MAIN, List.of(leaf)));
+        JkBuild app = manifest(
+                "app", Map.of(Scope.MAIN, List.of(Dependency.workspace("old"), fresh), Scope.TEST, List.of(leaf)));
+
+        Lockfile lock = lockWorkspace(tempDir, List.of(old, app));
+
+        assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:"))
+                .extracting(Lockfile.Artifact::version)
+                .containsExactly("2.0");
+        assertThat(rows(lock.forMember("old"), "com.foo:leaf:jar:"))
+                .extracting(Lockfile.Artifact::version)
+                .containsExactly("1.0");
+    }
+
+    /**
      * A pin no sibling's graph reaches, or one every sibling that reaches it asks for anyway, is the
      * workspace's row and nothing is partitioned.
      */

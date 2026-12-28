@@ -7,6 +7,7 @@ import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.MemberPaths;
 import cc.jumpkick.model.PathSource;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.RepoArtifactResolver;
@@ -21,7 +22,6 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -89,39 +89,50 @@ final class ModuleRoots {
     }
 
     /**
-     * The roots the workspace siblings {@code module} depends on through {@code scopes} pass on,
-     * transitively over their own export and main edges: each sibling's non-optional
-     * {@code [java.export-dependencies]} and {@code [java.dependencies]}, its {@code [java.runtime-dependencies]}
-     * as well when {@code scopes} is a runtime view ({@link WorkspaceClasspath#passedOn}), the optional
-     * dependencies its path dependencies' features activate, and its language runtime. Empty outside a workspace.
+     * The roots the workspace siblings on {@code module}'s class path of {@code scopes} bring to it
+     * ({@link WorkspaceClasspath#siblings}): their packages, the optional dependencies their path
+     * dependencies' features activate, and their language runtimes. Empty outside a workspace.
      */
     static Set<String> inherited(
             JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, List<Lockfile.Artifact> rows) {
         if (moduleDir == null) return Set.of();
-        Map<Path, JkBuild> siblings;
+        WorkspaceClasspath.Siblings siblings;
         try {
-            siblings = WorkspaceClasspath.closureSiblings(moduleDir, module, scopes);
+            siblings = WorkspaceClasspath.siblings(moduleDir, module, scopes);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the workspace of " + moduleDir + ": " + e.getMessage(), e);
         }
-        Set<Scope> passed = WorkspaceClasspath.passedOn(scopes);
         Set<String> roots = new LinkedHashSet<>();
-        for (Map.Entry<Path, JkBuild> sibling : siblings.entrySet()) {
-            JkBuild build = sibling.getValue();
-            for (Scope scope : passed) {
-                for (Dependency dep : build.dependencies().of(scope)) {
-                    if (!dep.optional()) addDeclared(roots, dep, sibling.getKey(), rows);
-                }
-            }
-            addFeatureExtras(roots, build.dependencies().of(Scope.MAIN), sibling.getKey(), rows);
-            roots.addAll(LanguageRuntimes.of(build, sibling.getKey()).modules());
-        }
+        for (MemberPaths.Held<Path> held : siblings.packages()) addDeclared(roots, held.declared(), held.by(), rows);
+        siblings.members().forEach((dir, build) -> {
+            addFeatureExtras(roots, build.dependencies().of(Scope.MAIN), dir, rows);
+            roots.addAll(LanguageRuntimes.of(build, dir).modules());
+        });
         return roots;
     }
 
     /**
+     * The packages {@code module} declares {@code provided} and nowhere in {@code scopes}, whose rows
+     * a class path of {@code scopes} is walked without ({@link MemberPaths#withoutProvided}): what
+     * the module says is there where it runs is off it, with what it alone brings, whatever else
+     * brings it.
+     */
+    static Set<String> left(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, List<Lockfile.Artifact> rows) {
+        if (!MemberPaths.withoutProvided(scopes)) return Set.of();
+        Set<String> out = new LinkedHashSet<>();
+        for (Dependency dep : module.dependencies().of(Scope.PROVIDED)) addDeclared(out, dep, moduleDir, rows);
+        if (out.isEmpty()) return out;
+        Set<String> kept = new LinkedHashSet<>();
+        for (Scope scope : scopes) {
+            for (Dependency dep : module.dependencies().of(scope)) addDeclared(kept, dep, moduleDir, rows);
+        }
+        out.removeAll(kept);
+        return out;
+    }
+
+    /**
      * The scopes of the lock rows a sibling's roots are walked through in a view over {@code
-     * scopes}: those {@link WorkspaceClasspath#passedOn} names, and the test rows too in a test view. A sibling
+     * scopes}: main's, runtime's where the class path runs, and the test rows too in a test view. A sibling
      * only the module's tests reach is in the module's test graph, so where the module has rows of
      * its own for that sibling's dependencies they are test rows; where a main row of the same
      * module is in the view, it is still the one read ({@link ClasspathResolver#selectPerModule}).
@@ -129,8 +140,8 @@ final class ModuleRoots {
      * brings is locked in the scope that names it.
      */
     static Set<Scope> inheritedRowScopes(Set<Scope> scopes) {
-        Set<Scope> passed = WorkspaceClasspath.passedOn(scopes);
-        Set<Scope> rows = EnumSet.copyOf(passed);
+        Set<Scope> rows = EnumSet.of(Scope.EXPORT, Scope.MAIN);
+        if (scopes.contains(Scope.RUNTIME) || !scopes.contains(Scope.MAIN)) rows.add(Scope.RUNTIME);
         for (Scope scope : List.of(Scope.PROVIDED, Scope.DEV)) if (scopes.contains(scope)) rows.add(scope);
         if (scopes.contains(Scope.TEST) || scopes.contains(Scope.TEST_DEV)) rows.addAll(TEST_SCOPES);
         return rows;

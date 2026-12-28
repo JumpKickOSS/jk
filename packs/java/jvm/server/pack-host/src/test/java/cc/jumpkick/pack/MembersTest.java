@@ -366,8 +366,10 @@ class MembersTest {
         assertThat(members.reaches("app", "extra")).isTrue();
 
         List<String> none = List.of();
-        List<String> compiled = List.of("lib", "base");
         List<String> run = List.of("lib", "base", "extra");
+        // Below a provided or test entry a runtime one is as that entry is, a package or a member, as in Maven.
+        List<String> compiled =
+                List.of("provided-", "test-", "test-dev-").contains(table) ? run : List.of("lib", "base");
         assertThat(closure(members, "mid", ClasspathResolver.COMPILE_MAIN)).isEqualTo(compiles ? compiled : none);
         assertThat(closure(members, "mid", ClasspathResolver.COMPILE_TEST)).isEqualTo(compilesTests ? compiled : none);
         assertThat(closure(members, "mid", ClasspathResolver.TEST)).isEqualTo(tests ? run : none);
@@ -402,7 +404,7 @@ class MembersTest {
                 false,
                 "m",
                 "1.0",
-                Map.of(Scope.RUNTIME, List.of("lib"), Scope.TEST, List.of("lib", "kit")),
+                Map.of(Scope.RUNTIME, List.of(edge("lib")), Scope.TEST, List.of(edge("lib"), edge("kit"))),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -412,6 +414,10 @@ class MembersTest {
         assertThat(m.siblings(ClasspathResolver.COMPILE_TEST)).containsExactly("lib", "kit");
         assertThat(m.siblings(ClasspathResolver.TEST)).containsExactlyInAnyOrder("lib", "kit");
         assertThat(m.dependsOn()).containsExactlyInAnyOrder("lib", "kit");
+    }
+
+    private static Members.Sibling edge(String member) {
+        return new Members.Sibling(member, Dependency.workspace(member));
     }
 
     private static List<String> closure(Members members, String id, Set<Scope> scopes) {

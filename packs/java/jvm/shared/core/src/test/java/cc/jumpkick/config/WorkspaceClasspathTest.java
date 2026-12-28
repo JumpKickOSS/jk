@@ -33,11 +33,13 @@ class WorkspaceClasspathTest {
         JkBuild top = JkBuildParser.parse(root.resolve("top/jk.toml"));
         JkBuild lib = JkBuildParser.parse(root.resolve("lib/jk.toml"));
 
-        var siblings = WorkspaceClasspath.closureSiblings(root.resolve("top"), top, Set.of(Scope.EXPORT, Scope.MAIN));
+        var siblings = WorkspaceClasspath.siblings(root.resolve("top"), top, Set.of(Scope.EXPORT, Scope.MAIN))
+                .members();
 
         assertThat(siblings.keySet()).containsExactly(root.resolve("app"), root.resolve("lib"));
         assertThat(siblings.values()).extracting(m -> m.project().name()).containsExactly("app", "lib");
-        assertThat(WorkspaceClasspath.closureSiblings(root.resolve("lib"), lib, Set.of(Scope.MAIN)))
+        assertThat(WorkspaceClasspath.siblings(root.resolve("lib"), lib, Set.of(Scope.MAIN))
+                        .members())
                 .isEmpty();
     }
 
@@ -273,7 +275,7 @@ class WorkspaceClasspathTest {
     private static List<String> siblings(Path root, String module, Set<Scope> scopes) throws IOException {
         Path dir = root.resolve(module);
         JkBuild build = JkBuildParser.parse(dir.resolve("jk.toml"));
-        return WorkspaceClasspath.closureSiblings(dir, build, scopes).values().stream()
+        return WorkspaceClasspath.siblings(dir, build, scopes).members().values().stream()
                 .map(m -> m.project().name())
                 .toList();
     }
