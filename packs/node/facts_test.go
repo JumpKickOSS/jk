@@ -1260,3 +1260,53 @@ func TestTSHostFactsOutsideTheProject(t *testing.T) {
 		})
 	}
 }
+
+// The keys of what a mock's factory returns are the mocked module's exports, whether or not the file
+// imports the module: a rename of one renames them. A key of another object is not, nor of a mock of
+// another module, nor default.
+func TestTSHostFactsMocks(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		const mocks = `declare const vi: { mock(p: unknown, f?: unknown): void; fn(): any };
+declare const jest: { mock(p: string, f?: () => unknown): void };
+import { money } from "./use.js";
+vi.mock("./money.js", () => ({ fm: () => "x", default: 1 }));
+vi.mock("./money.js", async (orig: () => Promise<object>) => ({ ...(await orig()), fm: vi.fn() }));
+jest.mock("./money.js", () => { return { "fm": 1, other: { fm: 2 } }; });
+vi.mock("./use.js", () => ({ fm: 1 }));
+vi.mock("./gone.js", () => ({ fm: 1 }));
+vi.fn(); export const free = { fm: money };
+`
+		write(t, dir, map[string]string{
+			"tsconfig.json": configFor(t, dir, `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[]},"include":["src"]}`),
+			"src/money.ts":  "export function fm(n: number): string { return `${n}`; }\nexport default fm;\n",
+			"src/use.ts":    "import { fm } from \"./money.js\";\nexport const money = fm(1);\n",
+			"src/a.test.ts": mocks})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		sym := ""
+		facts := func() []string {
+			t.Helper()
+			res, err := h.extract(ctx, dir, "tsconfig.json", "src/money.ts", "src/use.ts", "src/a.test.ts")
+			if err != nil {
+				t.Fatal(err)
+			}
+			frags := decodeFacts(t, res)
+			for _, d := range frags["src/money.ts"].Decls {
+				if d.Name == "fm" {
+					sym = d.Symbol
+				}
+			}
+			return refsTo(frags["src/a.test.ts"], sym)
+		}
+		if got, want := facts(), []string{"write@4:32", "write@5:84", "write@6:43"}; !slices.Equal(got, want) {
+			t.Errorf("references to %s %q, want %q", sym, got, want)
+		}
+		// The mocked module, which the file does not import, takes its function from another now.
+		write(t, dir, map[string]string{"src/money.ts": "export function fmt(n: number): string { return `${n}`; }\n", "src/use.ts": "export const money = 1;\n"})
+		if got := facts(); len(got) != 0 {
+			t.Errorf("after the export went: %q", got)
+		}
+	})
+}

@@ -115,9 +115,12 @@ func (g *Graph) Base() (*Graph, bool) {
 }
 
 // StandsFor reports whether g and h are one linker's graph of one moment (one may be the other
-// written and read back: [Graph.StandIn]).
+// written and read back: [Graph.StandIn]), or copies of one graph ([Graph.WithAside]).
 func (g *Graph) StandsFor(h *Graph) bool {
-	return g != nil && h != nil && g.lk != 0 && g.lk == h.lk && g.epoch == h.epoch
+	if g == nil || h == nil {
+		return false
+	}
+	return g.memo != nil && g.memo == h.memo || g.lk != 0 && g.lk == h.lk && g.epoch == h.epoch
 }
 
 // SnapshotSum is the checksum a snapshot file ends with (the one [Graph.BaseSum] reports once it

@@ -8,6 +8,7 @@ import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock.KotlinPluginDecl;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.KotlincConfig;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -80,7 +81,7 @@ class PomNamedDropsImportTest {
     }
 
     @Test
-    void kotlin_compiler_plugins_are_carried_and_its_arguments_named(@TempDir Path tempDir) throws Exception {
+    void kotlin_compiler_plugins_and_arguments_are_carried(@TempDir Path tempDir) throws Exception {
         PomImporter.Result result = plugin(tempDir, """
                 <plugin>
                   <groupId>org.jetbrains.kotlin</groupId>
@@ -109,14 +110,45 @@ class PomNamedDropsImportTest {
                         "org.jetbrains.kotlin:kotlin-noarg-compiler-plugin-embeddable",
                         List.of("preset=jpa")));
         assertThat(result.jkBuild().build().kotlinPlugins()).isEqualTo(wanted);
+        assertThat(result.jkBuild().build().kotlinc())
+                .isEqualTo(KotlincConfig.of(
+                        List.of("-Xjsr305=strict", "-api-version", "2.2"),
+                        List.of("-Xjsr305=strict", "-api-version", "2.2")));
         assertThat(JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()))
                         .build()
                         .kotlinPlugins())
                 .isEqualTo(wanted);
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.startsWith(
-                        "kotlin-maven-plugin compiler arguments -Xjsr305=strict <apiVersion> 2.2: not imported"))
+                .noneMatch(m -> m.contains("compiler arguments"))
                 .anyMatch(m -> m.startsWith("kotlin-maven-plugin <compilerPlugins> lombok: not imported"));
+    }
+
+    @Test
+    void each_kotlin_execution_s_arguments_are_its_compile_s(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = plugin(tempDir, """
+                <plugin>
+                  <groupId>org.jetbrains.kotlin</groupId>
+                  <artifactId>kotlin-maven-plugin</artifactId>
+                  <version>2.4.21</version>
+                  <configuration><javaParameters>true</javaParameters></configuration>
+                  <executions>
+                    <execution>
+                      <id>compile</id><goals><goal>compile</goal></goals>
+                      <configuration><args><arg>-Werror</arg></args><moduleName>odd</moduleName></configuration>
+                    </execution>
+                    <execution>
+                      <id>test-compile</id><goals><goal>test-compile</goal></goals>
+                      <configuration><args><arg>-opt-in=a.B</arg></args><languageVersion>1.8</languageVersion></configuration>
+                    </execution>
+                  </executions>
+                </plugin>
+                """, "");
+        KotlincConfig kotlinc = result.jkBuild().build().kotlinc();
+        assertThat(kotlinc.args()).containsExactly("-Werror", "-java-parameters");
+        assertThat(kotlinc.forTests().args()).containsExactly("-opt-in=a.B", "-java-parameters");
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.startsWith("kotlin-maven-plugin compiler arguments -module-name odd: not imported"))
+                .anyMatch(m -> m.startsWith("kotlin-maven-plugin compiler arguments -language-version 1.8: not"));
     }
 
     /** awaitility's Groovy and Scala modules: the version its library pins, below what jk compiles with. */

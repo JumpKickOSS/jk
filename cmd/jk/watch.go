@@ -209,7 +209,7 @@ func (c *client) watch(ctx context.Context, inv *args.Invocation, verb, title st
 				return code, true
 			}
 			if verb == "run" && code == tui.ExitOK && c.program != nil && ctx.Err() == nil {
-				argv := append(append([]string{}, c.program.Argv...), inv.Positionals()...)
+				argv := append(c.program.Captured(), inv.Positionals()...)
 				if err := prog.start(c.program.Program, argv, programEnv(argv, nil), c.stdout, c.stderr); err != nil {
 					note("start " + c.program.Program + ": " + err.Error())
 					return tui.ExitFailure, false

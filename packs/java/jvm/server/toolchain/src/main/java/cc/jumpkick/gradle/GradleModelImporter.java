@@ -70,8 +70,11 @@ final class GradleModelImporter {
 
     static final String AVRO_BASE_PLUGIN = "com.github.davidmc24.gradle.plugin.avro-base";
 
+    /** Dokka's plugin of its Javadoc format alone, the format {@code [java.dokka]} is written with. */
+    private static final String DOKKA_JAVADOC_PLUGIN = "org.jetbrains.dokka-javadoc";
+
     /** The plugin ids every project is asked about, beside the installed plugins' import rules. */
-    private static final List<String> KNOWN_PLUGINS = List.of(
+    static final List<String> KNOWN_PLUGINS = List.of(
             "java",
             "java-library",
             "application",
@@ -104,7 +107,15 @@ final class GradleModelImporter {
             GradleKotlin.POWER_ASSERT,
             "com.google.devtools.ksp",
             GradleImporter.DOKKA_PLUGIN,
+            DOKKA_JAVADOC_PLUGIN,
             GradleImporter.GIT_PROPERTIES_PLUGIN,
+            GradleQuarkus.PLUGIN,
+            // Beside the plugins whose classes they share a package with, which say nothing of them.
+            "org.springframework.boot.aot",
+            "org.jetbrains.kotlin.js",
+            "org.jetbrains.kotlin.android",
+            "org.jetbrains.kotlin.native.cocoapods",
+            "com.diffplug.spotless",
             "com.gradleup.shadow",
             "com.github.johnrengelman.shadow",
             "io.github.goooler.shadow",
@@ -115,14 +126,13 @@ final class GradleModelImporter {
             GradleSchemaTables.SCS_MULTIAPI);
 
     /** Plugin ids whose effect needs no row: implicit in jk, or absorbed by another mapping. */
-    private static final Set<String> SILENT_PLUGINS = Set.of(
+    static final Set<String> SILENT_PLUGINS = Set.of(
             GradleNodeImport.PLUGIN,
             "java",
             "java-library",
             "application",
             "war",
             "maven-publish",
-            "jacoco",
             "eclipse",
             "idea",
             "org.jetbrains.kotlin.jvm",
@@ -139,7 +149,9 @@ final class GradleModelImporter {
             "io.github.goooler.shadow",
             "com.google.devtools.ksp",
             GradleImporter.DOKKA_PLUGIN,
+            DOKKA_JAVADOC_PLUGIN,
             GradleImporter.GIT_PROPERTIES_PLUGIN,
+            GradleQuarkus.PLUGIN,
             "java-test-fixtures",
             AVRO_PLUGIN,
             AVRO_BASE_PLUGIN,
@@ -147,8 +159,12 @@ final class GradleModelImporter {
             GradleSchemaRegistry.PLUGIN,
             GradleSchemaTables.SCS_MULTIAPI);
 
+    /** The plugins whose import rule only names them: the code that maps each is here. */
+    private static final Set<String> MAPPED_RULES =
+            Set.of(HibernateGradle.PLUGIN, JavafxGradle.PLUGIN, "io.spring.dependency-management");
+
     /** Plugin class-name prefixes the probed ids already account for. */
-    private static final List<String> MAPPED_PLUGIN_CLASSES = List.of(
+    static final List<String> MAPPED_PLUGIN_CLASSES = List.of(
             // Its arguments reach [java.javac] args (or [java.nullness]) through the compile tasks.
             "net.ltgt.gradle.errorprone",
             "org.jetbrains.kotlin.gradle",
@@ -160,8 +176,7 @@ final class GradleModelImporter {
             "org.jetbrains.dokka",
             "com.google.devtools.ksp",
             "com.gorylenko",
-            "io.quarkus",
-            "com.diffplug.gradle.spotless",
+            GradleQuarkus.PLUGIN,
             "com.github.jengelman.gradle.plugins.shadow",
             "com.github.bjornvester.xjc",
             "com.github.davidmc24.gradle.plugin.avro",
@@ -174,6 +189,7 @@ final class GradleModelImporter {
             "dokka",
             "ksp",
             "kapt",
+            "quarkus",
             "spotless",
             "checkstyle",
             "pmd",
@@ -423,6 +439,8 @@ final class GradleModelImporter {
         for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         shipped(p, deps, local);
+        leftOut(p, deps, platformed);
+        compileOnly(p, deps);
         ruled(p, deps, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
@@ -431,7 +449,7 @@ final class GradleModelImporter {
             ImportedKotlin.raisePins(
                     deps,
                     declared,
-                    ImportedKotlin.resolved(declared, p.resolved(), ImportReport.builder()),
+                    ImportedKotlin.resolved(declared, kotlinGraph(p), ImportReport.builder()),
                     local,
                     p.resolved());
         }
@@ -444,6 +462,12 @@ final class GradleModelImporter {
                 importRules,
                 local,
                 this::ruleCredential));
+        PluginConfig quarkus = GradleQuarkus.map(p, buildRoot.resolve(p.dir()), local);
+        if (quarkus != null) plugins.add(quarkus);
+        PluginConfig hibernate = HibernateGradle.map(p, local);
+        if (hibernate != null) plugins.add(hibernate);
+        PluginConfig javafx = JavafxGradle.map(p, deps, local);
+        if (javafx != null) plugins.add(javafx);
         GradleModel.Xjc xjc = p.xjc();
         if (xjc != null) plugins.add(GradleSchemaTables.jaxb(xjc, local));
         GradleModel.SchemaRegistry sr = p.schemaRegistry();
@@ -479,7 +503,7 @@ final class GradleModelImporter {
                 .kotlin(
                         kotlin == null
                                 ? null
-                                : ImportedKotlin.resolved(VersionSelector.parse(kotlin), p.resolved(), local))
+                                : ImportedKotlin.resolved(VersionSelector.parse(kotlin), kotlinGraph(p), local))
                 .groovy(groovy)
                 .scala(scala)
                 .description(p.description() != null ? p.description() : GradleModuleSettings.pomDescription(p));
@@ -505,10 +529,12 @@ final class GradleModelImporter {
             if (p.bootBuildInfo()) BuildInfoPlugins.reportBoot(report);
             else BuildInfoPlugins.reportGit(GradleImporter.GIT_PROPERTIES_PLUGIN, report);
         }
-        String dokka = p.pluginVersions().get(GradleImporter.DOKKA_PLUGIN);
-        if (applied.contains(GradleImporter.DOKKA_PLUGIN) && dokka != null) {
-            build = build.withDokka(
-                    new BuildBlock.Dokka(VersionSelector.parse(dokka), BuildBlock.Dokka.Format.JAVADOC));
+        if (applied.contains(GradleImporter.DOKKA_PLUGIN) || applied.contains(DOKKA_JAVADOC_PLUGIN)) {
+            String dokka = dokkaVersion(p);
+            if (dokka == null) local.warning("Dokka: no version found; add it to [java.dokka] by hand");
+            else
+                build = build.withDokka(
+                        new BuildBlock.Dokka(VersionSelector.parse(dokka), BuildBlock.Dokka.Format.JAVADOC));
         }
         boolean shadow = applied.stream().anyMatch(GradleImporter.SHADOW_PLUGINS::contains)
                 || !p.relocations().isEmpty();
@@ -551,7 +577,8 @@ final class GradleModelImporter {
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
         jkBuild = GradleTests.apply(p, buildRoot.resolve(p.dir()), jkBuild, paths, set -> suiteRoot(p, set), local);
         jkBuild = GradleContents.apply(p, buildRoot.resolve(p.dir()), jkBuild, local);
-        jkBuild = GradleKotlin.apply(p, applied, jkBuild, local);
+        jkBuild =
+                GradleKotlin.apply(p, applied, quarkus != null, jkBuild, set -> compiledAsTests(p, set), paths, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
         jkBuild = GradleModuleSettings.publication(p, jkBuild);
@@ -599,6 +626,32 @@ final class GradleModelImporter {
             }
         }
         return root;
+    }
+
+    /** The Dokka the project's plugin runs, which only its tool configurations name since 2.0. */
+    private static @Nullable String dokkaVersion(GradleModel.Project p) {
+        String version = p.pluginVersions().get(GradleImporter.DOKKA_PLUGIN);
+        if (version != null) return version;
+        return p.configurations().stream()
+                .filter(c -> c.name().startsWith("dokka"))
+                .flatMap(c -> c.dependencies().stream())
+                .filter(d -> d.kind().equals("module") && d.module().equals("org.jetbrains.dokka:javadoc-plugin"))
+                .map(GradleModel.Dependency::effectiveVersion)
+                .filter(v -> !v.isBlank())
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * What {@code p} resolves, kotlin-stdlib at the newest version one of its libraries asks for: an
+     * enforced platform (Quarkus's) may hold it below that, which jk's lock does not.
+     */
+    private static Map<String, String> kotlinGraph(GradleModel.Project p) {
+        Map<String, String> out = new LinkedHashMap<>(p.resolved());
+        for (String asked : p.kotlinStdlibAsked()) {
+            out.merge(ImportedKotlin.STDLIB, asked, (a, b) -> Versions.compare(a, b) >= 0 ? a : b);
+        }
+        return out;
     }
 
     /**
@@ -814,6 +867,46 @@ final class GradleModelImporter {
                     + " dependency brings it to the runtime class path, which [java.provided-dependencies] is off");
         }
     }
+
+    /**
+     * Declares provided what Gradle's war plugin leaves out of the war together with what the build
+     * names there: jk leaves out what a table names and what that alone brings, so what another
+     * dependency brings too needs a line of its own.
+     */
+    private void leftOut(GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed) {
+        for (String entry : p.leftOut()) {
+            String[] parts = entry.split(":", 4);
+            if (parts.length < 3) continue;
+            String module = parts[0] + ":" + parts[1];
+            String shortName = shortNames.of(module).orElse(parts[1]);
+            Dependency d = platformed && parts.length == 4
+                    ? Dependency.platformManaged(shortName, module)
+                    : Dependency.of(shortName, module, VersionSelector.parse(parts[2]));
+            if (declares(deps, d)) continue;
+            List<Dependency> provided = deps.computeIfAbsent(Scope.PROVIDED, s -> new ArrayList<>());
+            if (provided.stream().noneMatch(e -> e.packageKey().equals(d.packageKey()))) provided.add(d);
+        }
+    }
+
+    /**
+     * Marks optional what a framework that runs its own program has as {@code compileOnly}: it runs and
+     * ships with what is provided ({@code providedRuntime}), and not with that.
+     */
+    private static void compileOnly(GradleModel.Project p, Map<Scope, List<Dependency>> deps) {
+        List<Dependency> provided = deps.get(Scope.PROVIDED);
+        if (provided == null || RUNS_PROVIDED.stream().noneMatch(p.plugins()::contains)) return;
+        Set<String> brought = new HashSet<>();
+        for (GradleModel.Configuration c : p.configurations()) {
+            if (!c.name().startsWith("provided")) continue;
+            for (GradleModel.Dependency d : c.dependencies()) brought.add(d.module());
+        }
+        for (String entry : p.leftOut()) brought.add(entry.split(":", 3)[0] + ":" + entry.split(":", 3)[1]);
+        provided.replaceAll(d -> d.isWorkspace() || brought.contains(d.module()) ? d : d.withOptional(true));
+    }
+
+    /** The Gradle plugins whose programs run with what {@code providedRuntime} has. */
+    private static final List<String> RUNS_PROVIDED =
+            List.of("org.springframework.boot", "org.apache.grails.gradle.grails-web");
 
     /** Whether a table of what ships declares {@code d} itself, so that its provided entry takes nothing away. */
     private static boolean declares(Map<Scope, List<Dependency>> deps, Dependency d) {
@@ -1137,14 +1230,19 @@ final class GradleModelImporter {
             Map<String, PluginRules.Rule> rules,
             ImportReport.Builder local) {
         for (String id : applied) {
-            if (SILENT_PLUGINS.contains(id) || rules.containsKey(id)) continue;
+            PluginRules.Rule rule = rules.get(id);
+            if (SILENT_PLUGINS.contains(id) || (rule != null && (rule.maps() || MAPPED_RULES.contains(id)))) continue;
             switch (id) {
                 case "checkstyle", "pmd" -> local.warning(id + ": configure [java.lint] by hand");
+                case "com.diffplug.spotless" -> local.warning(id + ": configure [format] by hand");
+                case "jacoco" -> local.warning(id + ": not imported; run jk test -T for coverage");
                 default -> local.warning("Gradle plugin " + id + ": not imported");
             }
         }
         for (String cls : p.pluginClasses()) {
             if (MAPPED_PLUGIN_CLASSES.stream().anyMatch(cls::startsWith)) continue;
+            // The JavaFX plugin's own, which says the host's platform to it.
+            if (cls.startsWith("com.google.gradle.osdetector") && applied.contains(JavafxGradle.PLUGIN)) continue;
             local.warning("Gradle plugin " + cls + ": not imported");
         }
     }

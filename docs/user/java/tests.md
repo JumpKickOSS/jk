@@ -5,6 +5,9 @@ is left out. Each suite runs in JVMs of its own on the member's JDK, with jk's t
 sandbox (private homes under the jk home, `[test] env`, `[java.test] jvm-args` and system
 properties).
 
+A test JVM writes its standard output and error in UTF-8, which jk reads, on Windows too. The default charset
+is not changed. `-Dstdout.encoding=…` in `jvm-args` (`-Dsun.stdout.encoding=…` on JDK 17) sets another.
+
 ## The test framework
 
 A module with no test framework of its own gets JUnit Jupiter: `jk lock` adds `junit-jupiter`, at the
@@ -13,6 +16,10 @@ dependencies bring no framework, so `jk add mockito-core --test` changes no test
 them, or anything they need, is Jupiter, TestNG or another JUnit Platform engine (Spock, Kotest,
 `spring-boot-starter-test`), or `junit:junit` is declared: that framework and its version are then the
 module's.
+
+Jupiter tests need Jupiter 5.8 (JUnit Platform 1.8) or later, which Spring Boot manages from 2.6 on. With
+Boot 2.5 or older, or an older Jupiter of your own, the module builds and runs, and `jk test` stops before it
+compiles anything and says what to write: `junit-jupiter = "5.8.2"` in `[java.test-dependencies]`. `jk import` says it too.
 
 JUnit 4 and TestNG have no engine of their own, so `jk lock` adds it (Vintage, `testng-engine`) from what
 the test class path holds: a declared `junit:junit` or `testng`, kotlin-test's library for one
@@ -222,6 +229,17 @@ the engine. When other tests did run, JUnit 4 classes no engine ran are a warnin
 names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage engine in Jupiter's
 version. Any other test class in which no engine finds a test is named too (`java:tests-unclaimed`). A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
+
+A test that JUnit finds and will not run for how it is declared is a warning (`java:tests-refused`): a
+`@Test` method that returns a value (in Kotlin, `fun pays() = runBlocking { … }` whose last line is one),
+a private one. A cached run says it again. It takes JUnit 5.13 or later;
+older ones leave the test out without a word. To fail the run instead, set
+`junit.platform.discovery.issue.severity.critical = WARNING` in `junit-platform.properties`.
+
+Tests that lie in no class (Cucumber's feature files) run as often as under Maven and Gradle: once for
+each `@Suite` class that selects them, and once where the engine finds them by itself
+(`cucumber.features` in `junit-platform.properties`). With neither, they do not run, and a warning says
+so (`java:tests-unselected`).
 
 ## Credentials
 

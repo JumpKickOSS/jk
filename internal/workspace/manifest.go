@@ -199,6 +199,12 @@ func ParseManifest(file string, data []byte, claims *Claims) (*Manifest, error) 
 // At is the position of a dotted key path in the manifest (the nearest written ancestor's).
 func (m *Manifest) At(path ...string) Pos { return m.doc.at(path...) }
 
+// Written is where the manifest writes the key at path itself; ok is false when it does not.
+func (m *Manifest) Written(path ...string) (at Pos, ok bool) {
+	at, ok = m.doc.pos[pathKey(path)]
+	return at, ok
+}
+
 // IsGroup reports whether the manifest is a group root.
 func (m *Manifest) IsGroup() bool { return m.Group != nil }
 

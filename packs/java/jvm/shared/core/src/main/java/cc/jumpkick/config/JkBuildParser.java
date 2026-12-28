@@ -531,7 +531,7 @@ public final class JkBuildParser {
         List<BuildBlock.KotlinPluginDecl> kotlinPlugins = ManifestBuild.parseKotlinPlugins(java);
         if (!kotlinPlugins.isEmpty()) build = build.withKotlinPlugins(kotlinPlugins);
         // [java.javac] is a compile input: compile-main and compile-test both lower it into javac's argv.
-        build = build.withJavac(ManifestBuild.parseJavac(java));
+        build = build.withJavac(ManifestBuild.parseJavac(java)).withKotlinc(ManifestKotlinc.parse(java));
         // [java.nullness] folds into that [java.javac] at compile time, once the group is inherited; its jars
         // are dependencies like any other, so the lock pins them.
         Optional<NullnessConfig> nullness = ManifestNullness.parse(java);

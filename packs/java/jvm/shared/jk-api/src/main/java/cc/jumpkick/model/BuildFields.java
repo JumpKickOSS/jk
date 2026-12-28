@@ -32,6 +32,7 @@ final class BuildFields {
     String kspVersion;
 
     JavacConfig javac;
+    KotlincConfig kotlinc;
     List<String> extraSrc;
     List<String> generatedSrc;
     List<String> testExtraSrc;
@@ -104,6 +105,7 @@ final class BuildFields {
         kspOptions = b.kspOptions();
         kspVersion = b.kspVersion();
         javac = b.javac();
+        kotlinc = b.kotlinc();
         extraSrc = b.extraSrc();
         generatedSrc = b.generatedSrc();
         testExtraSrc = b.testExtraSrc();
@@ -160,6 +162,7 @@ final class BuildFields {
                 kspOptions,
                 kspVersion,
                 javac,
+                kotlinc,
                 extraSrc,
                 generatedSrc,
                 testExtraSrc,

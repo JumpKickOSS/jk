@@ -30,39 +30,19 @@ type deletion struct {
 // address to methods, fields or types) from g's exact facts, or refuses with every use.
 func planDelete(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, kind string, built func(p string) bool) (*deletion, error) {
 	address = normAddress(address)
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool {
-		if !n.Declared() || n.Type != graph.SymbolNode {
-			return true
-		}
+	nodes, err := chooser{g: g, nobody: "Nothing was deleted", keep: func(n graph.Node) bool {
 		switch kind {
 		case "method":
-			return n.Kind != graph.KindMethod && n.Kind != graph.KindFunction
+			return n.Kind == graph.KindMethod || n.Kind == graph.KindFunction
 		case "field":
-			return n.Kind != graph.KindField && n.Kind != graph.KindConstant
+			return n.Kind == graph.KindField || n.Kind == graph.KindConstant
 		case "type":
-			return !isTypeKind(n.Kind)
+			return isTypeKind(n.Kind)
 		}
-		return false
-	})
-	if len(nodes) == 0 {
-		msg := "Nothing was deleted: no declaration in this workspace is " + address + "."
-		if len(closest) > 0 {
-			msg += " Close: " + labels(closest) + "."
-		}
-		return nil, refuse("%s", msg)
-	}
-	if i := slices.IndexFunc(nodes, func(n graph.Node) bool { return isTypeKind(n.Kind) }); i >= 0 {
-		types := slices.DeleteFunc(slices.Clone(nodes), func(n graph.Node) bool { return !isTypeKind(n.Kind) })
-		if len(types) > 1 {
-			return nil, refuse("Nothing was deleted: %s names %d types; give the qualified name: %s.", address, len(types), labels(types))
-		}
-		nodes = types
-	}
-	for _, n := range nodes[1:] {
-		if n.Kind != nodes[0].Kind || n.Parent != nodes[0].Parent {
-			return nil, refuse("Nothing was deleted: %s names declarations of different kinds or owners: %s; give kind or the owner.", address, labels(nodes))
-		}
+		return true
+	}}.one(address, "declaration")
+	if err != nil {
+		return nil, err
 	}
 	if nodes[0].Kind == graph.KindModule || nodes[0].Kind == graph.KindConstructor {
 		return nil, refuse("Nothing was deleted: jkd deletes methods, fields and types, not a %s.", nodes[0].Kind)
@@ -335,11 +315,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 		return "", passFailed(v, err)
 	}
 	var unchecked *graphUnread
-	var names []string
+	var names, ids []string
 	for _, n := range d.Symbols {
-		names = append(names, n.Name)
+		names, ids = append(names, n.Name), append(ids, n.ID)
 	}
-	pr, err := e.proven(ctx, r, d.changes, true, check{v: v, what: "the delete", names: names,
+	pr, err := e.proven(ctx, r, d.changes, true, check{v: v, what: "the delete", names: names, ids: ids,
 		planned: func(g *graph.Graph, _ map[string][]Edit, _ []Candidate) (bool, string) {
 			for _, n := range d.Symbols {
 				if m, ok := g.Node(n.ID); ok && m.Declared() {
@@ -371,7 +351,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	for _, p := range d.remove {
 		fmt.Fprintf(&b, "\n  %s removed", p)
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", pr.build(), since(start), pr.apart)
+	used := "nothing in the workspace used it"
+	if len(pr.left) > 0 {
+		used = "nothing jk read in the workspace used it"
+	}
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", used, pr.build(), since(start), pr.apart)
 	if unchecked != nil {
 		// The build passed without the declaration, so the delete stands.
 		fmt.Fprintf(&b, "\nNot checked: whether the graph still finds %s declared, as reading it after the delete failed (%s).", d.Address, why(unchecked.err))

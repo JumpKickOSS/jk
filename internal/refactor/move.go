@@ -50,40 +50,23 @@ var identTail = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile
 // the type to, or refuses with the reason.
 func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool) (*movePlan, error) {
 	address, to = normAddress(address), normAddress(to)
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool {
-		if !n.Declared() || n.Type != graph.SymbolNode {
-			return true
-		}
+	nodes, err := chooser{g: g, nobody: "Nothing was moved", keep: func(n graph.Node) bool {
 		switch n.Kind {
 		case graph.KindMethod, graph.KindFunction, graph.KindField, graph.KindConstant:
-			return false
+			return true
 		}
-		return true
-	})
-	if len(nodes) == 0 {
-		msg := "Nothing was moved: no method or field in this workspace is " + address + "."
-		if len(closest) > 0 {
-			msg += " Close: " + labels(closest) + "."
-		}
-		return nil, refuse("%s", msg)
-	}
-	for _, n := range nodes[1:] {
-		if n.Parent != nodes[0].Parent || (n.Kind == graph.KindField) != (nodes[0].Kind == graph.KindField) {
-			return nil, refuse("Nothing was moved: %s names members of different kinds or owners: %s; qualify it.", address, labels(nodes))
-		}
+		return false
+	}}.one(address, "method or field")
+	if err != nil {
+		return nil, err
 	}
 	src, ok := g.Node(nodes[0].Parent)
 	if !ok || !isTypeKind(src.Kind) {
 		return nil, refuse("Nothing was moved: %s is not declared in a type.", address)
 	}
-	dests, _ := query.Resolve(g, to)
-	dests = slices.DeleteFunc(dests, func(n graph.Node) bool { return !n.Declared() || !isTypeKind(n.Kind) })
-	switch {
-	case len(dests) == 0:
-		return nil, refuse("Nothing was moved: no type in this workspace is %s.", to)
-	case len(dests) > 1:
-		return nil, refuse("Nothing was moved: %s names %d types; qualify it: %s.", to, len(dests), labels(dests))
+	dests, err := chooser{g: g, nobody: "Nothing was moved", keep: func(n graph.Node) bool { return isTypeKind(n.Kind) }}.one(to, "type")
+	if err != nil {
+		return nil, err
 	}
 	dest := dests[0]
 	if dest.ID == src.ID {

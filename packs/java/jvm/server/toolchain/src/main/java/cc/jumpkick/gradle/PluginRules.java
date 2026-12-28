@@ -46,6 +46,14 @@ final class PluginRules {
             }
             return null;
         }
+
+        /** Whether the rule reads anything of the plugin; one that does not only names it. */
+        boolean maps() {
+            return spec.versionTo() != null
+                    || !spec.properties().isEmpty()
+                    || !spec.files().isEmpty()
+                    || !spec.credentials().isEmpty();
+        }
     }
 
     private PluginRules() {}

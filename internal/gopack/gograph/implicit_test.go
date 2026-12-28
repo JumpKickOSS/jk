@@ -122,6 +122,19 @@ func TestAssemblyNames(t *testing.T) {
 	}
 }
 
+// A go:linkname line uses the declaration of the other package it names, imported or not.
+func TestLinkname(t *testing.T) {
+	_, _, res := extractTree(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n",
+		"a/a.go": "package a\n\ntype T struct{}\n\nfunc (*T) in() {}\n\nfunc hidden() {}\n\nvar state int\n",
+		"b/b.go": "package b\n\nimport _ \"unsafe\"\n\n//go:linkname far example.com/m/a.hidden\nfunc far()\n\n//go:linkname in example.com/m/a.(*T).in\nfunc in()\n\n//go:linkname state example.com/m/a.state\nvar state int\n",
+		"b/b.s":  "\n"})
+	for name, want := range map[string][]string{"a.hidden()": {"reference b.far() 5 named"}, "T.in()": {"reference b.in() 8 named"}, "a.state": {"reference b.state 11 named"}} {
+		if got := incomingOf(res, name); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
 // What an embedded field makes its struct satisfy is told of the field, for as much as the struct
 // does not have itself.
 func TestEmbeddedFieldSatisfies(t *testing.T) {

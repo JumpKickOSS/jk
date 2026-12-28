@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedQuarkus;
 import cc.jumpkick.compat.RelocationRules;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.model.BuildBlock;
@@ -9,10 +10,12 @@ import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.ToolchainSpec;
+import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -45,9 +48,6 @@ final class PackagingPlugins {
     private static final String ASSEMBLY = "maven-assembly-plugin";
     private static final String SPRING_BOOT = "spring-boot-maven-plugin";
     private static final String QUARKUS = "quarkus-maven-plugin";
-
-    /** The oldest Quarkus the {@code [java.quarkus]} table takes ({@code min-version} in its manifest). */
-    static final int OLDEST_QUARKUS = 4;
 
     private static final String NATIVE = "native-maven-plugin";
     /** Shade transformers whose effect is jk's default fat-jar merge, so they need no row. */
@@ -327,17 +327,15 @@ final class PackagingPlugins {
      * = false}: Boot's BOM would otherwise re-version the module's transitives where Maven does not.
      */
     private static @Nullable PluginConfig mapSpringBoot(Plugin boot, Model model, ImportReport.Builder report) {
+        Set<String> excluded = new LinkedHashSet<>();
         for (Xpp3Dom config : PluginFacts.configurations(boot)) {
             Xpp3Dom excludes = config.getChild("excludes");
-            if (excludes != null && excludes.getChildCount() > 0) {
-                List<String> names = new ArrayList<>();
+            if (excludes != null) {
                 for (Xpp3Dom exclude : excludes.getChildren()) {
                     String group = PluginFacts.child(exclude, "groupId");
                     String artifact = PluginFacts.child(exclude, "artifactId");
-                    if (artifact != null) names.add(group == null ? artifact : group + ":" + artifact);
+                    if (group != null && artifact != null) excluded.add(group + ":" + artifact);
                 }
-                report.warning("spring-boot-maven-plugin <excludes> " + String.join(", ", names)
-                        + ": skipped; the Boot jar nests every runtime dependency");
             }
             if (config.getChild("image") != null) {
                 report.warning("spring-boot-maven-plugin <image>: skipped; use jk image and [image]");
@@ -354,6 +352,7 @@ final class PackagingPlugins {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("version", version);
         if (managed == null) values.put("platform", false);
+        if (!excluded.isEmpty()) values.put("exclude", List.copyOf(excluded));
         return new PluginConfig("spring-boot", values);
     }
 
@@ -363,7 +362,7 @@ final class PackagingPlugins {
      * {@code quarkus.platform.version} / {@code quarkus.version} property. Without one the table is
      * a row, since the key is required. The table is what activates the Quarkus plugin: the
      * augment, the fast-jar and the test model {@code @QuarkusTest} boots from. A version
-     * older than {@value #OLDEST_QUARKUS} is a row too: the plugin drives that line's bootstrap, and
+     * older than {@value ImportedQuarkus#OLDEST} is a row too: the plugin drives that line's bootstrap, and
      * its table refuses any other.
      */
     private static @Nullable PluginConfig mapQuarkus(Plugin plugin, Model model, ImportReport.Builder report) {
@@ -374,27 +373,13 @@ final class PackagingPlugins {
             version = PluginFacts.usable(model.getProperties().getProperty("quarkus.platform.version"));
         }
         if (version == null) version = PluginFacts.usable(model.getProperties().getProperty("quarkus.version"));
-        if (version == null) {
-            report.warning("quarkus-maven-plugin: no platform version found; add [java.quarkus] version by hand");
-            return null;
+        Map<String, String> settings = new LinkedHashMap<>();
+        for (String key : model.getProperties().stringPropertyNames()) {
+            String value = PluginFacts.usable(model.getProperties().getProperty(key));
+            if (key.startsWith("quarkus.") && value != null) settings.put(key, value);
         }
-        if (majorOf(version) < OLDEST_QUARKUS) {
-            report.warning("quarkus-maven-plugin at Quarkus " + version
-                    + ": JumpKick supports Quarkus " + OLDEST_QUARKUS
-                    + " and later; no [java.quarkus] table. Upgrade, then add [java.quarkus] version");
-            return null;
-        }
-        return new PluginConfig("quarkus", Map.of("version", version));
-    }
-
-    /** The leading number of a version or selector ({@code 1.0.0.Final}, {@code ^3}); {@code MAX_VALUE} when none. */
-    static int majorOf(String version) {
-        int i = 0;
-        while (i < version.length() && !Character.isDigit(version.charAt(i))) i++;
-        int start = i;
-        while (i < version.length() && Character.isDigit(version.charAt(i))) i++;
-        if (i == start || i - start > 6) return Integer.MAX_VALUE;
-        return Integer.parseInt(version.substring(start, i));
+        File dir = model.getProjectDirectory();
+        return ImportedQuarkus.table(QUARKUS, version, settings, dir == null ? null : dir.toPath(), report);
     }
 
     /** {@code <mainClass>}, {@code <imageName>} and {@code <buildArgs>} → {@code [java.native]} main, name and args. */

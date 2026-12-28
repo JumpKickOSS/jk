@@ -555,7 +555,13 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				}
 			}
 		}
-		st.noteUnasked(j.dir, pr.pack, parts)
+		took := st.takeOutside(j.dir, parts, st.svc.cfg.Now())
+		if len(took) > 0 {
+			j.files = append(slices.Clone(j.files), took...)
+			slices.Sort(j.files)
+			changed = true
+		}
+		st.noteUnasked(j.dir, pr.pack, parts, pr.kept)
 		// What each file's facts are named by in the next pass's call: the fragment holding them
 		// (Held) and the basis they were read under (HeldBases), none for a file with a problem.
 		rawOf := map[string]rawDigest{}
@@ -603,6 +609,8 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			part *graph.Fragment
 			blob string
 			err  error
+			// problem is fragRef.Problem.
+			problem bool
 		}
 		var puts []*put
 		kinds := map[string]bool{} // the extensions of the files the pack answered for
@@ -632,6 +640,20 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			}
 			idx := slices.IndexFunc(rec.Exact, func(r fragRef) bool { return r.Pack == pr.pack })
 			if pr.kept[p] && parts[p] == nil && idx >= 0 && rec.Exact[idx].Digest == rec.Digest {
+				if rec.Exact[idx].Problem != problem[p] {
+					// The same facts, and a problem in the file that was not there, or is no more.
+					f, err := st.svc.decode(rec.Exact[idx].Blob)
+					if err != nil {
+						m.Behind = true
+						st.svc.log.Warn("graph: reading an exact fragment again", "path", p, "err", err)
+						continue
+					}
+					if !f.Files[0].Partial || rec.Exact[idx].Problem {
+						f.Unit, f.Files[0].Partial = rec.Exact[idx].Unit, problem[p]
+						puts = append(puts, &put{p: p, rec: rec, idx: idx, unit: f.Unit, part: f, problem: problem[p]})
+						continue
+					}
+				}
 				setBasis(&rec.Exact[idx], p)
 				continue // the same fragment as last time, still current: what it covers stands
 			}
@@ -656,7 +678,8 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				continue
 			}
 			unit := exactUnit(pr.pack, p)
-			if part.Unit != unit || problem[p] && !part.Files[0].Partial {
+			marked := problem[p] && !part.Files[0].Partial
+			if part.Unit != unit || marked {
 				// A copy: a pack in this process may hand the same fragment over again.
 				c := *part
 				c.Unit = unit
@@ -666,7 +689,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				}
 				part = &c
 			}
-			puts = append(puts, &put{p: p, rec: rec, idx: idx, unit: unit, part: part})
+			puts = append(puts, &put{p: p, rec: rec, idx: idx, unit: unit, part: part, problem: marked})
 		}
 		forEachOnCores(len(puts), func(i int) { puts[i].blob, puts[i].err = st.svc.store(puts[i].part) })
 		for _, u := range puts {
@@ -676,6 +699,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				continue
 			}
 			if idx >= 0 && rec.Exact[idx].Blob == blob && rec.Exact[idx].Digest == rec.Digest {
+				rec.Exact[idx].Problem = u.problem
 				mark(&rec.Exact[idx], p)
 				continue // the same facts (fragments encode canonically): nothing to relink
 			}
@@ -685,8 +709,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 				delete(st.units, unit)
 				continue
 			}
-			ref := fragRef{Unit: unit, Pack: pr.pack, Digest: rec.Digest, Blob: blob,
-				NoFacts: len(part.Decls)+len(part.Refs)+len(part.Mentions)+len(part.Anchors) == 0}
+			ref := fragRef{Unit: unit, Pack: pr.pack, Digest: rec.Digest, Blob: blob, Problem: u.problem, NoFacts: noFacts(part)}
 			mark(&ref, p)
 			if ref.NoFacts != (idx >= 0 && rec.Exact[idx].NoFacts) {
 				st.noBuildFiles, st.leftDirs = nil, nil
@@ -696,6 +719,9 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 			} else {
 				rec.Exact = append(rec.Exact, ref)
 			}
+			changed = true
+		}
+		if !pr.partial && st.dropOutside(j.files, pr.pack) {
 			changed = true
 		}
 	}

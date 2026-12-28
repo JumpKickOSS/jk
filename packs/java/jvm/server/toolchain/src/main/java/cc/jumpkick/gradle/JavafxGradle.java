@@ -35,12 +35,32 @@ final class JavafxGradle {
 
     private JavafxGradle() {}
 
+    /** The table for a project Gradle evaluated, from its {@code javafx { }} as read. */
+    static @Nullable PluginConfig map(
+            GradleModel.Project p, Map<Scope, List<Dependency>> deps, ImportReport.Builder report) {
+        if (!p.applies(PLUGIN)) return null;
+        Map<String, Object> read = p.ruled().getOrDefault(PLUGIN, Map.of());
+        List<String> modules = new ArrayList<>();
+        if (read.get("modules") instanceof List<?> named) for (Object m : named) modules.add(String.valueOf(m));
+        if (modules.isEmpty()) {
+            report.warning(PLUGIN + ": javafx { } names no module; no [java.javafx] table written");
+            return null;
+        }
+        return table(Optional.ofNullable(read.get("version")).map(String::valueOf), modules, deps, report);
+    }
+
     static @Nullable PluginConfig map(
             Set<String> applied, String script, Map<Scope, List<Dependency>> deps, ImportReport.Builder report) {
         if (!applied.contains(PLUGIN)) return null;
         String block = GradleScriptText.extractBlock(script, "javafx").orElse("");
-        Optional<String> version = version(block);
-        List<String> modules = modules(block);
+        return table(version(block), modules(block), deps, report);
+    }
+
+    private static PluginConfig table(
+            Optional<String> version,
+            List<String> modules,
+            Map<Scope, List<Dependency>> deps,
+            ImportReport.Builder report) {
         Map<String, Object> values = new LinkedHashMap<>();
         if (!modules.isEmpty() && !modules.equals(DEFAULT_MODULES)) values.put("modules", modules);
         if (version.isEmpty()) {

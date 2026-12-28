@@ -31,6 +31,11 @@ native-image-step = "spring-aot" # an image without its output links, and dies a
 development-only = ["org.springframework.boot:spring-boot-devtools"]
 run-only         = ["org.springframework.boot:spring-boot-docker-compose"]
 unshipped-jars = { Spring-Boot-Jar-Type = ["annotation-processor", "dependencies-starter", "development-tool"] }
+# Boot runs its own server, so nobody else brings what is provided: mvn spring-boot:run and Gradle's
+# bootRun start with it, a boot jar nests it, and a war has it in WEB-INF/lib-provided, which its
+# launcher reads and a servlet container does not. Boot's Maven plugin nested what is optional up to 3.x.
+runs-provided  = true
+ships-optional = { module = "org.springframework.boot:spring-boot", below = "4.0" }
 # What Grails' Gradle plugin passes a run: the build directory, where dev mode writes its pid file.
 run-system-properties = { "grails.project.target.dir" = "target" }
 

@@ -145,7 +145,9 @@ class CaseRunJvmTest {
     void a_start_with_no_end_is_red_and_never_rerun() throws Exception {
         PackWorkerMain.Outcome o = run("loses-an-end", Map.of("jvms", 2));
         assertThat(o.status()).as(said()).isEqualTo("failed");
-        assertThat(starts("run")).as("no rerun apart").hasSize(2);
+        assertThat(Files.readAllLines(dir.resolve("starts")).stream().filter(l -> l.startsWith("class ")))
+                .as("no class is run again")
+                .containsExactlyInAnyOrder("class a.OneTest", "class a.TwoTest");
         assertThat(said())
                 .contains("java:test-results-lost", "never reported its end")
                 .doesNotContain(SplitRerun.CODE);

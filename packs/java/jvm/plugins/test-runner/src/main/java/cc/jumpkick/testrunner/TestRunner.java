@@ -129,10 +129,12 @@ public final class TestRunner {
 
     /**
      * The one line that says what ended the runner: {@code t}, and what it started from where its own
-     * message does not say (the Platform's "TestEngine with ID … failed to discover tests").
+     * message does not say (the Platform's "TestEngine with ID … failed to discover tests"). A first
+     * line that only announces the rest ("… critical issue during test discovery:") has the next with it.
      */
     static String header(Throwable t) {
-        String said = "jk-test-runner: " + t.getClass().getName() + ": " + t.getMessage();
+        String message = String.valueOf(t.getMessage()).replaceFirst(":\\s*\\R\\s*", ": ");
+        String said = "jk-test-runner: " + t.getClass().getName() + ": " + message;
         Throwable root = Errors.rootCause(t);
         String why = String.valueOf(root.getMessage()).lines().findFirst().orElse("");
         if (root == t || said.contains(why)) return said;

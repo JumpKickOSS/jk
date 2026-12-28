@@ -27,7 +27,7 @@ public final class ImportedKotlin {
     private static final String KOTLIN_GROUP = "org.jetbrains.kotlin:";
 
     /** The library whose version says which Kotlin a graph was built for. */
-    private static final String STDLIB = KOTLIN_GROUP + "kotlin-stdlib";
+    public static final String STDLIB = KOTLIN_GROUP + "kotlin-stdlib";
 
     /**
      * The {@code kotlin} to write for a build that compiles with {@code declared}: the one {@link

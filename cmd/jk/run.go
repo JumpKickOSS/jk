@@ -26,7 +26,14 @@ import (
 // an interrupt: the program gets it (from the terminal, as the foreground process group's member;
 // forwarded by jk when there is no terminal) and decides.
 func (c *client) runProgram(inv *args.Invocation, cmd *protocol.RunCommand, extra []string) int {
-	return c.runProgramEnv(inv, cmd, extra, nil)
+	code := c.runProgramEnv(inv, cmd, extra, nil)
+	// A status above 128 is a signal's, which says itself why the program ended.
+	if code > 0 && code <= 128 && cmd.Hint != "" {
+		con := c.console(c.decide(inv, true))
+		defer con.Close()
+		con.Hint(cmd.Hint)
+	}
+	return code
 }
 
 // runProgramEnv is runProgram with env set over jk's own environment (a resolved tool's).

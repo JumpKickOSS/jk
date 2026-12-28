@@ -77,7 +77,7 @@ type replayRunner struct {
 // defaultGoEnv is a go env -json answer: cgo off, nothing set, a GOGCCFLAGS naming a temporary
 // directory (it changes on every real call).
 var defaultGoEnv = map[string]string{"CGO_ENABLED": "0", "GOFLAGS": "", "GOOS": "linux", "GOARCH": "amd64",
-	"GOAMD64": "v1", "GOEXPERIMENT": "", "CC": "gcc", "GOENV": "off", "GOVERSION": "go1.27.3"}
+	"GOAMD64": "v1", "GOEXPERIMENT": "", "CC": "gcc", "GOENV": "off", "GOVERSION": "go1.27.3", "GOROOT": "/sdk/go1.27.3", "GOMODCACHE": "/mod"}
 
 var gccFlagsCall atomic.Int32
 
@@ -170,6 +170,14 @@ func ids(res protocol.PlanResult) []string {
 	return out
 }
 
+func keyNames(a *protocol.Action) []string {
+	var out []string
+	for _, k := range a.Key.Material {
+		out = append(out, k.Name)
+	}
+	return out
+}
+
 func inputPaths(a *protocol.Action, role string) []string {
 	var out []string
 	for _, in := range a.Inputs {
@@ -249,7 +257,7 @@ func TestPlanActions(t *testing.T) {
 	if e := build.Run.Exec.Env; e["GOTOOLCHAIN"] != "local" || e["GOCACHEPROG"] != "${pack}/jk gocacheprog -dir /c" {
 		t.Errorf("build env %v", e)
 	}
-	if build.Toolchain != tok || build.Target == nil || *build.Target != linuxAmd64 || build.Key.Version != KeyVersion || len(build.Key.Material) != 2 || build.Key.Material[0].Name != "tags" || build.Key.Material[1].Name != "goenv" {
+	if build.Toolchain != tok || build.Target == nil || *build.Target != linuxAmd64 || build.Key.Version != KeyVersion || !slices.Equal(keyNames(build), []string{"tags", "goenv", "goroot", "source directories"}) {
 		t.Errorf("build %+v", build)
 	}
 	// The host's executables: the build's own output directory (go build ./... links every main
@@ -530,6 +538,80 @@ func TestPlanRealGoList(t *testing.T) {
 	}
 	if got := inputPaths(actionByID(res, "m:go:test"), "source"); !slices.Equal(got, []string{"cmd/app/main.go", "internal/strs/strs.go", "lib/lib.go"}) {
 		t.Errorf("test closure %v", got)
+	}
+}
+
+// GOOS and GOARCH of the caller's shell aim the build, as go build has it: the link is of that
+// platform and named so, and a verb that would run what is built says why it cannot.
+func TestPlanAimsAsGoBuildDoes(t *testing.T) {
+	windows := map[string]string{"GOOS": "windows"}
+	for _, c := range []struct {
+		name, verb string
+		job, goenv map[string]string
+		req        string
+		severity   protocol.Severity // of the diagnostic; "" for none
+		says       []string
+		links      string // the platform of the program's link, "" for no plan
+	}{
+		{name: "this machine's", verb: "build", links: "linux/amd64"},
+		{name: "another system's, tests skipped", verb: "build", job: windows, goenv: windows, req: `{"skipTests":true}`, severity: protocol.SeverityNotice,
+			says: []string{"built for windows/amd64, not this machine's linux/amd64: GOOS=windows in the environment"}, links: "windows/amd64"},
+		{name: "another system's, with tests", verb: "build", job: windows, goenv: windows, severity: protocol.SeverityError,
+			says: []string{"the tests cannot run on this machine (linux/amd64)", "GOOS=windows in the environment", `[go] targets = ["windows/amd64"]`, "jk build -S"}},
+		{name: "jk test", verb: "test", job: windows, goenv: windows, severity: protocol.SeverityError, says: []string{"the tests cannot run"}},
+		{name: "jk run", verb: "run", job: windows, goenv: windows, severity: protocol.SeverityError, says: []string{"the program cannot run", "has it built for windows/amd64"}},
+		{name: "another architecture's tests may run", verb: "build", job: map[string]string{"GOARCH": "386"}, goenv: map[string]string{"GOARCH": "386"}, severity: protocol.SeverityNotice,
+			says: []string{"built for linux/386", "GOARCH=386 in the environment"}, links: "linux/386"},
+		{name: "go env -w", verb: "build", goenv: map[string]string{"GOARCH": "386", "GOENV": "/cfg/go/env"}, severity: protocol.SeverityNotice,
+			says: []string{"GOARCH=386 in /cfg/go/env"}, links: "linux/386"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var req *protocol.BuildRequest
+			if c.req != "" {
+				req = new(protocol.BuildRequest)
+				if err := json.Unmarshal([]byte(c.req), req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res, _ := planFixtureEnv(t, c.verb, req, "", c.job, c.goenv)
+			var said []protocol.Diagnostic
+			for _, d := range res.Diagnostics {
+				if d.Code == codeTarget {
+					said = append(said, d)
+				}
+			}
+			if c.severity == "" && len(said) > 0 || c.severity != "" && (len(said) != 1 || said[0].Severity != c.severity) {
+				t.Fatalf("diagnostics %+v, want one %q", res.Diagnostics, c.severity)
+			}
+			for _, w := range c.says {
+				if !strings.Contains(said[0].Message, w) {
+					t.Errorf("%q lacks %q", said[0].Message, w)
+				}
+			}
+			if c.links == "" {
+				if len(res.Actions) > 0 {
+					t.Errorf("planned %v", ids(res))
+				}
+				return
+			}
+			goos, goarch, _ := strings.Cut(c.links, "/")
+			links := 0
+			for _, a := range res.Actions {
+				if a.Kind != "go:link" {
+					if a.Kind == "go:build" && c.links == "linux/amd64" { // it writes this machine's program itself
+						links++
+					}
+					continue
+				}
+				links++
+				if env := a.Run.Exec.Env; env["GOOS"] != goos || env["GOARCH"] != goarch {
+					t.Errorf("%s links for %s/%s, want %s", a.ID, env["GOOS"], env["GOARCH"], c.links)
+				}
+			}
+			if links == 0 {
+				t.Errorf("no link in %v", ids(res))
+			}
+		})
 	}
 }
 

@@ -211,16 +211,17 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
         try {
             new BootJarPackager()
                     .packageBootJar(new BootJarPackager.BootJarRequest(
-                            io.classesDir(),
-                            libs,
-                            inputs.loaderJar(),
-                            io.artifactPath(),
-                            inputs.startClass(),
-                            inputs.bootVersion(),
-                            attributes,
-                            sbom,
-                            aotDirs,
-                            0L));
+                                    io.classesDir(),
+                                    libs,
+                                    inputs.loaderJar(),
+                                    io.artifactPath(),
+                                    inputs.startClass(),
+                                    inputs.bootVersion(),
+                                    attributes,
+                                    sbom,
+                                    aotDirs,
+                                    0L)
+                            .askedBy(io));
         } finally {
             // The staged spring.properties lives in the jar; the directory is not an output.
             PathUtil.deleteRecursively(activate);

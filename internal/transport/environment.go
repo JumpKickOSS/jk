@@ -163,6 +163,9 @@ var lockTaken func(path string)
 // elect takes the election lock of p, making its directory. ok is false when another daemon holds
 // it.
 func elect(p DaemonPaths) (f *os.File, ok bool, err error) {
+	if err := ensureHome(p.Home); err != nil {
+		return nil, false, err
+	}
 	for range 10 {
 		if err := ensurePrivateDir(p.root()); err != nil {
 			return nil, false, err

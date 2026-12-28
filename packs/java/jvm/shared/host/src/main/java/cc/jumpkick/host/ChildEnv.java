@@ -163,11 +163,12 @@ public final class ChildEnv {
 
     /**
      * Starts {@code pb}'s child without the {@link #withheld} names: how jk's engine starts a process.
-     * A JDK program that cannot read its command line is refused ({@link JavaArgs}), and any program
-     * in a directory Windows starts none in.
+     * A JDK program that cannot read its command line is refused, and one that can writes what it
+     * prints in UTF-8 ({@link JavaArgs}); any program in a directory Windows starts none in is refused.
      */
     public static Process start(ProcessBuilder pb) throws IOException {
         JavaArgs.check(pb.command());
+        pb.command(JavaArgs.printingUtf8(pb.command()));
         String deep = pb.directory() == null ? null : tooDeep(pb.directory().getPath(), Os.isWindows());
         if (deep != null) throw new IOException(deep);
         Process p = withhold(pb).start();

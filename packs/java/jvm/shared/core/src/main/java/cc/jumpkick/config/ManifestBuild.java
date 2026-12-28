@@ -12,6 +12,7 @@ import cc.jumpkick.model.DevReady;
 import cc.jumpkick.model.EnvConfig;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.PluginDeclaration;
@@ -272,6 +273,7 @@ public final class ManifestBuild {
                     List.of(),
                     null,
                     JavacConfig.EMPTY,
+                    KotlincConfig.EMPTY,
                     List.of(),
                     List.of(),
                     List.of(),
@@ -327,6 +329,7 @@ public final class ManifestBuild {
                 s.kspOptions,
                 s.kspVersion,
                 JavacConfig.EMPTY,
+                KotlincConfig.EMPTY,
                 s.extraSrc,
                 s.generatedSrc,
                 List.copyOf(s.testExtraSrc),

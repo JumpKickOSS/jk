@@ -26,7 +26,12 @@ final class StandInTestJvm {
         Path dir = Path.of(System.getProperty("stand.in"));
         String mode = Files.readString(dir.resolve("mode"));
         Path log = dir.resolve("starts");
-        boolean lists = Files.readString(Path.of(args[0].substring(1))).contains("--list-only");
+        // jk's arguments for the JVM itself come before the argument file, and here to main.
+        String file = List.of(args).stream()
+                .filter(a -> a.startsWith("@"))
+                .findFirst()
+                .orElseThrow();
+        boolean lists = Files.readString(Path.of(file.substring(1))).contains("--list-only");
         Files.writeString(
                 log,
                 (lists ? "list " : "run ") + ProcessHandle.current().pid() + "\n",
@@ -64,8 +69,10 @@ final class StandInTestJvm {
                     System.out.println("# java.lang.OutOfMemoryError: Metaspace");
                     Thread.sleep(600_000);
                 }
-                // Run apart, the end arrives: a rerun would find the class passing.
-                if (!mode.equals("loses-an-end") || runs > 2)
+                // Run again, the end arrives: a rerun would find the class passing.
+                boolean again = Files.readAllLines(log).contains("class " + c);
+                Files.writeString(log, "class " + c + "\n", StandardOpenOption.APPEND);
+                if (!mode.equals("loses-an-end") || again)
                     results.write(
                             EventType.FINISHED,
                             Map.of("type", "TEST", "status", "SUCCESSFUL", "uniqueId", id + "/[method:t()]"));

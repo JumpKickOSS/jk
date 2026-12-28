@@ -105,7 +105,7 @@ func TestSignatureThreadingBounds(t *testing.T) {
 			edited, full := editedLines(tr.root, p.edits, nil)
 			p.rec.add("Edited:", full)
 			lines := p.summaryLines(edited)
-			answer := strings.Join(lines, "\n") + "\n" + p.done()
+			answer := strings.Join(lines, "\n") + "\n" + p.done(nil)
 			if len(answer) > 4*shownBudget {
 				t.Errorf("the answer is %d bytes:\n%s", len(answer), answer)
 			}

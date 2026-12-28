@@ -116,6 +116,7 @@ type check struct {
 	v     graphsvc.View // the tree before the change
 	what  string        // the change in words ("the edits", "the move")
 	names []string      // what a use of what changed spells
+	ids   []string      // the declarations that changed, as they were
 	scope buildScope    // the members a build proves it by; more when the change edits another's file
 	// pack, when set, is the member and pack whose own proof stands for a build of members.
 	pack func(members []string) (member, pack string, ok bool)
@@ -161,6 +162,9 @@ func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch c
 	if ok {
 		ok, why = checkedClean(c.v.Graph, after.Graph, ch.paths, ch.moves, after.Stopped, fileReader(c.v.Root))
 	}
+	if ok {
+		ok, why = exactAgain(c.v, after, ch.paths)
+	}
 	if !ok {
 		return proof{fail: failure{why: passed + why}, run: pr.run}, nil
 	}
@@ -172,8 +176,62 @@ func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch c
 	if pr.apart, err = apartOf(c.v, after.Graph, ch.paths, c.names); err != nil {
 		return pr, err
 	}
+	said, left := outsideOf(after, after.Graph.Aside(c.ids), ch.paths, c.names)
+	pr.apart += said
+	pr.left = left
 	pr.checked += pr.apart
 	return pr, nil
+}
+
+// exactAgain reports whether the type checker read again the members holding paths, the files the
+// change wrote: a pass that failed says nothing of what the change did to the files no build
+// compiles (tests, other platforms' files), whose facts are then those of before it.
+func exactAgain(before, after graphsvc.View, paths []string) (bool, string) {
+	for _, m := range members(after.Members, paths) {
+		if err := after.Failed[m]; err != "" && before.Failed[m] == "" {
+			return false, "the type checker could not read " + m + " again (" + firstLine(err) + ")"
+		}
+	}
+	return true, ""
+}
+
+// outsideOf is what a proof says of the files outside the project's sources: aside, which write a
+// name that changed and which no build compiles, the files answers count as unread that write one of
+// names, and those of paths (the files edited) that the ignore files name; left are the ones not read.
+func outsideOf(after graphsvc.View, aside, paths, names []string) (said string, left []string) {
+	left = aside
+	var out strings.Builder
+	if n := len(aside); n > 0 {
+		fmt.Fprintf(&out, ". Not read: %s, which %s the name; nothing a build compiles imports %s", firstPaths(aside, 5),
+			map[bool]string{true: "writes", false: "write"}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1])
+	}
+	var unread []string
+	why := map[string]string{}
+	for _, u := range after.Graph.Unread() {
+		if !u.Unsearched && slices.ContainsFunc(paths, func(p string) bool { return path.Ext(p) == path.Ext(u.Path) }) {
+			unread = append(unread, u.Path)
+			why[u.Path] = u.Reason
+		}
+	}
+	if hit := spelling(after.Root, unread, names); len(hit) > 0 {
+		left = append(slices.Clone(left), hit...)
+		fmt.Fprintf(&out, ". Not read: %s, which may use it (%s)", firstPaths(hit, 5), why[hit[0]])
+	}
+	if ig := slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return !after.Ignored(p) }); len(ig) > 0 {
+		slices.Sort(ig)
+		fmt.Fprintf(&out, ". Edited though .gitignore names %s, as the compiler reads %s: %s; what generates %s must change too",
+			map[bool]string{true: "it", false: "them"}[len(ig) == 1], map[bool]string{true: "it", false: "them"}[len(ig) == 1], firstPaths(ig, 5),
+			map[bool]string{true: "it", false: "them"}[len(ig) == 1])
+	}
+	return out.String(), left
+}
+
+// firstPaths is paths joined by commas, the first n and the count of the rest.
+func firstPaths(paths []string, n int) string {
+	if len(paths) <= n {
+		return strings.Join(paths, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(paths[:n], ", "), len(paths)-n)
 }
 
 // compiled is the first half of a proof, the compiler's: the pack's, or a build's. passed begins

@@ -18,6 +18,7 @@ import (
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -90,21 +91,29 @@ var unsupportedKeys = map[string]string{
 	"dir":            "a front end in a subdirectory is a member of its own",
 }
 
+// codeConfig is the diagnostic of a [node] table the pack cannot take.
+const codeConfig = "node:config"
+
+// configKeys are the keys of the [node] table.
+var configKeys = []string{"version", "out", "build", "test", "package-manager"}
+
 // parseConfig decodes the [node] table: the known keys, a warning per key the pack does not act
 // on, an error for any other.
-func parseConfig(raw json.RawMessage) (Config, []string, error) {
+func parseConfig(raw json.RawMessage) (Config, []string, *protocol.Diagnostic) {
 	var cfg Config
 	if len(raw) == 0 {
 		return cfg, nil, nil
 	}
+	fail := func(key, format string, args ...any) (Config, []string, *protocol.Diagnostic) {
+		return cfg, nil, &protocol.Diagnostic{Severity: protocol.SeverityError, Message: fmt.Sprintf(format, args...), Code: codeConfig, ManifestKey: key}
+	}
 	var all map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &all); err != nil {
-		return cfg, nil, fmt.Errorf("[node]: %v", err)
+		return fail(PackName, "[node]: %v", err)
 	}
-	known := map[string]bool{"version": true, "out": true, "build": true, "test": true, "package-manager": true}
 	var warn []string
 	for _, k := range slices.Sorted(maps.Keys(all)) {
-		if known[k] {
+		if slices.Contains(configKeys, k) {
 			continue
 		}
 		if why, ok := unsupportedKeys[k]; ok {
@@ -112,14 +121,15 @@ func parseConfig(raw json.RawMessage) (Config, []string, error) {
 			delete(all, k)
 			continue
 		}
-		return cfg, nil, fmt.Errorf("[node] %s: not a key of the node pack's table (keys: build, out, package-manager, test, version)", k)
+		d := packsdk.UnknownKey(codeConfig, PackName, k, configKeys)
+		return cfg, nil, &d
 	}
 	b, _ := json.Marshal(all)
 	if err := json.Unmarshal(b, &cfg); err != nil {
-		return cfg, nil, fmt.Errorf("[node]: %v", err)
+		return fail(PackName, "[node]: %v", err)
 	}
 	if cfg.Out != "" && !safeRel(cfg.Out) {
-		return cfg, nil, fmt.Errorf("[node] out = %q: a path inside the member", cfg.Out)
+		return fail(PackName+".out", "[node] out = %q: a path inside the member", cfg.Out)
 	}
 	return cfg, warn, nil
 }

@@ -184,7 +184,22 @@ public record PluginDescriptor(
              * annotation processor).
              */
             Map<String, List<String>> unshippedJars,
+            /**
+             * Whether the framework itself runs the program, with no container that brings what the
+             * module declares {@code provided}: {@code jk run} and {@code jk dev} start it with
+             * that, whatever starts by itself (the packager's artifact, an image, a native
+             * executable) holds it, and the packager writes {@code [java.war]}'s war, which starts by
+             * itself and has it apart, where a container does not look.
+             */
+            boolean runsProvided,
+            /** Which releases' artifacts hold the module's {@code optional} entries; null: every one's do. */
+            @Nullable ShipsOptional shipsOptional,
+            /** The table's key that lists the {@code group:artifact}s the user leaves out of what ships; empty: none. */
+            String excludeKey,
             List<Variant> variants) {
+
+        /** The artifact holds {@code optional} entries while the locked {@code module} is older than {@code below}. */
+        public record ShipsOptional(String module, String below) {}
 
         /** Config-conditional packaging override; first matching {@code when} wins. */
         public record Variant(Condition when, Packaging packaging) {}

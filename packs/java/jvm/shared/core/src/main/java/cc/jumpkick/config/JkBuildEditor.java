@@ -7,6 +7,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.util.MinimalToml;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -277,8 +278,18 @@ public final class JkBuildEditor {
      * java.variants.<dimension>.<value>.dependencies}.
      */
     public static String setDependencyVersion(String content, String tablePath, String name, String versionLiteral) {
-        requireName(name);
         requireVersionLiteral(versionLiteral);
+        return editEntry(
+                content, tablePath, name, line -> rewriteVersion(line, tablePath + "." + name, versionLiteral));
+    }
+
+    /** Puts {@code entry}, a whole line, where the table at {@code tablePath} has its entry {@code name}. */
+    public static String setDependencyEntry(String content, String tablePath, String name, String entry) {
+        return editEntry(content, tablePath, name, line -> entry);
+    }
+
+    private static String editEntry(String content, String tablePath, String name, UnaryOperator<String> edit) {
+        requireName(name);
         Lines manifest = Lines.split(content);
         List<String> lines = manifest.lines();
         int headerLine = findHeader(lines, tableHeader(tablePath));
@@ -287,7 +298,7 @@ public final class JkBuildEditor {
         for (int i = headerLine + 1; i < end; i++) {
             Matcher m = DEP_ENTRY.matcher(lines.get(i));
             if (m.matches() && depKey(m).equals(name)) {
-                lines.set(i, rewriteVersion(lines.get(i), tablePath + "." + name, versionLiteral));
+                lines.set(i, edit.apply(lines.get(i)));
                 return validated(manifest.join());
             }
         }

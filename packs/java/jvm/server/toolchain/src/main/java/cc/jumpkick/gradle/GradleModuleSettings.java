@@ -190,7 +190,7 @@ final class GradleModuleSettings {
     }
 
     /** {@code args} without those that name a path of this machine, which go to {@code dropped}. */
-    private static List<String> withoutPaths(List<String> args, PortablePaths paths, Set<String> dropped) {
+    static List<String> withoutPaths(List<String> args, PortablePaths paths, Set<String> dropped) {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < args.size(); i++) {
             String arg = args.get(i);

@@ -34,11 +34,16 @@ public final class WorkspaceClasspath {
      * and the packages they bring ({@link MemberPaths}). Nothing for a module outside a workspace.
      */
     public static Siblings siblings(Path projectDir, JkBuild project, Set<Scope> scopes) throws IOException {
+        return siblings(projectDir, project, MemberPaths.Shape.of(scopes));
+    }
+
+    /** As above, of the class path of {@code shape}. */
+    public static Siblings siblings(Path projectDir, JkBuild project, MemberPaths.Shape shape) throws IOException {
         Root workspace = locateRoot(projectDir, project);
         if (workspace == null) return new Siblings(Map.of(), List.of());
         Index index = index(workspace.dir(), workspace.manifest());
         Path self = index.dirs().getOrDefault(projectDir.toAbsolutePath().normalize(), projectDir);
-        MemberPaths.Reached<Path> reached = MemberPaths.reach(self, scopes, (dir, scope) -> {
+        MemberPaths.Reached<Path> reached = MemberPaths.reach(self, shape, (dir, scope) -> {
             JkBuild build = dir.equals(self)
                     ? project
                     : Objects.requireNonNull(index.manifests().get(dir));

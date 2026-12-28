@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compat.ImportedQuarkus;
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.BuildBlock;
@@ -236,13 +237,11 @@ class PomPackagingImportTest {
         assertThat(build.applicationOpt().orElseThrow().assembly())
                 .as("the Boot jar is plugin-owned, not the assembly fat jar")
                 .isFalse();
-        assertThat(messages)
-                .anyMatch(m -> m.startsWith("spring-boot-maven-plugin <excludes> org.projectlombok:lombok: skipped"))
-                .noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
+        assertThat(messages).noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)
-                .contains("[java.spring-boot]\nversion = \"3.5.5\"\n")
+                .contains("[java.spring-boot]\nversion = \"3.5.5\"\nexclude = [\"org.projectlombok:lombok\"]\n")
                 .doesNotContain("platform =");
         assertThat(JkBuildParser.parse(rendered)
                         .pluginConfig("spring-boot")
@@ -316,10 +315,10 @@ class PomPackagingImportTest {
 
     @Test
     void quarkus_major_reads_the_leading_number_of_a_version_or_selector() {
-        assertThat(PackagingPlugins.majorOf("1.0.0.Final")).isEqualTo(1);
-        assertThat(PackagingPlugins.majorOf("2.0.0.Final")).isEqualTo(2);
-        assertThat(PackagingPlugins.majorOf("^3")).isEqualTo(3);
-        assertThat(PackagingPlugins.majorOf("latest")).isEqualTo(Integer.MAX_VALUE);
+        assertThat(ImportedQuarkus.majorOf("1.0.0.Final")).isEqualTo(1);
+        assertThat(ImportedQuarkus.majorOf("2.0.0.Final")).isEqualTo(2);
+        assertThat(ImportedQuarkus.majorOf("^3")).isEqualTo(3);
+        assertThat(ImportedQuarkus.majorOf("latest")).isEqualTo(Integer.MAX_VALUE);
     }
 
     /**

@@ -184,9 +184,10 @@ manages installs; `jk jdk …` is the same with the kind filled in.
 
 ## Quarkus
 
-A member with a `[java.quarkus]` table is a Quarkus application (`jk import` of a
-Quarkus POM writes it). Quarkus 4 and later are supported: an older `version` is refused as the
-manifest is read, and `jk import` of a POM on one writes no table and says so.
+A member with a `[java.quarkus]` table is a Quarkus application (`jk import` of a Quarkus Maven or
+Gradle build writes it, with the platform version the build resolves). Quarkus 4 and later are
+supported: an older `version` is refused as the manifest is read, and `jk import` of a build on one
+writes no table and says so.
 
 ```toml
 [java.quarkus]

@@ -104,6 +104,17 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 	return out
 }
 
+// InAssembly is the place ("file:line") of n's declaration when an assembly file of its package
+// names it, "" else.
+func InAssembly(g *graph.Graph, n graph.Node) string {
+	for _, e := range g.Incoming(n.ID, graph.RelMayUse) {
+		if e.Context == graph.MayAsm {
+			return fmt.Sprintf("%s:%d", e.File, e.Span.Line())
+		}
+	}
+	return ""
+}
+
 // Sets are the ids of the properties that n, a property of a value written in place, sets by its
 // name: those of the type the value is read as. Such a declaration has no name of its own.
 func Sets(g *graph.Graph, n graph.Node) []string {

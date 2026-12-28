@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -364,12 +365,7 @@ func (r *run) ref(s protocol.StepRef) protocol.StepRef {
 // turned into a location.
 func (r *run) diagnostic(member, step string, d protocol.Diagnostic) {
 	if d.ManifestKey != "" && d.Location == nil {
-		if m := r.w.Member(member); m != nil && m.Manifest != nil {
-			pos := m.Manifest.At(strings.Split(d.ManifestKey, ".")...)
-			if pos.File != "" {
-				d.Location = &protocol.Location{File: pos.File, Line: pos.Line, Col: pos.Col}
-			}
-		}
+		d.Location = r.keyLocation(member, d.ManifestKey)
 	}
 	r.locate(member, d.Location)
 	r.mu.Lock()
@@ -378,6 +374,63 @@ func (r *run) diagnostic(member, step string, d protocol.Diagnostic) {
 	}
 	r.mu.Unlock()
 	r.emit(&protocol.DiagnosticEvent{Member: member, Step: step, Diagnostic: d})
+}
+
+// packDiagnostics emits what the packs said while the job was planned. A key of the workspace root's
+// that every member's read refuses is said once.
+func (r *run) packDiagnostics(ds []pack.PackDiagnostic) {
+	said := map[string]bool{}
+	for _, d := range ds {
+		if d.ManifestKey != "" && d.Location == nil {
+			if d.Location = r.keyLocation(d.Member, d.ManifestKey); d.Location != nil {
+				id := fmt.Sprintf("%v\x00%s", *d.Location, d.Message)
+				if said[id] {
+					continue
+				}
+				said[id] = true
+			}
+		}
+		r.diagnostic("", "", d.Diagnostic)
+	}
+}
+
+// keyLocation is where key, dotted, of a pack's table that member reads is written: in the member's
+// jk.toml, else in the workspace root's, whose tables it inherits ([go], [workspace.go]); else the
+// table it would stand in. Nil when there is no such file.
+func (r *run) keyLocation(member, key string) *protocol.Location {
+	var own *workspace.Manifest
+	root := r.w.Manifest
+	if m := r.w.Member(member); m != nil {
+		own = m.Manifest
+		if m.From != nil {
+			root = nil // an included project's root is another
+		}
+	}
+	path := strings.Split(key, ".")
+	at := func(p workspace.Pos) *protocol.Location {
+		return &protocol.Location{File: p.File, Line: p.Line, Col: p.Col}
+	}
+	for n := len(path); n > 0; n-- {
+		if own != nil {
+			if p, ok := own.Written(path[:n]...); ok {
+				return at(p)
+			}
+		}
+		if root != nil {
+			for _, up := range [][]string{path[:n], append([]string{"workspace"}, path[:n]...)} {
+				if p, ok := root.Written(up...); ok {
+					return at(p)
+				}
+			}
+		}
+	}
+	if own == nil {
+		own = root
+	}
+	if own == nil || own.At().File == "" {
+		return nil
+	}
+	return at(own.At())
 }
 
 // locate makes a location's file relative to the workspace root, with forward slashes; a relative

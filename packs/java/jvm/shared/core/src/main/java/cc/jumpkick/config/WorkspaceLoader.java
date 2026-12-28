@@ -326,9 +326,10 @@ public final class WorkspaceLoader {
      *   <li>{@code jvm-args}: additive. A member adds flags only its test JVMs need; the root's
      *       follow the member's, so a flag both set (a later {@code -D} or {@code -Xmx} wins)
      *       takes the root's value.
-     *   <li>{@code javac}: the root's when the root's profile sets it, else the member's. The
+     *   <li>{@code javac} and {@code kotlinc}: the root's when the root's profile sets it, else the member's. The
      *       compiler flags a profile names (say {@code -Werror} on CI) are what the profile means
-     *       for the whole workspace; flags one module always needs belong in its own {@code [java.javac]}.
+     *       for the whole workspace; flags one module always needs belong in its own {@code
+     *       [java.javac]} or {@code [java.kotlinc]}.
      *   <li>{@code inherits}: the root's when the root's profile sets it, else the member's.
      * </ul>
      *
@@ -355,6 +356,7 @@ public final class WorkspaceLoader {
                 fromRoot.name(),
                 fromRoot.inherits() != null ? fromRoot.inherits() : fromMember.inherits(),
                 fromRoot.javacArgs().isEmpty() ? fromMember.javacArgs() : fromRoot.javacArgs(),
+                fromRoot.kotlincArgs().isEmpty() ? fromMember.kotlincArgs() : fromRoot.kotlincArgs(),
                 jvmArgs,
                 env);
     }

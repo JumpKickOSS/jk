@@ -108,6 +108,8 @@ type askedLogin struct {
 	cred creds.Credential
 	ok   bool
 	at   time.Time
+	// unsent is, of an answer without a login, the one the pack found and did not send, and why.
+	unsent string
 	// renewed: a registry refused the answer before this one, so this one's refusal is final.
 	renewed bool
 }
@@ -115,6 +117,10 @@ type askedLogin struct {
 func newCredsAsker(mgr *pack.Manager) *credsAsker {
 	return &credsAsker{lookup: mgr.LookupCreds, ttl: time.Minute, now: time.Now, known: map[string]askedLogin{}}
 }
+
+// noLoginFor is how long the lack of a login is kept: through a solve's burst of requests, and not until
+// the next command of someone who has just written one into the file the pack reads it from.
+const noLoginFor = 5 * time.Second
 
 // ask is the pack's login for a request to rawURL under realm, or ok false; err is why it could not
 // say.
@@ -130,6 +136,17 @@ func (a *credsAsker) ask(ctx context.Context, realm, rawURL string) (creds.Crede
 		return k.cred, k.ok, nil
 	}
 	return a.lookUp(ctx, key, origin, realm, rawURL, false)
+}
+
+// unsent is the login the pack found for a request to rawURL and did not answer ask with, as it says
+// it; "" for none.
+func (a *credsAsker) unsent(ctx context.Context, realm, rawURL string) string {
+	if a == nil {
+		return ""
+	}
+	key, _ := askKey(ctx, realm, rawURL)
+	k, _ := a.fresh(key)
+	return k.unsent
 }
 
 // again is another login for a request to rawURL that a registry refused with cred: what the pack
@@ -172,7 +189,11 @@ func (a *credsAsker) fresh(key string) (askedLogin, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	k, hit := a.known[key]
-	return k, hit && a.now().Sub(k.at) < a.ttl
+	ttl := a.ttl
+	if !k.ok {
+		ttl = min(ttl, noLoginFor)
+	}
+	return k, hit && a.now().Sub(k.at) < ttl
 }
 
 func (a *credsAsker) lookUp(ctx context.Context, key, origin, realm, rawURL string, refused bool) (creds.Credential, bool, error) {
@@ -181,7 +202,7 @@ func (a *credsAsker) lookUp(ctx context.Context, key, origin, realm, rawURL stri
 	if err != nil {
 		return creds.Credential{}, false, fmt.Errorf("pack %s could not look up the login for %s: %w", name, origin, err)
 	}
-	got := askedLogin{renewed: refused}
+	got := askedLogin{renewed: refused, unsent: r.Unsent}
 	if r.Scheme != "" {
 		c, err := creds.FromLogin(creds.Login{Username: r.Username, Secret: r.Secret})
 		if err != nil {

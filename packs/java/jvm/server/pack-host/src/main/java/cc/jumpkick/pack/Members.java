@@ -575,9 +575,14 @@ final class Members {
      * finds the packages they bring ({@link MemberPaths}).
      */
     List<Member> closure(String id, Set<Scope> scopes) {
+        return closure(id, MemberPaths.Shape.of(scopes));
+    }
+
+    /** As above, of the class path of {@code shape} ({@link Unshipped}). */
+    List<Member> closure(String id, MemberPaths.Shape shape) {
         if (!byId.containsKey(id)) return List.of();
         List<Member> out = new ArrayList<>();
-        for (String s : MemberPaths.reach(id, scopes, this::edges).members()) {
+        for (String s : MemberPaths.reach(id, shape, this::edges).members()) {
             Member m = byId.get(s);
             if (m != null) out.add(m);
         }

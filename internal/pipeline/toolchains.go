@@ -64,6 +64,8 @@ type binder struct {
 	asked map[string]bool
 	// refused holds the kinds whose refused homes the job has said (sayRefused).
 	refused sync.Map
+	// looked holds the kinds whose installs the job has looked for again (installsMoved).
+	looked sync.Map
 }
 
 // sayRefused notes, once a job for each kind, the homes its variables name that are no install of it: the
@@ -306,6 +308,10 @@ func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.Too
 	_, tried := p.unbound[key]
 	installs := p.installs
 	p.mu.Unlock()
+	if (tried || ok) && b.installsMoved(ctx, online, r, memo.Toolchain) {
+		p.forgetBindings(r.Kind)
+		tried, ok = false, false
+	}
 	if tried {
 		return protocol.BoundToolchain{}, errStagedUnbound
 	}
@@ -320,6 +326,48 @@ func (b *binder) bindInstalled(ctx context.Context, h *pack.Host, r protocol.Too
 		p.keepBinding(ctx, key, jobHints(ctx))
 	}
 	return bt, err
+}
+
+// installsMoved reports whether discovery has other installs of r's kind than when it last looked,
+// for a role's request that the remembered binding (bound, "" for none) does not meet: nothing
+// satisfied it, or an install of another line than the one it names serves. An install made
+// while the daemon runs is then taken by the next job. A job looks once for each kind. A binding on the line itself is never
+// looked at again, and what lands in jk's own store is not discovery's: its install forgets the
+// bindings itself (forgetBindings), a background download's leaves them (bindInstalled).
+func (b *binder) installsMoved(ctx context.Context, key string, r protocol.ToolchainRequest, bound string) bool {
+	p := b.p
+	if _, known := p.tools.Descriptor(r.Kind); !known {
+		return false
+	}
+	p.mu.Lock()
+	met := bound != "" && p.met[key] == bound
+	p.mu.Unlock()
+	if met {
+		return false
+	}
+	if _, looked := b.looked.LoadOrStore(r.Kind, true); looked {
+		return false
+	}
+	hints := jobHints(ctx)
+	xs, err := p.tools.DiscoverFor(ctx, r.Kind, hints)
+	if err != nil {
+		return false
+	}
+	line, lineErr := toolchain.ParseVersion(r.Level)
+	for _, x := range slices.Concat(p.tools.Managed(r.Kind), xs) {
+		if lineErr == nil && x.Token() == bound && x.Version.HasPrefix(line) {
+			p.mu.Lock()
+			p.met[key] = bound
+			p.mu.Unlock()
+			return false
+		}
+	}
+	now, scope := installsDigest(xs), r.Kind+"\x00"+p.tools.HintKey(r.Kind, hints)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	was, looked := p.found[scope]
+	p.found[scope] = now
+	return looked && was != now
 }
 
 // memoKey is the binder memo's key for r: the pack, the request, offline, the pin and the job's
@@ -342,6 +390,10 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	p.mu.Lock()
 	memo, ok := p.bindings[key]
 	p.mu.Unlock()
+	if ok && r.Role != "" && b.installsMoved(ctx, key, r, memo.Toolchain) {
+		p.forgetBindings(r.Kind)
+		ok = false
+	}
 	if ok && dirExists(memo.Home) && p.handOut(memo.Home) == nil {
 		return memo, nil
 	}
@@ -397,6 +449,9 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 				return bt, nil
 			}
 		}
+	}
+	if r.Role != "" {
+		b.installsMoved(ctx, key, r, "") // what this binding is made from
 	}
 	desc, err := h.Describe(ctx)
 	if err != nil {

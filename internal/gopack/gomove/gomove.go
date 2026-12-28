@@ -31,6 +31,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"jumpkick.build/jk/internal/gopack/gograph"
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/netproxy"
@@ -189,6 +190,13 @@ func (ld Loader) load(ctx context.Context, file string) (*module, error) {
 	if err != nil {
 		return nil, err
 	}
+	if beside := passedOver(ld.Root, pkgs); len(beside) > 0 {
+		// One load of them all: two share no types.
+		fset = token.NewFileSet()
+		if pkgs, err = ld.packages(ctx, fset, append(patterns, beside...)); err != nil {
+			return nil, err
+		}
+	}
 	m := &module{ld: ld, fset: fset, primary: map[string]*unit{}, src: map[string][]byte{}, mods: mods, ignoredNames: map[string][]string{}}
 	ign := map[string]bool{}
 	for _, p := range pkgs {
@@ -226,6 +234,22 @@ func (ld Loader) load(ctx context.Context, file string) (*module, error) {
 		return nil, fmt.Errorf("no module at %s", ld.Dir)
 	}
 	return m, nil
+}
+
+// passedOver are the directories of the main modules' packages that pkgs import, through any number
+// of others, and ./... passes over (testdata): the compiler reads them as any other.
+func passedOver(root string, pkgs []*packages.Package) []string {
+	var out []string
+	packages.Visit(pkgs, func(p *packages.Package) bool {
+		if p.Module != nil && p.Module.Main && len(p.GoFiles) > 0 {
+			if d := filepath.Dir(p.GoFiles[0]); gograph.SkippedBelow(root, d) && !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+		return true
+	}, nil)
+	slices.Sort(out)
+	return out
 }
 
 // unit is package p with its files; nil for the generated test main, and a refusal for one that does

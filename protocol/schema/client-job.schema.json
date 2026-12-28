@@ -646,6 +646,17 @@
           },
           "minItems": 1,
           "description": "Absolute: placeholders expanded, the program's path first."
+        },
+        "hint": {
+          "type": "string",
+          "description": "The pack's Program.hint, for a program that ends with a failure."
+        },
+        "capturedArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Program.capturedArgs."
         }
       },
       "required": [
