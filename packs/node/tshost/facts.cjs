@@ -997,6 +997,7 @@ class FileFacts {
           // 'k' in o: it compiles whatever the name, so a lead.
           for (const id of this.idsOf(this.propertyOf(n.right, n.left.text))) this.ref(id, 'reference', n.left, 'inferred', n.left.getStart(this.sf) + 1, n.left.getEnd() - 1);
         }
+        if (n.operatorToken.kind === SK.EqualsToken) this.assigned(n);
         return;
       case SK.ForInStatement:
         this.mayAll(n.expression, 'key', n);
@@ -1046,6 +1047,21 @@ class FileFacts {
   given(type, x, params) {
     const how = looseType(this.ts, type, params);
     if (how) this.mayAll(x, how, x);
+  }
+
+  // assigned records what n (x = v) gives to a variable or a member declared to take any value.
+  assigned(n) {
+    const ts = this.ts;
+    const name = ts.isPropertyAccessExpression(n.left) ? n.left.name : ts.isIdentifier(n.left) ? n.left : undefined;
+    if (!name || !canHoldMembers(ts, n.right)) return;
+    let s;
+    try {
+      s = this.resolve(this.checker.getSymbolAtLocation(name));
+    } catch {
+      return;
+    }
+    const d = s && (s.declarations || [])[0];
+    if (d && d.type && !ts.isFunctionLike(d)) this.given(d.type, n.right);
   }
 
   // call records what a call's arguments say of the members of what they give: by the parameters

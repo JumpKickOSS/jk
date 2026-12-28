@@ -4,7 +4,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"regexp"
+	"slices"
 	"strings"
+
+	"golang.org/x/tools/go/packages"
 
 	"jumpkick.build/jk/internal/graph"
 )
@@ -455,6 +459,40 @@ func (e *emitter) example(file int, d *ast.FuncDecl) {
 		at += token.Pos(len(first) + 1)
 		use(m, member)
 	}
+}
+
+// inAssembly reports whether an assembly file of the package names obj, a declaration of a type's
+// (parent) or the package's: ·F, or as go_asm.h spells a constant, a type's size and a field.
+func (e *emitter) inAssembly(obj types.Object, parent string) bool {
+	if len(e.cp.asm) == 0 {
+		return false
+	}
+	switch o := obj.(type) {
+	case *types.Const:
+		return e.cp.asm["const_"+o.Name()]
+	case *types.TypeName:
+		return e.cp.asm[o.Name()+"__size"]
+	case *types.Var:
+		if o.IsField() {
+			_, of, _ := strings.Cut(strings.TrimSuffix(parent, "#"), "`/")
+			return e.cp.asm[of+"_"+o.Name()]
+		}
+	}
+	return parent == "" && e.cp.asm[obj.Name()]
+}
+
+// asmWord is a word of an assembly file: a name after its package's middle dot, or go_asm.h's.
+var asmWord = regexp.MustCompile(`[\pL_][\pL\pN_]*`)
+
+// asmFiles are p's assembly files, those of other machines among them.
+func asmFiles(p *packages.Package) []string {
+	var out []string
+	for _, f := range slices.Concat(p.OtherFiles, p.IgnoredFiles) {
+		if strings.HasSuffix(f, ".s") {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // entered records a function something outside the program's code calls: the runtime (main, init),

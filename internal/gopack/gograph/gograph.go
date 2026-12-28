@@ -182,6 +182,8 @@ type checkedPkg struct {
 	// cgo are the files of the check that cgo generated beside the sources it rewrote (by name):
 	// their declarations are the C names' Go side, not facts.
 	cgo map[string]bool
+	// asm are the words of the package's assembly files, for whatever machine.
+	asm map[string]bool
 }
 
 // location parses a go/packages error position ("file:line:col", "file:line", "file" or "").
@@ -528,6 +530,9 @@ func (e *emitter) addDecl(file int, id *ast.Ident, node ast.Node, kind graph.Dec
 	slices.Sort(tags)
 	d.Tags = slices.Compact(tags)
 	e.frag.Decls = append(e.frag.Decls, d)
+	if e.inAssembly(obj, parent) {
+		e.implicit(file, "", obj, id.Pos(), graph.RelMayUse, graph.MayAsm)
+	}
 	return d.Symbol
 }
 

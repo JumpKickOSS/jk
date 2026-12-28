@@ -317,6 +317,7 @@ const (
 	MayPart    = "part"    // a type another asks some of the members of (Partial<T>)
 	MayTag     = "tag"     // a declaration with a mark (a struct tag, a decorator) for code that reads it at run time
 	MayLink    = "link"    // a function a directive gives to the linker or to another language
+	MayAsm     = "asm"     // a declaration an assembly file of its package names
 	MayEnter   = "enter"   // a function the runtime or a test runner calls
 )
 

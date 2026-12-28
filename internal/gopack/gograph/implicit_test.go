@@ -108,6 +108,20 @@ func TestExamplesUseWhatTheyAreOf(t *testing.T) {
 	}
 }
 
+// What an assembly file names is used there, whichever machine it is for: a function by its middle
+// dot, a constant, a type's size and a field as go_asm.h spells them.
+func TestAssemblyNames(t *testing.T) {
+	_, _, res := extractTree(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n",
+		"m.go":        "package m\n\ntype T struct {\n\tA, B int\n}\n\nconst K, L = 1, 2\n\nfunc called() {}\n\nfunc free() {}\n",
+		"m_s390x.s":   "TEXT ·x(SB), 0, $0\n\tMOVD T_A(R1), R2\n\tCALL ·called(SB)\n",
+		"m_riscv64.s": "TEXT ·x(SB), 0, $const_K\n\tRET\n"})
+	for name, want := range map[string][]string{"T.A": {"may-use asm 4"}, "T.B": nil, "m.K": {"may-use asm 7"}, "m.L": nil, "m.called()": {"may-use asm 9"}, "m.free()": nil} {
+		if got := incomingOf(res, name); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
+
 // What an embedded field makes its struct satisfy is told of the field, for as much as the struct
 // does not have itself.
 func TestEmbeddedFieldSatisfies(t *testing.T) {

@@ -51,6 +51,9 @@ export const repo = new Repo<Row>();
 export interface Named { o: number }
 export const named = (n: Named) => n.o + n["o"];
 export const kept = (n: Named) => { const m: Named = n; return m; };
+export interface Later { q: number }
+let later: any;
+export const set = (l: Later) => { later = l; return later; };
 `,
 	"src/m.ts": "export const x = 1;\n",
 	"src/aug.ts": `import type { Named } from "./u.js";
@@ -150,6 +153,7 @@ func testUnseenUses(t *testing.T, dir, _ string) {
 		"Cell#":         {"may-use key 12 0"},
 		"Json#":         {"may-use reflect 14 0"},
 		"Given#":        {"may-use reflect 17 0"},
+		"Later#":        {"may-use reflect 38 0"},
 		"Part#":         {"may-use part 19 0"},
 		"Part#i.":       {"read 19"},
 		"Got#k.":        {"reference 22"},

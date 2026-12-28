@@ -82,6 +82,8 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 			if !typeKind(n.Kind) {
 				out = append(out, byWhole(e.Context, at))
 			}
+		case graph.MayAsm:
+			out = append(out, "an assembly file of its package names it ("+at+")")
 		case graph.MayLink:
 			out = append(out, "a directive gives it to the linker or to another language ("+at+")")
 		}

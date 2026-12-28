@@ -770,7 +770,7 @@ func (r *reads) unmoved(p *packages.Package) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	moved := func(f string) bool { return r.moved[f] }
-	return !slices.ContainsFunc(p.CompiledGoFiles, moved) && !slices.ContainsFunc(p.GoFiles, moved)
+	return !slices.ContainsFunc(p.CompiledGoFiles, moved) && !slices.ContainsFunc(p.GoFiles, moved) && !slices.ContainsFunc(asmFiles(p), moved)
 }
 
 // stat is path's stamp (zero when missing).
@@ -957,6 +957,9 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 			if !slices.Contains(t.pkg.CompiledGoFiles, f) {
 				h.add(f, rd.digest(f))
 			}
+		}
+		for _, f := range asmFiles(t.pkg) {
+			h.add(f, rd.digest(f))
 		}
 		paths := make([]string, 0, len(t.pkg.Imports))
 		for p := range t.pkg.Imports {
@@ -1225,6 +1228,18 @@ func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, 
 	}
 	if len(cp.files) == 0 {
 		return nil
+	}
+	for _, f := range asmFiles(t.pkg) {
+		b, err := rd.read(f)
+		if err != nil {
+			continue // the go command, which builds it, says so
+		}
+		if cp.asm == nil {
+			cp.asm = map[string]bool{}
+		}
+		for _, w := range asmWord.FindAll(b, -1) {
+			cp.asm[string(w)] = true
+		}
 	}
 	return cp
 }
@@ -1654,6 +1669,9 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 			for _, fn := range t.pkg.GoFiles {
 				h.add(fn, rd.digest(fn))
 			}
+			for _, fn := range asmFiles(t.pkg) {
+				h.add(fn, rd.digest(fn))
+			}
 			paths := make([]string, 0, len(t.pkg.Imports))
 			for ip := range t.pkg.Imports {
 				paths = append(paths, ip)
@@ -1679,6 +1697,9 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 		}
 		h := newKey("source", envKey, t.pkg.ID, goVersionOf(t.pkg))
 		for _, fn := range t.pkg.GoFiles {
+			h.add(fn, rd.digest(fn))
+		}
+		for _, fn := range asmFiles(t.pkg) {
 			h.add(fn, rd.digest(fn))
 		}
 		// The dependency closure, by size and modification time.
