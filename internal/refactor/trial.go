@@ -139,40 +139,50 @@ func (g *graphUnread) Error() string {
 func (g *graphUnread) Unwrap() error { return g.err }
 
 // proven writes cs, the whole of what ("the move"), planned from v, and proves it: every member
-// builds, and the graph after passes check (whose reason is a clause). Else it is undone and the
+// builds, and the graph after passes check (whose reason is a clause) and [checkedClean]. names are
+// what a use of what changed spells: apart is what the proof says of the projects the build did not
+// cover ([apartOf]). Else it is undone and the
 // error says so. Where the build alone proves the change (buildProves), a graph that could not be
 // read leaves it, and the error is a graphUnread.
-func (e *call) proven(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, cs []fileChange, what string, buildProves bool, check func(*graph.Graph) (bool, string)) (tools.Run, error) {
+func (e *call) proven(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, cs []fileChange, what string, buildProves bool, names []string, check func(*graph.Graph) (bool, string)) (_ tools.Run, apart string, _ error) {
 	for _, c := range cs {
 		if d, ok := v.Digest(c.path); ok && d != graph.Digest(c.old) {
-			return tools.Run{}, refuse("Nothing was edited: %s changed since its facts were read; build and ask again.", c.path)
+			return tools.Run{}, "", refuse("Nothing was edited: %s changed since its facts were read; build and ask again.", c.path)
 		}
 	}
 	u, err := writer{}.write(v.Root, e.stateDir(v.Root), cs)
 	if err != nil {
-		return tools.Run{}, err
+		return tools.Run{}, "", err
 	}
 	e.keep(u)
 	run, err := e.build(ctx, r, nil)
 	if err != nil {
-		return run, undone(err, u.undo())
+		return run, "", undone(err, u.undo())
 	}
 	if !run.Success() {
-		return run, e.notKept(ctx, run, what, u.undo())
+		return run, "", e.notKept(ctx, run, what, u.undo())
 	}
-	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	var touched []string
+	for _, c := range cs {
+		if c.to != "" {
+			touched = append(touched, c.to)
+		} else {
+			touched = append(touched, c.path)
+		}
+	}
+	ok, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, check)
 	if err != nil {
 		if !buildProves {
-			return run, undone(err, u.undo())
+			return run, "", undone(err, u.undo())
 		}
 		u.forget()
-		return run, &graphUnread{err}
+		return run, "", &graphUnread{err}
 	}
-	if ok, why := check(after.Graph); !ok {
-		return run, refuse("Nothing was kept: the build passed, but %s, so %s.", why, u.undo().said())
+	if !ok {
+		return run, "", refuse("Nothing was kept: the build passed, but %s, so %s.", why, u.undo().said())
 	}
 	u.forget()
-	return run, nil
+	return run, apart, nil
 }
 
 // undone is err, what stopped a refactoring after its write, with what the undo left when it could

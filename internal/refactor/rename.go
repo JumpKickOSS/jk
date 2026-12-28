@@ -77,9 +77,12 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	// text is the program's choice, applied only when asked.
 	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), listedApart)
 	literals := slices.ContainsFunc(chosen, func(c Candidate) bool { return c.Where == inString })
-	var seeds []string
+	var seeds, names []string
 	for _, rn := range p.Renames {
 		seeds = append(seeds, rn.Old)
+		if n, ok := v.Graph.Node(rn.Old); ok {
+			names = append(names, n.Name)
+		}
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode, literals: literals,
 		graph: v.Graph, seeds: seeds,
@@ -98,14 +101,14 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 					if !pr.ok {
 						return pr, nil
 					}
-					proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, refs)
+					proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, refs)
 					if err != nil {
 						return proof{}, err
 					}
 					if !proven {
 						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
 					}
-					pr.checked += "; the compiler finds the new name at every planned site and the old one nowhere"
+					pr.checked += "; the compiler finds the new name at every planned site and the old one nowhere" + apart
 					return pr, nil
 				}
 			}
@@ -116,14 +119,14 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 			if !run.Success() {
 				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
 			}
-			proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, refs)
+			proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, refs)
 			if err != nil {
 				return proof{}, err
 			}
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
 			}
-			return proof{ok: true, checked: e.buildPassed(ctx, r, run, scope.describe()) + "; the compiler finds the new name at every planned site and the old one nowhere"}, nil
+			return proof{ok: true, checked: e.buildPassed(ctx, r, run, scope.describe()) + "; the compiler finds the new name at every planned site and the old one nowhere" + apart}, nil
 		}})
 	if err != nil {
 		return "", err
@@ -605,7 +608,9 @@ func (p *Plan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate)
 // still reads whole, so the facts after it report no problem the edit made. A file the graph's
 // last parse of a limit cut short (stopped, a busy machine) says nothing either way: it is read
 // again, whole, under no indexing limit (read gives its content); where that cannot be done the
-// reason says the parse stopped, never that the file has problems.
+// reason says the parse stopped, never that the file has problems. A file not edited that a type
+// checker read whole before and does not now is as much a problem of the edit's: what uses it may be
+// in a project the build does not cover.
 func checkedClean(before, after *graph.Graph, touched, stopped []string, read func(p string) ([]byte, error)) (bool, string) {
 	for _, p := range touched {
 		was, ok := before.Node(graph.FileID(p))
@@ -629,6 +634,19 @@ func checkedClean(before, after *graph.Graph, touched, stopped []string, read fu
 		case !whole:
 			return false, "the parser reports a syntax error in " + p + ", which it did not before the edit"
 		}
+	}
+	broken := ""
+	after.Nodes(func(n graph.Node) bool {
+		if n.Type != graph.FileNode || n.Tier != graph.Exact || !n.Partial || slices.Contains(touched, n.File) || slices.Contains(stopped, n.File) {
+			return true
+		}
+		if was, ok := before.Node(n.ID); ok && was.Tier == graph.Exact && !was.Partial && (broken == "" || n.File < broken) {
+			broken = n.File
+		}
+		return true
+	})
+	if broken != "" {
+		return false, "the compiler reports problems in " + broken + ", which it did not before the edit"
 	}
 	return true, ""
 }

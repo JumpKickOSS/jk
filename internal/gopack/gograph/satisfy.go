@@ -51,6 +51,8 @@ type methodSum struct {
 	ours bool
 	file string
 	span graph.Span
+	// via are the embedded fields the type gains it through, outermost first.
+	via []string
 }
 
 type ifaceSum struct {
@@ -519,7 +521,8 @@ func typesOf(rs *runState, pkg *types.Package, at func(types.Object) (file strin
 		ts := typeSum{sym: tsym.String(), file: file, span: sp, methods: map[string]methodSum{}}
 		ms := types.NewMethodSet(types.NewPointer(named))
 		for i := range ms.Len() {
-			f, ok := ms.At(i).Obj().(*types.Func)
+			sel := ms.At(i)
+			f, ok := sel.Obj().(*types.Func)
 			if !ok {
 				continue
 			}
@@ -532,6 +535,11 @@ func typesOf(rs *runState, pkg *types.Package, at func(types.Object) (file strin
 				m.ours, m.file, m.span = true, mf, msp
 			} else if f.Pkg() != nil && f.Pkg() != pkg && rs.workspace(f.Pkg().Path()) {
 				m.ours, m.file, m.span = true, file, sp
+			}
+			for _, fld := range through(sel.Recv(), sel.Index()) {
+				if fs, ok := rs.symbolOf(fld); ok {
+					m.via = append(m.via, fs.String())
+				}
 			}
 			ts.methods[methodKey(f)] = m
 		}
@@ -569,7 +577,7 @@ type crossRef struct {
 	path string
 }
 
-// relate is the implements and overrides edges from the types of the summaries to the interfaces
+// relate is the implements, overrides and satisfies edges from the types of the summaries to the interfaces
 // they may satisfy, each once, in one order. together reports whether code of two packages may be
 // in one program (nil: any two).
 func relate(sums []*summary, ifaces []ifaceSum, together func(typ, iface string) bool) []crossRef {
@@ -609,8 +617,12 @@ func relate(sums []*summary, ifaces []ifaceSum, together func(typ, iface string)
 					}
 					add(crossRef{graph.Ref{From: ts.sym, To: it.sym, Rel: graph.RelImplements, Span: ts.span}, ts.file})
 					for _, im := range it.methods {
-						if m := ts.methods[im.name]; m.ours {
+						m := ts.methods[im.name]
+						if m.ours {
 							add(crossRef{graph.Ref{From: m.sym, To: im.sym, Rel: graph.RelOverrides, Span: m.span}, m.file})
+						}
+						for _, f := range m.via { // without the field the type does not satisfy it
+							add(crossRef{graph.Ref{From: f, To: it.sym, Rel: graph.RelSatisfies, Span: ts.span}, ts.file})
 						}
 					}
 				}

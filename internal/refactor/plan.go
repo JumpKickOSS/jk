@@ -3,6 +3,7 @@ package refactor
 import (
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -126,7 +127,7 @@ type Rename struct {
 	Old, New string // symbol ids
 	Name, To string
 	Kind     graph.DeclKind
-	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor", or how a local goes with a field
+	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor", "embedded field", or how a local goes with a field
 	In       string // a local's: the declaration it is in
 }
 
@@ -299,6 +300,9 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	case graph.KindConstructor:
 		return nil, refuse("Nothing was edited: a constructor is named after its type; rename the type.")
 	}
+	if nodes[0].Subkind == embedded {
+		return nil, refuse("Nothing was edited: %s is an embedded field, named after its type; rename the type, or give the field a name by hand and change what reaches a member through it.", address)
+	}
 	if strings.Contains(to, ".") {
 		if isTypeKind(kind) {
 			if r := rulesFor(rules, nodes[0].ID); r != nil && r.TypeMoves {
@@ -384,8 +388,11 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				labelOf(g, rn.Old), query.OutsideLabels(outside), isAre(len(outside)), form.Usages(address))
 		}
 	}
-	// A type's constructors take its name.
+	// A type's constructors take its name, and so do the fields that embed it.
 	if isTypeKind(kind) {
+		for _, m := range embeddedAs(g, nodes[0]) {
+			add(m, to, "embedded field")
+		}
 		for _, m := range g.Members(nodes[0].ID) {
 			if m.Kind == graph.KindConstructor {
 				add(m, to, "constructor")
@@ -424,6 +431,31 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	// After the moves: a path naming a file the rename moves is a mention (mentions).
 	p.mentions(g, fs, root, rules)
 	return p, nil
+}
+
+// embedded is the subkind of a field that has no name of its own but its type's.
+const embedded = "embedded"
+
+// embeddedAs are the fields that embed typ under its name: one of another name (an alias) keeps it.
+func embeddedAs(g *graph.Graph, typ graph.Node) []graph.Node {
+	at := map[string]map[graph.Span]bool{}
+	for _, e := range g.Occurrences(typ.ID) {
+		if e.Grade == graph.Bound && e.File != "" {
+			if at[e.File] == nil {
+				at[e.File] = map[graph.Span]bool{}
+			}
+			at[e.File][e.Span] = true
+		}
+	}
+	var out []graph.Node
+	for _, f := range slices.Sorted(maps.Keys(at)) {
+		for _, n := range g.FileDecls(f) {
+			if n.Subkind == embedded && n.Name == typ.Name && at[f][n.Span] {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 func labels(ns []graph.Node) string {

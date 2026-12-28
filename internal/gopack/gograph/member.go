@@ -219,13 +219,14 @@ func (f *modFacts) kinRelations(mods []*modFacts) []crossRef {
 	for _, s := range f.sums {
 		at := map[string]ifaceSum{}
 		for _, it := range s.ifaces {
+			at[it.sym] = it
 			for _, m := range it.methods {
 				at[m.sym] = it
 			}
 		}
 		for _, x := range relate(f.kin, s.ifaces, func(typ, iface string) bool { return !here[typ] && !f.reach[typ][iface] }) {
 			it, ok := at[x.ref.To]
-			if !ok || x.ref.Rel != graph.RelOverrides || it.file == "" {
+			if !ok || x.ref.Rel == graph.RelImplements || it.file == "" {
 				continue
 			}
 			x.ref.Span, x.path = it.span, it.file
@@ -243,7 +244,7 @@ func (f *modFacts) kinRelations(mods []*modFacts) []crossRef {
 	for _, x := range relate(f.kin, theirs, func(typ, iface string) bool {
 		return !(here[typ] && here[iface]) && !f.reach[typ][iface] && !f.reach[iface][typ]
 	}) {
-		if x.ref.Rel == graph.RelOverrides {
+		if x.ref.Rel != graph.RelImplements {
 			x.ref.Span, x.path = graph.LineSpan(1), f.frags[i].Files[0].Path
 			out = append(out, x)
 		}
@@ -1116,6 +1117,13 @@ func parallel(ctx context.Context, n int, f func(i int)) {
 	wg.Wait()
 }
 
+// newInfo is what a check keeps for emit: what names resolve to, and the types of expressions, by
+// which a declaration is used where its name is not written (implicit.go).
+func newInfo() *types.Info {
+	return &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Instances: map[*ast.Ident]types.Instance{}}
+}
+
 // checkExport parses and type-checks one target from source, its imports from export data. pass
 // is "" for the host pass, whose diagnostics include the listing's errors; else " <pass name>"
 // (another platform's listing reports what the type checker does again, as compile errors).
@@ -1146,7 +1154,7 @@ func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.
 		files = append(files, f)
 		srcs = append(srcs, src)
 	}
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
+	info := newInfo()
 	tc := &types.Config{
 		Importer: importerFunc(func(path string) (*types.Package, error) {
 			if path == "unsafe" {
@@ -1872,7 +1880,7 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 			}
 		}
 	}
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
+	info := newInfo()
 	rs := &runState{root: root}
 	key := "go:types:" + t.pkg.PkgPath + " " + pass
 	var diags []protocol.Diagnostic

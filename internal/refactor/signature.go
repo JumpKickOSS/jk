@@ -251,9 +251,10 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 	if err != nil {
 		return "", err
 	}
-	var seeds []string
+	var seeds, names []string
 	for _, n := range p.family {
 		seeds = append(seeds, n.ID)
+		names = append(names, n.Name)
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: v.Root, members: v.Members, edits: p.edits, graph: v.Graph, seeds: seeds,
 		prove: func(ctx context.Context, edits map[string][]Edit, _ []Candidate) (proof, error) {
@@ -275,14 +276,14 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 					if !pr.ok {
 						return pr, nil
 					}
-					proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, p.prove)
+					proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, p.prove)
 					if err != nil {
 						return proof{}, err
 					}
 					if !proven {
 						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
 					}
-					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was", p.provenNames())
+					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was%s", p.provenNames(), apart)
 					return pr, nil
 				}
 			}
@@ -293,7 +294,7 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 			if !run.Success() {
 				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
 			}
-			proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, p.prove)
+			proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, p.prove)
 			if err != nil {
 				return proof{}, err
 			}
@@ -302,7 +303,7 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 			}
 			// Every package the change reaches compiled, tests included, and every call was edited:
 			// that is the proof. Tests run only when asked (trial.tests).
-			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s; the compiler finds %s used at every site it was", run.BuildNumber, scope.describe(), e.checks(ctx, r, run), p.provenNames())}, nil
+			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s; the compiler finds %s used at every site it was%s", run.BuildNumber, scope.describe(), e.checks(ctx, r, run), p.provenNames(), apart)}, nil
 		}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {

@@ -58,6 +58,9 @@
 // interface to a type it embeds) and promotes (a type to a method its method set gains through
 // embedding).
 //
+// A use that does not write the name (a field set by its place, a promoted member's embedded field,
+// a constant counted from another) and what may use a declaration unseen: implicit.go.
+//
 // An interface written where a type is (x.(interface{ Copy() T }), a parameter's, a constraint's),
 // or declared in a function, is a symbol below the declaration it is in, named "interface" (the
 // second "interface2") or by its own name:
@@ -89,7 +92,7 @@ import (
 // Name and Version identify the extractor in fragments.
 const (
 	Name    = "go/types"
-	Version = "2"
+	Version = "3"
 )
 
 // Result is what one extraction produced.
@@ -342,6 +345,9 @@ func (rs *runState) ownerOf(v *types.Var) *types.TypeName {
 	if rs.fieldAt == nil {
 		rs.fieldAt = map[string]*types.TypeName{}
 	}
+	if rs.scanned == nil {
+		rs.scanned, rs.fieldOwner = map[*types.Package]bool{}, map[*types.Var]*types.TypeName{}
+	}
 	pkg := v.Pkg()
 	if pkg != nil && !rs.scanned[pkg] {
 		rs.scanned[pkg] = true
@@ -402,12 +408,13 @@ type emitter struct {
 	fileOf map[*token.File]int
 	declAt map[types.Object]graph.Span // declared objects -> name span
 	fileAt map[types.Object]int
+	told   map[toldType]bool // what is told of types once (implicit.go)
 }
 
 // emit is the fragment of a checked package and the summary of its types and interfaces (relate);
 // with imports, the summary has the interfaces it imports from outside the workspace.
 func (rs *runState) emit(cp *checkedPkg, imports bool) (*graph.Fragment, *summary, error) {
-	e := &emitter{rs: rs, cp: cp, fileOf: map[*token.File]int{}, declAt: map[types.Object]graph.Span{}, fileAt: map[types.Object]int{}}
+	e := &emitter{rs: rs, cp: cp, fileOf: map[*token.File]int{}, declAt: map[types.Object]graph.Span{}, fileAt: map[types.Object]int{}, told: map[toldType]bool{}}
 	e.frag = &graph.Fragment{Unit: cp.t.unit, Tier: graph.Exact, Extractor: Name, Version: Version}
 	for i, f := range cp.files {
 		e.frag.Files = append(e.frag.Files, graph.File{Path: cp.paths[i], Digest: graph.Digest(cp.srcs[i]), Kind: "code"})
@@ -577,7 +584,11 @@ func (e *emitter) decls(file int, f *ast.File) {
 				}
 			}
 			e.addDecl(file, d.Name, d, kind, "", parent, d.Doc, tags...)
+			e.entered(file, d, isTestFile && len(tags) > 0 && !slices.Contains(tags, "generic"))
 		case *ast.GenDecl:
+			if d.Tok == token.CONST {
+				e.counted(file, d)
+			}
 			for _, spec := range d.Specs {
 				switch s := spec.(type) {
 				case *ast.TypeSpec:
@@ -615,11 +626,13 @@ func (e *emitter) decls(file int, f *ast.File) {
 							if len(fld.Names) == 0 {
 								if id := embeddedIdent(fld.Type); id != nil {
 									e.addDecl(file, id, fld, graph.KindField, "embedded", tsym, fld.Doc)
+									e.tagged(file, id, fld)
 								}
 								continue
 							}
 							for _, n := range fld.Names {
 								e.addDecl(file, n, fld, graph.KindField, "", tsym, fld.Doc)
+								e.tagged(file, n, fld)
 							}
 						}
 					case *ast.InterfaceType:
@@ -739,7 +752,9 @@ func (e *emitter) refs(file int, f *ast.File) {
 	}
 	// Walk each top-level declaration with its symbol as the source of its references.
 	walk := func(n ast.Node, from string) {
+		implicit := &implicitUses{e: e, file: file, from: from}
 		ast.Inspect(n, func(n ast.Node) bool {
+			implicit.visit(n)
 			switch t := n.(type) {
 			case *ast.Ident:
 				obj := info.Uses[t]
@@ -753,6 +768,13 @@ func (e *emitter) refs(file int, f *ast.File) {
 					return true // cgo's _Cfunc_…, _Ctype_…: C names, no Go symbol
 				}
 				sym, ok := e.rs.symbolOf(obj)
+				if v, isVar := obj.(*types.Var); !ok && isVar && v.Embedded() {
+					// An embedded field of a type with no symbol: its name here is its type's.
+					if tn := embeddedName(v.Type()); tn != nil {
+						obj = tn
+						sym, ok = e.rs.symbolOf(tn)
+					}
+				}
 				if !ok {
 					return true
 				}

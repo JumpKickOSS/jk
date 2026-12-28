@@ -376,7 +376,7 @@ var exampleResults = map[string][]any{
 	}, &Descriptor{
 		Pack: "golang", Version: "1.0.0", Depth: DepthIntercept, Contract: ContractVersion,
 		Manifest: ManifestUse{Toolchain: "go"}, Resolution: "none",
-		Graph: &GraphSupport{Exact: true, Languages: []string{"go"}, Refactor: &RefactorRules{Schemes: []string{"go"}, Signatures: true,
+		Graph: &GraphSupport{Exact: true, Languages: []string{"go"}, Refactor: &RefactorRules{Schemes: []string{"go"}, Projects: []string{"go.mod"}, Signatures: true,
 			Placeholders: []RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}},
 			FileMoves:    &RefactorFileMoves{Edits: true, Names: []RefactorFileName{{Pattern: `_test\.go$`, What: "a test file"}}}, TypeMoves: true}},
 	}},
