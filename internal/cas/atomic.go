@@ -118,7 +118,7 @@ func replaceWith(path string, perm os.FileMode, durable, mkdir bool, ok func() e
 	}
 	if werr == nil {
 		if perm&0o111 != 0 {
-			osfile.ForksDone()
+			osfile.Released(tmp)
 		}
 		werr = replaceFile(tmp, path)
 	}

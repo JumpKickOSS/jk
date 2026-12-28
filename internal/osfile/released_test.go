@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// TestForksDone: a program written while other goroutines start processes runs at once.
-func TestForksDone(t *testing.T) {
+// A program written while other goroutines start processes runs at once.
+func TestReleasedProgramStarts(t *testing.T) {
 	src, err := exec.LookPath("true")
 	if err != nil {
 		t.Skip("no true")
@@ -43,7 +43,7 @@ func TestForksDone(t *testing.T) {
 		if err := os.WriteFile(tmp, b, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		ForksDone()
+		Released(tmp)
 		if err := os.Rename(tmp, p); err != nil {
 			t.Fatal(err)
 		}

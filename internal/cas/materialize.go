@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Mode says which ways Materialize may lay a blob down.
@@ -144,6 +146,9 @@ func WriteNew(dst string, b []byte, exec bool) error {
 	if err == nil {
 		err = chmodCreated(dst, perm) // the umask may have narrowed the create
 	}
+	if err == nil && exec {
+		osfile.Released(dst)
+	}
 	if err != nil {
 		os.Remove(dst)
 	}
@@ -151,6 +156,14 @@ func WriteNew(dst string, b []byte, exec bool) error {
 }
 
 func (s *Store) layDown(d Digest, blob string, size int64, tmp string, perm os.FileMode, opt MaterializeOptions) (Method, error) {
+	method, err := s.layDownAs(d, blob, size, tmp, perm, opt)
+	if err == nil && opt.Executable {
+		osfile.Released(tmp)
+	}
+	return method, err
+}
+
+func (s *Store) layDownAs(d Digest, blob string, size int64, tmp string, perm os.FileMode, opt MaterializeOptions) (Method, error) {
 	if opt.Mode == CloneLinkOrCopy && !opt.Executable && linksAllowed {
 		if err := os.Link(blob, tmp); err == nil {
 			if opt.Verify {

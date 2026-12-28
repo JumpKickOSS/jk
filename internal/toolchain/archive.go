@@ -98,7 +98,6 @@ func extract(ctx context.Context, archive, dest string, o extractOptions) error 
 	default:
 		return fmt.Errorf("toolchain: archive format %q is not supported", o.format)
 	}
-	osfile.ForksDone()
 	return checkLinksInside(dest)
 }
 
@@ -243,7 +242,14 @@ func (x *extractor) file(rel string, mode int64, r io.Reader) error {
 	if x.written > x.max {
 		return unsafeErr("archive unpacks to more than %d bytes", x.max)
 	}
-	return os.Chmod(p, fileMode(mode))
+	perm := fileMode(mode)
+	if err := os.Chmod(p, perm); err != nil {
+		return err
+	}
+	if perm&0o111 != 0 {
+		osfile.Released(p)
+	}
+	return nil
 }
 
 func (x *extractor) symlink(rel, target string) error {

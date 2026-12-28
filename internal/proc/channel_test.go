@@ -123,14 +123,10 @@ func TestChannelCloseEndsARead(t *testing.T) {
 	}
 	open, _ := startOnChannel(t, "echo", nil)
 	for name, c := range map[string]*Channel{"never opened": never, "open": open} {
-		read := make(chan error, 1)
-		go func() { _, err := c.Read(make([]byte, 1)); read <- err }()
+		read := make(chan struct{})
+		go func() { _, _ = io.Copy(io.Discard, c); close(read) }() // an open child says "end" first
 		time.Sleep(50 * time.Millisecond)
 		within(t, name+": the close", func() { c.Close() })
-		within(t, name+": the read", func() {
-			if err := <-read; err == nil {
-				t.Errorf("%s: the read brought something", name)
-			}
-		})
+		within(t, name+": the read", func() { <-read })
 	}
 }

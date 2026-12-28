@@ -290,7 +290,7 @@ func (h *homeFS) copyIn(src, dst, want string) error {
 		err = h.root.Chmod(fromSlash(tmp), fi.Mode().Perm()|0o700)
 	}
 	if err == nil {
-		osfile.ForksDone()
+		osfile.ReleasedIn(h.root, fromSlash(tmp))
 		err = h.placeFile(tmp, dst)
 	}
 	if err != nil {

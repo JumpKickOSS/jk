@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // A packed output is one tar archive (uncompressed: the CAS keeps blobs as they are, and a tree
@@ -317,6 +318,9 @@ func writeEntry(target string, r io.Reader, h *tar.Header) error {
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	if perm&0o111 != 0 {
+		osfile.Released(target)
 	}
 	// An archive packed with keepTimes holds each file's time; one without holds none.
 	if !h.ModTime.IsZero() && h.ModTime.Unix() > 0 {

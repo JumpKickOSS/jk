@@ -477,6 +477,9 @@ func layEntries(root string, es []entry, read func(entry, io.Writer) error) (*ma
 			if rerr != nil {
 				return nil, fmt.Errorf("%s: %w", e.Path, rerr)
 			}
+			if mode&0o111 != 0 {
+				osfile.Released(p)
+			}
 			if err := os.Chtimes(p, laidTime, laidTime); err != nil {
 				return nil, err
 			}

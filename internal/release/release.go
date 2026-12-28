@@ -619,7 +619,6 @@ func UnpackFile(file, dir string) error {
 
 // unpackIn is unpack into dir under root, every file written through it.
 func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir string) error {
-	defer osfile.ForksDone() // jk itself is among the files
 	if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
 		return err
 	}
@@ -643,6 +642,9 @@ func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir st
 		}
 		if left -= n; err == nil && left < 0 {
 			err = fmt.Errorf("%s unpacks to more than %d MiB; not installing it", name, maxUnpacked>>20)
+		}
+		if err == nil && mode&0o111 != 0 {
+			osfile.ReleasedIn(root, p) // jk itself is among the files
 		}
 		return err
 	}
