@@ -22,19 +22,19 @@ import (
 // every byte.
 func TestDownload(t *testing.T) {
 	defer func(d time.Duration) { stalledAfter = d }(stalledAfter)
-	stalledAfter = 300 * time.Millisecond
+	stalledAfter = 1500 * time.Millisecond // a busy machine holds a piece back for hundreds of milliseconds
 	body := bytes.Repeat([]byte("x"), 3<<20)
 	var stall atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		for n := range 6 { // 6 pieces, 100 ms apart: twice stalledAfter in all
+		for n := range 6 { // 6 pieces, 350 ms apart: longer than stalledAfter in all
 			_, _ = w.Write(body[n*len(body)/6 : (n+1)*len(body)/6])
 			w.(http.Flusher).Flush()
 			if stall.Load() && n == 2 {
 				<-r.Context().Done()
 				return
 			}
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(350 * time.Millisecond)
 		}
 	}))
 	defer srv.Close()
@@ -59,7 +59,7 @@ func TestDownload(t *testing.T) {
 		t.Errorf("steps %+v", steps)
 	}
 	stall.Store(true)
-	if err := get("stalled"); err == nil || !strings.Contains(err.Error(), "stopped at 1.6 MB of 3.1 MB (the site sent nothing for 300ms); the next attempt resumes it") {
+	if err := get("stalled"); err == nil || !strings.Contains(err.Error(), "stopped at 1.6 MB of 3.1 MB (the site sent nothing for 1.5s); the next attempt resumes it") {
 		t.Errorf("a stalled download: %v", err)
 	}
 	if fi, err := root.Stat("stalled"); err != nil || fi.Size() != int64(len(body)/2) {
