@@ -324,10 +324,9 @@ Constructors are refused, and documentation comments (`@param`) are not edited.
   depend on. An answer about its method names such an interface and is not complete.
 - A Go method called by name through reflection (`reflect.Value.MethodByName`, a template's
   `{{.Name}}`) is not listed as a use.
-- **Uses that write no name**, not told: a Go struct compared with `==` or used as a map's key, whose
-  every field counts; a Go field read by a C or assembly function; a TypeScript value given for a
-  parameter whose type is inferred, or by an assignment to a variable of type `any` that has one
-  already; the places of a Java enum's constants (`ordinal()`).
+- **Uses that write no name and are not told**: a Go function or field that an assembly file names, a
+  TypeScript value assigned to a variable already of type `any`, and what the order of a Java enum's
+  constants gives (`ordinal()`).
 - After a one-file body edit, the edited file is syntactic until the next build, and exact uses in
   other files can drop out of the answer (`e2e/BENCH.md`, "Graph creation": 43 of 881 sites).
 - No ranked text search, no SCIP import or export, no LSP served outward (phase 2).

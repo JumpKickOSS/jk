@@ -66,6 +66,8 @@ func TestTSHostFactsUnseenUses(t *testing.T) {
 }
 
 // Before TypeScript 4.8 the compiler has no getModifiers or getDecorators: its facts are the same.
+// TypeScript 3.9 also refuses to make two programs from one, which a pass that finds nothing new
+// and the edit after it do.
 func TestTSHostFactsOlderCompiler(t *testing.T) {
 	t.Parallel()
 	dir := seededProject(t, "ts6", 1, false)
@@ -76,12 +78,27 @@ func TestTSHostFactsOlderCompiler(t *testing.T) {
 	}
 	write(t, dir, map[string]string{"node_modules/typescript/lib/typescript.js": `const ts = { ...require('./whole.js') };
 for (const f of ['canHaveModifiers', 'getModifiers', 'canHaveDecorators', 'getDecorators']) delete ts[f];
+const create = ts.createProgram;
+ts.createProgram = (o, ...rest) => {
+  if (o.oldProgram && o.oldProgram.structureIsReused) throw new Error('Debug Failure. False expression.');
+  const p = create(o, ...rest);
+  delete p.structureIsReused;
+  if (o.oldProgram) o.oldProgram.structureIsReused = 2;
+  return p;
+};
 module.exports = ts;
 `})
 	write(t, dir, map[string]string{"src/u.ts": "export default function f(): void {}\nexport abstract class C { private p = 1; }\n"})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	res, err := startTSHost(t, 512).extract(ctx, dir, "src/u.ts")
+	h := startTSHost(t, 512)
+	for range 2 {
+		if _, err := h.extract(ctx, dir, "src/u.ts"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, dir, map[string]string{"src/u.ts": "export default function g(): void {}\nexport abstract class C { private p = 1; }\n"})
+	res, err := h.extract(ctx, dir, "src/u.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
