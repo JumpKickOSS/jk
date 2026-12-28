@@ -30,39 +30,19 @@ type deletion struct {
 // address to methods, fields or types) from g's exact facts, or refuses with every use.
 func planDelete(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, kind string, built func(p string) bool) (*deletion, error) {
 	address = normAddress(address)
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool {
-		if !n.Declared() || n.Type != graph.SymbolNode {
-			return true
-		}
+	nodes, err := chooser{g: g, nobody: "Nothing was deleted", keep: func(n graph.Node) bool {
 		switch kind {
 		case "method":
-			return n.Kind != graph.KindMethod && n.Kind != graph.KindFunction
+			return n.Kind == graph.KindMethod || n.Kind == graph.KindFunction
 		case "field":
-			return n.Kind != graph.KindField && n.Kind != graph.KindConstant
+			return n.Kind == graph.KindField || n.Kind == graph.KindConstant
 		case "type":
-			return !isTypeKind(n.Kind)
+			return isTypeKind(n.Kind)
 		}
-		return false
-	})
-	if len(nodes) == 0 {
-		msg := "Nothing was deleted: no declaration in this workspace is " + address + "."
-		if len(closest) > 0 {
-			msg += " Close: " + labels(closest) + "."
-		}
-		return nil, refuse("%s", msg)
-	}
-	if i := slices.IndexFunc(nodes, func(n graph.Node) bool { return isTypeKind(n.Kind) }); i >= 0 {
-		types := slices.DeleteFunc(slices.Clone(nodes), func(n graph.Node) bool { return !isTypeKind(n.Kind) })
-		if len(types) > 1 {
-			return nil, refuse("Nothing was deleted: %s names %d types; give the qualified name: %s.", address, len(types), labels(types))
-		}
-		nodes = types
-	}
-	for _, n := range nodes[1:] {
-		if n.Kind != nodes[0].Kind || n.Parent != nodes[0].Parent {
-			return nil, refuse("Nothing was deleted: %s names declarations of different kinds or owners: %s; give kind or the owner.", address, labels(nodes))
-		}
+		return true
+	}}.one(address, "declaration")
+	if err != nil {
+		return nil, err
 	}
 	if nodes[0].Kind == graph.KindModule || nodes[0].Kind == graph.KindConstructor {
 		return nil, refuse("Nothing was deleted: jkd deletes methods, fields and types, not a %s.", nodes[0].Kind)

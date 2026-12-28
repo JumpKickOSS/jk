@@ -1333,21 +1333,17 @@ func (p *sigPlan) countNamesakes() {
 // within the workspace, and generated implementations no fact links); nil when seen holds it
 // already (another address's family). check says rules must allow the language.
 func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[string]bool, check bool, rules func(string) *protocol.RefactorRules, form callform.Form) (*sigTarget, error) {
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
+	var nodes []graph.Node
 	readAs := ""
-	if len(nodes) == 0 {
+	c := chooser{g: g, nobody: "Nothing was edited", each: true}
+	if sets, _ := c.sets(address); len(sets) == 0 {
 		nodes, readAs = aliasResolve(g, sc, address)
 	}
 	if len(nodes) == 0 {
-		msg := "Nothing was edited: no declaration in this workspace is " + address + "."
-		if len(closest) > 0 {
-			msg += " Close: " + labels(closest) + "."
+		var err error
+		if nodes, err = c.one(address, "declaration"); err != nil {
+			return nil, err
 		}
-		return nil, refuse("%s", msg)
-	}
-	if len(nodes) > 1 {
-		return nil, refuse("Nothing was edited: %s names %d declarations: %s; give one.", address, len(nodes), labels(nodes))
 	}
 	primary := nodes[0]
 	switch primary.Kind {

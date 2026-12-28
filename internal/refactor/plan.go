@@ -317,33 +317,11 @@ func companionName(tmpl, name string) string {
 func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
 	address = normAddress(address)
 	to = strings.TrimSpace(to)
-	nodes, closest := query.Resolve(g, address)
-	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })
-	if len(nodes) == 0 {
-		msg := "Nothing was edited: no declaration in this workspace is " + address + "."
-		if len(closest) > 0 {
-			var names []string
-			for _, n := range closest {
-				names = append(names, n.Label())
-			}
-			msg += " Close: " + strings.Join(names, ", ") + "."
-		}
-		return nil, refuse("%s", msg)
-	}
-	// A type and its constructors answer to the type's name: the type is what is renamed.
-	if i := slices.IndexFunc(nodes, func(n graph.Node) bool { return isTypeKind(n.Kind) }); i >= 0 {
-		types := slices.DeleteFunc(slices.Clone(nodes), func(n graph.Node) bool { return !isTypeKind(n.Kind) })
-		if len(types) > 1 {
-			return nil, refuse("Nothing was edited: %s names %d types; give the qualified name: %s.", address, len(types), labels(types))
-		}
-		nodes = types
+	nodes, err := chooser{g: g, nobody: "Nothing was edited"}.one(address, "declaration")
+	if err != nil {
+		return nil, err
 	}
 	kind := nodes[0].Kind
-	for _, n := range nodes[1:] {
-		if n.Kind != kind || n.Name != nodes[0].Name {
-			return nil, refuse("Nothing was edited: %s names declarations of different kinds: %s.", address, labels(nodes))
-		}
-	}
 	name := nodes[0].Name
 	switch kind {
 	case graph.KindModule:
