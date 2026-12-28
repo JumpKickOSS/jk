@@ -377,6 +377,9 @@ func TestJavaCoverage(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("jk test -T: %s", r)
 	}
+	if strings.Contains(r.stdout, "core:coverage") {
+		t.Errorf("a warning that --coverage does nothing: %s", r)
+	}
 	cov := findings(t, r.stdout)["coverage"]
 	if len(cov) != 1 {
 		t.Fatalf("jk test -T: %d coverage findings: %s", len(cov), r)
