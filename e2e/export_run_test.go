@@ -160,6 +160,7 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 		})), "app", slices.Concat(coreCases, appCases)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			e := e.sub(t)
 			dir := t.TempDir()
 			for name, text := range c.files {
 				writeAll(t, filepath.Join(dir, filepath.FromSlash(name)), text)

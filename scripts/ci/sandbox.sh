@@ -6,7 +6,7 @@
 # directory of the owner's home but the ones the run needs, bound where they are and read-only
 # (the checkout and its git directory, Go, its module cache, the JDK, Node, the Maven the Maven
 # tests drive and its seeded repository, the Gradle the Gradle tests drive and their seed, the Node
-# tests' seed of package managers and packages, the Java pack's build home, the directories of PATH), the
+# tests' seed of package managers and packages, the JDKs of the tests that need more than one, the Java pack's build home, the directories of PATH), the
 # Go build cache writable, the system's /usr and /etc read-only, its own
 # XDG_RUNTIME_DIR (/run/user/<uid>, empty and private, as a runner's systemd session has), process and
 # IPC namespaces (whatever the command leaves running ends with it), and an environment of the
@@ -58,7 +58,7 @@ if java=$(command -v java 2>/dev/null); then
 fi
 if node=$(command -v node 2>/dev/null); then ro "$(dirname "$(dirname "$(readlink -f "$node")")")"; fi
 ro "$(go env GOROOT)" "$root" "$gitdir" "${JK_PACK_BUILD_HOME:-}" "${JK_E2E_MAVEN_HOME:-}" "${JK_E2E_MAVEN_REPO:-}" \
-  "${JK_E2E_GRADLE_HOME:-}" "${JK_E2E_GRADLE_SEED:-}" "${JK_E2E_NODE_SEED:-}"
+  "${JK_E2E_GRADLE_HOME:-}" "${JK_E2E_GRADLE_SEED:-}" "${JK_E2E_NODE_SEED:-}" "${JK_E2E_JDKS:-}"
 # The leading VAR=value words, set last (they win), and any directory they name made reachable:
 # a TMPDIR of the caller's own is written to.
 while [ $# -gt 0 ] && [[ $1 == [A-Za-z_]*=* ]]; do

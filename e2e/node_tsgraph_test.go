@@ -467,9 +467,10 @@ export function unpack(o: Opts): string { const { origin } = o; return origin; }
 
 		r = e.jk(dir, "code", "rename", "Opts.origin", "start")
 		t.Logf("rename Opts.origin:\n%s", r.stdout)
-		// The consumers read loose's own property, which no type names: leads, not edited.
+		// loose's object fits Opts, but no type names it: its property and the consumers' reads of it
+		// are leads, not edited.
 		if r.code != 0 || !containsInOrder(e.proven(r.stdout), "Renamed Opts.origin to start: 3 edits in 1 file (1 declaration, 2 uses)",
-			"Matched by name only, not edited (2):", "c1 inferred src/consume.js:2", "c2 inferred src/reads.ts:2",
+			"Matched by name only, not edited (3):", "c1 inferred src/consume.js:2", "c2 inferred src/opts.ts:4", "c3 inferred src/reads.ts:2",
 			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
