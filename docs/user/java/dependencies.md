@@ -19,6 +19,12 @@ platform's BOM can manage it. Scopes: `main`, `test` (`[java.test-dependencies]`
 the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. A workspace member may be a
 processor (`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
 
+**Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
+is out of the graph wherever that package comes in through another one, beside what the POM that asks for
+it excludes, as in Maven. Where your own table declares the package, its `exclude` list takes the place of
+the BOM's. The lock names the BOM on the row (`excluded-by`). Of two BOMs that manage a package, the one
+whose version is used excludes.
+
 ## Another project's source
 
 A dependency can be another jk project on disk, outside the workspace, built from its source:

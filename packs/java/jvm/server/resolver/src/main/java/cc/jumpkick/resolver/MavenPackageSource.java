@@ -46,7 +46,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -206,8 +205,8 @@ public final class MavenPackageSource implements PackageSource {
     /** {@code group:artifact} → pattern → the {@code jk.toml:<handle>} entries that exclude it under the module. */
     private Map<String, Map<String, Set<String>>> managedExclusions = Map.of();
 
-    /** The exclusions the platform BOMs write on a module: Maven keeps them off every edge onto it. */
-    private Function<String, List<String>> bomExclusions = module -> List.of();
+    /** See {@link #setBomExclusions}. */
+    private Map<String, PlatformConstraints.BomExclusions> bomExclusions = Map.of();
 
     /**
      * The {@code group:artifact} coordinates the workspace builds, each at the version its own
@@ -331,9 +330,13 @@ public final class MavenPackageSource implements PackageSource {
         this.managedExclusions = Map.copyOf(Objects.requireNonNull(byModule, "byModule"));
     }
 
-    /** See {@link #bomExclusions}: read where the lock says what a profile it left out would have brought. */
-    void setBomExclusions(Function<String, List<String>> byModule) {
-        this.bomExclusions = byModule;
+    /**
+     * The exclusions the platform BOMs write on a module they manage. They join what a POM's edge onto
+     * the module excludes itself, as under Maven; a declared root carries them in its own list, or
+     * excludes something itself and has only that ({@link PlatformConstraints#apply}).
+     */
+    void setBomExclusions(Map<String, PlatformConstraints.BomExclusions> byModule) {
+        this.bomExclusions = Map.copyOf(byModule);
     }
 
     /**
@@ -858,15 +861,10 @@ public final class MavenPackageSource implements PackageSource {
             Map<String, Set<String>> child = new LinkedHashMap<>(view);
             if (!edge.edgeExclusions().isEmpty()) {
                 Set<String> origin = Set.of(ExclusionLedger.gaOf(pkg) + "@" + version);
-                for (String pattern : edge.edgeExclusions()) {
-                    child.merge(pattern, origin, (a, b) -> {
-                        Set<String> both = new LinkedHashSet<>(a);
-                        both.addAll(b);
-                        return both;
-                    });
-                }
+                for (String pattern : edge.edgeExclusions()) exclude(child, pattern, origin);
             }
             addManagedExclusions(child, edge.depPkg());
+            addBomExclusions(child, edge.depPkg());
             exclusions.register(edge.depPkg(), pkg + "@" + version, child);
             if (edge.declaredVersion() != null) declare(edge.depPkg(), edge.declaredVersion(), pkg, version);
             out.add(Term.positive(edge.depPkg(), governedOrOwn(pkg, version, edge)));
@@ -1007,8 +1005,9 @@ public final class MavenPackageSource implements PackageSource {
             if (substituted().containsKey(gaOf(pkg)) || !PackageId.isMavenPackageKey(pkg)) continue;
             Expansion read = rawEdges(pkg, decision.getValue());
             Set<String> excluded = exclusions.exclusionsFor(pkg);
-            Set<String> dropped = new HashSet<>(bomExclusions.apply(gaOf(pkg)));
-            dropped.addAll(excluded);
+            Set<String> dropped = new HashSet<>(excluded);
+            PlatformConstraints.BomExclusions managed = bomExclusions.get(gaOf(pkg));
+            if (managed != null) dropped.addAll(managed.patterns());
             for (Pom.UnreadProfile profile : read.pom() == null
                     ? List.<Pom.UnreadProfile>of()
                     : read.pom().unreadProfiles()) {
@@ -1059,11 +1058,24 @@ public final class MavenPackageSource implements PackageSource {
     private void addManagedExclusions(Map<String, Set<String>> view, String pkg) {
         Map<String, Set<String>> managed = managedExclusions.get(gaOf(pkg));
         if (managed == null) return;
-        managed.forEach((pattern, from) -> view.merge(pattern, from, (a, b) -> {
+        managed.forEach((pattern, from) -> exclude(view, pattern, from));
+    }
+
+    /** {@code view} plus what the BOM managing {@code pkg}'s module excludes under it, that BOM the origin. */
+    private void addBomExclusions(Map<String, Set<String>> view, String pkg) {
+        PlatformConstraints.BomExclusions managed = bomExclusions.get(gaOf(pkg));
+        if (managed == null) return;
+        Set<String> origin = Set.of(managed.bom());
+        for (String pattern : managed.patterns()) exclude(view, pattern, origin);
+    }
+
+    /** Adds {@code pattern} to {@code view}, its origins joined to the ones it has there. */
+    private static void exclude(Map<String, Set<String>> view, String pattern, Set<String> from) {
+        view.merge(pattern, from, (a, b) -> {
             Set<String> both = new LinkedHashSet<>(a);
             both.addAll(b);
             return both;
-        }));
+        });
     }
 
     /** Read the exclusion sets against a solved round from now on; see {@link ExclusionLedger#decided}. */

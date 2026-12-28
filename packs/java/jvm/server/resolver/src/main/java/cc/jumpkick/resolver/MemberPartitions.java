@@ -455,9 +455,9 @@ final class MemberPartitions {
      * merged solve did not: a root the member declares carries an {@code exclude} list the merged
      * root of that package lacks — the first declaration of a package is the merged manifest's, a
      * later member's list never reaches it — or a BOM of the member's table writes exclusions on a
-     * root the member declares without a list of its own, or a {@code [java.managed-dependencies]} entry
-     * of the table writes them on a module in the closure, and the workspace's table — solved under
-     * what every member holds — does not write the same pattern. An exclusion prunes the whole
+     * root the member declares without a list of its own or on any other module in the closure, or a
+     * {@code [java.managed-dependencies]} entry of the table writes them on a module in the closure, and
+     * the workspace's table — solved under what every member holds — does not write the same pattern. An exclusion prunes the whole
      * subtree under the edge that carries it, as Maven's does, so the merged rows are walked from
      * that root or module down.
      */
@@ -468,8 +468,8 @@ final class MemberPartitions {
             if (root.isWorkspace() || root.isGit() || root.isPath()) continue;
             Set<String> patterns = new LinkedHashSet<>();
             if (root.exclusions().isEmpty()) {
-                patterns.addAll(own.bomExclusions(root.module()));
-                shared.bomExclusions(root.module()).forEach(patterns::remove);
+                patterns.addAll(bomPatterns(own, root.module()));
+                patterns.removeAll(bomPatterns(shared, root.module()));
             } else {
                 patterns.addAll(root.exclusions());
                 Dependency merged = mergedRoots.get(root.packageKey());
@@ -477,17 +477,28 @@ final class MemberPartitions {
             }
             if (!patterns.isEmpty() && keepsExcludedEdgeUnder(root.packageKey(), patterns)) return true;
         }
-        for (Map.Entry<String, Map<String, Set<String>>> e :
-                own.managedExclusions().entrySet()) {
-            Set<String> patterns = new LinkedHashSet<>(e.getValue().keySet());
-            Map<String, Set<String>> sharedPatterns = shared.managedExclusions().get(e.getKey());
-            if (sharedPatterns != null) patterns.removeAll(sharedPatterns.keySet());
+        Set<String> rootKeys = new HashSet<>();
+        for (Dependency root : reach.roots()) rootKeys.add(root.packageKey());
+        for (String key : reach.closure()) {
+            String ga = PackageId.parse(key).ga();
+            Set<String> patterns = new LinkedHashSet<>(managedPatterns(own, ga));
+            // A root's say on the BOM's exclusions is above.
+            if (!rootKeys.contains(key)) patterns.addAll(bomPatterns(own, ga));
             if (patterns.isEmpty()) continue;
-            for (String key : reach.closure()) {
-                if (PackageId.parse(key).ga().equals(e.getKey()) && keepsExcludedEdgeUnder(key, patterns)) return true;
-            }
+            patterns.removeAll(managedPatterns(shared, ga));
+            patterns.removeAll(bomPatterns(shared, ga));
+            if (!patterns.isEmpty() && keepsExcludedEdgeUnder(key, patterns)) return true;
         }
         return false;
+    }
+
+    private static Set<String> managedPatterns(PlatformConstraints table, String ga) {
+        return table.managedExclusions().getOrDefault(ga, Map.of()).keySet();
+    }
+
+    private static List<String> bomPatterns(PlatformConstraints table, String ga) {
+        PlatformConstraints.BomExclusions managed = table.bomExclusions(ga);
+        return managed == null ? List.of() : managed.patterns();
     }
 
     /** The merged manifest's roots as the merged solve read them, by package key. */

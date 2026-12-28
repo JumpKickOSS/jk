@@ -104,6 +104,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   error now. A wrapper before Gradle 7.3 runs on a JDK 8 or 11 that jk finds or fetches, a dynamic
   version (`6.+`) is written as the one Gradle resolves, tests may declare the main module again, and a
   JUnit older than Jupiter 5.8, which `jk test` cannot run, is named.
+- **A BOM's exclusions hold for a package that has exclusions of its own.** Maven applies both, jk applied
+  the package's alone, and jars that Maven leaves out were on the class path. `jk lock` drops those jars
+  from the lock and names the BOM in `excluded-by`: run it in a project with a BOM.
+- **A BOM whose POM leaves its `<packaging>` out versions what imports it.** The AWS SDK for Java 2 has
+  one, and its HTTP client, Netty HTTP/2 and event stream jars were missing from the lock and the class
+  path with nothing said. Run `jk lock` in a project that uses the SDK.
 - **`[java.build-info]` writes its files.** The table did nothing. The jar now has `git.properties`, and a
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.

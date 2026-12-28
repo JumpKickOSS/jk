@@ -140,7 +140,7 @@ class PomRulesResolveTest {
                 </dependencies>
                 """.formatted(dep("held", "1")));
         MavenPackageSource source = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
-        source.setBomExclusions(module -> module.equals("g:p") ? List.of("g:bom") : List.of());
+        source.setBomExclusions(Map.of("g:p", new PlatformConstraints.BomExclusions("g:the-bom:1", List.of("g:bom"))));
 
         source.dependencies("g:app:jar:", "1");
         source.settled(Map.of("g:app:jar:", "1", "g:p:jar:", "1", "g:held:jar:", "1"));

@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -28,7 +29,8 @@ import org.junit.jupiter.api.io.TempDir;
  * A BOM's {@code dependencyManagement} exclusions govern the roots it manages the way they do
  * under Maven: a declared dependency the BOM manages and that declares no {@code exclude} of its
  * own prunes what the BOM excluded, whether its version comes from the BOM or is written; a root
- * with its own list keeps that list alone.
+ * with its own list keeps that list alone. On a dependency's dependency the BOM's exclusions join
+ * the ones its POM writes.
  */
 class PlatformManagedExclusionsLockTest {
 
@@ -48,18 +50,24 @@ class PlatformManagedExclusionsLockTest {
         upstream.metadata("com.foo", "deep", "1.0");
         upstream.pom("com.foo", "deep", "1.0", MavenStub.emptyPom("com.foo", "deep", "1.0"));
         upstream.jar("com.foo", "deep", "1.0");
-        upstream.pom("org.example", "the-bom", "1.0", """
+        bom(
+                "the-bom",
+                "<exclusions><exclusion><groupId>com.foo</groupId><artifactId>leaf</artifactId></exclusion></exclusions>");
+    }
+
+    private void bom(String artifact, String exclusions) {
+        upstream.pom("org.example", artifact, "1.0", """
                 <project>
-                  <groupId>org.example</groupId><artifactId>the-bom</artifactId><version>1.0</version>
+                  <groupId>org.example</groupId><artifactId>%s</artifactId><version>1.0</version>
                   <packaging>pom</packaging>
                   <dependencyManagement><dependencies>
                     <dependency>
                       <groupId>com.foo</groupId><artifactId>parent</artifactId><version>1.0</version>
-                      <exclusions><exclusion><groupId>com.foo</groupId><artifactId>leaf</artifactId></exclusion></exclusions>
+                      %s
                     </dependency>
                   </dependencies></dependencyManagement>
                 </project>
-                """);
+                """.formatted(artifact, exclusions));
     }
 
     private void chain(String artifact, String dependsOn) {
@@ -104,16 +112,121 @@ class PlatformManagedExclusionsLockTest {
         assertThat(keys(lock)).doesNotContain("com.foo:deep:jar:");
     }
 
+    /**
+     * spring-cloud-starter-netflix-eureka-client's shape: its POM's edge onto eureka-client excludes
+     * some, and the BOM that manages eureka-client excludes others. Maven leaves out both.
+     */
+    @Test
+    void a_transitive_with_exclusions_of_its_own_prunes_what_the_bom_excludes_too(@TempDir Path tempDir)
+            throws Exception {
+        starter();
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project(starterRoot(), "the-bom"));
+
+        assertThat(keys(lock)).contains("com.foo:starter:jar:", "com.foo:parent:jar:", "com.foo:child:jar:");
+        assertThat(keys(lock)).doesNotContain("com.foo:leaf:jar:", "com.foo:deep:jar:", "com.foo:own:jar:");
+        assertThat(lock.artifacts().stream()
+                        .filter(a -> a.packageKey().equals("com.foo:child:jar:"))
+                        .flatMap(a -> a.excludedBy().stream()))
+                .containsExactly("com.foo:leaf <- org.example:the-bom:1.0", "com.foo:own <- com.foo:starter@1.0");
+    }
+
+    /** The BOM's say reaches a module every path to it: a declared root's and a POM's edge exclude alike. */
+    @Test
+    void a_root_the_bom_prunes_stays_pruned_where_a_pom_reaches_it_too(@TempDir Path tempDir) throws Exception {
+        starter();
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .lock(project(
+                        List.of(starterRoot(), Dependency.platformManaged("parent", "com.foo:parent")), "the-bom"));
+
+        assertThat(keys(lock)).doesNotContain("com.foo:leaf:jar:", "com.foo:deep:jar:");
+    }
+
+    /** Maven takes one entry per module, whole: a BOM read after it adds no exclusions to it. */
+    @Test
+    void only_the_bom_that_manages_the_module_excludes_under_it(@TempDir Path tempDir) throws Exception {
+        starter();
+        bom("plain-bom", "");
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project(starterRoot(), "plain-bom", "the-bom"));
+
+        assertThat(keys(lock)).contains("com.foo:leaf:jar:", "com.foo:deep:jar:");
+        assertThat(keys(lock)).doesNotContain("com.foo:own:jar:");
+    }
+
+    /** A member that alone holds the BOM reads rows of its own, without what the BOM excludes. */
+    @Test
+    void a_members_bom_prunes_a_transitive_in_the_members_rows_alone(@TempDir Path tempDir) throws Exception {
+        starter();
+        JkBuild with = project(starterRoot(), "the-bom");
+        JkBuild without = project(List.of(starterRoot()));
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .withMembers(List.of(
+                        new LockOrchestrator.Member("with", with), new LockOrchestrator.Member("without", without)))
+                .lock(with);
+
+        assertThat(lock.artifacts().stream()
+                        .filter(a -> a.packageKey().equals("com.foo:child:jar:") && a.isPartition())
+                        .toList())
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.members()).containsExactly("with");
+                    assertThat(row.deps()).isEmpty();
+                });
+    }
+
+    /** starter → parent, own; its edge onto parent excludes own, which child needs as well. */
+    private void starter() {
+        upstream.leaf("com.foo", "own", "1.0");
+        upstream.metadata("com.foo", "starter", "1.0");
+        upstream.pom("com.foo", "starter", "1.0", """
+                <project>
+                  <groupId>com.foo</groupId><artifactId>starter</artifactId><version>1.0</version>
+                  <dependencies>
+                    <dependency><groupId>com.foo</groupId><artifactId>parent</artifactId><version>1.0</version>
+                      <exclusions><exclusion><groupId>com.foo</groupId><artifactId>own</artifactId></exclusion></exclusions>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+        upstream.jar("com.foo", "starter", "1.0");
+        upstream.pom("com.foo", "child", "1.0", """
+                <project>
+                  <groupId>com.foo</groupId><artifactId>child</artifactId><version>1.0</version>
+                  <dependencies>
+                    <dependency><groupId>com.foo</groupId><artifactId>leaf</artifactId><version>1.0</version></dependency>
+                    <dependency><groupId>com.foo</groupId><artifactId>own</artifactId><version>1.0</version></dependency>
+                  </dependencies>
+                </project>
+                """);
+    }
+
+    private static Dependency starterRoot() {
+        return Dependency.of("starter", "com.foo:starter", VersionSelector.parse("=1.0"));
+    }
+
     private static List<String> keys(Lockfile lock) {
         return lock.artifacts().stream().map(Lockfile.Artifact::packageKey).toList();
     }
 
     private static JkBuild project(Dependency parent) {
+        return project(parent, "the-bom");
+    }
+
+    private static JkBuild project(Dependency root, String... boms) {
+        return project(List.of(root), boms);
+    }
+
+    private static JkBuild project(List<Dependency> roots, String... boms) {
         EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
-        byScope.put(Scope.MAIN, List.of(parent));
+        byScope.put(Scope.MAIN, roots);
         byScope.put(
                 Scope.PLATFORM,
-                List.of(Dependency.of("the-bom", "org.example:the-bom", VersionSelector.parse("=1.0"))));
+                Stream.of(boms)
+                        .map(bom -> Dependency.of(bom, "org.example:" + bom, VersionSelector.parse("=1.0")))
+                        .toList());
         return new JkBuild(
                 new Project("com.example", "test", "0.1.0", 25), new JkBuild.Dependencies(Map.copyOf(byScope)));
     }
