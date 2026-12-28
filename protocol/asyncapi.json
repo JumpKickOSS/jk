@@ -514,6 +514,9 @@
         "pack.trust_plugins.result": {
           "$ref": "#/components/messages/pack.trust_plugins.result"
         },
+        "pack.workspace_hold.params": {
+          "$ref": "#/components/messages/pack.workspace_hold.params"
+        },
         "pack.workspace_members.params": {
           "$ref": "#/components/messages/pack.workspace_members.params"
         },
@@ -2512,6 +2515,18 @@
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
             "$ref": "schema/pack-resolve.schema.json#/$defs/TrustPluginsResult"
+          }
+        }
+      },
+      "pack.workspace_hold.params": {
+        "name": "workspace/hold",
+        "title": "workspace/hold params",
+        "summary": "A workspace the host serves is held (what it was told stays), or no longer.",
+        "contentType": "application/json",
+        "payload": {
+          "schemaFormat": "application/schema+json;version=draft-2020-12",
+          "schema": {
+            "$ref": "schema/pack-describe.schema.json#/$defs/WorkspaceHoldParams"
           }
         }
       },
@@ -5009,6 +5024,19 @@
           }
         ]
       }
+    },
+    "pack.workspace_hold.send": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/pack"
+      },
+      "title": "workspace/hold (notification, jkd → pack)",
+      "summary": "A workspace the host serves is held (what it was told stays), or no longer.",
+      "messages": [
+        {
+          "$ref": "#/channels/pack/messages/pack.workspace_hold.params"
+        }
+      ]
     },
     "pack.workspace_members.send": {
       "action": "send",

@@ -92,7 +92,16 @@ class BuildInfoFilesTest {
     }
 
     @Test
-    void aLibraryInACheckoutWithoutACommitIsWarnedThatTheTableWroteNothing() throws Exception {
+    void aLibraryThatIsNoCommitYetIsToldSoAndNotWarned() throws Exception {
+        assertThat(files("[java.build-info]\n")).isEmpty();
+        assertThat(J.maps(J.obj("diags", diags), "diags"))
+                .singleElement()
+                .satisfies(d -> assertThat(d)
+                        .containsEntry("severity", "info")
+                        .extractingByKey("message")
+                        .asString()
+                        .contains("wrote no git.properties", "in no git checkout"));
+        diags.clear();
         git("init", "-q", "-b", "main");
 
         assertThat(files("[java.build-info]\n")).isEmpty();
@@ -100,10 +109,21 @@ class BuildInfoFilesTest {
         assertThat(J.maps(J.obj("diags", diags), "diags"))
                 .singleElement()
                 .satisfies(d -> assertThat(d)
-                        .containsEntry("severity", "warning")
+                        .containsEntry("severity", "info")
                         .extractingByKey("message")
                         .asString()
                         .contains("wrote no git.properties", "no commit"));
+    }
+
+    /** A checkout git cannot read is something to mend. */
+    @Test
+    void aCheckoutGitCannotReadIsWarnedOf() throws Exception {
+        Files.writeString(dir.resolve(".git"), "gitdir: nowhere\n");
+
+        assertThat(files("[java.build-info]\n")).isEmpty();
+        assertThat(J.maps(J.obj("diags", diags), "diags"))
+                .singleElement()
+                .satisfies(d -> assertThat(d).containsEntry("severity", "warning"));
     }
 
     @Test

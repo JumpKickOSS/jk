@@ -50,6 +50,9 @@ type DepsParams struct {
 type DepsResult struct {
 	Members     []MemberDeps `json:"members,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	// Unknown (pack → jkd) are those of the request's packages that nothing the asked members
+	// declare or resolve answers to; a name no pack knows is an error of jkd's answer.
+	Unknown []string `json:"unknown,omitempty"`
 	// Network is the registry traffic jkd sent for the question, by host, as a job's outcome has it.
 	Network []HostTraffic `json:"network,omitempty"`
 }

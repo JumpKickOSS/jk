@@ -545,6 +545,9 @@ func (h *Host) acquire(ctx context.Context) (*hostConn, error) {
 		if errors.Is(err, errProcGone) {
 			continue
 		}
+		if wh, _ := ctx.Value(workspaceHoldsKey{}).(*workspaceHolds); err == nil && wh != nil {
+			wh.tell(ctx, c, h.m.cfg.WorkspaceRoot)
+		}
 		return c, err
 	}
 }

@@ -97,7 +97,7 @@ var optional = map[string]bool{"creds/lookup": true,
 	"deps/resolve": true, "test/collect": true, "graph/extract": true, "refactor/verify": true,
 	"deps/tree": true, "deps/why": true, "deps/outdated": true, "deps/edit": true,
 	"project/templates": true, "project/new": true, "project/lint": true, "project/import": true, "project/export": true,
-	"ide/model": true, "tool/resolve": true, "workspace/members": true,
+	"ide/model": true, "tool/resolve": true, "workspace/members": true, protocol.MethodWorkspaceHold: true,
 }
 
 // Run checks peer against the contracts. Failures are reported on t.

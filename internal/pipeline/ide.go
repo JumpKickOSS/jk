@@ -305,6 +305,8 @@ func (p *Pipeline) IdeModel(ctx context.Context, in protocol.IdeModelParams) (pr
 		return out, errors.New("ide/model: no directory")
 	}
 	ctx = asked(ctx, in.Env, in.Offline)
+	ctx, end := pack.HoldWorkspaces(ctx) // the hosts' processes are held by what the sync returns
+	defer end()
 	s, err := p.sync(ctx, in.Dir, in.Env, in.Offline, true)
 	if err != nil {
 		return out, err

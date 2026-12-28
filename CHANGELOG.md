@@ -108,6 +108,17 @@ under `## Unreleased`, which the commit that sets the version renames.
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.
 - **Annotation processors run in the order the table declares them.** A workspace member's own ran first.
+- **A build no longer fails now and then with "Package workspace:… was not found in any repository".** While
+  several other Java projects were built, a build that waited 20 seconds for a download could lose what
+  the pack had read of its members.
+- **A build says when a snapshot library was installed again since the lock.** `jk build`, `jk test` and
+  `jk run` went on with the locked jar in silence after another `jk install` or `mvn install`; now they
+  warn, naming the library. Run `jk lock` to take the new one.
+- **`jk update` with a name that is no dependency fails and names it,** where it said "up to date".
+- **`jk new core` makes a member that the root's `members` lists already.**
+- **A new library outside git builds with no warning about `git.properties`,** and a new Micronaut project
+  logs from INFO up: `jk run` printed over 1,000 DEBUG lines.
+- **`jk run` works in a folder named with accents where no locale is set (Linux).**
 
 ## 0.75.0
 

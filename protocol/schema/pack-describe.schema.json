@@ -1056,6 +1056,24 @@
       ],
       "additionalProperties": false
     },
+    "WorkspaceHoldParams": {
+      "description": "workspace/hold (jkd → pack, notification; sent to a pack whose methods list it): work that asks about the workspace more than once began (held) or ended. Holds of one workspace overlap; while it has one the host keeps what it was told of it.",
+      "type": "object",
+      "required": [
+        "root",
+        "held"
+      ],
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "held": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "ShutdownParams": {
       "description": "pack/shutdown (jkd → pack, request): finish, answer, exit.",
       "type": "object",

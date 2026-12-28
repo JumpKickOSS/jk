@@ -255,6 +255,7 @@ public final class PackHostMain {
                     "plan/actions",
                     (p, c) -> reading(
                             p, w -> RequestShell.where(jobEnv(p), () -> w.planner.plan(p, events(J.str(p, "token"))))));
+            rpc.onNotification("workspace/hold", p -> workspaces.hold(p, J.bool(p, "held")));
             rpc.on("test/collect", (p, c) -> collect(p));
             // The deps/* family: queries and edits through jk's own dependency code (Deps).
             rpc.on("deps/tree", (p, c) -> reading(p, w -> w.deps.tree(p)));
@@ -601,7 +602,8 @@ public final class PackHostMain {
                             "creds/lookup",
                             "ide/model",
                             "project/export",
-                            "graph/extract"));
+                            "graph/extract",
+                            "workspace/hold"));
         }
 
         /**

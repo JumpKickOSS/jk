@@ -43,8 +43,11 @@ final class BuildInfoFiles {
 
     private static final int ABBREVIATED = 7;
 
-    /** A checkout's {@code HEAD}, or why there is none to name. */
-    record Checkout(@Nullable Head head, String missing) {}
+    /**
+     * A checkout's {@code HEAD}, or why there is none to name; {@code failed} when git should have
+     * said and did not, not where a new folder has no commit yet.
+     */
+    record Checkout(@Nullable Head head, String missing, boolean failed) {}
 
     /** The commit at {@code HEAD}: {@code branch} is the commit itself when no branch is checked out. */
     record Head(
@@ -63,10 +66,11 @@ final class BuildInfoFiles {
         Head head = checkout.head();
         boolean boot = m.build().isSpringBoot();
         if (head == null) {
-            // Boot's file is still written, so the table did something.
+            // Boot's file is still written, so the table did something; and a project outside git, or
+            // before its first commit, has nothing to mend.
             diags.add(J.obj(
                     "severity",
-                    boot ? "info" : "warning",
+                    boot || !checkout.failed() ? "info" : "warning",
                     "code",
                     "java:build-info",
                     "message",
@@ -114,13 +118,13 @@ final class BuildInfoFiles {
             }
             return known;
         }
-        return new Checkout(null, "the project is in no git checkout");
+        return new Checkout(null, "the project is in no git checkout", false);
     }
 
     private static Checkout read(Path top, Planner.Picked picked) throws IOException {
         Processes.Captured dirs = git(top, "rev-parse", "--absolute-git-dir", "--git-common-dir");
-        if (dirs == null) return new Checkout(null, "git could not be started");
-        if (!dirs.ok()) return new Checkout(null, said(dirs));
+        if (dirs == null) return new Checkout(null, "git could not be started", true);
+        if (!dirs.ok()) return new Checkout(null, said(dirs), true);
         List<String> lines = dirs.output().lines().toList();
         Path own = Path.of(lines.get(0));
         Path common = top.resolve(lines.get(1)).normalize();
@@ -131,8 +135,13 @@ final class BuildInfoFiles {
         picked.readTrees.add(common.resolve("refs/tags").toString());
 
         Processes.Captured commit = git(top, "-c", "log.showSignature=false", "log", "-1", "--format=%H %ct");
-        if (commit == null || !commit.ok())
-            return new Checkout(null, "the checkout has no commit" + (commit == null ? "" : " (" + said(commit) + ")"));
+        if (commit == null || !commit.ok()) {
+            Processes.Captured head = git(top, "rev-parse", "--verify", "--quiet", "HEAD");
+            boolean none = head != null && head.exit() == 1 && !head.timedOut();
+            return none
+                    ? new Checkout(null, "the checkout has no commit yet", false)
+                    : new Checkout(null, commit == null ? "git could not be started" : said(commit), true);
+        }
         String[] at = commit.output().strip().split(" ");
         Processes.Captured branch = git(top, "symbolic-ref", "--quiet", "HEAD");
         String ref = branch != null && branch.ok() ? branch.output().strip() : null;
@@ -144,7 +153,8 @@ final class BuildInfoFiles {
                         Instant.ofEpochSecond(Long.parseLong(at[1])),
                         ref == null ? at[0] : ref.replaceFirst("^refs/heads/", ""),
                         tag != null && tag.ok() ? tag.output().strip() : null),
-                "");
+                "",
+                false);
     }
 
     /** What git answers in {@code top}, or null where there is no git to start. */
