@@ -9,12 +9,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 
 /**
- * The end of a test JVM's output, waited for once the JVM has exited. A process a test started and
+ * The end of what a test JVM printed, waited for once the JVM has exited. A process a test started and
  * left behind can hold the pipe open for as long as it lives, so the wait is bounded; but what the
  * JVM wrote before it exited is still in the pipe, and a host starved of CPU may be long in
- * reading it. So the short bound counts only once the runner's return, its last event, was read:
- * every result was then read too. Until it is, the wait is {@link #UNRETURNED_MS}: a JVM that died
- * before its runner returned never says it.
+ * reading it. So the short bound counts only once the runner's return, its last event, was read;
+ * without it the wait is {@link #UNRETURNED_MS}: the JVM died, and its last words say of what. Its
+ * results are not on these streams ({@link ResultsTail}) and wait for none of this.
  */
 final class OutputDrain {
 

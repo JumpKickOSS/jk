@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import javax.annotation.processing.Processor;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileManager;
 import javax.tools.JavaFileObject;
@@ -156,11 +157,12 @@ final class ProvenanceJavac implements JavaCompiler {
                     : fileOps.wrap(fm);
             if (pathLoader != null) manager = new SharedProcessorPath(manager, pathLoader);
             JavacTask task = (JavacTask) javac.getTask(written, manager, diags, Arrays.asList(options), null, units);
-            if (loader != null) task.setProcessors(ProcessorLoaders.freshProcessors(loader));
+            List<Processor> processors = loader != null ? ProcessorLoaders.freshProcessors(loader) : List.of();
+            if (loader != null) task.setProcessors(processors);
             if (constants != null) constants.listen(task);
             References refs = References.ENABLED ? new References(task, References.namesFor(task, classOut)) : null;
             if (refs != null) task.addTaskListener(refs);
-            boolean ok = task.call();
+            boolean ok = call(task, processors);
             fileOps.write(classOut);
             if (ok && refs != null) writeReferences(refs, classOut);
             if (!ok) explainFailure(diags, written.toString());
@@ -173,6 +175,15 @@ final class ProvenanceJavac implements JavaCompiler {
             return ok && !bridge.hasErrors();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Run {@code task}; what one of {@code processors} throws is said to be its ({@link ProcessorFailure}). */
+    private static boolean call(JavacTask task, List<Processor> processors) {
+        try {
+            return task.call();
+        } catch (RuntimeException e) {
+            throw ProcessorFailure.of(e, processors);
         }
     }
 

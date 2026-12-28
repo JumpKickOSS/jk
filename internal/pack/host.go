@@ -105,7 +105,8 @@ type hostProc struct {
 	// points at it reaches the set's process of the identity again.
 	gone bool
 
-	// calls numbers the requests' tokens, over every run of the host.
+	// calls numbers the requests' and its served workers' executions' tokens, over every run of
+	// the host.
 	calls atomic.Int64
 	subs  sync.Map // token -> func(protocol.PackEventParams)
 	// off is what is in flight on the host that asked for no network (fetch/get refuses for it).
@@ -116,6 +117,10 @@ type hostProc struct {
 	// served is the worker of a pool the host serves itself (WorkerLaunch.ServedBy "host"), which
 	// the host's worker/* notifications and requests reach.
 	served atomic.Pointer[worker]
+	// execs is the served worker each running execution is on, by its token, which calls numbers:
+	// where a worker is offered fewer slots than run at once the host serves several, all of them
+	// on this one connection.
+	execs sync.Map // string → *worker
 }
 
 type hostConn struct {
@@ -975,6 +980,15 @@ func (p *hostProc) loginMethods(mux *rpc.Mux) {
 	}))
 }
 
+// executing is the served worker the execution exec runs on, nil when none does.
+func (p *hostProc) executing(exec string) *worker {
+	w, ok := p.execs.Load(exec)
+	if !ok {
+		return nil
+	}
+	return w.(*worker)
+}
+
 func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 	mux := rpc.NewMux()
 	mux.Register("pack/event", rpc.Notification(func(_ context.Context, ev protocol.PackEventParams) {
@@ -987,7 +1001,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 	p.loginMethods(mux)
 	// A pool the host serves itself: its executions' events, reports and lease requests arrive here.
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
-		if w := p.served.Load(); w != nil {
+		if w := p.executing(ev.Exec); w != nil {
 			if f, ok := w.subs.Load(ev.Exec); ok {
 				f.(func(protocol.WorkerEvent))(ev)
 			}
@@ -999,20 +1013,19 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 		}
 	}))
 	mux.Register("worker/lease", rpc.Typed(func(ctx context.Context, lp protocol.WorkerLeaseParams) (protocol.WorkerLeaseResult, error) {
-		w := p.served.Load()
-		if w == nil {
-			return protocol.WorkerLeaseResult{Refused: "the host serves no pool"}, nil
+		var g any
+		if w := p.executing(lp.Exec); w != nil {
+			g, _ = w.growers.Load(lp.Exec)
 		}
-		g, ok := w.growers.Load(lp.Exec)
-		if !ok {
+		if g == nil {
 			return protocol.WorkerLeaseResult{Refused: "no execution " + lp.Exec + " is running"}, nil
 		}
 		return g.(leaseGrower)(ctx, lp), nil
 	}))
 	mux.Register("worker/logins", rpc.Typed(func(ctx context.Context, lp protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
-		w := p.served.Load()
+		w := p.executing(lp.Exec)
 		if w == nil {
-			return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: the host serves no pool")
+			return protocol.WorkerLoginsResult{}, fmt.Errorf("worker/logins: no execution %s is running", lp.Exec)
 		}
 		return w.grantLogins(ctx, lp)
 	}))

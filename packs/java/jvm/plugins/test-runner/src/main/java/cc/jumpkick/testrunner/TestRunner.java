@@ -1,44 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testrunner;
 
+import cc.jumpkick.host.Log;
 import cc.jumpkick.model.command.Exit;
-import cc.jumpkick.plugin.Plugin;
-import cc.jumpkick.plugin.PluginManifest;
-import cc.jumpkick.plugin.ProtocolWriter;
 import cc.jumpkick.plugin.process.Closing;
 import cc.jumpkick.plugin.process.CommandChannel;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.core.LauncherFactory;
 
 /**
  * {@code jk test} child JVM: argument parsing and the three run modes — one-shot, list-only
- * discovery, and pull worker ({@code RUN}/{@code DONE}). Exit 0/1/2; protocol on stdout per
- * {@link EventType}.
+ * discovery, and pull worker ({@code RUN}/{@code DONE}). Exit 0/1/2; its events go to a
+ * file of their own ({@link JsonEventWriter}) per {@link EventType}, and stdout and stderr are the
+ * tests' alone.
  *
  * <p>Every mode runs through {@link LauncherPath}; this class owns no discovery, execution,
  * filtering or event-shaping logic of its own.
  */
-public final class TestRunner implements Plugin {
+public final class TestRunner {
 
-    @Override
-    public PluginManifest manifest() {
-        return new PluginManifest("jk-test-runner", "##JKT:");
+    private TestRunner() {}
+
+    /** The test JVM's entry: {@link #run}, and its status as the JVM's. */
+    public static void main(String[] args) {
+        Log.install(System.Logger.Level.INFO, UnaryOperator.identity());
+        System.exit(run(args));
     }
 
-    @Override
-    public int run(List<String> argList, ProtocolWriter out) {
+    static int run(String[] argv) {
         Args parsed;
         try {
-            parsed = Args.parse(argList.toArray(new String[0]));
+            parsed = Args.parse(argv);
         } catch (IllegalArgumentException e) {
             System.err.println("jk-test-runner: " + e.getMessage());
-            System.err.println("usage: jk-test-runner --scan-classpath=<dir> "
+            System.err.println("usage: jk-test-runner --scan-classpath=<dir> --results=<file> "
                     + "[--list-only] [--pull --worker=<id> --commands=<host>:<port>] [--filter=<regex>] [--member=<any tags>|<no tags>|<class regex>] "
                     + "[--method=<class regex>#<method>]... [--include-tags=a,b] [--exclude-tags=c,d]");
             return Exit.USAGE;
@@ -60,7 +63,8 @@ public final class TestRunner implements Plugin {
         MemberClasses.keep(parsed.nestedClasses);
         // What the heap held at its fullest, said with the peak as the JVM ends (the next run's heap).
         if (!parsed.listOnly) HeapWatch.start();
-        try (var writer = new JsonEventWriter(out)) {
+        // Before any test class loads: nothing a test does to its streams reaches the results.
+        try (var writer = new JsonEventWriter(parsed.results)) {
             int exit;
             if (parsed.listOnly) {
                 exit = runListOnly(parsed, writer);
@@ -73,7 +77,11 @@ public final class TestRunner implements Plugin {
             LauncherPath.emitPeak(writer, parsed.workerId);
             // The result is whole: the parent watches the shutdown that follows on its own bound.
             LauncherPath.emitReturned(writer, parsed.workerId, exit);
-            return exit;
+            IOException broken = writer.broken();
+            if (broken == null) return exit;
+            System.err.println("jk-test-runner: " + broken.getClass().getName()
+                    + ": the tests' results could not be written: " + broken.getMessage());
+            return Exit.SOFTWARE;
         } catch (LinkageError e) {
             String where = String.valueOf(e.getMessage());
             if (where.contains("junit/platform") || where.contains("junit.platform")) {
@@ -118,20 +126,23 @@ public final class TestRunner implements Plugin {
      * JVM's stdin to, gets end-of-input instead of the command stream.
      */
     private static int runPullMode(Args args, EventWriter writer) throws Exception {
-        return runPullMode(
-                args,
-                writer,
-                CommandChannel.connect(List.of(CommandChannel.COMMANDS + Objects.requireNonNull(args.commands))));
+        CommandChannel.Duplex channel =
+                CommandChannel.connectDuplex(List.of(CommandChannel.COMMANDS + Objects.requireNonNull(args.commands)));
+        return Closing.use(channel, c -> runPullMode(args, writer, c.in(), () -> c.send(READY)));
     }
 
+    /** What this JVM says on its command socket once it wrote {@code ready} among its results. */
+    static final String READY = "ready";
+
     /**
-     * The pull session over {@code channel}, closed when it ends. A session that dies of the heap
+     * The pull session over {@code channel}, closed when it ends; {@code nudge} tells the parent to
+     * read the results now, as this JVM waits for its next class. A session that dies of the heap
      * dies of that error whatever the close throws ({@link Closing}): the driver reads a heap death
      * from the error this JVM dies with, and the close of a JVM out of heap can throw the very
      * instance the session did.
      */
-    static int runPullMode(Args args, EventWriter writer, BufferedReader channel) throws Exception {
-        return Closing.use(channel, c -> session(args, writer, c));
+    static int runPullMode(Args args, EventWriter writer, BufferedReader channel, Runnable nudge) throws Exception {
+        return Closing.use(channel, c -> session(args, writer, c, nudge));
     }
 
     /**
@@ -144,8 +155,10 @@ public final class TestRunner implements Plugin {
      * that ends before it was told {@code DONE}, whatever its exit: a test that calls {@code
      * System.exit(0)} mid-class owes that class and every class still queued.
      */
-    private static int session(Args args, EventWriter writer, BufferedReader commands) throws Exception {
+    private static int session(Args args, EventWriter writer, BufferedReader commands, Runnable nudge)
+            throws Exception {
         LauncherPath.emitReady(writer, args.workerId);
+        nudge.run();
         Launcher launcher = LauncherFactory.create();
         String line;
         while ((line = commands.readLine()) != null) {
@@ -157,6 +170,7 @@ public final class TestRunner implements Plugin {
             String className = line.substring(4).trim();
             LauncherPath.runClass(launcher, className, args.methods, args.tags, args.workerId, writer);
             LauncherPath.emitReady(writer, args.workerId);
+            nudge.run();
         }
         System.err.println("jk-test-runner: the command channel closed before DONE");
         return 1;
@@ -176,6 +190,7 @@ public final class TestRunner implements Plugin {
     /** {@code methods} are the parsed {@code --method=} selections; empty when {@code --class} named whole classes. */
     record Args(
             Path scanClasspath,
+            Path results,
             @Nullable String filter,
             List<MethodSelection> methods,
             boolean listOnly,
@@ -187,6 +202,7 @@ public final class TestRunner implements Plugin {
 
         static Args parse(String[] argv) {
             Path scan = null;
+            Path results = null;
             String filter = null;
             List<String> methods = new ArrayList<>();
             boolean listOnly = false;
@@ -200,6 +216,8 @@ public final class TestRunner implements Plugin {
             for (var a : argv) {
                 if (a.startsWith("--scan-classpath=")) {
                     scan = Path.of(a.substring("--scan-classpath=".length()));
+                } else if (a.startsWith(JsonEventWriter.RESULTS)) {
+                    results = Path.of(a.substring(JsonEventWriter.RESULTS.length()));
                 } else if (a.startsWith("--filter=")) {
                     filter = a.substring("--filter=".length());
                 } else if (a.startsWith("--method=")) {
@@ -227,6 +245,9 @@ public final class TestRunner implements Plugin {
             if (scan == null) {
                 throw new IllegalArgumentException("--scan-classpath=<dir> is required");
             }
+            if (results == null) {
+                throw new IllegalArgumentException("--results=<file> is required");
+            }
             if (listOnly && pull) {
                 throw new IllegalArgumentException("--list-only and --pull are mutually exclusive");
             }
@@ -235,6 +256,7 @@ public final class TestRunner implements Plugin {
             }
             return new Args(
                     scan,
+                    results,
                     filter,
                     MethodSelection.parse(methods),
                     listOnly,

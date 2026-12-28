@@ -247,4 +247,20 @@ class CaseSpoolTest {
                 .asString()
                 .contains("\"container\":[\"a.RaceTest\"]");
     }
+
+    /** A case whose result was lost keeps its class red, and passing later is no pass on a rerun. */
+    @Test
+    void aLostResultIsRedAndNeverPassesOnARerun(@TempDir Path tmp) throws Exception {
+        try (CaseSpool spool = new CaseSpool(tmp.resolve(".results.cases"))) {
+            spool.add(c("a.LostTest", "m()", "aborted", 1));
+            assertThat(spool.failed()).isEqualTo(1);
+            assertThat(spool.failedClasses()).containsExactly("a.LostTest");
+            spool.retryFrom();
+            spool.add(c("a.LostTest", "m()", "passed", 1));
+            spool.writeTo(tmp.resolve("cases.jsonl"));
+            assertThat(Files.readString(tmp.resolve("cases.jsonl")))
+                    .contains("\"outcome\":\"aborted\"", "\"failed\":1")
+                    .doesNotContain("attempt");
+        }
+    }
 }

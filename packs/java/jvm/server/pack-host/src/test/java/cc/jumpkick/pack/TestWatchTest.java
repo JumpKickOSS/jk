@@ -84,7 +84,7 @@ class TestWatchTest {
     void anEarlyExitFailsTheTestsItWasRunning() {
         TestWatch w = new TestWatch(50);
         w.started("[class:a.B]/[method:m()]", "m()");
-        TestWatch.Report r = w.exitedEarly(CaseRun::testId);
+        TestWatch.Report r = w.exitedEarly(0, "", CaseRun::testId);
         assertThat(r.why()).startsWith("exited 0 before the suite finished").contains("System.exit");
         assertThat(r.cases()).singleElement().satisfies(c -> {
             assertThat(c.get("test")).isEqualTo(J.obj("container", List.of("a.B"), "case", "m()"));
@@ -92,7 +92,30 @@ class TestWatchTest {
             assertThat(String.valueOf(c.get("message"))).startsWith("the test JVM running it exited 0");
             assertThat(c).doesNotContainKeys("exception", "stack");
         });
-        assertThat(new TestWatch(50).exitedEarly(CaseRun::testId).named()).containsExactly("the suite");
+        assertThat(new TestWatch(50).exitedEarly(0, "", CaseRun::testId).named())
+                .containsExactly("the suite");
+    }
+
+    /** A test that started twice and ended once is one that never reported its end. */
+    @Test
+    void aStartWithNoEndIsALostResult() {
+        TestWatch w = new TestWatch(50);
+        w.started("[class:a.B]/[method:m()]", "m()");
+        w.started("[class:a.B]/[method:m()]", "m()");
+        w.ended("[class:a.B]/[method:m()]");
+        TestWatch.Report r = w.lost(null, CaseRun::testId);
+        assertThat(r).isNotNull();
+        assertThat(r.why()).startsWith("lost results: a test that started never reported its end");
+        assertThat(r.cases()).singleElement().satisfies(c -> {
+            assertThat(c.get("test")).isEqualTo(J.obj("container", List.of("a.B"), "case", "m()"));
+            assertThat(c.get("outcome")).isEqualTo("aborted");
+        });
+        w.ended("[class:a.B]/[method:m()]");
+        assertThat(w.lost(null, CaseRun::testId)).isNull();
+        TestWatch.Report unread = w.lost("2 of the 9 events were not read", CaseRun::testId);
+        assertThat(unread).isNotNull();
+        assertThat(unread.named()).containsExactly("the suite");
+        assertThat(unread.why()).contains("2 of the 9 events were not read");
     }
 
     /** A JVM slow to boot is not hung: the window counts from its runner's first start. */
@@ -125,7 +148,7 @@ class TestWatchTest {
         TestWatch w = new TestWatch(50, 0, 300);
         w.started("[class:a.B]/[method:m()]", "m()");
         w.ended("[class:a.B]/[method:m()]");
-        w.returned(0);
+        w.returned(0, 0);
         Thread.sleep(80);
         assertThat(w.overdue()).isFalse();
         assertThat(w.due()).isEqualTo(TestWatch.Due.NONE);
@@ -156,7 +179,7 @@ class TestWatchTest {
         returned.begun();
         Thread.sleep(80);
         assertThat(returned.due()).isEqualTo(TestWatch.Due.HUNG);
-        returned.returned(1);
+        returned.returned(1, 0);
         assertThat(returned.act("dump", ProcessHandle.current(), kills::incrementAndGet))
                 .isEqualTo(TestWatch.Acted.NONE);
         assertThat(returned.due()).isEqualTo(TestWatch.Due.NONE);
@@ -184,9 +207,9 @@ class TestWatchTest {
         assertThat(hung.act("dump", ProcessHandle.current(), kills::incrementAndGet))
                 .isEqualTo(TestWatch.Acted.NONE);
         assertThat(kills).hasValue(1);
-        // The runner's return read after the cut (it was in the pipe) is still known: the run's
+        // The runner's return read after the cut (it was on its way) is still known: the run's
         // settle reads it, and the cut is no hang.
-        hung.returned(0);
+        hung.returned(0, 0);
         assertThat(hung.hasReturned()).isTrue();
     }
 

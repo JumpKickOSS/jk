@@ -48,12 +48,11 @@ import org.tomlj.TomlTable;
  * CLI see an empty set. Tests load the same files from {@code cc/jumpkick/plugin/manifest/} on
  * the test classpath, or — when that tree is absent — from {@code -Djk.<id>.plugin.jar} and
  * {@code plugins/<id>/jk-plugin.toml} in the enclosing workspace. The workspace walk runs only
- * when this class was loaded from jk-core (or the test-runner host) so a resident engine or
+ * when this class was loaded from jk-core so a resident engine or
  * native CLI started from this repo does not pick up source manifests.
  */
 public final class PluginTableRegistry {
 
-    private static final String TEST_RUNNER_PLUGIN_CLASS = "cc.jumpkick.testrunner.TestRunner";
     private static final String BUILT_IN_SUFFIX = ".jk-plugin.toml";
 
     /** The engine fat jar: the only shipped artifact that embeds {@code :core}. */
@@ -743,8 +742,7 @@ public final class PluginTableRegistry {
 
     /**
      * Workspace sources are a test-classpath substitute, not a production catalog. Load them
-     * unless this class came from a shipped artifact, or the test-runner host set
-     * {@code jk.plugin.class}.
+     * unless this class came from a shipped artifact.
      *
      * <p>The effective guard is {@link #isFirstPartyPluginCheckout}, which only finds sources when
      * the code source sits inside a checkout that ships {@code plugins/<id>/jk-plugin.toml}. No
@@ -755,7 +753,6 @@ public final class PluginTableRegistry {
      * {@code :core}'s published {@code jk-core-*.jar} name.
      */
     private static boolean shouldLoadWorkspacePluginSources() {
-        if (TEST_RUNNER_PLUGIN_CLASS.equals(System.getProperty("jk.plugin.class"))) return true;
         try {
             var src = PluginTableRegistry.class.getProtectionDomain().getCodeSource();
             if (src == null || src.getLocation() == null) return false;

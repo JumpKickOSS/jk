@@ -30,12 +30,13 @@ class SelfHostingTomlTest {
     private static final Path REPO = RepoRoot.find(SelfHostingTomlTest.class);
 
     /**
-     * The plugin modules whose classes the pack host runs in its own JVM and which have no worker
-     * entry: the audit (OsvAuditor), the Java compiler (ZincJavaCompiler) and the publish
-     * (MavenPublisher, CentralPortal, Sbom).
+     * The plugin modules with no worker entry: those whose classes the pack host runs in its own
+     * JVM, the audit (OsvAuditor), the Java compiler (ZincJavaCompiler) and the publish
+     * (MavenPublisher, CentralPortal, Sbom), and the test runner, which a test JVM starts by its
+     * own main.
      */
-    private static final Set<String> IN_HOST_LIBRARIES =
-            Set.of("plugins/auditor", "plugins/java-compiler", "plugins/publisher");
+    private static final Set<String> NO_WORKER_ENTRY =
+            Set.of("plugins/auditor", "plugins/java-compiler", "plugins/publisher", "plugins/test-runner");
 
     @Test
     void the_root_declares_the_workspace() throws Exception {
@@ -110,7 +111,7 @@ class SelfHostingTomlTest {
             assertThat(p.mainClass()).as(member).isNull();
             assertThat(p.assembly()).as(member + " must not set assembly").isFalse();
             assertThat(p.minified()).as(member).isFalse();
-            boolean library = IN_HOST_LIBRARIES.contains(member);
+            boolean library = NO_WORKER_ENTRY.contains(member);
             assertThat(PluginModule.isWorker(REPO.resolve(member)))
                     .as(member + (library ? " is no plugin worker" : " is a plugin worker"))
                     .isEqualTo(!library);

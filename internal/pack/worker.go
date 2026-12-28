@@ -227,12 +227,20 @@ func (w *worker) asks() *offlineCalls {
 	return &w.off
 }
 
-// execute sends one worker/execute with a fresh exec token ("e" and the call's number on this
-// connection) and routes its worker/event notifications to onEvent.
+// execute sends one worker/execute with a fresh exec token ("e" and the call's number on the
+// worker's connection, which every worker a host serves shares) and routes its worker/event notifications to onEvent.
 // grow, when not nil, answers the execution's worker/lease requests; job is the
 // workspace and environment that what it asks of a registry is answered for.
 func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent func(protocol.WorkerEvent), grow leaseGrower, logins loginGranter, job callJob) (protocol.ExecuteResult, error) {
-	p.Exec = "e" + strconv.FormatInt(w.calls.Add(1), 10)
+	n := w.calls.Add(1)
+	if w.host != nil {
+		n = w.host.calls.Add(1)
+	}
+	p.Exec = "e" + strconv.FormatInt(n, 10)
+	if w.host != nil {
+		w.host.execs.Store(p.Exec, w)
+		defer w.host.execs.Delete(p.Exec)
+	}
 	w.retire.Store(false)
 	if onEvent != nil {
 		w.subs.Store(p.Exec, onEvent)

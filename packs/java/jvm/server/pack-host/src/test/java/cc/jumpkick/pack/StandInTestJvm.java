@@ -2,20 +2,23 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.plugin.process.CommandChannel;
+import cc.jumpkick.testrunner.EventType;
+import cc.jumpkick.testrunner.JsonEventWriter;
 import java.io.BufferedReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.Map;
 
 /**
- * What {@link CaseRunJvmTest} runs as the test JDK's {@code java}: it speaks the test runner's
- * protocol and ends as the file {@code mode} says. It lists the classes {@code a.OneTest} and {@code
+ * What {@link CaseRunJvmTest} runs as the test JDK's {@code java}: it writes the test runner's
+ * events and ends as the file {@code mode} says. It lists the classes {@code a.OneTest} and {@code
  * a.TwoTest}, and logs each start in {@code starts}, both in the directory {@code -Dstand.in} names.
  */
 final class StandInTestJvm {
 
-    private static final String PREFIX = "##JKT:";
+    private static JsonEventWriter results;
 
     private StandInTestJvm() {}
 
@@ -29,12 +32,16 @@ final class StandInTestJvm {
                 (lists ? "list " : "run ") + ProcessHandle.current().pid() + "\n",
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND);
+        for (String a : args) {
+            if (a.startsWith(JsonEventWriter.RESULTS))
+                results = new JsonEventWriter(Path.of(a.substring(JsonEventWriter.RESULTS.length())));
+        }
         if (lists) {
             if (mode.equals("hang-listing")) Thread.sleep(600_000);
             for (String c : new String[] {"a.OneTest", "a.TwoTest"}) {
-                event("{\"event\":\"discovered\",\"class\":\"" + c + "\"}");
+                results.write(EventType.DISCOVERED, Map.of("class", c));
             }
-            if (!mode.equals("listing-exits")) event("{\"event\":\"returned\",\"exit\":0}");
+            if (!mode.equals("listing-exits")) results.write(EventType.RETURNED, Map.of("exit", 0));
             return;
         }
         long runs = Files.readAllLines(log).stream()
@@ -47,33 +54,31 @@ final class StandInTestJvm {
         if (mode.equals("heap-at-start") && runs == 1) die("Java heap space");
         try (BufferedReader in = CommandChannel.connect(List.of(args))) {
             while (true) {
-                event("{\"event\":\"ready\"}");
+                results.write(EventType.READY, Map.of());
                 String line = in.readLine();
                 if (line == null || line.equals("DONE")) break;
                 String c = line.substring("RUN ".length());
                 String id = "[engine:junit-jupiter]/[class:" + c + "]";
-                event("{\"event\":\"started\",\"type\":\"TEST\",\"uniqueId\":\"" + id + "/[method:t()]\"}");
+                results.write(EventType.STARTED, Map.of("type", "TEST", "uniqueId", id + "/[method:t()]"));
                 if (mode.equals("metaspace-hang")) {
                     System.out.println("# java.lang.OutOfMemoryError: Metaspace");
                     Thread.sleep(600_000);
                 }
-                event("{\"event\":\"finished\",\"type\":\"TEST\",\"status\":\"SUCCESSFUL\",\"uniqueId\":\"" + id
-                        + "/[method:t()]\"}");
-                event("{\"event\":\"finished\",\"type\":\"CONTAINER\",\"status\":\"SUCCESSFUL\",\"uniqueId\":\"" + id
-                        + "\"}");
+                // Run apart, the end arrives: a rerun would find the class passing.
+                if (!mode.equals("loses-an-end") || runs > 2)
+                    results.write(
+                            EventType.FINISHED,
+                            Map.of("type", "TEST", "status", "SUCCESSFUL", "uniqueId", id + "/[method:t()]"));
+                results.write(EventType.FINISHED, Map.of("type", "CONTAINER", "status", "SUCCESSFUL", "uniqueId", id));
             }
         }
         if (mode.equals("metaspace-at-end")) die("Metaspace");
         if (mode.equals("heap-at-end")) die("Java heap space");
-        event("{\"event\":\"returned\",\"exit\":0}");
+        results.write(EventType.RETURNED, Map.of("exit", 0));
     }
 
     private static void die(String what) {
         System.out.println("Terminating due to java.lang.OutOfMemoryError: " + what);
         System.exit(3);
-    }
-
-    private static void event(String json) {
-        System.out.println(PREFIX + json);
     }
 }

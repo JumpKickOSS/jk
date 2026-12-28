@@ -36,7 +36,9 @@ import (
 
 // ledger is one key's record.
 type ledger struct {
-	// Failed are the outermost containers that failed (or held a failed case) in the last run.
+	// Failed are the outermost containers that failed (or held a failed case) in the last run. One
+	// with an aborted case is not among them: what it did is not known, so its passing later is no
+	// pass on a re-run. It is not among Passed either.
 	Failed []string `json:"failed,omitempty"`
 	// Passed are the outermost containers that passed, with when; what they reported is in the
 	// ledger's cases file.
@@ -192,6 +194,9 @@ type testWatch struct {
 
 type outerRun struct {
 	failed bool
+	// aborted says a case of it has no result: the run broke before the case did, or lost what it
+	// said.
+	aborted bool
 }
 
 // ledgerSpill is the file a run's reports go to until it settles; opened on the first line.
@@ -298,8 +303,11 @@ func (w *testWatch) Event(e protocol.JobEvent) {
 			kept.Output, kept.Stack = "", ""
 			w.spill.add(ev.Result.Test.Container[0], ledgerLine{Case: &kept})
 			w.anyCase = true
-			if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
+			switch ev.Result.Outcome {
+			case protocol.TestFailed:
 				o.failed = true
+			case protocol.TestAborted:
+				o.failed, o.aborted = true, true
 			}
 			w.mu.Unlock()
 		}
@@ -348,6 +356,18 @@ func (w *testWatch) failedOuters() []string {
 	return out
 }
 
+// anyAborted reports whether a case of the run has no result.
+func (w *testWatch) anyAborted() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, o := range w.outers {
+		if o.aborted {
+			return true
+		}
+	}
+	return false
+}
+
 // passedOnRerun are the outermost containers that passed after failing under the same key.
 func (w *testWatch) passedOnRerun() []string {
 	w.mu.Lock()
@@ -369,7 +389,9 @@ func (w *testWatch) nextLedger(prev ledger, at int64) ledger {
 	for _, name := range w.order {
 		o := w.outers[name]
 		if o.failed {
-			l.Failed = append(l.Failed, name)
+			if !o.aborted {
+				l.Failed = append(l.Failed, name)
+			}
 			continue
 		}
 		l.Passed[name] = ledgerContainer{At: at}
@@ -379,11 +401,12 @@ func (w *testWatch) nextLedger(prev ledger, at int64) ledger {
 }
 
 // quarantineVerdict says whether a red test action's failures are all in quarantined containers:
-// it failed on its tests (some outermost container failed), and every failed one is held.
+// it failed on its tests (some outermost container failed), every failed one is held, and none has
+// an aborted case: a test with no result is the run's failure, not the flakiness it is held for.
 // held answers for one outermost container.
 func (w *testWatch) quarantineVerdict(held func(container string) bool) (names []string, ok bool) {
 	failed := w.failedOuters()
-	if len(failed) == 0 {
+	if len(failed) == 0 || w.anyAborted() {
 		return nil, false
 	}
 	for _, f := range failed {

@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.run.JkThreads;
+import cc.jumpkick.testrunner.JsonEventWriter;
+import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One test JVM's results, read as the JVM writes them: a file this host makes and the runner
+ * appends to ({@link JsonEventWriter}), a JSON line an event. Nothing a test prints is in it, and
+ * nothing else holds it open, so once the JVM has exited it is whole: what the JVM wrote before it
+ * died is read, however it died.
+ *
+ * <p>A look every {@value #LOOK_MS} ms finds what is new; {@link #look} asks for one now, for a JVM
+ * that waits on the answer.
+ */
+final class ResultsTail implements AutoCloseable {
+
+    /** How often the file is looked at while its JVM runs. */
+    static final long LOOK_MS = 50;
+
+    private final Path file;
+    private @Nullable Future<?> reader;
+
+    /** Guarded by this. */
+    private boolean asked;
+
+    private volatile boolean ended;
+    /** The events read. Written by the reader alone. */
+    private volatile long read;
+    /** Why something in the file is no event; null while everything was. */
+    private volatile @Nullable String unread;
+
+    /** The results of a JVM not started yet, in {@code file}, made here, empty. */
+    ResultsTail(Path file) throws IOException {
+        this.file = file;
+        Files.write(file, new byte[0]);
+    }
+
+    /** End {@code jvm}'s command line with the runner's argument that names the file. */
+    void attach(ProcessBuilder jvm) {
+        List<String> command = new ArrayList<>(jvm.command());
+        command.add(JsonEventWriter.RESULTS + file);
+        jvm.command(command);
+    }
+
+    /** Read from now on: {@code each} takes every event, in order, on a thread of the tail's. */
+    void start(Consumer<Map<String, Object>> each) throws IOException {
+        InputStream in = new FileInputStream(file.toFile());
+        reader = JkThreads.platform().submit(() -> {
+            try (in) {
+                read(in, each);
+            } catch (IOException | RuntimeException e) {
+                unread = "reading them failed: " + e;
+            }
+        });
+    }
+
+    private void read(InputStream in, Consumer<Map<String, Object>> each) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        byte[] buf = new byte[64 << 10];
+        while (true) {
+            // Asked before the read: what the JVM wrote before its end is there by now.
+            boolean last = ended;
+            for (int n; (n = in.read(buf)) > 0; ) {
+                int from = 0;
+                for (int i = 0; i < n; i++) {
+                    if (buf[i] != '\n') continue;
+                    line.write(buf, from, i - from);
+                    from = i + 1;
+                    take(line.toString(StandardCharsets.UTF_8), each);
+                    line.reset();
+                }
+                line.write(buf, from, n - from);
+            }
+            if (last) {
+                if (line.size() > 0) unread = "the last one is cut short";
+                return;
+            }
+            synchronized (this) {
+                try {
+                    if (!asked && !ended) wait(LOOK_MS);
+                } catch (InterruptedException e) {
+                    throw new IOException("interrupted", e);
+                }
+                asked = false;
+            }
+        }
+    }
+
+    private void take(String line, Consumer<Map<String, Object>> each) {
+        Map<String, Object> event;
+        try {
+            event = Rpc.asMap(MiniJson.parse(line));
+        } catch (RuntimeException e) {
+            unread = "one is no event: " + line.substring(0, Math.min(80, line.length()));
+            return;
+        }
+        read++;
+        each.accept(event);
+    }
+
+    /** Look now. */
+    synchronized void look() {
+        asked = true;
+        notifyAll();
+    }
+
+    /** The JVM has exited: read what is left of its results. Returns once all of it was taken. */
+    void end() throws InterruptedException {
+        synchronized (this) {
+            ended = true;
+            notifyAll();
+        }
+        Future<?> r = reader;
+        if (r == null) return;
+        try {
+            r.get();
+        } catch (ExecutionException e) {
+            unread = "reading them failed: " + e.getCause();
+        }
+    }
+
+    /**
+     * What is missing of the results once they ended, the runner having said {@code said} events
+     * came before its last: null when nothing is.
+     */
+    @Nullable
+    String missing(long said) {
+        long lost = said + 1 - read;
+        String why = unread;
+        if (lost == 0 && why == null) return null;
+        String n = lost > 0 ? lost + " of the " + (said + 1) + " events the test JVM wrote were not read" : "";
+        if (why == null) return n;
+        return n.isEmpty() ? why : n + " (" + why + ")";
+    }
+
+    /** Stop reading at what is there now, whatever the JVM still writes. */
+    @Override
+    public synchronized void close() {
+        ended = true;
+        notifyAll();
+    }
+}

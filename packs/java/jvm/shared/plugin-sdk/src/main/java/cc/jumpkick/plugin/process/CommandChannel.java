@@ -4,6 +4,7 @@ package cc.jumpkick.plugin.process;
 import cc.jumpkick.host.ProcessEnv;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
@@ -124,7 +125,7 @@ public final class CommandChannel {
      * Both directions of a connected channel. Lines sent are whole: {@link #send} holds a lock across
      * the write and the flush, so answers from many threads never interleave inside a line.
      */
-    public static final class Duplex implements AutoCloseable {
+    public static final class Duplex implements Closeable {
         private final Socket socket;
         private final BufferedReader in;
         private final Writer out;

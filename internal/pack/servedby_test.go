@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,9 +18,11 @@ import (
 // (WorkerLaunch.servedBy "host"): worker/hello and worker/execute arrive on its own connection.
 type servingHost struct {
 	hellos, executes atomic.Int32
-	wanted           atomic.Int32 // worker/trim requests that said memory is wanted
+	wanted           atomic.Int32   // worker/trim requests that said memory is wanted
+	together         sync.WaitGroup // when a test adds to it: executions that wait for each other
 	mu               sync.Mutex
 	execs            []string
+	slots            int // the executions a worker accepts, when not as many as offered
 }
 
 func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
@@ -50,6 +53,9 @@ func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
 	}))
 	mux.Register("worker/hello", rpc.Typed(func(_ context.Context, p protocol.WorkerHelloParams) (protocol.WorkerHelloResult, error) {
 		h.hellos.Add(1)
+		if h.slots > 0 {
+			p.Concurrency = h.slots
+		}
 		return protocol.WorkerHelloResult{Contract: protocol.ContractVersion, PID: os.Getpid(), Concurrency: p.Concurrency}, nil
 	}))
 	mux.Register("worker/execute", rpc.Typed(func(ctx context.Context, p protocol.ExecuteParams) (protocol.ExecuteResult, error) {
@@ -58,6 +64,11 @@ func (h *servingHost) serve(ctx context.Context, rwc ioRWC) error {
 		h.execs = append(h.execs, p.Exec)
 		h.mu.Unlock()
 		<-ready
+		if h.slots > 0 {
+			h.together.Done()
+			h.together.Wait()
+			_ = conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: p.Exec, Type: "label", Text: "made for " + p.Action})
+		}
 		_ = conn.Notify(ctx, protocol.MethodWorkerEvent, protocol.WorkerEvent{Exec: p.Exec, Type: "label", Text: "made on the host"})
 		if err := os.WriteFile(p.Outputs[0].Path, []byte("made\n"), 0o644); err != nil {
 			return protocol.ExecuteResult{}, err
@@ -107,6 +118,35 @@ func TestHostServesItsPool(t *testing.T) {
 	}
 	if idle, busy := w.m.Workers(); idle+busy != 1 {
 		t.Errorf("workers %d idle %d busy, want the one the host serves", idle, busy)
+	}
+}
+
+// TestHostServesSeveralWorkers: a host whose workers take one execution each serves two at once
+// over its one connection, and each execution's worker/event reaches its own step. Both executions
+// had the token "e2", and every event went to the worker served last: a suite's diagnostics and
+// all it printed were dropped while another execution's worker was the last one up.
+func TestHostServesSeveralWorkers(t *testing.T) {
+	w := newWS(t, nil)
+	h := &servingHost{slots: 1}
+	h.together.Add(2)
+	if err := w.m.RegisterInProcess(InProcess{Pack: "one", Host: h.serve}); err != nil {
+		t.Fatal(err)
+	}
+	a := w.member("a", "one", `{}`, map[string]string{"src/x.txt": "x"})
+	b := w.member("b", "one", `{}`, map[string]string{"src/y.txt": "y"})
+	if r := w.run(context.Background(), w.plan(a, b)); !r.Success {
+		t.Fatalf("run: %+v", r.Nodes)
+	}
+	if got := h.hellos.Load(); got != 2 {
+		t.Fatalf("worker/hello sent %d times, want twice: the test proves nothing", got)
+	}
+	if h.execs[0] == h.execs[1] {
+		t.Errorf("two executions on one connection are both %s", h.execs[0])
+	}
+	for _, id := range []string{"a:one:make", "b:one:make"} {
+		if l := w.labels(id); !slices.Contains(l, "made for "+id) {
+			t.Errorf("%s: its worker/event did not reach the step: %v", id, l)
+		}
 	}
 }
 

@@ -666,6 +666,10 @@ func collect(_ context.Context, p protocol.CollectParams) (protocol.CollectResul
 				res.Outcome = protocol.TestFailed
 				c.Failed++
 			}
+			if outcome == "abort" {
+				res.Outcome = protocol.TestAborted
+				c.Failed++
+			}
 			c.Tests++
 			r.Cases = append(r.Cases, res)
 		}
@@ -969,14 +973,14 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 					return res, err
 				}
 				// A "flaky <name>" line fails while the file JK_TOY_FLAKY names exists, and passes
-				// otherwise: an outcome no key holds.
+				// otherwise: an outcome no key holds. A "lost <name>" one is aborted where that fails.
 				lines := spec.Lines
 				if f := os.Getenv("JK_TOY_FLAKY"); f != "" {
-					word := "pass "
+					word, lost := "pass ", "pass "
 					if _, err := os.Stat(f); err == nil {
-						word = "fail "
+						word, lost = "fail ", "abort "
 					}
-					lines = strings.ReplaceAll(lines, "flaky ", word)
+					lines = strings.ReplaceAll(strings.ReplaceAll(lines, "flaky ", word), "lost ", lost)
 				}
 				// A settled container's lines are left out, and said so (ExecuteResult.leftOut).
 				if len(p.Settled) > 0 {
@@ -997,7 +1001,7 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 				if err := os.WriteFile(filepath.Join(dir, "report.txt"), []byte(lines+"\n"), 0o644); err != nil {
 					return res, err
 				}
-				if strings.Contains(lines, "fail ") {
+				if strings.Contains(lines, "fail ") || strings.Contains(lines, "abort ") {
 					res.Status = "failed"
 				}
 			case "live":

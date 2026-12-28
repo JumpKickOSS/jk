@@ -45,8 +45,8 @@ final class Pull {
             commands.send("RUN " + next);
         } else {
             done = true;
+            // Not closed with it: a close while the JVM's last nudge is unread could take DONE along.
             commands.send("DONE");
-            commands.closeInput();
         }
     }
 }

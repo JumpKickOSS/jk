@@ -7,10 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ToolJars;
+import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.process.CommandChannel;
 import cc.jumpkick.runtime.base.TestEnv;
+import cc.jumpkick.testrunner.JsonEventWriter;
 import cc.jumpkick.util.TestHomes;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -135,6 +137,23 @@ class CaseRunJvmTest {
                 .contains("a.OneTest", "a.TwoTest");
     }
 
+    /**
+     * A test that started and never reported its end is red by name, and is not run again apart:
+     * that would find it passing, and call a lost result a flaky test.
+     */
+    @Test
+    void a_start_with_no_end_is_red_and_never_rerun() throws Exception {
+        PackWorkerMain.Outcome o = run("loses-an-end", Map.of("jvms", 2));
+        assertThat(o.status()).as(said()).isEqualTo("failed");
+        assertThat(starts("run")).as("no rerun apart").hasSize(2);
+        assertThat(said())
+                .contains("java:test-results-lost", "never reported its end")
+                .doesNotContain(SplitRerun.CODE);
+        assertThat(Files.readString(dir.resolve("results").resolve(CaseReport.FILE)))
+                .contains("\"outcome\":\"aborted\"")
+                .doesNotContain("passedOnRerun");
+    }
+
     /** The suite's sandbox is there while its JVMs run, and a green run leaves none. */
     @Test
     void a_green_runs_sandbox_goes_with_it() throws Exception {
@@ -167,9 +186,14 @@ class CaseRunJvmTest {
         }
     }
 
-    /** The stand-in's classes, and those of the command channel it speaks through. */
+    /** The stand-in's classes, and those of the channels it speaks through. */
     private static String standInPath() {
-        return Stream.of(StandInTestJvm.class, CommandChannel.class, ProcessEnv.class)
+        return Stream.of(
+                        StandInTestJvm.class,
+                        CommandChannel.class,
+                        ProcessEnv.class,
+                        JsonEventWriter.class,
+                        MiniJson.class)
                 .map(c -> ToolJars.codeSource(c).toString())
                 .distinct()
                 .collect(Collectors.joining(File.pathSeparator));

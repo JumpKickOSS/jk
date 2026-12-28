@@ -416,10 +416,6 @@ reason = "the pack host runs this worker in its own JVM and reads its replies as
 in     = "plugins/kotlin-compiler/src/main/java/cc/jumpkick/kotlin/compiler/KotlinCompiler.java"
 reason = "the pack host runs this worker in its own JVM and reads its replies as records, so the prefix has the one end that names the worker"
 
-[[guards.wire-prefix-pairs.allow]]
-in     = "plugins/test-runner/src/main/java/cc/jumpkick/testrunner/TestRunner.java"
-reason = "the pack host reads the prefix from this manifest (CaseRun), so it is spelled once"
-
 # G48. An inline Javadoc tag needs a space before its payload: {@code .asc}, not the glued form,
 # which renders as literal garbage and can block FQCN shortening for the whole file.
 [guards.no-glued-inline-tag]

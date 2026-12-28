@@ -649,7 +649,10 @@ public final class ZincJavaCompiler {
             }
             return new Result(false, diags, javac == null ? List.of() : javac.compiledSources());
         } catch (RuntimeException e) {
-            return new Result(false, List.of(new Diag("ERROR", null, 0, 0, crashed(e))), List.of());
+            // What threw may have left classes that never initialise: no later compile gets them.
+            processors.retire();
+            String why = e instanceof ProcessorFailure failed ? failed.said : crashed(e);
+            return new Result(false, List.of(new Diag("ERROR", null, 0, 0, why)), List.of());
         } finally {
             processors.release();
         }
@@ -665,7 +668,12 @@ public final class ZincJavaCompiler {
      * bare class name cannot.
      */
     static String crashed(Throwable e) {
-        StringBuilder sb = new StringBuilder("the compiler worker failed: ");
+        return "the compiler worker failed: " + trace(e);
+    }
+
+    /** {@code e}'s class and message, each cause's, and the innermost cause's top frames. */
+    static String trace(Throwable e) {
+        StringBuilder sb = new StringBuilder();
         List<Throwable> chain = Errors.chain(e);
         for (Throwable t : chain) {
             if (t != e) sb.append("\n  caused by ");

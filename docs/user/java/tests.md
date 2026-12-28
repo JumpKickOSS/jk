@@ -81,7 +81,10 @@ A suite's classes share test JVMs (as many as the machine's cores and the record
 (which `jk import` maps to it): a suite whose `jvm-args` size the heap for one class at a time
 (commons-io's `-Xmx25M`) needs it; a JVM per class costs a JVM start per class.
 
-**Which JDK.** A member's tests run on an installed JDK of their own line (their level, never below
+**Which JDK.** A member's annotation processors run inside the compiler, on the JDK it runs on (jk's
+own, 25 or newer), whatever JDK `[java] jdk` names, `required` or not: each must support that JDK
+(Lombok 1.18.42 supports 25, 1.18.36 does not). One that fails to start fails every build, by name.
+A member's tests run on an installed JDK of their own line (their level, never below
 17), else the nearest newer one. `[java] jdk = { version = "24" }` raises that line (a suggestion;
 `required = true` makes it exactly that line, downloaded when absent). `[java.test] jdk = 21` names
 the tests' line apart from the `jdk` table, softly: the table then speaks for the compile alone.
@@ -116,9 +119,17 @@ The window ends with the JVM's last result: a JVM silent in its shutdown after i
 is not hung. One that has not exited a minute after its last result is ended, its results stand (a
 passed run stays green), and a warning says so (`java:test-exit`), its threads in the step's output.
 
-A suite in one JVM that exits 0 before its runner is done is a failed run: something called
-`System.exit` or `Runtime.halt`, so the test that was running did not finish and no later one ran. The
-test fails by name (`java:test-exit`); run what exits in a process of its own.
+A test JVM that ends before its runner is done, with whatever status, is a failed run: something called
+`System.exit` or `Runtime.halt`, or a signal ended it, so the test that was running did not finish and no
+later one ran. The test fails by name (`java:test-exit`), and the tests that finished before it keep
+their results; run what exits in a process of its own.
+
+What tests print never touches their results, which the test JVM writes to a file of its own: a test
+may print without a newline, print from many threads, close or replace `System.out`, write to
+descriptor 1 from native code or start a program that inherits it. What it prints is the step's output.
+A run whose results do not add up all the same (a test that started and has no end, an event that
+could not be written) is failed (`java:test-results-lost`), the test's outcome `aborted`: it is never
+taken for passed, passed on a re-run or flaky, and a quarantine does not excuse it.
 
 Test classes that declare tests of which none is found (no engine on the class path runs them: JUnit 4
 classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
