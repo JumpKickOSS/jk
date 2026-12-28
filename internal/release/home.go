@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 )
 
@@ -289,6 +290,7 @@ func (h *homeFS) copyIn(src, dst, want string) error {
 		err = h.root.Chmod(fromSlash(tmp), fi.Mode().Perm()|0o700)
 	}
 	if err == nil {
+		osfile.ForksDone()
 		err = h.placeFile(tmp, dst)
 	}
 	if err != nil {

@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // Decoder unwraps a compressed stream. The standard library decodes gzip; a caller that has an xz
@@ -96,6 +98,7 @@ func extract(ctx context.Context, archive, dest string, o extractOptions) error 
 	default:
 		return fmt.Errorf("toolchain: archive format %q is not supported", o.format)
 	}
+	osfile.ForksDone()
 	return checkLinksInside(dest)
 }
 

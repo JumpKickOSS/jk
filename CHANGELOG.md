@@ -7,6 +7,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`jk` just updated no longer answers "text file busy" now and then**, nor does a tool jk just
+  installed: a process started while the program was written still held it for a moment.
+- **"Failed to store" a dependency says why**, in place of advice about disk space.
 - **Windows: the installer works in the PowerShell that Windows comes with.** Typed into a Windows
   PowerShell 5.1 window, `irm https://jumpkick.build/install.ps1 | iex` stopped with "no build for":
   another copy of the .NET type it asked for the processor answered nothing. PowerShell 7 was not

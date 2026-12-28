@@ -3,6 +3,8 @@ package cas
 import (
 	"os"
 	"path/filepath"
+
+	"jumpkick.build/jk/internal/osfile"
 )
 
 // WriteFileAtomic writes data to path through a uniquely named sibling that is renamed over
@@ -115,6 +117,9 @@ func replaceWith(path string, perm os.FileMode, durable, mkdir bool, ok func() e
 		werr = ok()
 	}
 	if werr == nil {
+		if perm&0o111 != 0 {
+			osfile.ForksDone()
+		}
 		werr = replaceFile(tmp, path)
 	}
 	if werr != nil {

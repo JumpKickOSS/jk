@@ -619,6 +619,7 @@ func UnpackFile(file, dir string) error {
 
 // unpackIn is unpack into dir under root, every file written through it.
 func unpackIn(data archiveReader, size int64, name string, root *os.Root, dir string) error {
+	defer osfile.ForksDone() // jk itself is among the files
 	if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
 		return err
 	}
