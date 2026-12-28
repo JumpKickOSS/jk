@@ -45,7 +45,9 @@ import org.jspecify.annotations.Nullable;
  * replayed.
  *
  * <p>JFR on JDK 22 and later records every read; an older suite JDK records stream and random-access
- * reads only, so a channel read there goes unseen.
+ * reads only, so a channel read there goes unseen. Its socket events change what a failing call
+ * throws there, so they stay off and the test JVM's probe says which hosts it reached ({@link
+ * DiscoveryRules#socketEvents}).
  */
 public final class SuiteReads {
 
@@ -53,13 +55,13 @@ public final class SuiteReads {
 
     /**
      * Empty {@code dir} and write the recording settings into it; returns the flag every suite JVM
-     * takes.
+     * takes, on a JDK of release {@code feature}.
      */
-    public static String prepare(Path dir) throws IOException {
+    public static String prepare(Path dir, int feature) throws IOException {
         PathUtil.deleteRecursively(dir);
         Files.createDirectories(dir);
         Path settings = dir.resolve(SETTINGS);
-        Files.writeString(settings, DiscoveryRules.SETTINGS, StandardCharsets.UTF_8);
+        Files.writeString(settings, DiscoveryRules.settings(feature), StandardCharsets.UTF_8);
         return recordingFlag(dir);
     }
 

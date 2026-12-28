@@ -13,6 +13,7 @@ import cc.jumpkick.test.EnvProbeJar;
 import cc.jumpkick.test.SuiteEnvReads;
 import cc.jumpkick.test.SuiteReads;
 import cc.jumpkick.testrunner.env.EnvLookups;
+import cc.jumpkick.testrunner.env.SocketPeers;
 import cc.jumpkick.util.TestHomes;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +32,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * One test run's recording of what its suite reads, the worker's half of {@link TestInputs}: the
  * flags the test JVM starts with (jk's JFR recording of files, programs and sockets, {@link
- * SuiteReads}, and jk's environment probe, {@code EnvProbe}), and after the run what it was found
+ * SuiteReads}, and jk's probe of the environment, and of the sockets where JFR cannot be asked,
+ * {@code EnvProbe}), and after the run what it was found
  * to read: reported to jkd, which keys the result over it, and kept where jk's engine keeps it
  * ({@link SuiteReads#save}) for the next plan to tell whether the suite is cached at all.
  */
@@ -70,12 +72,15 @@ final class TestReads {
      */
     static final String QUIET_RECORDING = "-Xlog:jfr+startup=error";
 
-    /** Ready a recording under {@code dir} for a suite of {@code testClasses} run by {@code runnerJar}. */
-    static TestReads start(Path dir, Path runnerJar, Path testClasses) throws IOException {
+    /**
+     * Ready a recording under {@code dir} for a suite of {@code testClasses} run by {@code runnerJar}
+     * on a JDK of release {@code feature}.
+     */
+    static TestReads start(Path dir, Path runnerJar, Path testClasses, int feature) throws IOException {
         Path jfr = dir.resolve("jfr");
         Path env = dir.resolve("env");
         List<String> flags = new ArrayList<>();
-        flags.add(SuiteReads.prepare(jfr));
+        flags.add(SuiteReads.prepare(jfr, feature));
         flags.add(QUIET_RECORDING);
         String missing = null;
         // The probe sits on the boot class path; a suite that defines its package (the test
@@ -85,7 +90,11 @@ final class TestReads {
         } else {
             try {
                 Files.createDirectories(env);
-                flags.add(EnvProbeJar.flag(runnerJar, CacheTree.ENV_READS.under(JkDirs.cache()), env));
+                flags.add(EnvProbeJar.flag(
+                        runnerJar,
+                        CacheTree.ENV_READS.under(JkDirs.cache()),
+                        env,
+                        !DiscoveryRules.socketEvents(feature)));
             } catch (IOException | RuntimeException e) {
                 missing = "the environment probe could not be cut: " + e.getMessage();
             }
@@ -141,7 +150,11 @@ final class TestReads {
         read.removeAll(DiscoveryRules.under(read, JkDirs.state()));
         String rewritten = readThenWritten(read, seen.written(), outputs);
         Set<String> started = DiscoveryRules.undeclaredCommands(seen.commands(), roots, workspace, startedMillis);
-        Set<String> hosts = networkAllowed ? Set.of() : seen.hosts();
+        Set<String> hosts = new TreeSet<>();
+        if (!networkAllowed) {
+            hosts.addAll(seen.hosts());
+            hosts.addAll(peers(envDir));
+        }
         SuiteEnvReads.Record env = probeMissing == null ? envReads(envDir, fixed) : SuiteEnvReads.Record.NONE;
         if (!started.isEmpty()) env = env.with(new SuiteEnvReads.Record(Set.of(), false, true));
         // This run read all the suite reads now: what it no longer reads drops out of the files.
@@ -250,6 +263,40 @@ final class TestReads {
     }
 
     /**
+     * The hosts past this one the probe saw connections to or from, one {@code <pid>.peers} file per
+     * JVM of a JDK whose recordings cannot say ({@link DiscoveryRules#socketEvents}); an unknown host
+     * for a JVM whose sockets the probe could not watch, or a file that cannot be read.
+     */
+    static Set<String> peers(Path dir) {
+        DiscoveryRules.Recording seen = new DiscoveryRules.Recording(dir, dir, f -> false);
+        Set<String> unknown = new TreeSet<>();
+        try {
+            for (Path f : written(dir, ".peers")) {
+                for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                    int tab = line.indexOf('\t');
+                    if (tab < 0) unknown.add(line);
+                    else seen.peer(line.substring(0, tab), line.substring(tab + 1));
+                }
+            }
+        } catch (IOException unread) {
+            unknown.add(SocketPeers.UNWATCHED);
+        }
+        unknown.addAll(seen.hosts());
+        return unknown;
+    }
+
+    /** The files the probe wrote into {@code dir} under {@code suffix}, one per JVM; none before a JVM wrote any. */
+    private static List<Path> written(Path dir, String suffix) throws IOException {
+        List<Path> files = new ArrayList<>();
+        if (!Files.isDirectory(dir)) return files;
+        PathUtil.forEachChild(dir, (f, attrs) -> {
+            if (f.getFileName().toString().endsWith(suffix)) files.add(f);
+            return true;
+        });
+        return files;
+    }
+
+    /**
      * The caller's variables the probe saw read, one {@code <pid>.lookups} file per JVM (lines of
      * test class, calling class, name, set or unset): every name but those jk fixes, the names that
      * move between terminals and jk's withheld ones; a read of the whole map lists the names.
@@ -257,13 +304,8 @@ final class TestReads {
     static SuiteEnvReads.Record envReads(Path dir, Set<String> fixed) {
         Set<String> names = new TreeSet<>();
         boolean listed = false;
-        List<Path> files = new ArrayList<>();
         try {
-            PathUtil.forEachChild(dir, (f, attrs) -> {
-                if (f.getFileName().toString().endsWith(".lookups")) files.add(f);
-                return true;
-            });
-            for (Path f : files) {
+            for (Path f : written(dir, ".lookups")) {
                 for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
                     String[] cols = line.split("\t", -1);
                     if (cols.length < 4) continue;

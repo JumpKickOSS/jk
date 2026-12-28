@@ -12,6 +12,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   (`docs/user/java/plugins.md`). `jk import` writes it for `exec-maven-plugin` where it understands the whole
   execution, so HikariCP's and Joda-Time's tests run as under Maven, and `jk export maven` writes it back.
   A class that only such an execution runs is no longer taken for the application's `main`.
+- **Tests that use a socket which is not connected, or is closed meanwhile, see what Java says on JDK 17 to 21.**
+  The recording that tells jk what a test reads made the JDK throw `NullPointerException` for
+  `NotYetConnectedException` and `ClosedChannelException` for `AsynchronousCloseException` (Java-WebSocket). jk
+  now learns there which hosts a test connects to without those events. A connection that fails, or goes
+  through a SOCKS proxy, counts as reaching another host there, so such a suite is not replayed.
 
 ## 0.75.1
 

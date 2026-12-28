@@ -95,6 +95,15 @@ class EnvProbeTest {
         assertThat(EnvProbe.repoint(bytesOf(Plain.class))).isNull();
     }
 
+    /** Sockets the rewrite did not reach are said, never left out as if the suite had opened none. */
+    @Test
+    void a_socket_class_left_as_it_was_is_an_unknown_host(@TempDir Path tmp) throws Exception {
+        SocketPeers.writeTo(tmp.resolve("1.peers"), new Class<?>[0]);
+        assertThat(tmp.resolve("1.peers")).isEmptyFile();
+        SocketPeers.writeTo(tmp.resolve("2.peers"), new Class<?>[] {Plain.class});
+        assertThat(Files.readAllLines(tmp.resolve("2.peers"))).containsExactly(SocketPeers.UNWATCHED);
+    }
+
     private static byte[] bytesOf(Class<?> type) throws Exception {
         String resource = type.getName().replace('.', '/') + ".class";
         try (InputStream in =

@@ -36,7 +36,25 @@ public final class DiscoveryRules {
 
     private DiscoveryRules() {}
 
-    public static final String SETTINGS = """
+    /**
+     * Whether a JVM of the JDK release {@code feature} can record its socket events without a change
+     * in what its tests see: from 22 on, where the socket classes emit them. Before, the recorder
+     * rewrites those classes, and a call that failed then asks its socket for the remote address: an
+     * unconnected channel throws {@code NullPointerException} for {@code NotYetConnectedException},
+     * one closed under a blocked call loses its {@code AsynchronousCloseException}. The probe agent
+     * notes the peers there. An unknown release (0) takes the probe, which says so where it cannot.
+     */
+    public static boolean socketEvents(int feature) {
+        return feature >= 22;
+    }
+
+    /** What a test JVM of the JDK release {@code feature} records. */
+    public static String settings(int feature) {
+        boolean sockets = socketEvents(feature);
+        return SETTINGS.formatted(sockets, sockets);
+    }
+
+    private static final String SETTINGS = """
             <?xml version="1.0" encoding="UTF-8"?>
             <configuration version="2.0" label="jk suite reads">
               <event name="jdk.FileRead">
@@ -54,12 +72,12 @@ public final class DiscoveryRules {
                 <setting name="stackTrace">false</setting>
               </event>
               <event name="jdk.SocketRead">
-                <setting name="enabled">true</setting>
+                <setting name="enabled">%s</setting>
                 <setting name="stackTrace">false</setting>
                 <setting name="threshold">0 ms</setting>
               </event>
               <event name="jdk.SocketWrite">
-                <setting name="enabled">true</setting>
+                <setting name="enabled">%s</setting>
                 <setting name="stackTrace">false</setting>
                 <setting name="threshold">0 ms</setting>
               </event>
@@ -161,12 +179,16 @@ public final class DiscoveryRules {
                         touched.read(script, atNanos);
                 }
                 case "jdk.SocketRead", "jdk.SocketWrite" -> {
-                    if (!here.computeIfAbsent(String.valueOf(values[1]), a -> local(values[1])))
-                        hosts.add(hostName(values[0], values[1]));
+                    peer(values[0], values[1]);
                 }
                 case DATA_LOSS -> lost = true;
                 default -> {}
             }
+        }
+
+        /** A socket's other end, however it was learnt: the name it was opened with and its address. */
+        public void peer(@Nullable String host, @Nullable String address) {
+            if (!here.computeIfAbsent(String.valueOf(address), a -> local(address))) hosts.add(hostName(host, address));
         }
 
         /** The files that are the run's inputs ({@link FirstTouches#inputs}). */

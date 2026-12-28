@@ -103,7 +103,7 @@ class SuiteReadsTest {
                 }
                 """);
         Path recordings = tmp.resolve("rec");
-        String flag = SuiteReads.prepare(recordings);
+        String flag = SuiteReads.prepare(recordings, Runtime.version().feature());
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Processes.Captured run = Processes.capture(
                 new ProcessBuilder(java.toString(), flag, probe.toString())
@@ -152,7 +152,7 @@ class SuiteReadsTest {
                 }
                 """);
         Path recordings = tmp.resolve("rec");
-        String flag = SuiteReads.prepare(recordings);
+        String flag = SuiteReads.prepare(recordings, Runtime.version().feature());
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Processes.Captured run = Processes.capture(
                 new ProcessBuilder(java.toString(), flag, probe.toString())
@@ -208,7 +208,7 @@ class SuiteReadsTest {
                 }
                 """);
         Path recordings = tmp.resolve("rec");
-        String flag = SuiteReads.prepare(recordings);
+        String flag = SuiteReads.prepare(recordings, Runtime.version().feature());
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Processes.Captured run = Processes.capture(
                 new ProcessBuilder(java.toString(), flag, probe.toString())
@@ -309,7 +309,7 @@ class SuiteReadsTest {
                 }
                 """);
         Path recordings = tmp.resolve("rec");
-        String flag = SuiteReads.prepare(recordings);
+        String flag = SuiteReads.prepare(recordings, Runtime.version().feature());
         Processes.Captured run = Processes.capture(
                 new ProcessBuilder(
                                 java.toString(),
@@ -371,6 +371,19 @@ class SuiteReadsTest {
         assertThat(seen.hosts()).containsExactly("repo.example");
     }
 
+    /** A JDK whose socket events change what a failing call throws records none of them. */
+    @Test
+    void the_socket_events_are_recorded_where_they_change_nothing() {
+        for (int feature : List.of(0, 17, 21, 22, 25)) {
+            for (String event : List.of("jdk.SocketRead", "jdk.SocketWrite")) {
+                assertThat(DiscoveryRules.settings(feature))
+                        .as(event + " on " + feature)
+                        .containsPattern("<event name=\"" + event + "\">\\s*<setting name=\"enabled\">"
+                                + (feature >= 22) + "</setting>");
+            }
+        }
+    }
+
     /** What the host's own name resolves to: a suite calling its own server by it reaches no other host. */
     @Test
     void a_recorded_jvm_that_called_an_address_of_its_own_host_did_not_reach_the_network(@TempDir Path tmp)
@@ -393,7 +406,7 @@ class SuiteReadsTest {
                 }
                 """);
         Path recordings = tmp.resolve("rec");
-        String flag = SuiteReads.prepare(recordings);
+        String flag = SuiteReads.prepare(recordings, Runtime.version().feature());
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Processes.Captured run = Processes.capture(
                 new ProcessBuilder(java.toString(), flag, probe.toString(), address)
@@ -523,7 +536,7 @@ class SuiteReadsTest {
         assertThat(seen.lost()).isFalse();
         seen.event(DiscoveryRules.DATA_LOSS, 2, new String[] {"4096"});
         assertThat(seen.lost()).isTrue();
-        assertThat(DiscoveryRules.SETTINGS)
+        assertThat(DiscoveryRules.settings(Runtime.version().feature()))
                 .containsPattern("<event name=\"jdk.DataLoss\">\\s*<setting name=\"enabled\">true</setting>");
         assertThat(SuiteReads.recordingFlag(Path.of("/r"))).contains(",maxsize=2048m");
         assertThat(SuiteReads.mayHaveDropped(SuiteReads.MAX_RECORDING_BYTES - SuiteReads.CHUNK_BYTES))
@@ -549,7 +562,7 @@ class SuiteReadsTest {
     @Test
     void theRecordingLeavesOutTheJUnitPlatformsOwnEvents() {
         for (String event : List.of("org.junit.TestExecution", "org.junit.TestPlan", "org.junit.SkippedTest")) {
-            assertThat(DiscoveryRules.SETTINGS)
+            assertThat(DiscoveryRules.settings(Runtime.version().feature()))
                     .as(event)
                     .containsPattern("<event name=\"" + Pattern.quote(event)
                             + "\">\\s*<setting name=\"enabled\">false</setting>");
