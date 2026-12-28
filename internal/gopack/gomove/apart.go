@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -272,5 +273,11 @@ func importsAny(f *ast.File, names []string, in string) bool {
 // packages reads the packages patterns name with their tests, from source.
 func (ld Loader) packages(ctx context.Context, fset *token.FileSet, patterns []string) ([]*packages.Package, error) {
 	cfg := &packages.Config{Context: ctx, Mode: loadMode, Dir: ld.Dir, Env: ld.env(), BuildFlags: ld.flags(), Tests: true, Fset: fset}
-	return packages.Load(cfg, patterns...)
+	var roots []*packages.Package
+	err := golist.OnPath(ld.GoBin, func() error {
+		var err error
+		roots, err = packages.Load(cfg, patterns...)
+		return err
+	})
+	return roots, err
 }
