@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // The status's tier is exact only when every code file a checker here reads has exact facts: a pass
@@ -72,7 +73,7 @@ func TestMemberStatusNote(t *testing.T) {
 		},
 			true, "15000 of 15003 files exact; the exact pass reported 2 problems, first: src/a.ts: TS2304: Cannot find name 'x'"},
 		{"a long problem", func(m *graphsvc.MemberStatus) { m.Diagnostics, m.FirstDiag = 1, long+"\nsecond line" },
-			false, "0 of 15003 files exact; the exact pass reported 1 problem, first: " + long[:200] + "…"},
+			false, "0 of 15003 files exact; the exact pass reported 1 problem, first: " + long[:200] + secrets.Cut},
 		{"no pack", func(m *graphsvc.MemberStatus) { m.ExactPacks = nil }, false, "no pack offers exact facts"},
 	} {
 		m := base

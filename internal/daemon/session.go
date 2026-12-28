@@ -12,6 +12,7 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -56,7 +57,7 @@ func (d *Daemon) openSession(c net.Conn) {
 		Handler: s,
 		Closer:  c,
 		OnProtocolError: func(line []byte, err error) {
-			d.log.Warn("protocol error", "err", err, "line", truncate(line, 200))
+			d.log.Warn("protocol error", "err", err, "line", secrets.Shorten(string(line), 200))
 		},
 	})
 	s.conn = conn
@@ -396,11 +397,4 @@ func (s *session) control(conn *rpc.Conn, p protocol.ControlParams, suspend bool
 		j.waitFlushed(conn, seq)
 	}
 	return protocol.ControlResult{Job: p.Job, Applied: applied, Note: note}
-}
-
-func truncate(b []byte, n int) string {
-	if len(b) > n {
-		return string(b[:n]) + "…"
-	}
-	return string(b)
 }

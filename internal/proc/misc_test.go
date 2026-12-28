@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 func TestReadLines(t *testing.T) {
@@ -41,7 +43,7 @@ func TestReadLines(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			if err := readLines(strings.NewReader(tt.in), tt.max, func(s string) { got = append(got, s) }); err != nil {
+			if err := readLines(strings.NewReader(tt.in), tt.max, nil, func(s string) { got = append(got, s) }); err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(got, tt.want) {
@@ -49,9 +51,33 @@ func TestReadLines(t *testing.T) {
 			}
 		})
 	}
-	err := readLines(iotest.ErrReader(io.ErrClosedPipe), 0, func(string) {})
+	err := readLines(iotest.ErrReader(io.ErrClosedPipe), 0, nil, func(string) {})
 	if !errors.Is(err, io.ErrClosedPipe) {
 		t.Errorf("err %v", err)
+	}
+}
+
+// A line too long to be one is masked in its pieces too: no piece ends within a secret, wherever the bound
+// falls and however much of the line was read by then.
+func TestASecretIsWholeInAPiece(t *testing.T) {
+	const secret = `hunter-22 & "x"`
+	held := secrets.New(secret)
+	for _, form := range []string{secret, `hunter-22 \u0026 \"x\"`, `hunter-22 &amp; &quot;x&quot;`} {
+		for before := range 80 {
+			for _, slow := range []bool{false, true} {
+				var in io.Reader = strings.NewReader(strings.Repeat("-", before) + form + strings.Repeat("=", 70) + form + "\nend\n")
+				if slow {
+					in = iotest.OneByteReader(in)
+				}
+				var got []string
+				if err := readLines(in, 40, held, func(s string) { got = append(got, s) }); err != nil {
+					t.Fatal(err)
+				}
+				if all := strings.Join(got, ""); all != strings.Repeat("-", before)+secrets.Mask+strings.Repeat("=", 70)+secrets.Mask+"end" {
+					t.Fatalf("%s after %d: %q", form, before, got)
+				}
+			}
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/tui"
 )
@@ -100,6 +101,22 @@ func TestOtherElevationsDaemon(t *testing.T) {
 	}
 	if !fileExists(filepath.Join(h.c.homeDir, "cache", "cas", "blob")) {
 		t.Error("cache nuke deleted the caches the other daemon has open")
+	}
+}
+
+// An elevated update leaves the unelevated daemon, which the service runs, on the version it has: it says so.
+func TestAnElevatedUpdateNamesTheDaemonItLeaves(t *testing.T) {
+	const want = "an unelevated jkd (pid 777) serves this home for unelevated jk and stays on its version: `jk daemon restart` there"
+	for _, d := range []output.Decision{{}, {Machine: true}} {
+		h := newHarness(t, nil)
+		h.c.elevated, h.d.running = true, true
+		h.c.otherDaemons = func(string) []transport.Other { return []transport.Other{{PID: 777}} }
+		con := h.c.console(d)
+		h.c.handOver(t.Context(), con, "Update")
+		con.Close()
+		if got := h.out.String() + h.err.String(); !strings.Contains(got, want) {
+			t.Errorf("machine %v lacks %q:\n%s", d.Machine, want, got)
+		}
 	}
 }
 

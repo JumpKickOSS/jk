@@ -1056,7 +1056,7 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 	}))
 	// The served worker's fetch/get names its executions: the host's own requests and the
 	// worker's share one offline record (tokens "r…" and execution ids "e…" do not collide).
-	spec := peerSpec{label: p.label(), tap: m.cfg.Tap}
+	spec := peerSpec{label: p.label(), tap: m.cfg.Tap, held: m.cfg.Held}
 	var grant *proc.Grant
 	var mem0 *workerMemory
 	if p.inproc != nil {

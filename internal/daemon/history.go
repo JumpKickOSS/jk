@@ -34,6 +34,16 @@ type JournalHistory struct {
 	Root func(dir string) (string, error)
 	// Policy reads a workspace root's [test] quarantine; the default policy when nil.
 	Policy func(root string) (quarantine.Policy, error)
+	// Shown is how the runs of a workspace root spell a test's name: with what it declares secret masked.
+	// Nil: as it is.
+	Shown func(root string) quarantine.Shown
+}
+
+func (h JournalHistory) shown(root string) quarantine.Shown {
+	if h.Shown != nil {
+		return h.Shown(root)
+	}
+	return func(name string) string { return name }
 }
 
 var _ HistoryReader = JournalHistory{}
@@ -175,6 +185,8 @@ func (h JournalHistory) TestsFlaky(_ context.Context, p protocol.TestsFlakyParam
 	if err != nil {
 		return out, err
 	}
+	shown := h.shown(ws)
+	out.Test = shown(p.Test)
 	pol := quarantine.DefaultPolicy
 	if h.Policy != nil {
 		if pol, err = h.Policy(ws); err != nil {
@@ -191,6 +203,8 @@ func (h JournalHistory) TestsFlaky(_ context.Context, p protocol.TestsFlakyParam
 		if p.Member != "" && e.Member != "" && e.Member != p.Member {
 			continue
 		}
+		// Under the name its runs are recorded by, which is the one its history has.
+		e.Container = shown(e.Container)
 		hs := h.J.OutermostHistories(ws, e.Container)
 		seen := false
 		for _, th := range hs {
@@ -237,15 +251,15 @@ func (h JournalHistory) TestsQuarantine(_ context.Context, p protocol.TestsQuara
 		if err != nil {
 			return protocol.TestsQuarantineResult{}, rpc.Errorf(rpc.CodeInvalidParams, "tests/quarantine: %v", err)
 		}
-		if entries, err = quarantine.Track(ws, p.Test, id, url); err != nil {
+		if entries, err = quarantine.Track(ws, p.Test, id, url, h.shown(ws)); err != nil {
 			return protocol.TestsQuarantineResult{}, rpc.Errorf(rpc.CodeRequestFailed, "tests/quarantine: %v", err)
 		}
 	case "release":
-		if entries, err = quarantine.Release(ws, p.Test); err != nil {
+		if entries, err = quarantine.Release(ws, p.Test, h.shown(ws)); err != nil {
 			return protocol.TestsQuarantineResult{}, rpc.Errorf(rpc.CodeRequestFailed, "tests/quarantine: %v", err)
 		}
 		for _, e := range entries {
-			if err := h.J.ReleaseTests(ws, e.Member, e.Container); err != nil {
+			if err := h.J.ReleaseTests(ws, e.Member, h.shown(ws)(e.Container)); err != nil {
 				return protocol.TestsQuarantineResult{}, rpc.Errorf(rpc.CodeRequestFailed, "tests/quarantine: released, but the history was not marked: %v", err)
 			}
 		}

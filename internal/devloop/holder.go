@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/webreq"
 )
 
@@ -162,9 +163,5 @@ func localPort(rawURL string) int {
 
 // shortCmd trims a command line for a note.
 func shortCmd(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > 100 {
-		s = s[:97] + "..."
-	}
-	return s
+	return secrets.Shorten(strings.Join(strings.Fields(s), " "), 100)
 }

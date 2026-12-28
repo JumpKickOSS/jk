@@ -11,41 +11,49 @@ import (
 	"unicode/utf8"
 )
 
-// What a process prints or reports reaches the disk a line at a time: a captured stream, a tool's
-// report file, jkd's log. Line is the one place where such text is masked, whatever wrote it, so a
-// secret is known in the forms those files give it: as it is, and as JSON and XML escape it.
+// What a process prints or reports is masked where jk takes it in, before anything shortens, quotes,
+// splits or stores it: a line as it is read off the process (internal/proc), an event as a worker says it,
+// a report file when its run ends (internal/pack). Every form a secret may have there is known
+// (find.go).
 //
-// What is not known: a secret a program changed first (base64, a hash, a URL's escapes, a letter a
-// line), one shorter than MinLength, and one in a file that is not text.
+// What is not known: a secret a program changed first (base64, a hash, a letter a line) or shortened
+// itself, one shorter than MinLength, and one in a file that is not text.
 
 // Line is line, one of a text file, with every secret in it masked; line itself when it holds none.
 // Of a line that is a JSON document only what stands inside strings is touched, so it stays one.
-func (s *Set) Line(line []byte) []byte {
-	h := s.now()
-	if !h.mayHold(line) {
-		return line
+func (s *Set) Line(line []byte) []byte { return s.now().masked(line, true) }
+
+// masked is text, masked: a JSON document string by string, and its keys only when keys says so; anything
+// else as one text.
+func (h *held) masked(text []byte, keys bool) []byte {
+	if !h.mayHold(text) {
+		return text
 	}
 	var spans [][2]int
-	if t := bytes.TrimSpace(line); len(t) > 0 && (t[0] == '{' || t[0] == '[') && json.Valid(t) {
-		eachString(line, func(from, to int) {
-			text, at := unescapeJSON(line[from:to])
-			for _, sp := range source(h.spans(text), at) {
+	if t := bytes.TrimSpace(text); len(t) > 0 && (t[0] == '{' || t[0] == '[' || t[0] == '"') && json.Valid(t) {
+		eachString(text, func(from, to int, key bool) {
+			if key && !keys {
+				return
+			}
+			raw := text[from:to]
+			if bytes.IndexByte(raw, '\\') < 0 {
+				for _, sp := range h.spans(string(raw)) {
+					spans = append(spans, [2]int{from + sp[0], from + sp[1]})
+				}
+				return
+			}
+			plain, at := unescapeJSON(raw)
+			for _, sp := range source(h.spans(plain), at) {
 				spans = append(spans, [2]int{from + sp[0], from + sp[1]})
 			}
 		})
 	} else {
-		spans = h.spans(string(line))
-		for esc, unescape := range map[byte]func([]byte) (string, []int){'\\': unescapeJSON, '&': unescapeXML} {
-			if bytes.IndexByte(line, esc) >= 0 {
-				text, at := unescape(line)
-				spans = append(spans, source(h.spans(text), at)...)
-			}
-		}
+		spans = h.spans(string(text))
 	}
 	if len(spans) == 0 {
-		return line
+		return text
 	}
-	return []byte(replaced(string(line), spans))
+	return []byte(replaced(string(text), spans))
 }
 
 // Writer is w, each write masked line by line before it reaches it: for a writer whose every write is
@@ -59,7 +67,7 @@ type maskingWriter struct {
 
 func (m *maskingWriter) Write(p []byte) (int, error) {
 	out := p
-	if h := m.s.now(); h.mayHold(p) {
+	if m.s.now().mayHold(p) {
 		out = nil
 		for l := range bytes.Lines(p) {
 			out = append(out, m.s.Line(l)...)
@@ -77,32 +85,16 @@ func Masked[T any](s *Set, v T) (T, error) {
 		return v, nil
 	}
 	raw, err := json.Marshal(v)
-	if err != nil || !s.InJSON(raw) {
+	if err != nil {
 		return v, err
 	}
-	var out T
-	err = json.Unmarshal(s.JSON(raw), &out)
-	return out, err
-}
-
-// mayHold is a quick no for most lines: a secret stands in none of them as it is, nor has one that some
-// format escapes a chance to stand there escaped.
-func (h *held) mayHold(line []byte) bool {
-	escapes := bytes.IndexByte(line, '\\') >= 0 || bytes.IndexByte(line, '&') >= 0
-	for i := range h.values {
-		if escapes && h.special[i] || bytes.Contains(line, h.raw[i]) {
-			return true
-		}
+	masked := s.JSON(raw)
+	if bytes.Equal(masked, raw) {
+		return v, nil
 	}
-	return false
-}
-
-// special reports whether a format may write v another way: it has more than letters, digits and the
-// punctuation none escapes.
-func special(v string) bool {
-	return strings.ContainsFunc(v, func(r rune) bool {
-		return r >= utf8.RuneSelf || r < ' ' || strings.ContainsRune("\"'\\/<>&=+`", r)
-	})
+	var out T
+	err = json.Unmarshal(masked, &out)
+	return out, err
 }
 
 // source are spans of an unescaped text as spans of what it was read from, at[i] being where the
@@ -120,8 +112,8 @@ func source(spans [][2]int, at []int) [][2]int {
 }
 
 // eachString calls each with where every string of the valid JSON document doc starts and ends, its
-// quotes left out.
-func eachString(doc []byte, each func(from, to int)) {
+// quotes left out, and whether it is an object's key.
+func eachString(doc []byte, each func(from, to int, key bool)) {
 	for i := 0; i < len(doc); i++ {
 		if doc[i] != '"' {
 			continue
@@ -132,7 +124,11 @@ func eachString(doc []byte, each func(from, to int)) {
 				i++
 			}
 		}
-		each(from, i)
+		next := i + 1
+		for next < len(doc) && (doc[next] == ' ' || doc[next] == '\t' || doc[next] == '\n' || doc[next] == '\r') {
+			next++
+		}
+		each(from, i, next < len(doc) && doc[next] == ':')
 	}
 }
 
@@ -184,24 +180,6 @@ func unescapeJSON(src []byte) (string, []int) {
 			u.add(i, "\"\\/\b\f\n\r\t"[j])
 			i += 2
 			continue
-		}
-		u.add(i, src[i])
-		i++
-	}
-	return u.end(len(src))
-}
-
-func unescapeXML(src []byte) (string, []int) {
-	u := plainText{text: make([]byte, 0, len(src)), at: make([]int, 0, len(src)+1)}
-	for i := 0; i < len(src); {
-		if src[i] == '&' {
-			if n := bytes.IndexByte(src[i:min(len(src), i+12)], ';'); n > 0 {
-				if r := entity(string(src[i+1 : i+n])); r > 0 {
-					u.add(i, utf8.AppendRune(nil, r)...)
-					i += n + 1
-					continue
-				}
-			}
 		}
 		u.add(i, src[i])
 		i++

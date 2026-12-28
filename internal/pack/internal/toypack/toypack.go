@@ -159,6 +159,9 @@ type memberCfg struct {
 	// Kept adds an exec test action whose tool keeps its own report current (keptTests), its
 	// report declared kept (protocol.KeptReport).
 	Kept bool `json:"kept"`
+	// Cleared adds the same action with a report jkd clears before each run, as a tool's in its own
+	// folder that it writes anew each time.
+	Cleared bool `json:"cleared"`
 	// read is what member/read found in JK_TOY_MEMBER_READS.
 	read string
 	// EnvKeyed adds an exec action taking these variables as env inputs that writes what it
@@ -800,9 +803,13 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			}},
 		})
 	}
-	if c.Kept {
+	if c.Kept || c.Cleared {
+		name, kept := "cleared", (*protocol.KeptReport)(nil)
+		if c.Kept {
+			name, kept = "kept", &protocol.KeptReport{Current: `^toy: tests up to date$`}
+		}
 		acts = append(acts, protocol.Action{
-			ID: member + ":" + pack + ":kept", Member: member, Kind: pack + ":test",
+			ID: member + ":" + pack + ":" + name, Member: member, Kind: pack + ":test",
 			Inputs:  []protocol.Input{{Role: "source", Glob: "src/*.txt"}},
 			Outputs: []protocol.OutputDecl{{Name: "reports", Path: "build/reports", Kind: "dir", Base: protocol.BaseMember, Optional: true}},
 			Key:     protocol.KeyMaterial{Version: "toy-1"},
@@ -810,7 +817,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 				Argv: []string{exe},
 				Env:  map[string]string{"JK_TOY_ROLE": "kept", "JK_TOY_OUT": "${output:reports}"},
 			}},
-			Reports: []protocol.Report{{Output: "reports", Format: "toy", Kept: &protocol.KeptReport{Current: `^toy: tests up to date$`}}},
+			Reports: []protocol.Report{{Output: "reports", Format: "toy", Kept: kept}},
 			Tests:   &protocol.TestReporting{Results: "native"},
 		})
 	}

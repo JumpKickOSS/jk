@@ -10,6 +10,7 @@ import (
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -268,10 +269,7 @@ func keyDiff(old, cur *action.Record) []protocol.KeyChange {
 		if d, ok := strings.CutPrefix(v, "sha256:"); ok && len(d) > 12 {
 			return "sha256:" + d[:12]
 		}
-		if len(v) > 80 {
-			return v[:77] + "..."
-		}
-		return v
+		return secrets.Shorten(v, 80)
 	}
 	if old.Producer != cur.Producer {
 		out = append(out, protocol.KeyChange{Name: "producer", Was: old.Producer, Now: cur.Producer})

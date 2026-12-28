@@ -46,6 +46,17 @@ func TestJavaChildEnvWithholdsJksOwnSecrets(t *testing.T) {
 	}
 }
 
+// The mark at a place where the Java side shortened a text is the one jkd looks beside for a part of a secret.
+func TestJavaMarksACutAsJkdReadsIt(t *testing.T) {
+	b, err := os.ReadFile("jvm/shared/host/src/main/java/cc/jumpkick/host/Cuts.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "String MARK = "+strconv.Quote(secrets.Cut)+";") {
+		t.Errorf("Cuts.MARK is not secrets.Cut (%q)", secrets.Cut)
+	}
+}
+
 // TestJavaStepSecretReachesTheToolAlone proves a secret a plugin's table names (secret-env,
 // env:NAME) is in the environment of the tool the step runs, and its value nowhere else: not in the
 // plan, a key, an event, jkd's log, the cache or the outputs, even when the tool prints it and

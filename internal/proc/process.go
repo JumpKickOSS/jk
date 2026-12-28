@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf16"
+
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // Defaults of a Spec's zero fields.
@@ -50,7 +52,9 @@ type Spec struct {
 	// Stdout and Stderr receive the child's output line by line, each on its own goroutine. Nil
 	// discards the stream. When MergeOutput is set, stderr goes to Stdout and Stderr is unused.
 	Stdout, Stderr LineFunc
-	MergeOutput    bool
+	// Secrets are masked in every line, before anything else sees it; nil masks nothing.
+	Secrets     *secrets.Set
+	MergeOutput bool
 	// MaxLine bounds one line; DefaultMaxLine when zero.
 	MaxLine int
 	// IdleTimeout, when positive, kills the child once it has written no line for that long.
@@ -280,7 +284,7 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		readers.Add(1)
 		go func() {
 			defer readers.Done()
-			_ = readLines(r, spec.MaxLine, func(line string) {
+			_ = readLines(r, spec.MaxLine, spec.Secrets, func(line string) {
 				p.lastLine.Store(time.Now().UnixNano())
 				fn(line)
 			})

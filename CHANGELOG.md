@@ -33,9 +33,16 @@ under `## Unreleased`, which the commit that sets the version renames.
   value of `.env` or a proxy's password left it in the test report under `target` or the jk home, in the
   cache and in jkd's log, where the terminal showed `***`. Captured output, the test runners' reports,
   the record of passed tests and the log now hold `***` too, and only you can read them, `jk-results.md`
-  among them. A cached result whose report holds what is a secret now runs again. Delete `~/.jk/cache`
-  and the projects' `target` to be rid of what was kept before; `docs/user/workbench.md` ("Secrets") says
-  what is not covered.
+  among them, on Windows also in a project outside your profile. Maven's reports in `target` are masked as
+  well; Gradle's are not, since Gradle would run its tests again. A cached result whose report holds what
+  is a secret now runs again. Delete `~/.jk/cache` and the projects' `target` to be rid of what was kept
+  before; `docs/user/workbench.md` ("Secrets") says what is not covered.
+- **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
+  Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
+- **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said
+  so. `jk flaky` lists such a test once, and `jk flaky show`, `issue` and `release` find it by either name.
+- **`jk self update` and `jk self rollback` name the daemons they leave on their version**: on Windows, from an
+  administrator's terminal, the one the service runs.
 - **Uploads to a remote cache go on after a failure.** Three in a row that failed ended them for as long as
   the daemon lived. They now pause for a minute, and the next command says so, once.
 - **A failed `jk daemon install-service` leaves nothing behind**: its unit file is removed, or the one that was

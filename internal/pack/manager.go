@@ -15,6 +15,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -108,6 +109,9 @@ type Config struct {
 	ForgeToken func(ctx context.Context, forge, host string) (token string, ok bool, err error)
 	// Env is the base environment of hosts, workers and exec actions; os.Environ by default.
 	Env func() []string
+	// Held is what any job of the daemon declared secret: masked in what a host or worker prints, which
+	// no one job's work is told apart in. Nil masks nothing.
+	Held *secrets.Set
 	// HostIdle is how long an idle out-of-process host stays up when its descriptor says
 	// nothing (10 minutes by default); WorkerLinger the same for workers whose pool says nothing
 	// (proc.DefaultLinger).

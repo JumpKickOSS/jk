@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testrunner;
 
+import cc.jumpkick.host.Cuts;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.time.Clock;
@@ -929,14 +930,8 @@ final class LauncherPath {
                 && node.getSource().get() instanceof ClassSource;
     }
 
-    /**
-     * Bound for a failure message on the wire: the engine's own bound and
-     * {@code MESSAGE_TRUNCATION_MARKER}. Capping here bounds the JSONL line itself; the engine keeps a
-     * message cut in this form as is, remainder count included.
-     */
+    /** Bound for a failure message on the wire: capping here bounds the JSONL line itself. */
     private static final int MAX_MESSAGE_CHARS = 4_096;
-
-    private static final String MESSAGE_TRUNCATION_MARKER = " ... message truncated (";
 
     /**
      * Render a throwable in a form the parent process can display without needing the failure's
@@ -959,8 +954,6 @@ final class LauncherPath {
     /** Stack lines sent from the top of a trace; past them only the {@code Caused by:} headers go. */
     private static final int MAX_STACK_LINES = 256;
 
-    private static final String LINE_TRUNCATION_MARKER = " ... line truncated (";
-
     /**
      * {@code stack} bounded as the message is: a header line repeats its exception's whole message,
      * so each line is cut at {@link #MAX_MESSAGE_CHARS}, and past {@link #MAX_STACK_LINES} lines only
@@ -978,24 +971,17 @@ final class LauncherPath {
             }
             if (elided > 0) kept.add("\t... " + elided + " lines");
             elided = 0;
-            if (line.length() > MAX_MESSAGE_CHARS) {
-                int cut = MAX_MESSAGE_CHARS;
-                if (Character.isHighSurrogate(line.charAt(cut - 1))) cut--;
-                line = line.substring(0, cut) + LINE_TRUNCATION_MARKER + (line.length() - cut) + " more chars)";
-            }
-            kept.add(line);
+            kept.add(capMessage(line));
         }
         if (elided > 0) kept.add("\t... " + elided + " lines");
         return String.join("\n", kept);
     }
 
+    /** {@code message}, or its beginning, the cut marked for jkd, which masks secrets, and what is left out. */
     private static String capMessage(String message) {
         if (message.length() <= MAX_MESSAGE_CHARS) return message;
-        int cut = MAX_MESSAGE_CHARS;
-        // Never leave a lone high surrogate at the cut — the JSON encoder would emit an
-        // unpaired code unit and the parent's decoder would see a replacement char.
-        if (Character.isHighSurrogate(message.charAt(cut - 1))) cut--;
-        return message.substring(0, cut) + MESSAGE_TRUNCATION_MARKER + (message.length() - cut) + " more chars)";
+        String head = Cuts.head(message, MAX_MESSAGE_CHARS);
+        return head + " (" + (message.length() - head.length() + Cuts.MARK.length()) + " more chars)";
     }
 
     /**

@@ -826,6 +826,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 	registry := newRegistryFetch(creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, p.log, p.net)
 	registry.keep = p.store
 	mgr := pack.New(pack.Config{
+		Held:       p.cfg.Held,
 		JkdVersion: p.cfg.Version, WorkspaceRoot: root, OutputRoot: out, OutputLinksInto: p.outputLinksInto(), MemoryBudget: p.cfg.MemoryBudget,
 		Leases: p.leases, Containment: p.cfg.Containment, Cache: p.cache, Toolchains: resolver{p},
 		PackCaches: filepath.Join(p.cfg.Home, "cache", "packs"), CAS: p.store.Root(), Home: p.cfg.Home, Tmp: p.scratch.Path,

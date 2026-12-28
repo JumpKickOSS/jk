@@ -68,6 +68,7 @@ import (
 
 	"jumpkick.build/jk/internal/gopack/testjson"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -267,7 +268,8 @@ func newWatch(out io.Writer, times map[string]protocol.ContainerTimes, floor tim
 }
 
 // longestEvent bounds the output one event is joined to: a longer line without an end is several, cut
-// between words. Its JSON stays under the longest line jkd reads (proc.DefaultMaxLine).
+// between words, each end marked: jkd, which masks the project's secrets, then knows one that the cut goes
+// through. Its JSON stays under the longest line jkd reads (proc.DefaultMaxLine).
 const longestEvent = 128 << 10
 
 // joined passes b, the event ev of the stream, through, unless it is a part of a line: that waits for the
@@ -293,7 +295,7 @@ func (w *watch) joined(b []byte, ev *testjson.Event) {
 	for len(was.Output) > longestEvent {
 		head := *was
 		n := proc.CutLine([]byte(was.Output), longestEvent)
-		head.Output, was.Output = was.Output[:n], was.Output[n:]
+		head.Output, was.Output = was.Output[:n]+secrets.Cut, secrets.Cut+was.Output[n:]
 		w.encode(&head)
 	}
 	if ends {

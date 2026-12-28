@@ -16,6 +16,7 @@ import (
 
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -31,6 +32,7 @@ type peerSpec struct {
 	// killOf says who killed the process, asked once as it ends (proc.Containment.MemoryKillOf).
 	killOf func(*proc.Exit) proc.MemoryKill
 	onLine func(line string) // lines of its stdout and stderr, besides the tail
+	held   *secrets.Set      // masked in those lines
 	tap    Tap
 	// register adds the methods jkd serves this peer (fetch/get, fetch/put) to its mux.
 	register func(*rpc.Mux)
@@ -108,7 +110,7 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 	// Neither standard stream of the peer is the protocol's: what it, a library in it or a process
 	// it starts prints is its log, and there is nothing to read.
 	said := func(line string) {
-		e.addLine(truncateLine(line))
+		e.addLine(secrets.Shorten(line, 512))
 		if spec.onLine != nil {
 			spec.onLine(line)
 		}
@@ -123,6 +125,7 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 		Channel:     ch,
 		Stdout:      said,
 		Stderr:      said,
+		Secrets:     spec.held,
 		StopGrace:   2 * time.Second,
 		OnStart:     spec.onStart,
 	})
@@ -289,15 +292,6 @@ func (e *endpoint) memoryDeath(spec *protocol.OutOfMemory) memoryDeath {
 		return memoryDeath{}
 	}
 	return readMemoryDeath(spec, e.exit, e.kill, e.tail)
-}
-
-// truncateLine bounds a line kept in a tail.
-func truncateLine(line string) string {
-	const most = 512
-	if len(line) > most {
-		return line[:most]
-	}
-	return line
 }
 
 func describeExit(x *proc.Exit, kill proc.MemoryKill, err error) string {

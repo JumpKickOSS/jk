@@ -256,6 +256,8 @@ type TestsFlakyParams struct {
 	Window int    `json:"window,omitempty"`
 	Member string `json:"member,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
+	// Test is a test's name, or a part of one, to be answered as the results spell it (TestsFlakyResult.Test).
+	Test string `json:"test,omitempty"`
 }
 
 // FlakyTest is a test whose recent runs disagree with each other.
@@ -272,6 +274,9 @@ type FlakyTest struct {
 // TestsFlakyResult answers tests/flaky.
 type TestsFlakyResult struct {
 	Tests []FlakyTest `json:"tests,omitempty"`
+	// Test is TestsFlakyParams.Test with the workspace's secrets masked, as they are in every name here:
+	// the tests asked for are those whose names hold it.
+	Test string `json:"test,omitempty"`
 	// Quarantine is the workspace's quarantine file, each entry with its history; Policy when
 	// jkd quarantines on its own; QuarantineError why the file could not be read (its failures
 	// then fail the run).

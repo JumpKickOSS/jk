@@ -101,9 +101,14 @@ func (c *client) cmdFlaky(ctx context.Context, inv *args.Invocation, show bool) 
 		return c.fail(con, "Flaky", err.Error())
 	}
 	member, _ := inv.Value("member")
+	pos := inv.Positionals()
+	asked := ""
+	if len(pos) > 0 {
+		asked = pos[0]
+	}
 	var res protocol.TestsFlakyResult
 	err = c.withJournal(ctx, func(j journalAPI) error {
-		res, err = j.TestsFlaky(ctx, protocol.TestsFlakyParams{Dir: dir, Member: member, Window: intValue(inv, "window", 0)})
+		res, err = j.TestsFlaky(ctx, protocol.TestsFlakyParams{Dir: dir, Member: member, Window: intValue(inv, "window", 0), Test: asked})
 		return err
 	})
 	if err != nil {
@@ -113,16 +118,16 @@ func (c *client) cmdFlaky(ctx context.Context, inv *args.Invocation, show bool) 
 		con.Err(tui.Chip(con.ErrTheme(), tui.IconBang, tui.Warning, "Flaky", res.QuarantineError))
 	}
 	rows := flakyRows(res)
-	if pos := inv.Positionals(); len(pos) > 0 {
+	if len(pos) > 0 {
 		var keep []flakyRow
 		for _, r := range rows {
 			label := testLabel(r.Test, true)
-			if strings.Contains(label, pos[0]) {
+			if strings.Contains(label, res.Test) {
 				keep = append(keep, r)
 			}
 		}
 		if len(keep) == 0 {
-			return c.fail(con, "Flaky", "no flaky or quarantined test matches: "+pos[0])
+			return c.fail(con, "Flaky", "no flaky or quarantined test matches: "+asked)
 		}
 		rows = keep
 	}

@@ -468,7 +468,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		if !r.Created.IsZero() {
 			from = r.Created.UnixMilli()
 		}
-		ev := &stepEvents{sink: x.opts.Sink, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}}
+		ev := &stepEvents{sink: x.opts.Sink, secrets: x.opts.Secrets, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}}
 		var seen *seenOuters
 		if pa.Tests != nil {
 			seen = &seenOuters{next: x.opts.Sink, names: map[string]bool{}}
@@ -589,7 +589,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 		x.layPrevious(ctx, pa, o, abs)
 	}
-	ev := &stepEvents{sink: x.opts.Sink, step: step, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}, kept: x.snapKept(pa, outs)}
+	ev := &stepEvents{sink: x.opts.Sink, secrets: x.opts.Secrets, step: step, ref: protocol.StepRef{Member: pa.Member, Step: pa.ID}, kept: x.snapKept(pa, outs)}
 	var watch *testWatch
 	var prev ledger
 	key := ""
@@ -643,7 +643,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		x.mu.Lock()
 		p.fresh = x.opts.RerunTests || x.opts.Force || (len(prev.Failed) > 0 && prev.Fresh) || (lastRun.Red && lastRun.Fresh)
 		x.mu.Unlock()
-		watch = newTestWatch(x.opts.Sink, prev, x.m.here, x.m.cfg.StateRoot, key, x.opts.Secrets)
+		watch = newTestWatch(x.opts.Sink, prev, x.m.here, x.m.cfg.StateRoot, key)
 		defer watch.spill.remove()
 		ev.sink = watch
 		// What passed under this key before is not left out: a class may fail on what one before
@@ -1301,12 +1301,15 @@ func platformString(t protocol.Platform) string {
 
 // stepEvents turns worker events and process output into client events of one step.
 type stepEvents struct {
-	sink   EventSink
-	step   *sched.Step
-	ref    protocol.StepRef
-	mu     sync.Mutex
-	errors []string
-	tail   []string
+	sink EventSink
+	// secrets are masked in what a worker says as it comes in; a process's lines are masked as they are
+	// read (proc.Spec.Secrets).
+	secrets *secrets.Set
+	step    *sched.Step
+	ref     protocol.StepRef
+	mu      sync.Mutex
+	errors  []string
+	tail    []string
 	// problems turn output lines into diagnostics (protocol.Exec.Problems), relative files
 	// against problemDir.
 	problems   []problemMatcher
@@ -1381,6 +1384,21 @@ func problemFile(f string) string {
 func (s *stepEvents) worker(ev protocol.WorkerEvent) {
 	switch ev.Type {
 	case protocol.WevProgress:
+	case protocol.WevOutput: // a test may print a million lines: not by way of JSON
+		if ev.Line != nil {
+			line := s.secrets.String(*ev.Line)
+			ev.Line = &line
+		}
+	default:
+		masked, err := secrets.Masked(s.secrets, ev)
+		if err != nil {
+			masked = protocol.WorkerEvent{Type: protocol.WevDiagnostic, Diagnostic: &protocol.Diagnostic{
+				Severity: protocol.SeverityWarning, Message: "a " + string(ev.Type) + " event could not be masked and is left out: " + err.Error()}}
+		}
+		ev = masked
+	}
+	switch ev.Type {
+	case protocol.WevProgress:
 		var done int64
 		if ev.Done != nil {
 			done = *ev.Done
@@ -1414,6 +1432,7 @@ func (s *stepEvents) worker(ev protocol.WorkerEvent) {
 	}
 }
 
+// output takes a line the action wrote, masked.
 func (s *stepEvents) output(stream, line string) {
 	s.remember(line)
 	s.kept.line(line)
@@ -2183,11 +2202,11 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		}
 		cp := captures[c.name]
 		if cp == nil {
-			f, err := os.OpenFile(outs[c.name].Path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, reportMode)
+			f, err := createReport(outs[c.name].Path)
 			if err != nil {
 				return nil, proc.MemoryKill{}, 0, fmt.Errorf("%s: %w", pa.ID, err)
 			}
-			cp = &capture{f: f, secrets: x.opts.Secrets}
+			cp = &capture{f: f}
 			captures[c.name] = cp
 		}
 		*c.to = func(l string) { cp.line(l); ev.remember(l) }
@@ -2196,7 +2215,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	var ended func()
 	exit, err := proc.Run(ctx, proc.Spec{
 		Argv: argv, Env: vals.environ(applyActivation(withoutNames(x.processEnv(pa), p.envIn), p.activate), env), Dir: dir, Label: pa.ID, MemoryBytes: mem,
-		Stdout: stdout, Stderr: stderr,
+		Stdout: stdout, Stderr: stderr, Secrets: x.opts.Secrets,
 		OnStart: func(pid int) {
 			g.Watch(pid)
 			// The kernel's victim before jkd and the session, in the shared workers group: an exec
@@ -2321,13 +2340,12 @@ func envName(n string) string {
 	return n
 }
 
-// capture writes a captured stream's lines to its declared output, masked (masked.go).
+// capture writes a captured stream's lines, masked already (masked.go), to its declared output.
 type capture struct {
-	secrets *secrets.Set
-	mu      sync.Mutex
-	f       *os.File
-	w       *bufio.Writer
-	err     error
+	mu  sync.Mutex
+	f   *os.File
+	w   *bufio.Writer
+	err error
 }
 
 func (c *capture) line(l string) {
@@ -2337,7 +2355,7 @@ func (c *capture) line(l string) {
 		c.w = bufio.NewWriterSize(c.f, 64<<10)
 	}
 	if c.err == nil {
-		if _, c.err = c.w.Write(c.secrets.Line([]byte(l))); c.err == nil {
+		if _, c.err = c.w.WriteString(l); c.err == nil {
 			c.err = c.w.WriteByte('\n')
 		}
 	}
@@ -2530,6 +2548,10 @@ func (x *Executor) collectReportsAs(ctx context.Context, pa *PlannedAction, outs
 			if uncacheable == "" {
 				uncacheable = "its " + f + " report could not be read"
 			}
+			continue
+		}
+		if r, err = secrets.Masked(x.opts.Secrets, r); err != nil { // a tool's own report is not masked
+			x.m.logf("action %s: %s report: it could not be masked: %v", pa.ID, f, err)
 			continue
 		}
 		if uncacheable == "" && r.Uncacheable != "" {

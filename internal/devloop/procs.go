@@ -421,7 +421,7 @@ func ProcLauncher(spec ProcSpec) (Process, error) {
 		Argv: spec.Argv, Env: spec.Env, Dir: spec.Dir, Label: spec.Label,
 		Stdout:     func(l string) { spec.Out("stdout", l) },
 		Stderr:     func(l string) { spec.Out("stderr", l) },
-		DrainGrace: 2 * time.Second,
+		DrainGrace: 2 * time.Second, Secrets: spec.Secrets,
 	})
 	if err != nil {
 		return nil, err

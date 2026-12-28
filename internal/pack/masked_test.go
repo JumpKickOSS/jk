@@ -4,11 +4,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
@@ -42,13 +43,16 @@ func TestReportsAreMasked(t *testing.T) {
 		want                    sched.Status
 	}{
 		{"a captured stream", `{"lint":"warn login hunter-22"}`, "lib:toy:lint", "lint.log", sched.Succeeded},
+		{"one that names the checkout", `{"lint":"warn login hunter-22 in @WS@/lib"}`, "lib:toy:lint", "lint.log", sched.Succeeded},
 		{"of a step that failed", `{"lint":"err login hunter-22"}`, "lib:toy:lint", "lint.log", sched.FailedStatus},
 		{"a worker's report", `{"tests":"pass Box/hunter-22"}`, "lib:toy:test", "", sched.Succeeded},
 		{"a red worker's report", `{"tests":"pass Box/hunter-22\nfail Other/hunter-22"}`, "lib:toy:test", "", sched.FailedStatus},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWS(t, []string{"toy"})
-			lib := w.member("lib", "toy", tc.table, map[string]string{"src/a.txt": "x\n"})
+			osfiletest.Share(t, filepath.Join(w.root, "ws"))
+			table := strings.ReplaceAll(tc.table, "@WS@", filepath.ToSlash(filepath.Join(w.root, "ws")))
+			lib := w.member("lib", "toy", table, map[string]string{"src/a.txt": "x\n"})
 			opts := RunOptions{Secrets: secrets.New(secret)}
 			search := func(when string) {
 				t.Helper()
@@ -62,9 +66,8 @@ func TestReportsAreMasked(t *testing.T) {
 					t.Errorf("%s: nothing holds the report, masked", when)
 				}
 				for _, f := range masked {
-					fi, err := os.Stat(filepath.Join(w.root, "ws", "target", f))
-					if err != nil || runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-						t.Errorf("%s: %s is %v, want its owner's alone (%v)", when, f, fi.Mode(), err)
+					if err := osfile.OpenToOthers(filepath.Join(w.root, "ws", "target", f), osfile.ReadAccess|osfile.WriteAccess); err != nil {
+						t.Errorf("%s: %s is not its owner's alone: %v", when, f, err)
 					}
 				}
 			}
@@ -111,8 +114,49 @@ func TestAKeptReportHoldingASecretIsRunAgain(t *testing.T) {
 	}
 }
 
-// A report outside jk's output tree is the tool's own: it stays as the tool wrote it, and the result
-// that holds a secret in it is not stored.
+// What a worker had to shorten before jkd could mask it leaves no part of a secret, in the event and in
+// what the step's failure says.
+func TestAWorkersCutLeavesNoPartOfASecret(t *testing.T) {
+	var got []protocol.JobEvent
+	ev := &stepEvents{sink: EventSinkFunc(func(e protocol.JobEvent) { got = append(got, e) }), secrets: secrets.New(`hunter-22&"x`)}
+	for _, part := range []string{"h", "hunter", "hunter-22&", `hunter-22\u0026\\\"`} {
+		got = nil
+		ev.worker(protocol.WorkerEvent{Type: protocol.WevDiagnostic, Diagnostic: &protocol.Diagnostic{Severity: protocol.SeverityError, Message: "login " + part + secrets.Cut + " (12 more chars)"}})
+		if want := "login ***" + secrets.Cut + " (12 more chars)"; len(got) != 1 || got[0].(*protocol.DiagnosticEvent).Diagnostic.Message != want || ev.why() != want {
+			t.Errorf("%s: %+v, and why: %s", part, got, ev.why())
+		}
+	}
+}
+
+// A report jk clears before each run is masked wherever the tool puts it (its own output folder),
+// readable by its owner alone, and its result replayed as any other.
+func TestAReportInAToolsFolderIsMasked(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	osfiletest.Share(t, filepath.Join(w.root, "ws"))
+	lib := w.member("lib", "toy", `{"cleared":true}`, map[string]string{"src/tests.txt": "pass Calc/hunter-22\n", ".gitignore": ".toolstate\n"})
+	report := filepath.Join(w.root, "ws", "lib", "build", "reports", "report.txt")
+	for i, want := range []sched.Status{sched.Succeeded, sched.CachedHit, sched.CachedHit} {
+		if i == 2 {
+			if err := os.RemoveAll(filepath.Dir(report)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r, _ := w.runX(w.plan(lib), RunOptions{Secrets: secrets.New("hunter-22")})
+		if got := r.Nodes["lib:toy:cleared"].Status; got != want {
+			t.Fatalf("run %d: %v, want %v (%v)", i, got, want, r.Nodes["lib:toy:cleared"].Err)
+		}
+		b, err := os.ReadFile(report)
+		if err != nil || string(b) != "pass Calc/***\n" {
+			t.Errorf("run %d: the report is %q (%v)", i, b, err)
+		}
+		if err := osfile.OpenToOthers(report, osfile.ReadAccess|osfile.WriteAccess); err != nil {
+			t.Errorf("run %d: the report is not its owner's alone: %v", i, err)
+		}
+	}
+}
+
+// A report its tool keeps from run to run is the tool's own state: it stays as the tool wrote it, and the
+// result that holds a secret in it is not stored.
 func TestAToolsOwnReportIsLeftAndNotStored(t *testing.T) {
 	w := newWS(t, []string{"toy"})
 	lib := w.member("lib", "toy", `{"kept":true}`, map[string]string{"src/tests.txt": "pass Calc/hunter-22\n"})
@@ -136,9 +180,10 @@ func TestAToolsOwnReportIsLeftAndNotStored(t *testing.T) {
 func TestTheLedgerIsMasked(t *testing.T) {
 	root := t.TempDir()
 	var got []protocol.JobEvent
-	w := newTestWatch(EventSinkFunc(func(e protocol.JobEvent) { got = append(got, e) }), ledger{}, newCheckout(root, ""), root, "k", secrets.New("hunter-22"))
-	w.Event(&protocol.TestCase{Member: "lib", Result: protocol.TestResult{Test: protocol.TestID{Container: []string{"Box hunter-22"}, Case: "a"}, Outcome: protocol.TestPassed, Output: "is hunter-22"}})
-	w.Event(&protocol.TestContainer{Member: "lib", Result: protocol.TestContainerResult{Container: []string{"Box hunter-22"}}})
+	w := newTestWatch(EventSinkFunc(func(e protocol.JobEvent) { got = append(got, e) }), ledger{}, newCheckout(root, ""), root, "k")
+	ev := &stepEvents{sink: w, secrets: secrets.New("hunter-22"), ref: protocol.StepRef{Member: "lib"}}
+	ev.worker(protocol.WorkerEvent{Type: protocol.WevTestCase, Case: &protocol.TestResult{Test: protocol.TestID{Container: []string{"Box hunter-22"}, Case: "a"}, Outcome: protocol.TestPassed, Output: "is hunter-22"}})
+	ev.worker(protocol.WorkerEvent{Type: protocol.WevTestContainer, Container: &protocol.TestContainerResult{Container: []string{"Box hunter-22"}}})
 	if !w.spill.done() {
 		t.Fatal(w.spill.err)
 	}

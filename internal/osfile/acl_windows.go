@@ -108,6 +108,17 @@ func MakeOwnerOnly(path string, dir bool) error {
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, sid, nil, nil, nil)
 }
 
+// OwnerOnly takes the rights others have to the file at path away: outside a user's profile a file
+// inherits rights for every person who can log in to the machine. One nobody else may read or write is
+// left as it is.
+func OwnerOnly(path string) error {
+	err := OpenToOthers(path, ReadAccess|WriteAccess)
+	if _, open := errors.AsType[*OpenError](err); !open {
+		return err
+	}
+	return MakeOwnerOnly(path, false)
+}
+
 // MkdirAllMine is os.MkdirAll whose new directories this user owns: an elevated process makes
 // BUILTIN\Administrators the owner of what it creates, and a jk home an elevated terminal made on
 // its first run would stay the group's. Their DACLs are left as they inherit.

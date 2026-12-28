@@ -1,4 +1,4 @@
-// Package osfiletest makes the links tests of path handling need.
+// Package osfiletest makes the links and the shared folders that tests of files need.
 package osfiletest
 
 import (

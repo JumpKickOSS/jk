@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Cuts;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.testrunner.JsonEventWriter;
@@ -139,7 +140,7 @@ final class ResultsTail implements AutoCloseable {
         try {
             event = Rpc.asMap(MiniJson.parse(line));
         } catch (RuntimeException e) {
-            unread = "one is no event: " + line.substring(0, Math.min(80, line.length()));
+            unread = "one is no event: " + Cuts.head(line, 80);
             return;
         }
         read++;

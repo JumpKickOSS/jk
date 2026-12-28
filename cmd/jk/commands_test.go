@@ -176,9 +176,9 @@ func (f *fakeJournal) HistoryLast(_ context.Context, p protocol.HistoryLastParam
 	return protocol.HistoryLastResult{Run: &f.runs[0]}, f.err
 }
 
-func (f *fakeJournal) TestsFlaky(context.Context, protocol.TestsFlakyParams) (protocol.TestsFlakyResult, error) {
+func (f *fakeJournal) TestsFlaky(_ context.Context, p protocol.TestsFlakyParams) (protocol.TestsFlakyResult, error) {
 	f.calls = append(f.calls, methodTestsFlaky)
-	return protocol.TestsFlakyResult{Tests: f.flaky, Quarantine: f.held}, f.err
+	return protocol.TestsFlakyResult{Tests: f.flaky, Quarantine: f.held, Test: p.Test}, f.err
 }
 
 func (f *fakeJournal) TestsQuarantine(_ context.Context, p protocol.TestsQuarantineParams) (protocol.TestsQuarantineResult, error) {

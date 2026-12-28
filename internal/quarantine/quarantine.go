@@ -246,12 +246,23 @@ func Names(name, container string) bool {
 	return c == '.' || c == '/' || c == ':' || c == '\\'
 }
 
-// named is the entries name names; a short name naming two containers is an error naming both.
-func (q Quarantine) named(name string) ([]Entry, error) {
+// Shown is how results name the container an entry names: with the secrets in it masked. Nil: as it is.
+type Shown func(container string) string
+
+func (s Shown) of(container string) string {
+	if s == nil {
+		return container
+	}
+	return s(container)
+}
+
+// named is the entries name names, as the file or as results name them; a short name naming two
+// containers is an error naming both.
+func (q Quarantine) named(name string, shown Shown) ([]Entry, error) {
 	var out []Entry
 	var containers []string
 	for _, e := range q.Entries {
-		if Names(name, e.Container) {
+		if Names(name, e.Container) || Names(name, shown.of(e.Container)) {
 			out = append(out, e)
 			if !slices.Contains(containers, e.Container) {
 				containers = append(containers, e.Container)
@@ -325,11 +336,11 @@ func Edit(root string, edit func(Quarantine) (Quarantine, error)) (Quarantine, e
 
 // Track puts the container name names under issue (id, url: one may be empty) in every member's
 // entry, and answers the entries as written; none when no entry holds such a container.
-func Track(root, name, id, url string) ([]Entry, error) {
+func Track(root, name, id, url string, shown Shown) ([]Entry, error) {
 	var changed []Entry
 	_, err := Edit(root, func(q Quarantine) (Quarantine, error) {
 		changed = nil
-		named, err := q.named(name)
+		named, err := q.named(name, shown)
 		if err != nil {
 			return q, err
 		}
@@ -346,10 +357,10 @@ func Track(root, name, id, url string) ([]Entry, error) {
 
 // Release deletes the entries of the container name names and answers them; none when no entry
 // holds such a container.
-func Release(root, name string) ([]Entry, error) {
+func Release(root, name string, shown Shown) ([]Entry, error) {
 	var released []Entry
 	_, err := Edit(root, func(q Quarantine) (Quarantine, error) {
-		named, err := q.named(name)
+		named, err := q.named(name, shown)
 		if err != nil {
 			return q, err
 		}

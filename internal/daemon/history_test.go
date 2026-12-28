@@ -13,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/journal"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/quarantine"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
@@ -292,6 +293,47 @@ func TestHistoryTestAndStepRankings(t *testing.T) {
 		if code := callErr(t, c, m, map[string]any{"dir": "/nowhere"}); code != rpc.CodeRequestFailed {
 			t.Errorf("%s outside a workspace: code %d", m, code)
 		}
+	}
+}
+
+// A class whose name holds a secret is recorded under the masked name, and quarantined by hand under its
+// own: it is one test in the answer, with its history, and each name finds and releases it.
+func TestAQuarantinedNameThatIsMasked(t *testing.T) {
+	root := t.TempDir()
+	j, err := journal.Open(filepath.Join(root, "journal"), journal.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(root, "ws")
+	rec, err := j.Begin(journal.Meta{Workspace: ws, Dir: ws, Verb: "test", Trigger: "cli", Origin: "c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range []protocol.JobEvent{
+		&protocol.JobStarted{Verb: "test", Dir: ws},
+		&protocol.TestContainer{StepRef: protocol.StepRef{Member: "app", Step: "test"}, Result: protocol.TestContainerResult{Container: []string{"app.MainTest"}, Tests: 1, PassedOnRerun: true}},
+		&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: 1, Status: protocol.JobSucceeded}},
+	} {
+		rec.Consume(protocol.Stamp(e, 1, int64(i+1)))
+	}
+	if err := rec.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h := JournalHistory{J: j, Shown: func(string) quarantine.Shown {
+		return func(name string) string { return strings.ReplaceAll(name, "Real", "Main") }
+	}}
+	if _, err := quarantine.Add(ws, "app", "app.RealTest", "by hand", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.TestsFlaky(t.Context(), protocol.TestsFlakyParams{Dir: ws, Test: "app.RealTest"})
+	if err != nil || res.Test != "app.MainTest" || len(res.Quarantine) != 1 || res.Quarantine[0].Container != "app.MainTest" || res.Quarantine[0].History != "R" {
+		t.Errorf("%+v %v", res, err)
+	}
+	if out, err := h.TestsQuarantine(t.Context(), protocol.TestsQuarantineParams{Dir: ws, Action: "release", Test: "app.MainTest"}); err != nil || len(out.Entries) != 1 {
+		t.Errorf("released %+v %v", out, err)
+	}
+	if hs := j.OutermostHistories(ws, "app.MainTest"); len(hs) != 1 || hs[0].History != "R|" {
+		t.Errorf("the history is not marked released: %+v", hs)
 	}
 }
 

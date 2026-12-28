@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -838,6 +840,29 @@ func TestHistoriesSurviveATornOrOverlongLine(t *testing.T) {
 	hist, _ := j.readTestHistory(ws)
 	if h := hist[historyKey(".", cs[1].Test)]; h == nil || h.History != "PPP" {
 		t.Fatalf("history after an over-long line: %+v", h)
+	}
+}
+
+// The copy of the results in the project is its owner's alone, wherever the project lies.
+func TestTheLatestResultsAreTheOwnersAlone(t *testing.T) {
+	ws := t.TempDir()
+	osfiletest.Share(t, ws)
+	j, err := Open(filepath.Join(t.TempDir(), "journal"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := j.Begin(Meta{Workspace: ws, Dir: ws, Verb: "build", Trigger: "cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range []protocol.JobEvent{&protocol.JobStarted{Verb: "build", Dir: ws}, &protocol.JobFinished{Outcome: protocol.JobOutcome{Job: 1, Status: protocol.JobSucceeded}}} {
+		r.Consume(protocol.Stamp(e, 1, int64(i+1)))
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := osfile.OpenToOthers(r.LatestResultsPath(), osfile.ReadAccess|osfile.WriteAccess); err != nil {
+		t.Error(err)
 	}
 }
 

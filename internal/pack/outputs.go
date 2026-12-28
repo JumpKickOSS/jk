@@ -291,7 +291,14 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 			}
 		}
 	}
-	return true, true, nil
+	// On Windows a file laid down takes its folder's rights: a report is its owner's alone again.
+	err = eachReport(pa, outs, func(o protocol.OutputDecl, masks bool, file string) error {
+		if !masks || !stale[o.Name] {
+			return nil
+		}
+		return osfile.OwnerOnly(file)
+	})
+	return err == nil, err == nil, err
 }
 
 // makeLinks makes the links a "@links/" blob lists under root, after the output's files were laid

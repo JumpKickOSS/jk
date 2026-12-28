@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack/testjson"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -366,7 +367,7 @@ func TestWatchJoinsALineGivenInPieces(t *testing.T) {
 		{"another test", []testjson.Event{out("TestA", "a"), out("TestB", "b\n")}, []testjson.Event{out("TestA", "a"), out("TestB", "b\n")}},
 		{"no end", []testjson.Event{out("TestA", "a"), run}, []testjson.Event{out("TestA", "a"), run}},
 		{"the stream's end", []testjson.Event{out("TestA", "a")}, []testjson.Event{out("TestA", "a")}},
-		{"too long", []testjson.Event{out("TestA", long), out("TestA", "hunter-22-hunter\n")}, []testjson.Event{out("TestA", long), out("TestA", "hunter-22-hunter\n")}},
+		{"too long", []testjson.Event{out("TestA", long), out("TestA", "hunter-22-hunter\n")}, []testjson.Event{out("TestA", long+secrets.Cut), out("TestA", secrets.Cut+"hunter-22-hunter\n")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, got, _ := newTestWatch(nil, &fakeProcs{}, false)

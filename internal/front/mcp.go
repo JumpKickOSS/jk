@@ -546,8 +546,9 @@ func (m *mcpBackends) Flaky(ctx context.Context, req tools.FlakyRequest) (map[st
 	h := daemon.JournalHistory{J: m.j()}
 	if qp, ok := m.f.cfg.Pipeline.(interface {
 		QuarantinePolicy(root string) (quarantine.Policy, error)
+		ShownTests(root string) quarantine.Shown
 	}); ok {
-		h.Policy = qp.QuarantinePolicy
+		h.Policy, h.Shown = qp.QuarantinePolicy, qp.ShownTests
 	}
 	switch req.Action {
 	case "", "list", "show":
@@ -573,18 +574,12 @@ func (m *mcpBackends) Flaky(ctx context.Context, req tools.FlakyRequest) (map[st
 	default:
 		return nil, tools.Invalid("flaky action=" + req.Action + ": list, show, issue, release")
 	}
-	res, err := h.TestsFlaky(ctx, protocol.TestsFlakyParams{Dir: ws})
+	res, err := h.TestsFlaky(ctx, protocol.TestsFlakyParams{Dir: ws, Test: req.Test})
 	if err != nil {
 		return nil, err
 	}
 	match := func(name string) bool {
-		if req.Test == "" {
-			return true
-		}
-		if req.Action == "show" {
-			return quarantine.Names(req.Test, name) || strings.Contains(name, req.Test)
-		}
-		return strings.Contains(name, req.Test)
+		return strings.Contains(name, res.Test)
 	}
 	held := []map[string]any{}
 	for _, e := range res.Quarantine {
