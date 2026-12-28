@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
@@ -71,74 +72,85 @@ func (scriptedJournal) Verdict(_ context.Context, r tools.Run) (string, error) {
 	return "FAIL build app · 1 error\nE keys.ts:5:12 no property read\nNEXT After the fix, run the same call again.\n", nil
 }
 
-// A rename is kept when it proves and restored when it does not: when its planned edits do not
-// prove and uses matched by name only remain, it is tried once more with them all and kept if that
-// proves, with the sites it took by name said; when neither proves every file is restored and the
-// answer says why each failed. Failing tests never restore it: they choose between the planned
-// edits and the edits with the candidates, which are kept when their tests pass or fail fewer of
-// the same; else the planned edits are kept with their verdict, and the answer says the candidates
-// did not help. A cancelled run is not tried again; a rename that proves (and passes) first time
-// costs one proof.
-func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
-	const orig = "read(); x[\"read\"]\n"
-	const planned1, both = "value(); x[\"read\"]\n", "value(); x[\"value\"]\n"
+// A use matched by name only is edited unasked only where the compiler points at it. The planned
+// edits are tried alone; when they do not prove, they are tried again with the candidates an error
+// is at, and those only, for as long as the errors left point at others; every other candidate is
+// left as written and listed, though the project compiles with it edited too (it compiles whatever
+// an unrelated literal is named). Failing tests edit nothing and undo nothing. A cancelled run is
+// not tried again; a rename that proves first time costs one proof.
+func TestAttemptEditsByNameOnlyWhereTheCompilerPoints(t *testing.T) {
+	const orig = "read(); x[\"read\"]\nlog({ read: 1 });\n  y.read;\n"
+	const planned1 = "value(); x[\"read\"]\nlog({ read: 1 });\n  y.read;\n"
+	const with3 = "value(); x[\"read\"]\nlog({ read: 1 });\n  y.value;\n"
+	const with13 = "value(); x[\"value\"]\nlog({ read: 1 });\n  y.value;\n"
 	planned := map[string][]Edit{"a.ts": {{Path: "a.ts", Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}}
-	cands := []Candidate{{ID: "c1", Path: "a.ts", Span: graph.SpanOn(1, 12, 16), Grade: graph.Inferred, Line: strings.TrimSuffix(orig, "\n"), Old: "read", New: "value"}}
-	built := proof{fail: failure{why: "after the edits the build failed", detail: "E keys.ts:5:12 no property read"}}
+	cand := func(id string, line, col int) Candidate {
+		return Candidate{ID: id, Path: "a.ts", Span: graph.SpanOn(line, col, col+4), Grade: graph.Inferred, Line: strings.Split(orig, "\n")[line-1], Old: "read", New: "value"}
+	}
+	c1, c2, c3 := cand("c1", 1, 12), cand("c2", 2, 7), cand("c3", 3, 5)
+	cands := []Candidate{c1, c2, c3}
+	// built is a build that fails with errors at places of a.ts as edited: the first line's names
+	// after the planned edit are one column further.
+	built := func(at ...place) proof {
+		for i := range at {
+			if at[i].path == "" {
+				at[i].path = "a.ts"
+			}
+		}
+		return proof{fail: failure{why: "after the edits the build failed", detail: "E keys.ts:5:12 no property read", at: at}}
+	}
 	refs := proof{fail: failure{why: "the build passed, but the compiler's references are not the planned ones (x)"}}
-	cancelled := proof{fail: failure{why: "the build after the edits was cancelled before it finished", cancelled: true}}
+	cancelled := proof{fail: failure{why: "the build after the edits was cancelled before it finished", cancelled: true, at: []place{{path: "a.ts", line: 3, col: 5}}}}
 	ok := proof{ok: true, checked: "build #9 passed"}
 	pass := testRun{status: "succeeded", total: 3}
 	none := testRun{status: "succeeded"}
 	red := testRun{status: "failed", failed: []string{"svc#TestLoad", "svc#TestRed"}, total: 3}
-	lessRed := testRun{status: "failed", failed: []string{"svc#TestRed"}, total: 3}
-	otherRed := testRun{status: "failed", failed: []string{"svc#TestOther"}, total: 3}
 	for _, c := range []struct {
 		name     string
 		cands    []Candidate
 		check    bool
 		proofs   []proof
 		tests    []testRun
-		proves   int    // calls of the prover
-		file     string // a.ts after
+		takes    [][]string // the candidates of each try
+		file     string     // a.ts after
 		want     []string
 		not      []string
 		refusing bool
 	}{
-		{"proven first time: one proof, the candidates left", cands, false, []proof{ok}, nil, 1, planned1,
+		{"proven first time: one proof, the candidates left", cands, false, []proof{ok}, nil, [][]string{nil}, planned1,
 			[]string{"Checked by JumpKick: build #9 passed", "Not done"}, []string{"by name only ("}, false},
-		{"proven first time with its tests passing", cands, true, []proof{ok}, []testRun{pass}, 1, planned1,
+		{"proven first time with its tests passing", cands, true, []proof{ok}, []testRun{pass}, [][]string{nil}, planned1,
 			[]string{"Tests of the workspace: 3 passed in 0.0 s (build #7)."}, []string{"by name only ("}, false},
-		{"no test ran: said so, not as 0 passed", cands, true, []proof{ok}, []testRun{none}, 1, planned1,
+		{"no test ran: said so, not as 0 passed", cands, true, []proof{ok}, []testRun{none}, [][]string{nil}, planned1,
 			[]string{"No tests of the workspace ran (build #7)."}, []string{"0 passed"}, false},
-		{"the build fails without the candidates and passes with them", cands, false, []proof{built, ok}, nil, 2, both,
-			[]string{"Edited by name only (1): a.ts:1 (inferred); without them after the edits the build failed.", "Checked by JumpKick: build #9 passed"}, []string{"Not done", `x["read"]`}, false},
-		{"the build passes only with the candidates, whose tests fail: kept, with the verdict", cands, true, []proof{built, ok}, []testRun{red}, 2, both,
+		{"an error at a use: that use alone", cands, false, []proof{built(place{line: 3, col: 5}), ok}, nil, [][]string{nil, {"c3"}}, with3,
+			[]string{"Edited by name only (1): a.ts:3 (inferred); the compiler pointed at each when after the edits the build failed.", "Checked by JumpKick: build #9 passed", "Not done"}, nil, false},
+		{"an error at the dot before it", cands, false, []proof{built(place{line: 3, col: 4}), ok}, nil, [][]string{nil, {"c3"}}, with3, nil, nil, false},
+		{"an error at a use on an edited line, where it now is", cands, false, []proof{built(place{line: 1, col: 13}, place{line: 3, col: 5}), ok}, nil, [][]string{nil, {"c1", "c3"}}, with13,
+			[]string{"Edited by name only (2): a.ts:1 (inferred), a.ts:3 (inferred)"}, nil, false},
+		{"the errors left point at another", cands, false, []proof{built(place{line: 3, col: 5}), built(place{line: 1, col: 13}), ok}, nil, [][]string{nil, {"c3"}, {"c1", "c3"}}, with13,
+			[]string{"Edited by name only (2)"}, nil, false},
+		{"an error by its line alone, one use on it", cands, false, []proof{built(place{line: 3}), ok}, nil, [][]string{nil, {"c3"}}, with3, nil, nil, false},
+		{"an error by its line alone, which the change edited", cands, false, []proof{built(place{line: 1})}, nil, [][]string{nil}, orig,
+			[]string{"Nothing was kept"}, nil, true},
+		{"an error elsewhere: no use is edited, though all of them would compile", cands, false, []proof{built(place{line: 1, col: 1}, place{path: "b.ts", line: 3, col: 5}), ok}, nil, [][]string{nil}, orig,
+			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E keys.ts:5:12", "Matched by name only, not edited (3):", "  c2 inferred a.ts:2", "The compiler points at none of them; if"},
+			[]string{"by name only (1)"}, true},
+		{"an error at a use that stays when it is edited", cands, false, []proof{built(place{line: 3, col: 5}), built(place{line: 3, col: 5})}, nil, [][]string{nil, {"c3"}}, orig,
+			[]string{"Nothing was kept: after the edits the build failed; edited with the 1 use matched by name only that the compiler pointed at (a.ts:3), after the edits the build failed, so every file was restored.",
+				"not edited (2):"}, nil, true},
+		{"the build passes only with a use, whose tests fail: kept, with the verdict", cands, true, []proof{built(place{line: 3, col: 5}), ok}, []testRun{red}, [][]string{nil, {"c3"}}, with3,
 			[]string{"Edited by name only (1)", "The tests of the workspace failed (the rename is kept", "F TestLoad"}, nil, false},
-		{"the tests fail without the candidates and pass with them", cands, true, []proof{ok, ok}, []testRun{red, pass}, 2, both,
-			[]string{"Edited by name only (1): a.ts:1 (inferred); without them the tests of the workspace failed (build #7).", "Tests of the workspace: 3 passed in 0.0 s (build #8)."}, []string{"Not done"}, false},
-		{"the candidates fix some failing tests: kept with them, and what still fails", cands, true, []proof{ok, ok}, []testRun{red, lessRed}, 2, both,
-			[]string{"Edited by name only (1): a.ts:1 (inferred); without them the tests of the workspace failed (build #7).", "The tests of the workspace failed (the rename is kept", "run the tests again."},
-			[]string{"same call", "Not done"}, false},
-		{"the same tests fail with the candidates: the planned edits kept, with their verdict", cands, true, []proof{ok, ok}, []testRun{red, red}, 2, planned1,
-			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad", "run the tests again.",
-				"Edited with the 1 use matched by name only too, the tests failed as they did without them (build #8); so they were not kept.", "Not done"},
-			[]string{"same call", "Edited by name only ("}, false},
-		{"other tests fail with the candidates: the planned edits kept", cands, true, []proof{ok, ok}, []testRun{red, otherRed}, 2, planned1,
-			[]string{"so they were not kept.", "Not done"}, []string{"Edited by name only ("}, false},
-		{"the candidates break the build: the planned edits kept, red", cands, true, []proof{ok, built}, []testRun{red}, 2, planned1,
-			[]string{"The tests of the workspace failed (the rename is kept", "Edited with the 1 use matched by name only too, after the edits the build failed; so they were not kept."}, nil, false},
-		{"the tests fail with no candidates: kept, with the verdict", nil, true, []proof{ok}, []testRun{red}, 1, planned1,
+		{"the tests fail: they say nothing of which use, so none is edited", cands, true, []proof{ok, ok}, []testRun{red, pass}, [][]string{nil}, planned1,
+			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad", "run the tests again.", "Not done"}, []string{"same call", "Edited by name only ("}, false},
+		{"the tests fail with no candidates: kept, with the verdict", nil, true, []proof{ok}, []testRun{red}, [][]string{nil}, planned1,
 			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad"}, []string{"Nothing was kept", "not kept"}, false},
-		{"neither builds: restored, both said", cands, false, []proof{built, built}, nil, 2, orig,
-			[]string{"Nothing was kept: after the edits the build failed; edited with the 1 use matched by name only too, after the edits the build failed; so every file was restored.",
-				"E keys.ts:5:12", "Matched by name only, edited in the second attempt and restored (1):", "  c1 inferred a.ts:1"}, nil, true},
-		{"the references fail, then the build: restored", cands, false, []proof{refs, built}, nil, 2, orig,
-			[]string{"Nothing was kept: the build passed, but the compiler's references are not the planned ones (x); edited with the 1 use matched by name only too, after the edits the build failed;"}, nil, true},
-		{"no candidates: one attempt, restored", nil, false, []proof{built}, nil, 1, orig,
-			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E keys.ts:5:12"}, []string{"second attempt"}, true},
-		{"cancelled: not tried again", cands, false, []proof{cancelled}, nil, 1, orig,
-			[]string{"was cancelled before it finished, so every file was restored; nothing says the edits are wrong, so ask again."}, []string{"second attempt"}, true},
+		{"the references are not the planned ones: no error, so no use", cands, false, []proof{refs, ok}, nil, [][]string{nil}, orig,
+			[]string{"Nothing was kept: the build passed, but the compiler's references are not the planned ones (x), so every file was restored."}, nil, true},
+		{"no candidates: one attempt, restored", nil, false, []proof{built(place{line: 3, col: 5})}, nil, [][]string{nil}, orig,
+			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E keys.ts:5:12"}, []string{"by name only"}, true},
+		{"cancelled: not tried again", cands, false, []proof{cancelled}, nil, [][]string{nil}, orig,
+			[]string{"was cancelled before it finished, so every file was restored; nothing says the edits are wrong, so ask again."}, []string{"by name only"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -148,14 +160,19 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 			}
 			jobs := &scriptedJobs{script: c.tests}
 			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
-			var takes [][]Candidate
+			var takes [][]string
 			tr := trial{r: tools.RefactorRequest{Address: "Col.read", To: "value", Check: c.check}, root: root,
 				members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: c.cands,
 				prove: func(_ context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
 					if got := len(edits["a.ts"]); got != 1+len(taken) {
 						t.Errorf("proof %d: %d edits written, want %d", len(takes)+1, got, 1+len(taken))
 					}
-					takes = append(takes, taken)
+					var ids []string
+					for _, x := range taken {
+						ids = append(ids, x.ID)
+					}
+					slices.Sort(ids)
+					takes = append(takes, ids)
 					return c.proofs[len(takes)-1], nil
 				}}
 			out, err := e.attempt(context.Background(), tr)
@@ -167,20 +184,13 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 			case err != nil:
 				t.Fatal(err)
 			default:
-				left := c.cands
-				if len(out.taken) > 0 {
-					left = nil
-				}
-				text = out.render([]string{"Renamed Col.read to value: 1 edit in 1 file."}, left, time.Now(), "Not done: c1 is left.", "Nothing is left.")
+				text = out.render([]string{"Renamed Col.read to value: 1 edit in 1 file."}, without(c.cands, out.taken), time.Now(), "Not done: c1 is left.", "Nothing is left.")
 			}
 			if (r != nil) != c.refusing {
 				t.Errorf("refused %v, want %v:\n%s", r != nil, c.refusing, text)
 			}
-			if len(takes) != c.proves {
-				t.Errorf("%d proofs, want %d", len(takes), c.proves)
-			}
-			if len(takes) == 2 && len(takes[1]) != len(c.cands) {
-				t.Errorf("the second attempt took %d candidates, want all %d", len(takes[1]), len(c.cands))
+			if !slices.EqualFunc(takes, c.takes, slices.Equal[[]string]) {
+				t.Errorf("tried with %q, want %q", takes, c.takes)
 			}
 			if b, _ := os.ReadFile(fn); string(b) != c.file {
 				t.Errorf("a.ts reads %q, want %q", b, c.file)
@@ -577,8 +587,8 @@ func TestAttemptKeepsWhatIsSavedMeanwhile(t *testing.T) {
 		want   string
 		refuse bool
 	}{
-		{"the tests fail", proof{ok: true, checked: "build #9 passed"}, "Not tried with the 1 use matched by name only too, as a.ts changed while the tests ran.", false},
-		{"the proof fails", proof{fail: failure{why: "after the edits the build failed"}}, "so every file was restored but a.ts (it changed since), left as it was found; the text of each file before the edits is in ", true},
+		{"the tests fail", proof{ok: true, checked: "build #9 passed"}, "The tests of the workspace failed (the rename is kept", false},
+		{"the proof fails, at a use", proof{fail: failure{why: "after the edits the build failed", at: []place{{path: "a.ts", line: 1, col: 13}}}}, "so every file was restored but a.ts (it changed since), left as it was found; the text of each file before the edits is in ", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -596,7 +606,7 @@ func TestAttemptKeepsWhatIsSavedMeanwhile(t *testing.T) {
 					}
 					return tc.proof, nil
 				}})
-			text := out.dropped
+			text := out.tests
 			var r *refusal
 			if errors.As(err, &r) {
 				text = r.msg
@@ -629,5 +639,69 @@ func TestRefactorRecoversFirst(t *testing.T) {
 	}
 	if got := readTree(t, root, "a.ts"); got != "read()\n" {
 		t.Errorf("a.ts %q", got)
+	}
+}
+
+// Where a build's errors are: at their column only on a line every compiler counts alike, else on
+// the line; a warning is no error.
+func TestBuildFailurePlaces(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"a.x": "plain read\n\ttab read\n\u00e9 read\n"})
+	fn := filepath.Join(root, "a.x")
+	e := New(Config{Journal: verdictJournal{}, StateDir: t.TempDir()})
+	run := tools.Run{Status: "failed", Findings: []tools.Finding{{File: fn, Line: 1, Col: 7, Error: true}, {File: fn, Line: 1, Col: 7},
+		{File: fn, Line: 2, Col: 13, Error: true}, {File: fn, Line: 3, Col: 3, Error: true}, {File: filepath.Join(root, "gone.x"), Line: 1, Col: 1, Error: true}}}
+	want := []place{{fn, 1, 7}, {fn, 2, 0}, {fn, 3, 0}, {filepath.Join(root, "gone.x"), 1, 0}}
+	if got := e.buildFailure(context.Background(), run, "the edits").at; !slices.Equal(got, want) {
+		t.Errorf("at %v, want %v", got, want)
+	}
+}
+
+// A refusal over files without exact facts says the pass that reads them failed, and why, when it
+// did: that a project does not compile is said only when nothing else is known.
+func TestBlindRefusalSaysTheFailedPass(t *testing.T) {
+	ms := []graphsvc.Member{{Dir: "."}, {Dir: "web"}}
+	blind := blindRefusal("Nothing was edited", "Col.read", []string{"web/b.x", "web/a.x", "web/b.x"})
+	for _, c := range []struct {
+		name      string
+		err       error
+		failed    map[string]string
+		want, not string
+	}{
+		{"no pass failed", blind, nil, "Nothing was edited: 2 files that may use Col.read have no exact facts for their content (web/a.x, web/b.x): it did not compile, or changed since the build.", "jk's own"},
+		{"another member's failed", blind, map[string]string{".": "x"}, "it did not compile", "jk's own"},
+		{"its member's failed", blind, map[string]string{"web": "tool.isIt is not a function."}, "(web/a.x, web/b.x): jk's own reading of member web with its type checker failed, which says nothing of whether the project compiles: tool.isIt is not a function.", "did not compile"},
+		{"another refusal", refuse("Nothing was edited: no"), map[string]string{"web": "x"}, "Nothing was edited: no", "jk's own"},
+	} {
+		got := passFailed(graphsvc.View{Members: ms, Failed: c.failed}, c.err).Error()
+		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) {
+			t.Errorf("%s: %s", c.name, got)
+		}
+	}
+}
+
+// A property that a value written in place sets by its name has no name of its own: its rename is
+// refused with the one to make, or, of a type outside the workspace, with that said.
+func TestRenameOfAPropertySetInPlace(t *testing.T) {
+	const opts, lit, lib = "x . . . o/Opts#", "x . . . o/base.", "x lib o 1 o/Lib#"
+	for name, c := range map[string]struct{ to, want string }{
+		"a type of the workspace": {opts + "port.", "sets Opts.port by its name, so it has no name of its own; rename that: jk code rename Opts.port socket."},
+		"a type with no name":     {"local 1", "sets port by its name, a member of a type with no name (o/a.x:1); rename both by hand."},
+		"a type outside it":       {lib + "port.", "sets o.Lib.port by its name, which the workspace does not declare."},
+	} {
+		tr := &tree{t: t, root: t.TempDir()}
+		f := tr.file("o/a.x", "type Opts port\nbase port\n", graph.Exact)
+		f.Decls = []graph.Decl{
+			{Symbol: opts, Kind: graph.KindInterface, Name: "Opts", Span: graph.SpanOn(1, 6, 10)},
+			{Symbol: opts + "port.", Parent: opts, Kind: graph.KindProperty, Subkind: "type-member", Name: "port", Span: graph.SpanOn(1, 11, 15)},
+			{Symbol: "local 1", Parent: opts, Kind: graph.KindProperty, Subkind: "type-member", Name: "port", Span: graph.SpanOn(1, 11, 15)},
+			{Symbol: lit, Kind: graph.KindConstant, Name: "base", Span: graph.SpanOn(2, 1, 5)},
+			{Symbol: lit + "port.", Parent: lit, Kind: graph.KindProperty, Name: "port", Span: graph.SpanOn(2, 6, 10)},
+		}
+		f.Refs = []graph.Ref{{From: lit, To: c.to, Rel: graph.RelWrite, Span: graph.SpanOn(2, 6, 10)}}
+		_, err := planRename(tr.graph(), tr.root, nil, "base.port", "socket", noneBuilt, callform.CLI)
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "o/a.x:2") {
+			t.Errorf("%s: %v\nwant %q", name, err, c.want)
+		}
 	}
 }

@@ -141,8 +141,11 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			hazards = append(hazards, fmt.Sprintf("%s is a name a runtime or tool calls", n.Name))
 		}
 		if es := g.Unlisted(n); len(es) > 0 {
-			hazards = append(hazards, fmt.Sprintf("%d use%s by name, on a value whose type is not known or of a name made at run time, may be of it (%s:%d)",
-				len(es), plural(len(es)), es[0].File, es[0].Span.Start.Line))
+			what := "by name, on a value whose type is not known or of a name made at run time,"
+			if es[0].Context == graph.UseBuilt {
+				what = "through a declaration a build wrote, for which source it was made from is not known,"
+			}
+			hazards = append(hazards, fmt.Sprintf("%d use%s %s may be of it (%s:%d)", len(es), plural(len(es)), what, es[0].File, es[0].Span.Start.Line))
 		}
 		if len(uses) == 0 && !entry(r, n) {
 			hazards = append(hazards, query.Unseen(g, n)...)
@@ -155,10 +158,7 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		}
 	}
 	if len(blind) > 0 {
-		slices.Sort(blind)
-		blind = slices.Compact(blind)
-		return nil, refuse("Nothing was deleted: %d file%s that may use %s %s no exact facts for %s content (%s): it did not compile, or changed since the build.",
-			len(blind), plural(len(blind)), address, map[bool]string{true: "has", false: "have"}[len(blind) == 1], map[bool]string{true: "its", false: "their"}[len(blind) == 1], strings.Join(firstN(blind, 5), ", "))
+		return nil, blindRefusal("Nothing was deleted", address, blind)
 	}
 	if len(hazards) > 0 || len(uses) > 0 {
 		slices.Sort(uses)
@@ -319,7 +319,7 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	}
 	d, err := planDelete(v.Graph, v.Root, v.Refactor, r.Address, r.Kind, builtMembers(v))
 	if err != nil {
-		return "", err
+		return "", passFailed(v, err)
 	}
 	var unchecked *graphUnread
 	var names []string

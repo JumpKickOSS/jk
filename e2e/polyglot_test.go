@@ -153,64 +153,36 @@ func TestKindListingNamesUseSites(t *testing.T) {
 
 // An environment variable whose test sets it from a table of names (a loop of Setenv, the names in
 // strings): the rename's planned edits (.env.example, compose, the Go read) prove from the graph,
-// but the tests fail without the table, which is matched by name only; so the rename tries again
-// with every such use edited, its tests pass, and it is kept in one call, naming each site it took
-// by name. Tests never restore a rename the graph proves: a test red whatever the name stays red
-// and the rename is kept, with the candidates when they fixed some failures, without them when
-// they changed none.
-func TestEnvAnchorRenameTakesTheUsesItsTestsNeed(t *testing.T) {
+// and the tests fail without the table, which is matched by name only. A red test does not say
+// which use it needs, so the rename is kept with the planned edits alone, the verdict and the uses
+// listed; asked (also), they are edited and the tests pass.
+func TestEnvAnchorRenameListsTheUsesItsTestsNeed(t *testing.T) {
 	e := newEnv(t)
-	settings := func(dir string) string { return filepath.Join(dir, "svc", "settings") }
-	red := "package settings\n\nimport \"testing\"\n\nfunc TestRed(t *testing.T) { t.Fatal(\"red before any rename\") }\n"
-
-	t.Run("the table is taken by name, and the tests pass", func(t *testing.T) {
-		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
-		dir := fixture(t, "envtable")
-		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
-		if r.code != 0 || !containsInOrder(r.stdout,
-			"Renamed env:APP_TIMEOUT_MS to APP_HTTP_TIMEOUT_MS: 3 edits in 3 files",
-			"Edited by name only (2): svc/settings/settings.go:10 (", "svc/settings/settings_test.go:9 (", "; without them the tests of svc failed (build #",
-			"Checked by JumpKick: the graph after the edits", "Tests of svc: 1 passed") || strings.Contains(r.stdout, "Not done") {
-			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	dir := fixture(t, "envtable")
+	all := []string{".env.example", "compose.yaml", "svc/settings/settings.go", "svc/settings/settings_test.go"}
+	r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
+	if r.code != 0 || !containsInOrder(r.stdout,
+		"Renamed env:APP_TIMEOUT_MS to APP_HTTP_TIMEOUT_MS: 3 edits in 3 files",
+		"Matched by name only, not edited (2):", "svc/settings/settings.go:10", "svc/settings/settings_test.go:9",
+		"Checked by JumpKick: the graph after the edits", "The tests of svc failed (the rename is kept", "TestTimeout", "Not done:") ||
+		strings.Contains(r.stdout, "Edited by name only") {
+		t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+	}
+	if b := read(t, filepath.Join(dir, "svc", "settings", "settings_test.go")); strings.Contains(b, "APP_HTTP_TIMEOUT_MS") {
+		t.Errorf("the table was edited unasked:\n%s", b)
+	}
+	r = e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS", "--also", "c1,c2")
+	if r.code != 0 || !containsInOrder(r.stdout, "Applied c1,c2") {
+		t.Fatalf("also: %s\n%s", r, e.jkdLogTail())
+	}
+	if r := e.jk(dir, "test"); r.code != 0 {
+		t.Fatalf("test: %s", r)
+	}
+	for _, p := range all {
+		if b := read(t, filepath.Join(dir, filepath.FromSlash(p))); strings.Contains(b, "APP_TIMEOUT_MS") || !strings.Contains(b, "APP_HTTP_TIMEOUT_MS") {
+			t.Errorf("%s:\n%s", p, b)
 		}
-		for _, p := range []string{".env.example", "compose.yaml", "svc/settings/settings.go", "svc/settings/settings_test.go"} {
-			if b := read(t, filepath.Join(dir, filepath.FromSlash(p))); strings.Contains(b, "APP_TIMEOUT_MS") || !strings.Contains(b, "APP_HTTP_TIMEOUT_MS") {
-				t.Errorf("%s:\n%s", p, b)
-			}
-		}
-	})
-
-	t.Run("a test red whatever the name: the candidates fix the others, kept with them, red", func(t *testing.T) {
-		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
-		dir := fixture(t, "envtable")
-		write(t, filepath.Join(settings(dir), "red_test.go"), red)
-		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
-		if r.code != 0 || !containsInOrder(r.stdout,
-			"Edited by name only (2): ", "; without them the tests of svc failed (build #", "Checked by JumpKick: the graph after the edits",
-			"The tests of svc failed (the rename is kept", "TestRed", "run the tests again") ||
-			strings.Contains(r.stdout, "TestTimeout") || strings.Contains(r.stdout, "same call") {
-			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
-		}
-		if b := read(t, filepath.Join(settings(dir), "settings_test.go")); !strings.Contains(b, "APP_HTTP_TIMEOUT_MS") {
-			t.Errorf("the table was not kept:\n%s", b)
-		}
-	})
-
-	t.Run("a test red whatever the name, and candidates that change nothing: kept without them, red", func(t *testing.T) {
-		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
-		dir := fixture(t, "envtable")
-		write(t, filepath.Join(settings(dir), "settings_test.go"), "package settings\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestTimeout(t *testing.T) {\n\tt.Setenv(\"APP_TIMEOUT_MS\", \"250\")\n\tif got := Timeout(); got != 250*time.Millisecond {\n\t\tt.Fatalf(\"Timeout() = %v, want 250ms\", got)\n\t}\n}\n")
-		write(t, filepath.Join(settings(dir), "red_test.go"), red)
-		r := e.jk(dir, "code", "rename", "env:APP_TIMEOUT_MS", "APP_HTTP_TIMEOUT_MS")
-		if r.code != 0 || !containsInOrder(r.stdout, "Renamed env:APP_TIMEOUT_MS to APP_HTTP_TIMEOUT_MS: 4 edits in 4 files",
-			"Matched by name only, not edited (1):", "Checked by JumpKick: the graph after the edits", "The tests of svc failed (the rename is kept", "TestRed",
-			"Edited with the 1 use matched by name only too, the tests failed as they did without them (build #", "Not done:") {
-			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
-		}
-		if b := read(t, filepath.Join(settings(dir), "settings.go")); !strings.Contains(b, `os.Getenv("APP_HTTP_TIMEOUT_MS")`) || !strings.Contains(b, "// Timeout is how long a request may take: APP_TIMEOUT_MS") {
-			t.Errorf("settings.go is not the planned edits alone:\n%s", b)
-		}
-	})
+	}
 }
 
 // Routes of a server shaped as Woodpecker CI (the routesdeep fixture) link the clients written

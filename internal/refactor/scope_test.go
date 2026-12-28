@@ -52,4 +52,18 @@ func TestScopeForSpelledNames(t *testing.T) {
 	if got := (buildScope{members: []string{"p", "r"}, names: []string{"side", "edge"}}).describe(); got != " (of the 2 members whose files spell `side` or `edge`)" {
 		t.Errorf("describe: %q", got)
 	}
+	// A member that uses what the renamed type holds is built too.
+	in := buildScope{members: []string{"p", "r"}, names: []string{"side"}}
+	if got := in.with([]string{"r"}, 4); got.describe() != in.describe() {
+		t.Errorf("with one it has: %q", got.describe())
+	}
+	if got := in.with([]string{"q"}, 4); !slices.Equal(got.members, []string{"p", "q", "r"}) || got.describe() != " (of the 3 members whose files spell `side` or use what it holds)" {
+		t.Errorf("with another: %v %q", got.members, got.describe())
+	}
+	if got := in.with([]string{"q"}, 3); got.members != nil {
+		t.Errorf("with every member: %v, want nil", got.members)
+	}
+	if got := (buildScope{}).with([]string{"q"}, 9); got.members != nil {
+		t.Errorf("every member and one: %v, want nil", got.members)
+	}
 }

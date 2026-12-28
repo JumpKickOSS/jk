@@ -389,19 +389,49 @@ export const n = new Col().read() + ctx.read();
 		has(t, dir, "src/use.ts", []string{`import show, {`, "return show(new shapes.Square(3))"}, nil)
 	})
 
-	t.Run("a property read by a string key: the host's proof refuses the rename without the key, so it is taken by name, proven again with no build, and said", func(t *testing.T) {
+	t.Run("a property read by a string key, which the compiler resolves: an exact use, renamed with the others", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := built(t, "keyed")
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
-		// The second proof comes from the workspace's one TypeScript host, warm from the first try,
-		// also when the graph's refresh of the restored tree holds its slot (it waits for it).
 		if r.code != 0 || !containsInOrder(e.proven(r.stdout), "Renamed Counter.count to amount:",
-			"Edited by name only (1): src/keys.ts:6 (inferred); without them after the edits src/keys.ts:6 has an error it did not have:",
-			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ") ||
-			strings.Contains(r.stdout, "Not done") {
+			"Checked by JumpKick: the project type-checks: the TypeScript host checked again the ", "Nothing is left") ||
+			strings.Contains(r.stdout, "by name only") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/keys.ts", []string{"  amount: number;", `return c.amount + c["amount"];`}, []string{"count"})
+	})
+
+	t.Run("a property set through a defaulted parameter: its own literals, and no literal of another type", func(t *testing.T) {
+		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
+		dir := built(t, "literals")
+		const others = `export function log(o: { name: string }): string { return o.name; }
+export const said = JSON.stringify({ name: "shop" }) + log({ name: "job" });
+export const loose = { name: "x" };
+`
+		writeFile(t, filepath.Join(dir, "src", "user.ts"), `export interface NewUser { name?: string }
+export function create(u: NewUser = {}): string { return u.name ?? ""; }
+export const ann = create({ name: "ann" });
+`+others)
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		r := e.jk(dir, "code", "rename", "NewUser.name", "fullName")
+		if r.code != 0 || !strings.Contains(r.stdout, "Renamed NewUser.name to fullName: 3 edits in 1 file") || strings.Contains(r.stdout, "Edited by name only") {
+			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
+		}
+		has(t, dir, "src/user.ts", []string{"{ fullName?: string }", "u.fullName ??", `create({ fullName: "ann" })`, others}, nil)
+
+		// A property written in place is the type's, whose rename it needs; nor is it unused.
+		writeFile(t, filepath.Join(dir, "src", "levels.ts"), "export interface Level { rank: number; [more: string]: unknown }\nexport const levels: Record<string, Partial<Level>> = {\n  low: { rank: 1 },\n};\n")
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+		}
+		if r := e.jk(dir, "code", "rename", "levels.low.rank", "place"); r.code == 0 || !strings.Contains(r.stderr, "src/levels.ts:3) sets Level.rank by its name, so it has no name of its own; rename that: jk code rename Level.rank place.") {
+			t.Errorf("rename of a property written in place: %s", r)
+		}
+		if r := e.jk(dir, "code", "delete", "levels.low.rank"); r.code == 0 || !strings.Contains(r.stderr, "it sets Level.rank") {
+			t.Errorf("delete of a property written in place: %s", r)
+		}
 	})
 
 	t.Run("a property: the constructor's and the setter's parameters assigned to it go with it; one only compared stays, said", func(t *testing.T) {
@@ -502,7 +532,7 @@ export function unpack(o: Opts): string { const { origin } = o; return origin; }
 		}
 	})
 
-	t.Run("with no type-check step, the host's proof type-checks the change all the same: it refuses the edits without the key, so it is taken by name", func(t *testing.T) {
+	t.Run("with no type-check step, the host's proof type-checks the change all the same", func(t *testing.T) {
 		_ = e.sub(t) // its directory is removed once jkd's late writes there are done
 		dir := tsGraphProject(t, seed, "unchecked")
 		pj := filepath.Join(dir, "package.json")
@@ -511,7 +541,7 @@ export function unpack(o: Opts): string { const { origin } = o; return origin; }
 			t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
 		}
 		r := e.jk(dir, "code", "rename", "Counter.count", "amount")
-		if r.code != 0 || !strings.Contains(r.stdout, "Edited by name only (1): src/keys.ts:6 (inferred); without them after the edits src/keys.ts:6 has an error it did not have:") {
+		if r.code != 0 || !strings.Contains(e.proven(r.stdout), ": the TypeScript host checked again the ") {
 			t.Fatalf("rename: %s\n%s", r, e.jkdLogTail())
 		}
 		has(t, dir, "src/keys.ts", []string{`return c.amount + c["amount"];`}, []string{"count"})

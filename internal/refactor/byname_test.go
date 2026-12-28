@@ -29,14 +29,14 @@ func (tr *tree) outlined(p, body string) { tr.file(p, body, graph.Outline) }
 func candidateSummary(cs []Candidate) []string {
 	var out []string
 	for _, c := range cs {
-		out = append(out, fmt.Sprintf("%s:%d %s>%s %s named=%v", c.Path, c.Span.Start.Line, c.Old, c.New, c.Where, c.Named))
+		out = append(out, fmt.Sprintf("%s:%d %s>%s %s", c.Path, c.Span.Start.Line, c.Old, c.New, c.Where))
 	}
 	return out
 }
 
 // A template's expression reading a renamed field, or its accessor in the property form, is a use
 // matched by name: listed, never refused as a file without exact facts though its member builds,
-// and taken with the edits (named) only when read off a value named for the field's type.
+// and never taken with the edits, though read off a value named for the field's type.
 func TestPlanTemplateUses(t *testing.T) {
 	const page = "<p th:text=\"${sq.side}\">x</p>\n<p th:text=\"${shape.side}\">y</p>\n<p th:text=\"#{side.label}\">z</p>\n"
 	cases := []struct {
@@ -44,12 +44,12 @@ func TestPlanTemplateUses(t *testing.T) {
 		want        []string
 	}{
 		{"Sq.side", "edge", []string{
-			"web/sq.html:1 side>edge template named=true",
-			"web/sq.html:2 side>edge template named=false",
+			"web/sq.html:1 side>edge template",
+			"web/sq.html:2 side>edge template",
 		}},
 		{"Sq.getSide", "getEdge", []string{
-			"web/sq.html:1 side>edge template named=true",
-			"web/sq.html:2 side>edge template named=false",
+			"web/sq.html:1 side>edge template",
+			"web/sq.html:2 side>edge template",
 		}},
 		// No property form: a method renamed out of its accessor's shape leaves the page alone.
 		{"Sq.getSide", "edgeOf", nil},
@@ -160,10 +160,10 @@ func TestPlanInComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"README.md:1 area>surface comment named=false",
-		"p/Doc.x:2 area>surface comment named=false",
-		"p/Doc.x:2 area>surface comment named=false",
-		"p/Doc.x:2 area>surface comment named=false",
+		"README.md:1 area>surface comment",
+		"p/Doc.x:2 area>surface comment",
+		"p/Doc.x:2 area>surface comment",
+		"p/Doc.x:2 area>surface comment",
 	}
 	if got := candidateSummary(p.Candidates); !slices.Equal(got, want) {
 		t.Errorf("candidates\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
@@ -180,7 +180,7 @@ func TestPlanInComments(t *testing.T) {
 	if got := editLines(p); !slices.Equal(got, wantEdits) || p.docs != 1 {
 		t.Errorf("edits (%d doc)\n  %s\nwant\n  %s", p.docs, strings.Join(got, "\n  "), strings.Join(wantEdits, "\n  "))
 	}
-	want = []string{"p/Box.x:3 fill>load comment named=false"} // Box.fill in its own doc
+	want = []string{"p/Box.x:3 fill>load comment"} // Box.fill in its own doc
 	if got := candidateSummary(p.Candidates); !slices.Equal(got, want) {
 		t.Errorf("candidates\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
@@ -357,19 +357,19 @@ func TestPlanInStrings(t *testing.T) {
 	}{
 		{"go", "shop/shop_test.go",
 			"package shop\n\n// Ledger.post in a comment\nfunc TestX(t *testing.T) {\n\tt.Fatalf(\"post(%d) = %v\", 1, nil)\n\t_ = `raw\nLedger.post here`\n\t_ = \"postal\"\n\t_ = \"Journal.post(1)\"\n\t_ = \"post it\"\n\tpost := 'p'\n\t_ = post\n}\n",
-			false, []string{"shop/shop_test.go:5 post>record string named=false", "shop/shop_test.go:7 post>record string named=false", "shop/shop_test.go:3 post>record comment named=false"}, false},
+			false, []string{"shop/shop_test.go:5 post>record string", "shop/shop_test.go:7 post>record string", "shop/shop_test.go:3 post>record comment"}, false},
 		{"go, a file declaring another post", "shop/journal.go",
 			"package shop\n\nfunc (j Journal) post(n int) error { return fmt.Errorf(\"post(%d): full; Ledger.post(%d) is not\", n, n) }\n",
-			true, []string{"shop/journal.go:3 post>record string named=false"}, false},
+			true, []string{"shop/journal.go:3 post>record string"}, false},
 		{"go, a test of each post: the call's message in the test of Ledger.post only", "shop/both_test.go",
 			"package shop\n\nfunc TestLedger(t *testing.T) {\n\tl.post(1)\n\tt.Fatal(\"post(1) failed\")\n}\n\nfunc TestJournal(t *testing.T) {\n\tj.post(1)\n\tt.Fatal(\"post(1) failed\")\n}\n",
-			true, []string{"shop/both_test.go:5 post>record string named=false"}, false},
+			true, []string{"shop/both_test.go:5 post>record string"}, false},
 		{"java", "src/LedgerTest.java",
 			"class LedgerTest {\n  void t() {\n    assertEquals(\"post(1)\", log);\n    String b = \"\"\"\n      Ledger.post\n      \"\"\";\n    String f = String.format(\"%s.post\", x);\n    char c = 'p'; // \"post(\" in a comment is none\n    String l = \"Ledger.postal\";\n  }\n}\n",
-			false, []string{"src/LedgerTest.java:3 post>record string named=false", "src/LedgerTest.java:5 post>record string named=false"}, false},
+			false, []string{"src/LedgerTest.java:3 post>record string", "src/LedgerTest.java:5 post>record string"}, false},
 		{"typescript", "src/ledger.test.ts",
 			"const a = `calls ${ledger.post(1)} then Ledger.post(`;\nconst b = 'post(';\nconst r = /Ledger.post(/;\n// post( in a comment\nconst c = \"repost(\";\n",
-			false, []string{"src/ledger.test.ts:1 post>record string named=false", "src/ledger.test.ts:2 post>record string named=false"}, false},
+			false, []string{"src/ledger.test.ts:1 post>record string", "src/ledger.test.ts:2 post>record string"}, false},
 		{"a language jk does not parse", "src/ledger.kt", "val s = \"Ledger.post\"\n", false, nil, true},
 	}
 	for _, c := range cases {

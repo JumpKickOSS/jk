@@ -367,7 +367,7 @@ func findingsOf(rec *journal.Record, ws string) []tools.Finding {
 			file = filepath.Join(ws, filepath.FromSlash(file))
 		}
 		msg, _, _ := strings.Cut(strings.TrimSpace(d.Diagnostic.Message), "\n")
-		f := tools.Finding{File: file, Line: loc.Line, Message: strings.TrimSpace(msg)}
+		f := tools.Finding{File: file, Line: loc.Line, Col: loc.Col, Error: d.Diagnostic.Severity == protocol.SeverityError, Message: strings.TrimSpace(msg)}
 		if !slices.Contains(out, f) {
 			out = append(out, f)
 		}

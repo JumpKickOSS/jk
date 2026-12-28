@@ -21,8 +21,8 @@ import (
 
 // rename is the rename tool: build, plan from exact facts, write with an undo record, build
 // again, prove the compiler's references are the planned ones, and run the edited members' tests
-// when asked or while uses matched by name only remain (trial.tests); when that fails and such uses
-// remain, once more with them (attempt).
+// when asked or while uses matched by name only remain (trial.tests); where the compiler then points
+// at such uses, once more with those (attempt).
 // Any failure after the write undoes every file.
 func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, error) {
 	if isFileAddress(r.Address) {
@@ -50,7 +50,7 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 		if pend != nil && pend.Address == normAddress(r.Address) && pend.To == r.To {
 			return e.again(pend, callform.Of(ctx)), nil
 		}
-		return "", err
+		return "", passFailed(v, err)
 	}
 	if len(p.Edits) == 0 {
 		return "", refuse("Nothing was edited: no exact occurrence of %s spells its name.", r.Address)
@@ -64,17 +64,9 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 			return slices.ContainsFunc(chosen, func(x Candidate) bool { return x.ID == c.ID })
 		})
 	}
-	// A template use read off a value named for the type goes with the planned edits.
-	for _, c := range p.Candidates {
-		if c.Named {
-			p.named = append(p.named, c)
-		}
-	}
-	p.Candidates = slices.DeleteFunc(p.Candidates, func(c Candidate) bool { return c.Named })
-	chosen = append(chosen, p.named...)
+	p.asked = chosen
 	p.Edits = withTaken(p.Edits, chosen)
-	// The trial never takes a comment or a string: a test says nothing of prose, and a string's
-	// text is the program's choice, applied only when asked.
+	// The trial never takes a comment or a string: a compiler reads neither.
 	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), listedApart)
 	literals := slices.ContainsFunc(chosen, func(c Candidate) bool { return c.Where == inString })
 	var seeds, names []string
@@ -88,7 +80,7 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 		graph: v.Graph, seeds: seeds,
 		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
 			touched := touchedPaths(edits, p.Moves)
-			scope := sc
+			scope := sc.with(members(v.Members, p.through), len(v.Members))
 			for _, m := range members(v.Members, touched) {
 				if scope.members != nil && !slices.Contains(scope.members, m) {
 					scope = buildScope{} // an edit outside the scope (a candidate's): check everything
@@ -131,11 +123,7 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	if err != nil {
 		return "", err
 	}
-	left := p.Candidates
-	if len(out.taken) > 0 {
-		left = slices.DeleteFunc(slices.Clone(left), func(c Candidate) bool { return !listedApart(c) })
-	}
-	left = settled(root, left, out.edits, p.Moves)
+	left := settled(root, without(p.Candidates, out.taken), out.edits, p.Moves)
 	p.Candidates = left
 	if err := e.pend(e.stateDir(root), &pending{Address: p.Address, To: p.To, Candidates: left, Said: p.summaryLines(out.edited), At: time.Now()}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
@@ -152,7 +140,7 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	if nd != "" && lo != "" {
 		nd += "\n" + lo
 	}
-	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, lo)), nil
+	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, out.taken, lo)), nil
 }
 
 // leftoverLine is the line naming the places the files g reads (after the rename) still write a
@@ -220,16 +208,27 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 // agent searching the text finds next, and what was not searched. A parameter or local of the old
 // name is not counted: the ones a field's rename weighed are said where it weighed them ("Left as
 // they are", summaryLines), and any other is a body's own name, not this declaration's. Where the
-// members of another type may be the renamed one's (Plan.fits), something is left.
-func renameDone(g *graph.Graph, p *Plan, lo string) string {
+// members of another type may be the renamed one's (Plan.fits), or uses were edited (taken, or
+// asked) or left by name only, something is left: a compiler answers for none of them.
+func renameDone(g *graph.Graph, p *Plan, taken []Candidate, lo string) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
 	prose := slices.ContainsFunc(p.Candidates, isProse)
 	if prose {
 		none = "Nothing is left in code: the compiler finds no use of the old name"
 	}
+	var check []string
 	if len(p.fits) > 0 {
-		none = fmt.Sprintf("Left to check by hand: %s, of a type whose values may be passed as the renamed one's or the other way, which no build refuses. The compiler finds no use of the old name", andList(firstN(p.fits, 4)))
+		check = append(check, andList(firstN(p.fits, 4))+", of a type whose values may be passed as the renamed one's or the other way, which no build refuses")
+	}
+	if n := len(taken) + len(p.asked); n > 0 {
+		check = append(check, fmt.Sprintf("the %d use%s edited by name only, which no compiler says %s this one's", n, plural(n), map[bool]string{true: "is", false: "are"}[n == 1]))
+	}
+	if slices.ContainsFunc(p.Left, func(l LeftLocal) bool { return l.byName }) {
+		check = append(check, "the uses by name left above, which may be this one's")
+	}
+	if len(check) > 0 {
+		none = "Left to check by hand: " + strings.Join(check, "; ") + ". The compiler finds no use of the old name"
 	}
 	switch {
 	case p.strs && p.prose && !prose:
@@ -336,8 +335,8 @@ func (p *Plan) summaryLines(edited []string) []string {
 	for _, m := range p.Moves {
 		out = append(out, "Moved "+m.From+" to "+m.To+".")
 	}
-	if len(p.named) > 0 {
-		out = append(out, byNameLine(p.named, "each in a template read off a value named for its type"))
+	if len(p.asked) > 0 {
+		out = append(out, byNameLine(p.asked, "as asked"))
 	}
 	return append(out, p.candidateLines()...)
 }
@@ -373,10 +372,13 @@ func (p *Plan) unlisted(g *graph.Graph) {
 			}
 			shown++
 			why := "a use by name on a value whose type is not known"
-			if e.StartsOnly() {
+			switch {
+			case e.Context == graph.UseBuilt:
+				why = "a use through a declaration a build wrote, for which source it was made from is not known"
+			case e.StartsOnly():
 				why = "a use by a name made at run time"
 			}
-			p.Left = append(p.Left, LeftLocal{Name: rn.Name, In: at, Why: why})
+			p.Left = append(p.Left, LeftLocal{Name: rn.Name, In: at, Why: why, byName: true})
 		}
 	}
 	if more > 0 {

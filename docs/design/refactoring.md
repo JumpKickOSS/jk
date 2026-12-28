@@ -28,7 +28,7 @@ from the design below:
   rename needs only the proof above; build() runs them." (`testsNotRun`, the one rule for rename,
   file and type moves, anchors and the MCP move). While uses matched by name only remain (the trial's
   candidates, a symbol's comments excepted), the tests that reach the change run under the 90 s
-  deadline and choose between the attempts (below), and the answer says why they ran; `check` runs
+  deadline, and the answer gives their verdict and says why they ran; `check` runs
   them whatever remains. The tests that reach it (JK-11ZX1, `selectTests`) are the test containers
   the graph links to the renamed or re-parameterised declarations within two hops (a test that uses
   one, or uses a declaration whose body the change edited) and every test source it edited, passed
@@ -43,21 +43,23 @@ from the design below:
   build and code pays on every turn; past that, each file's line numbers (`editedLines`). An agent
   read the files a 13-edit rename changed again before building; a 96-edit one it searched once.
 - A use the compiler did not bind (graded `inferred` or `ambiguous`) is a candidate even in a file
-  with exact facts (a TypeScript string key, the new name a re-export gives, a dynamic Groovy call),
+  with exact facts (the key of a TypeScript `"k" in o`, the new name a re-export gives, a dynamic Groovy call),
   never a planned edit, and the proof does not expect it (branch `tk-ts-exact`).
-- **One call (JK-0QA07, `internal/refactor/trial.go`).** When the planned edits do not prove (the
-  check build fails or the compiler's references differ; for an anchor, the graph read again) and
-  candidates remain, the rename writes the planned edits with every candidate and proves that once
-  more; it is kept if it proves, and its answer lists each site it took by name only ("Edited by
-  name only (N), as without them …"). When neither proves, every file is restored and the refusal
-  says why each failed, for a symbol and an anchor alike. Failing tests never restore a proven
-  rename; they choose between the attempts: when the planned edits prove but their tests fail, the
-  candidates are tried, and kept when their tests pass or fail a strict subset of the same tests
-  (the journal's failed tests by name, else the counts); else the planned edits are written back
-  and kept with their verdict, and the answer says the candidates did not help. A cancelled run
-  judged nothing and is not tried again. A rename proven (and, with `check`, passing) by its planned
-  edits costs one proof; the second attempt costs another check build (a symbol) or graph refresh
-  (an anchor), and a test run.
+- **A use by name is edited only where the compiler points (`internal/refactor/trial.go`).** That a
+  project compiles with an unrelated literal edited proves nothing of the literal, so the rename never
+  takes the candidates to see whether they help. When the planned edits do not prove, it looks where the
+  errors are: a candidate an error is at (its name, or the dot or quote before it; by line alone only
+  when nothing else of the change is on the line) was refused by the compiler as it was, and is tried
+  with the planned edits, alone. While the errors left point at another, it tries again with that one
+  too. The result is kept when it proves; the answer names each site ("Edited by name only (N): …; the
+  compiler pointed at each when …") and its closing line is "Left to check by hand", never "Nothing is
+  left". Otherwise every file is restored and the refusal lists the candidates and how to choose them
+  (`also`). Failing tests edit nothing and undo nothing: the rename is kept with their verdict and the
+  candidates listed. A template's expression is a candidate like any other, whatever the value it is
+  read off is named; an anchor's uses by name are too, and no compiler ever points at those. `delete`,
+  `signature`, the moves and the pull up take no candidate at all. A cancelled run judged nothing and
+  is not tried again. Errors of a build are placed by column only on a line of plain ASCII with no tab,
+  which every compiler counts alike.
 - **Strings and comments (JK-GNAZV, `internal/refactor/byname.go`).** Beside the uses the
   compiler bound, a rename of a type, a member of one or a function lists where text writes the old
   name as a use, apart from the uses matched by name: "In strings" (a string literal) and "In
@@ -417,7 +419,7 @@ holds what the project's type-check would say of the edited tree relative to the
 project with no type-check step is type-checked all the same. After the pack's proof, the graph's
 check runs as after a build (the compiler's references are the planned ones). Proven: the change is
 kept, with no build (tests as after a build: only while uses matched by name only remain, or asked). Refuted: every file is restored, and the host takes back its
-programs of the tree before, so the attempt with the uses matched by name is proven from them too.
+programs of the tree before, so an attempt with a use its errors point at is proven from them too.
 Unknown: the check build proves it, as without the pack.
 
 What it costs is what a narrow check costs (typeorm, the agent bench's changes, a warm daemon, two

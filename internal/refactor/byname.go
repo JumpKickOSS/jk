@@ -20,10 +20,8 @@ import (
 
 // A rename's uses by name that no compiler checks, beside the unbound uses in code:
 //
-//   - a template's expression reading the member (${account.owner}, {{.Total}}): a candidate the
-//     trial may take when the proof or the tests need it; one read off a value named for the
-//     member's type (account for Account) is taken with the planned edits, as a person reading
-//     the page would;
+//   - a template's expression reading the member (${account.owner}, {{.Total}}): a candidate, as
+//     what the value it is read off is, no compiler says;
 //   - the name in a comment or a document, written as a use (Ledger.post, Account#getOwner,
 //     [Statement.Total]; a type's name as a word), never a segment of a longer token
 //     (inventory.reserve.max, reserve-timeout): listed apart, "in comments", and never taken on a
@@ -31,14 +29,9 @@ import (
 //   - a declaration's own doc comment that opens with its name (a convention some languages keep: "Total is …"):
 //     edited with the declaration, since the old name there is simply wrong after the rename.
 
-// templateUse reports whether an edge's context is a template's, and the value it is read off
-// ("" when the template does not say).
-func templateUse(ctx string) (string, bool) {
-	if ctx == templates.Context {
-		return "", true
-	}
-	q, ok := strings.CutPrefix(ctx, templates.Context+" ")
-	return q, ok
+// templateUse reports whether an edge's context is a template's.
+func templateUse(ctx string) bool {
+	return ctx == templates.Context || strings.HasPrefix(ctx, templates.Context+" ")
 }
 
 // propertyForm is a template's spelling text of an accessor old renamed to to, by the rules'
