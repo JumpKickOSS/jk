@@ -6,7 +6,6 @@ import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.SnapshotQualifier;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
@@ -15,6 +14,7 @@ import cc.jumpkick.layout.SourceLayout;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.MemberPaths;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.ReleaseSources;
 import cc.jumpkick.model.RepositorySpec;
@@ -75,6 +75,9 @@ final class Members {
         return Collections.unmodifiableSet(out);
     }
 
+    /** A member's edge onto member {@code id}, as its table says it. */
+    record Sibling(String id, Dependency declared) {}
+
     /**
      * A member as read: its manifest model, directory, and the siblings it depends on, by the scope
      * that names them ({@code siblings}). A class path is a set of scopes, so whoever builds one says
@@ -92,7 +95,7 @@ final class Members {
             boolean simpleLayout,
             String name,
             String declaredVersion,
-            Map<Scope, List<String>> siblings,
+            Map<Scope, List<Sibling>> siblings,
             List<String> assetSiblings,
             List<String> testOutputSiblings,
             List<String> fixtureSiblings,
@@ -102,7 +105,7 @@ final class Members {
         List<String> siblings(Set<Scope> scopes) {
             Set<String> out = new LinkedHashSet<>();
             siblings.forEach((scope, ids) -> {
-                if (scopes.contains(scope)) out.addAll(ids);
+                if (scopes.contains(scope)) for (Sibling s : ids) out.add(s.id());
             });
             return List.copyOf(out);
         }
@@ -521,14 +524,15 @@ final class Members {
         }
         Map<Scope, List<Dependency>> byScope =
                 new LinkedHashMap<>(m.build().dependencies().byScope());
-        Map<Scope, Set<String>> siblings = new EnumMap<>(Scope.class);
-        m.siblings().forEach((scope, ids) -> siblings.put(scope, new LinkedHashSet<>(ids)));
+        Map<Scope, List<Sibling>> siblings = new EnumMap<>(Scope.class);
+        m.siblings().forEach((scope, edges) -> siblings.put(scope, new ArrayList<>(edges)));
         reached.forEach((p, scopes) -> {
             for (Scope scope : scopes) {
                 List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(scope, List.of()));
-                ds.add(SourceDeps.workspaceEdge(p.name()));
+                Dependency edge = SourceDeps.workspaceEdge(p.name());
+                ds.add(edge);
                 byScope.put(scope, ds);
-                siblings.computeIfAbsent(scope, k -> new LinkedHashSet<>()).add(p.member());
+                siblings.computeIfAbsent(scope, k -> new ArrayList<>()).add(new Sibling(p.member(), edge));
             }
         });
         Member out = new Member(
@@ -566,28 +570,32 @@ final class Members {
     }
 
     /**
-     * The members on a class path of {@code id}, nearest first, itself excluded: over its own edges
-     * of {@code scopes} (a class path's: {@link ClasspathResolver#COMPILE_MAIN}, {@link
-     * ClasspathResolver#RUNTIME} for what ships, {@link ClasspathResolver#RUN}), then over what those
-     * pass on to such a class path ({@link WorkspaceClasspath#passedOn}).
+     * The members on a class path of {@code id}, nearest first, itself excluded: those
+     * its tables of {@code scopes} (a class path's: {@link ClasspathResolver#COMPILE_MAIN}, {@link
+     * ClasspathResolver#RUNTIME} for what ships, {@link ClasspathResolver#RUN}) reach, by the walk that
+     * finds the packages they bring ({@link MemberPaths}).
      */
     List<Member> closure(String id, Set<Scope> scopes) {
-        Set<String> seen = new LinkedHashSet<>();
-        List<String> queue = new ArrayList<>();
-        Member self = byId.get(id);
-        if (self == null) return List.of();
-        queue.addAll(self.siblings(scopes));
-        Set<Scope> below = WorkspaceClasspath.passedOn(scopes);
-        while (!queue.isEmpty()) {
-            String next = queue.removeFirst();
-            if (next.equals(id) || !seen.add(next)) continue;
-            Member s = byId.get(next);
-            if (s != null) queue.addAll(s.siblings(below));
-        }
+        if (!byId.containsKey(id)) return List.of();
         List<Member> out = new ArrayList<>();
-        for (String s : seen) {
+        for (String s : MemberPaths.reach(id, scopes, this::edges).members()) {
             Member m = byId.get(s);
             if (m != null) out.add(m);
+        }
+        return out;
+    }
+
+    /** Member {@code id}'s edges of {@code scope}, each named to an exclusion by the coordinate its target publishes. */
+    private List<MemberPaths.Edge<String>> edges(String id, Scope scope) {
+        Member m = byId.get(id);
+        if (m == null) return List.of();
+        List<MemberPaths.Edge<String>> out = new ArrayList<>();
+        for (Sibling s : m.siblings().getOrDefault(scope, List.of())) {
+            Member to = byId.get(s.id());
+            String module = to == null
+                    ? s.id()
+                    : to.project().group() + ":" + to.project().name();
+            out.add(new MemberPaths.Edge<>(s.id(), module, s.declared()));
         }
         return out;
     }
@@ -920,16 +928,16 @@ final class Members {
     }
 
     /** {@code siblings} as a member holds them, in scope order: the same in every host. */
-    private static Map<Scope, List<String>> listed(Map<Scope, Set<String>> siblings) {
-        Map<Scope, List<String>> out = new EnumMap<>(Scope.class);
-        siblings.forEach((scope, ids) -> out.put(scope, List.copyOf(ids)));
+    private static Map<Scope, List<Sibling>> listed(Map<Scope, List<Sibling>> siblings) {
+        Map<Scope, List<Sibling>> out = new EnumMap<>(Scope.class);
+        siblings.forEach((scope, edges) -> out.put(scope, List.copyOf(edges)));
         return Collections.unmodifiableMap(out);
     }
 
     /** A member's edges as its own manifest states them: siblings and refusals. */
     private record Edges(
             List<Object> diags,
-            Map<Scope, Set<String>> siblings,
+            Map<Scope, List<Sibling>> siblings,
             Set<String> assetSiblings,
             Set<String> frontEndNames,
             Set<String> testOutputSiblings,
@@ -955,7 +963,7 @@ final class Members {
         Set<String> assetSiblings = new LinkedHashSet<>();
         Set<String> frontEndNames = new LinkedHashSet<>();
         List<Object> diags = new ArrayList<>();
-        Map<Scope, Set<String>> siblings = new EnumMap<>(Scope.class);
+        Map<Scope, List<Sibling>> siblings = new EnumMap<>(Scope.class);
         // kind = "tests": the siblings whose test classes the member's tests read (a Maven
         // test-jar, Mill's testModuleDeps), beside their main classes.
         Set<String> testOutputSiblings = new LinkedHashSet<>();
@@ -977,8 +985,8 @@ final class Members {
                     String ref = d.workspaceName() != null ? d.workspaceName() : d.library();
                     String sibling = siblingByName.get(ref);
                     if (sibling != null) {
-                        siblings.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>())
-                                .add(sibling);
+                        siblings.computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                                .add(new Sibling(sibling, d));
                         if (test && d.kind() == DependencyKind.TESTS) testOutputSiblings.add(sibling);
                         if (test && d.fixtures()) fixtureSiblings.add(sibling);
                         continue;

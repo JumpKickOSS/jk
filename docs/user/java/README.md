@@ -84,7 +84,7 @@ on a JDK outside it Maven would read another build. Delete the line to lift it.
 | `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes, and the lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt); `run-on = "build"` in that table lints in every build too ([below](#lint-runs-under-jk-guard-not-jk-build)) |
 | `jk audit`, `jk deny` | The locked dependencies against advisories (OSV), and against the licence and source policy in `[java.deny]` |
 | `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |
-| `jk export maven\|gradle\|bom` | Write the project in another build tool's format. The Maven and Gradle builds run the tests `jk test` runs (the default suite), at the lock's versions; each table or key they leave out is a warning that names it. A framework table's compiler options are in them (`-parameters`, Kotlin's `plugin.spring`); its other build steps are not |
+| `jk export maven\|gradle\|bom` | Write the project in another build tool's format. The Maven and Gradle builds run the tests `jk test` runs (the default suite), at the lock's versions; each table or key they leave out is a warning that names it. A framework table's compiler options are in them (`-parameters`, Kotlin's `plugin.spring`); its other build steps are not. A repository's login is never written: give it to the tool itself |
 
 Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). Build plugins and
 `jk trust plugin`: [plugins.md](plugins.md). The

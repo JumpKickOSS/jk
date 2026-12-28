@@ -7,6 +7,17 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **Secrets a build prints are masked in every file jk keeps, before it is written.** A test that printed a
+  value of `.env` or a proxy's password left it in the test report under `target` or the jk home, in the
+  cache and in jkd's log, where the terminal showed `***`. Captured output, the test runners' reports,
+  the record of passed tests and the log now hold `***` too, and only you can read them, `jk-results.md`
+  among them. A cached result whose report holds what is a secret now runs again. Delete `~/.jk/cache`
+  and the projects' `target` to be rid of what was kept before; `docs/user/workbench.md` ("Secrets") says
+  what is not covered.
+- **Uploads to a remote cache go on after a failure.** Three in a row that failed ended them for as long as
+  the daemon lived. They now pause for a minute, and the next command says so, once.
+- **A failed `jk daemon install-service` leaves nothing behind**: its unit file is removed, or the one that was
+  there before is put back.
 - **The first test dependency no longer takes JUnit away.** In a new Java, Kotlin, Groovy or Scala project
   `jk add mockito-core --test` broke every test: jk added Jupiter only while there were no test
   dependencies. It now stays until they bring a test framework of their own, at the version a BOM
@@ -106,6 +117,15 @@ under `## Unreleased`, which the commit that sets the version renames.
   Java levels below 17 build. So do a Gradle workspace with several Kotlin members, multiplatform libraries
   (Ktor) in Maven, and a project that names no Java level. A member another pack builds and a plugin's
   own source folders (`grails-app`) are named; a Quarkus project has its Gradle plugin.
+- **What an exported Maven or Gradle build packages is what jk packages.** Its fat jar has every provider of a
+  service and no library's signature, which kept it from starting, and is `<name>-<version>-all.jar`
+  beside the plain jar. A member has the root's repositories. Gradle keeps an `optional = true`
+  dependency from dependents, holds a managed version where a library asks for a newer one, and names a
+  project and its jar by the artifact, so `libs/core` and `apps/core` build side by side. Maven's war
+  holds its own optional dependencies and needs no `web.xml`. The root has the version it declares, and
+  one without sources may share its name with a member.
+- **Every key an export leaves out is named**, `[java.test] fixtures`, repository logins and jk's own
+  tables among them; what the root says is said once, not for each member.
 - **A `kotlin`, `groovy` or `scala` older than jk compiles with is refused** at its line in `jk.toml`,
   with the version to write; jk used another version in silence before. The oldest are Kotlin 2.4.10,
   Groovy 5.0 and Scala 3.0. `jk import` writes a version jk accepts and reports the change, now for
@@ -199,6 +219,18 @@ under `## Unreleased`, which the commit that sets the version renames.
   `jk import` writes it for a POM's `<exclusions>` between modules, which it dropped. What a main dependency
   excludes and the tests reach on a path of their own is on the tests' class path, which had lost it. Run
   `jk lock`.
+- **What a workspace member ships follows every path to it.** An exclusion on one path took a package out that
+  another path brings: a program lost a jar it needs. A package is now out only when every path excludes it.
+  An `exclude` may name a workspace member, and a member's optional member no longer ships in what depends on it.
+  A version your module writes in its runtime, provided or test table, or in `[java.managed-dependencies]`,
+  beats a member's, and a member's version no longer fails a resolve that needs a newer one. A sibling that is
+  only a processor is not shipped. Run `jk lock`.
+- **What a module declares provided ships in nothing, whatever else brings it**, with what it alone brings:
+  Tomcat is out of a Boot war with `starter-tomcat` provided. `jk import` of a Gradle build writes a
+  `compileOnly` dependency that the program runs with as a plain one, and `jk export gradle` takes what is
+  provided off `runtimeClasspath`. Import a Gradle build with such a dependency again.
+- **`jk import` keeps what a BOM that is a module of the Maven build manages**, as
+  `[java.managed-dependencies]`; transitive dependencies had other versions. Import such a build again.
 - **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
   Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
   such a project again. Levels and arguments that differ between them are named, and any member whose

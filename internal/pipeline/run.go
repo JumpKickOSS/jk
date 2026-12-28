@@ -25,7 +25,6 @@ import (
 	"jumpkick.build/jk/internal/releasetree"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
-	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -41,7 +40,7 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	// fact, once. What a proxy's URL holds of a login is masked in all the job says.
 	held := job.Secrets()
 	if held == nil {
-		held = secrets.New()
+		held = p.cfg.Held.Part()
 	}
 	// A build waits between its plan's questions (a download, a lease) while other workspaces are
 	// served, and asks the packs again after its plan (a login).
@@ -52,6 +51,7 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if note != "" {
 		emit(&protocol.Note{Text: note})
 	}
+	defer func() { sayUploads(ctx, emit) }()
 	// The volume holding the home, read once a job (one statfs): low, the job carries a warning
 	// once per episode, and the next idle boundary prunes the cache to half its limit.
 	if d := p.spaceCheck(); d != nil {
@@ -715,7 +715,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	p.prefetchPackages(pack.WithJobEnv(ctx, env.vars), plan, fetcher)
 	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), Cache: jobCacheOf(ctx), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
-		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
+		Quarantined: r.quarantineHolds(w.Root, held), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
 		GraphReports: job.Request.Trigger == protocol.TriggerJkd,
 		// A submitter that streams only failed cases needs no replayed passing case: the
 		// containers carry the counts, the restored report each case.

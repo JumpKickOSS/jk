@@ -37,6 +37,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -420,6 +421,7 @@ final class GradleModelImporter {
         for (GradleModel.Unread u : p.unread()) unread(u, local);
         for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
+        shipped(p, deps, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
@@ -766,6 +768,42 @@ final class GradleModelImporter {
                                     .toList())
                     + " went to [java.test-dependencies], so also on the test runtime");
         }
+    }
+
+    /**
+     * Moves to {@code [java.dependencies]} what a compile-only configuration declares and another
+     * dependency brings to where the project runs: Gradle's {@code compileOnly} takes nothing off
+     * that class path, as {@code [java.provided-dependencies]} does. What the war plugin's own
+     * configurations keep out of the war stays.
+     */
+    private void shipped(GradleModel.Project p, Map<Scope, List<Dependency>> deps, ImportReport.Builder local) {
+        List<Dependency> provided = deps.getOrDefault(Scope.PROVIDED, List.of());
+        Set<String> members = new HashSet<>();
+        for (String path : p.shipped()) {
+            String member = namesByPath.get(path);
+            if (member != null) members.add(member);
+        }
+        List<String> moved = new ArrayList<>();
+        for (Dependency d : List.copyOf(provided)) {
+            boolean ships = d.isWorkspace()
+                    ? members.contains(d.workspaceName())
+                    : p.shipped().contains(d.module());
+            if (!ships || declares(deps, d)) continue;
+            provided.remove(d);
+            deps.computeIfAbsent(Scope.MAIN, s -> new ArrayList<>()).add(d);
+            moved.add(d.isWorkspace() ? d.library() : d.module());
+        }
+        if (!moved.isEmpty()) {
+            local.warning("compileOnly " + String.join(", ", moved) + " went to [java.dependencies]: another"
+                    + " dependency brings it to the runtime class path, which [java.provided-dependencies] is off");
+        }
+    }
+
+    /** Whether a table of what ships declares {@code d} itself, so that its provided entry takes nothing away. */
+    private static boolean declares(Map<Scope, List<Dependency>> deps, Dependency d) {
+        return Stream.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)
+                .flatMap(s -> deps.getOrDefault(s, List.of()).stream())
+                .anyMatch(e -> e.packageKey().equals(d.packageKey()));
     }
 
     /** Whether {@code module} is one of the build's own projects, which a platform's constraint may name. */

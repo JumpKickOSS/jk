@@ -47,8 +47,8 @@ func (schtasks) install(u Unit) []Command {
 	return []Command{stask("/Create", "/TN", u.Name, "/XML", u.File, "/F"), mayFail(stask("/End", "/TN", u.Name)), stask("/Run", "/TN", u.Name)}
 }
 
-// uninstall may find the task gone already (an install whose /Create failed left its file, the
-// mark of an install, behind): as launchd's bootout, the delete may fail, so the file still goes.
+// uninstall may find the task gone already (deleted by hand): as launchd's bootout, the delete may
+// fail, so the file, the mark of an install, still goes.
 func (schtasks) uninstall(u Unit) (before, after []Command) {
 	return []Command{mayFail(stask("/End", "/TN", u.Name)), mayFail(stask("/Delete", "/TN", u.Name, "/F"))}, nil
 }

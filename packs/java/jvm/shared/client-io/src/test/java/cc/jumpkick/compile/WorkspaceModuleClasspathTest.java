@@ -293,6 +293,28 @@ class WorkspaceModuleClasspathTest {
         return new ClasspathResolver(store).classpathFor(lock, scopes, false, build, moduleDir);
     }
 
+    /** The container has tomcat, so the program ships neither it nor what it alone brings, though web asks for it. */
+    @Test
+    void what_a_member_declares_provided_is_off_what_it_runs_with_though_a_package_brings_it() throws Exception {
+        Files.writeString(application.resolve("jk.toml"), Files.readString(application.resolve("jk.toml")) + """
+
+                [java.provided-dependencies]
+                tomcat = { group = "com.web", version = "1.0" }
+                """);
+        Path servlet = putJar("com/web/servlet/1.0/servlet-1.0.jar", "servlet");
+        List<Lockfile.Artifact> rows = new ArrayList<>(lock.artifacts());
+        rows.removeIf(r -> r.name().startsWith("com.web:tomcat:"));
+        List<Scope> both = List.of(Scope.MAIN, Scope.PROVIDED);
+        rows.add(row("com.web:tomcat", tomcat, both, "com.web:servlet:jar:@1.0", "com.lib:core:jar:@1.0"));
+        rows.add(row("com.web:servlet", servlet, both));
+        lock = new Lockfile(rows);
+
+        assertThat(classpath(application, ClasspathResolver.COMPILE_MAIN)).contains(jar(tomcat), jar(servlet));
+        assertThat(classpath(application, ClasspathResolver.RUNTIME))
+                .contains(jar(web), jar(core))
+                .doesNotContain(jar(tomcat), jar(servlet));
+    }
+
     private static Path module(Path root, String name, String tables) throws Exception {
         Path dir = Files.createDirectories(root.resolve(name));
         Files.writeString(dir.resolve("jk.toml"), """

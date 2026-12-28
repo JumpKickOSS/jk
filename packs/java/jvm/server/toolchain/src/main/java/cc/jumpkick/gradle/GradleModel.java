@@ -102,6 +102,8 @@ record GradleModel(
             @Nullable Avro avro,
             /** {@code group:artifact} → the highest version the project's classpaths resolve it to. */
             Map<String, String> resolved,
+            /** What it runs with and ships: {@code group:artifact} of a module, the path of a project. */
+            Set<String> shipped,
             /** What {@code compileJava} hands javac, argument providers included; null without the task. */
             @Nullable List<String> mainCompilerArgs,
             /** What {@code compileTestJava} hands javac; null without the task. */
@@ -689,6 +691,7 @@ record GradleModel(
                 xjc(Jsonl.nested(p, XJC)),
                 avro(Jsonl.nested(p, AVRO)),
                 resolved(Jsonl.strArray(p, RESOLVED)),
+                Set.copyOf(strings(p, "shipped")),
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_JAVA)
                         ? null
                         : Jsonl.strArray(compilerArgs, COMPILE_JAVA),

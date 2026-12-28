@@ -20,7 +20,8 @@ import java.util.Set;
 
 /**
  * The edges between members of an imported reactor: a dependency on a sibling becomes a
- * {@code workspace = true} edge, a reactor BOM leaves {@code [platform]}, a reactor POM the
+ * {@code workspace = true} edge, a reactor BOM leaves {@code [platform]} for
+ * the rows that say what it manages, a reactor POM the
  * workspace does not build is dropped or, for a {@code <type>pom</type>} edge to an aggregator,
  * rewritten onto the dependent as the aggregator's own classpath dependencies.
  */
@@ -48,8 +49,9 @@ final class SiblingEdges {
      * the Maven dependency was written under; an edge to a name in {@code sharedNames} carries the
      * dependency's group so it picks one member. Maven {@code <type>test-jar</type>} becomes
      * {@code kind = "tests"} (Mill testModuleDeps) under its {@code -tests} handle. A BOM of
-     * the reactor leaves {@code [platform]}: its managed versions are already on the declared
-     * dependencies, and the lock fetches a BOM from a repository, which a reactor BOM is not in. A
+     * the reactor leaves {@code [platform]}, for the lock fetches a BOM from a repository, which a
+     * reactor BOM is not in: its versions are already on the declared dependencies, and what it
+     * manages of the rest is written in its place ({@link ReactorManaged#rows}). A
      * dependency on a reactor POM the workspace does not build ({@code unbuilt}: an aggregator, a
      * module of an inactive profile) is dropped with a row, since no repository has it either; a
      * {@code <type>pom</type>} edge to an aggregator is rewritten in place: the aggregator's own
@@ -63,12 +65,14 @@ final class SiblingEdges {
             Map<String, String> bomByGa,
             Map<String, ReactorModules.Unbuilt> unbuilt,
             Set<String> importedBoms,
+            ReactorManaged managed,
             String moduleKey,
             ModuleRows rows) {
         Map<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
         Map<Scope, List<Dependency>> carried = new EnumMap<>(Scope.class);
         Set<String> declared = declaredModules(module);
         Set<String> dropped = new HashSet<>();
+        List<String> boms = new ArrayList<>();
         boolean changed = false;
         for (Scope scope : Scope.values()) {
             List<Dependency> in = module.dependencies().of(scope);
@@ -85,11 +89,11 @@ final class SiblingEdges {
                 if (bomPath != null) {
                     changed = true;
                     importedBoms.add(bomPath);
+                    boms.add(d.module());
                     rows.add(
                             moduleKey,
                             ImportReport.Severity.WARNING,
-                            "reactor BOM " + bomPath + " (" + d.module()
-                                    + "): versions applied to dependencies; no [java.platform-dependencies] row (it is unpublished)");
+                            "reactor BOM " + bomPath + " (" + d.module() + ")" + MANAGES);
                     continue;
                 }
                 String siblingName = siblingByGa.get(d.module());
@@ -117,11 +121,8 @@ final class SiblingEdges {
                 }
                 changed = true;
                 if (scope == Scope.PLATFORM) {
-                    rows.add(
-                            moduleKey,
-                            ImportReport.Severity.WARNING,
-                            "sibling BOM " + d.module()
-                                    + ": versions applied to dependencies; no [java.platform-dependencies] row (it is unpublished)");
+                    boms.add(d.module());
+                    rows.add(moduleKey, ImportReport.Severity.WARNING, "sibling BOM " + d.module() + MANAGES);
                     continue;
                 }
                 // The edge keeps the handle the Maven dependency was written under — the
@@ -141,6 +142,16 @@ final class SiblingEdges {
             byScope.put(scope, out);
         }
         if (!changed) return module;
+        for (String bom : boms) {
+            managed.rows(bom).forEach((scope, in) -> {
+                for (Dependency d : in) {
+                    if (declared.contains(d.module())
+                            || namesReactorPom(d.module(), siblingByGa, unbuilt, bomByGa)
+                            || holds(carried, scope, d.module())) continue;
+                    carried.computeIfAbsent(scope, k -> new ArrayList<>()).add(d);
+                }
+            });
+        }
         for (var e : carried.entrySet()) {
             byScope.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).addAll(e.getValue());
         }
@@ -152,6 +163,48 @@ final class SiblingEdges {
         for (List<Dependency> deps : byScope.values()) for (Dependency d : deps) dropped.remove(d.library());
         JkBuild rewritten = module.withDependencyScopes(byScope);
         return dropped.isEmpty() ? rewritten : rewritten.withFeatures(withoutHandles(module.features(), dropped));
+    }
+
+    /**
+     * {@code root} with the managed rows every one of {@code members} has, which it leaves out of
+     * them: a reactor BOM a parent imports is every module's, and the root's table is too.
+     */
+    static JkBuild hoistManaged(JkBuild root, Map<String, JkBuild> members) {
+        if (members.size() < 2) return root;
+        List<Dependency> shared = new ArrayList<>(
+                members.values().iterator().next().dependencies().of(Scope.MANAGED));
+        for (JkBuild m : members.values()) shared.retainAll(m.dependencies().of(Scope.MANAGED));
+        List<Dependency> rows = new ArrayList<>(root.dependencies().of(Scope.MANAGED));
+        shared.removeIf(d -> rows.stream().anyMatch(r -> r.module().equals(d.module()) && !r.equals(d)));
+        if (shared.isEmpty()) return root;
+        members.replaceAll((path, m) -> {
+            List<Dependency> own = new ArrayList<>(m.dependencies().of(Scope.MANAGED));
+            own.removeAll(shared);
+            return withManaged(m, own);
+        });
+        for (Dependency d : shared) if (!rows.contains(d)) rows.add(d);
+        return withManaged(root, rows);
+    }
+
+    private static JkBuild withManaged(JkBuild build, List<Dependency> rows) {
+        Map<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.putAll(build.dependencies().byScope());
+        if (rows.isEmpty()) {
+            byScope.remove(Scope.MANAGED);
+        } else {
+            byScope.put(Scope.MANAGED, rows);
+            PomDependencies.uniquifyHandles(byScope, ImportReport.builder());
+        }
+        return build.withDependencyScopes(byScope);
+    }
+
+    /** What a row says of a BOM of the reactor. */
+    private static final String MANAGES = ": versions applied to dependencies, and what else it manages written to"
+            + " [java.managed-dependencies]; no [java.platform-dependencies] row for it (it is unpublished)";
+
+    private static boolean holds(Map<Scope, List<Dependency>> rows, Scope scope, String module) {
+        return rows.getOrDefault(scope, List.of()).stream()
+                .anyMatch(d -> d.module().equals(module));
     }
 
     /** {@code features} with no list naming a dropped dependency's handle, which nothing declares now. */

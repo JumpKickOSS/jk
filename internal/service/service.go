@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/proc"
@@ -191,9 +192,18 @@ func (m *Manager) Installed(home string) (Unit, bool) {
 // Render is the unit text for s, as Install writes it (before the file's encoding).
 func (m *Manager) Render(s Spec) string { return m.b.render(s, m.Unit(s.Home).Name) }
 
-// Install writes the unit file and has the manager load, enable and start it.
+// undoTimeout bounds what a failed Install asks the manager to take back.
+const undoTimeout = 20 * time.Second
+
+// Install writes the unit file and has the manager load, enable and start it. One that fails leaves
+// what was there before: no unit, or the earlier install's.
 func (m *Manager) Install(ctx context.Context, s Spec) (Unit, error) {
 	u := m.Unit(s.Home)
+	was, err := os.ReadFile(u.File)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return u, fmt.Errorf("service: the unit installed before: %w", err)
+	}
+	before := err == nil
 	if err := os.MkdirAll(filepath.Dir(u.File), 0o755); err != nil {
 		return u, fmt.Errorf("service: %w", err)
 	}
@@ -201,7 +211,39 @@ func (m *Manager) Install(ctx context.Context, s Spec) (Unit, error) {
 	if err := cas.WriteFileAtomic(u.File, m.b.encode(m.b.render(s, u.Name)), 0o600); err != nil {
 		return u, fmt.Errorf("service: writing %s: %w", u.File, err)
 	}
-	return u, m.runAll(ctx, m.b.install(u))
+	if err := m.runAll(ctx, m.b.install(u)); err != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
+		defer cancel()
+		if undo := m.undoInstall(ctx, u, was, before); undo != nil {
+			err = fmt.Errorf("%w; and it is not undone: %w", err, undo)
+		}
+		return u, err
+	}
+	return u, nil
+}
+
+// undoInstall takes a failed install of u back: to the unit file was, when there was one before, else
+// to none. The manager may know nothing of the unit, so what it refuses is no error.
+func (m *Manager) undoInstall(ctx context.Context, u Unit, was []byte, before bool) error {
+	try := func(cmds []Command) {
+		for _, c := range cmds {
+			_, _ = m.run(ctx, c.Args[0], c.Args[1:]...)
+		}
+	}
+	if before {
+		if err := cas.WriteFileAtomic(u.File, was, 0o600); err != nil {
+			return err
+		}
+		try(m.b.install(u))
+		return nil
+	}
+	stop, reload := m.b.uninstall(u)
+	try(stop)
+	if err := os.Remove(u.File); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	try(reload)
+	return nil
 }
 
 // Uninstall stops and unloads the home's unit and removes its file. A unit not installed is not

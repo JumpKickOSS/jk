@@ -47,6 +47,37 @@ public final class GradleExporter {
     private static final String SHADOW = "9.6.1"; // com.gradleup.shadow
     private static final String NATIVE = "1.1.21"; // org.graalvm.buildtools.native
 
+    /**
+     * What jk's fat jar does with files several jars have, and leaves out. Shadow hands a merger every
+     * copy of a file only where duplicates are let through.
+     */
+    private static final String SHADOW_JAR = """
+
+            tasks.shadowJar {
+                val merged = listOf(
+                    "META-INF/services/**",
+                    "META-INF/spring/*.imports",
+                    "META-INF/spring.*",
+                    "META-INF/spring/aot.factories",
+                    "reference.conf",
+                )
+                filesMatching(merged) { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
+                mergeServiceFiles()
+                append("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports")
+                append("META-INF/spring.handlers")
+                append("META-INF/spring.schemas")
+                append("reference.conf")
+                transform<com.github.jengelman.gradle.plugins.shadow.transformers.PropertiesFileTransformer> {
+                    paths = listOf("META-INF/spring.factories", "META-INF/spring/aot.factories")
+                    mergeStrategy =
+                        com.github.jengelman.gradle.plugins.shadow.transformers.PropertiesFileTransformer.MergeStrategy.Append
+                }
+                transform<com.github.jengelman.gradle.plugins.shadow.transformers.Log4j2PluginsCacheFileTransformer>()
+                exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/*.EC", "META-INF/SIG-*")
+                exclude("META-INF/INDEX.LIST", "META-INF/maven/**", "**/module-info.class")
+            }
+            """;
+
     private static final String QUARKUS_BOM = "io.quarkus.platform:quarkus-bom";
 
     private static final int JUNIT_JAVA = 17; // the oldest Java JUnit 6 runs on
@@ -86,11 +117,12 @@ public final class GradleExporter {
         ImportReport.Builder report = ImportReport.builder();
         Map<String, String> buildFiles = new LinkedHashMap<>();
 
-        String settings = renderSettings(root, modulesByRelPath.keySet());
+        Map<String, String> names = projectNames(modulesByRelPath);
+        String settings = renderSettings(root, names);
         Map<String, String> projectPaths = new LinkedHashMap<>();
         for (Map.Entry<String, JkBuild> e : modulesByRelPath.entrySet()) {
             Project p = e.getValue().project();
-            projectPaths.put(p.group() + ":" + p.name(), ":" + e.getKey().replace('/', ':'));
+            projectPaths.put(p.group() + ":" + p.name(), ":" + names.get(e.getKey()));
         }
         Set<String> used = new HashSet<>();
         for (JkBuild m : modulesByRelPath.values()) {
@@ -103,6 +135,8 @@ public final class GradleExporter {
         Map<String, String> kotlin = kotlinPlugins(root, modulesByRelPath.values(), report);
         Exporting exporting = new Exporting(projectPaths, used, kotlin, true, locked, report);
         buildFiles.put("", renderBuild(member(root, root, modulesByRelPath), layoutOf(layoutByRelPath, ""), exporting));
+        // A table of the root's that a member inherits is dropped once.
+        Set<String> said = messages(report);
         for (Map.Entry<String, JkBuild> e : modulesByRelPath.entrySet()) {
             ImportReport.Builder own = ImportReport.builder();
             buildFiles.put(
@@ -111,9 +145,36 @@ public final class GradleExporter {
                             member(root, e.getValue(), modulesByRelPath),
                             layoutOf(layoutByRelPath, e.getKey()),
                             new Exporting(projectPaths, used, kotlin, false, locked, own)));
-            for (ImportReport.Issue i : own.build().issues()) report.warning(e.getKey() + ": " + i.message());
+            for (String message : messages(own)) {
+                if (!said.contains(message)) report.warning(e.getKey() + ": " + message);
+            }
         }
         return new Result(settings, buildFiles, report.build());
+    }
+
+    private static Set<String> messages(ImportReport.Builder report) {
+        Set<String> out = new LinkedHashSet<>();
+        for (ImportReport.Issue i : report.build().issues()) out.add(i.message());
+        return out;
+    }
+
+    /**
+     * The Gradle name of each member by its folder: its artifact's, which is what Gradle names a jar
+     * by and tells two projects of one group apart by. Members of two groups that share a name take
+     * {@code <group>.<name>}.
+     */
+    private static Map<String, String> projectNames(Map<String, JkBuild> modulesByRelPath) {
+        Set<String> seen = new HashSet<>();
+        Set<String> shared = new HashSet<>();
+        for (JkBuild m : modulesByRelPath.values()) {
+            if (!seen.add(m.project().name())) shared.add(m.project().name());
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        modulesByRelPath.forEach((rel, m) -> {
+            Project p = m.project();
+            out.put(rel, shared.contains(p.name()) ? p.group() + "." + p.name() : p.name());
+        });
+        return out;
     }
 
     /**
@@ -176,7 +237,8 @@ public final class GradleExporter {
         return l != null ? l : Layout.TRADITIONAL;
     }
 
-    private static String renderSettings(JkBuild root, Set<String> moduleRelPaths) {
+    /** {@code names} maps each member's folder to its project's name. */
+    private static String renderSettings(JkBuild root, Map<String, String> names) {
         StringBuilder sb = new StringBuilder();
         sb.append("plugins {\n");
         sb.append("    // Auto-provisions JDK toolchains via the foojay Disco API (jk's `project.jdk`).\n");
@@ -186,12 +248,13 @@ public final class GradleExporter {
         sb.append("}\n\n");
         sb.append("rootProject.name = \"").append(kEsc(root.project().name())).append("\"\n");
 
-        if (!moduleRelPaths.isEmpty()) {
-            sb.append('\n');
-            for (String rel : moduleRelPaths) {
-                sb.append("include(\":").append(kEsc(rel.replace('/', ':'))).append("\")\n");
-            }
-        }
+        if (!names.isEmpty()) sb.append('\n');
+        names.forEach((rel, name) -> {
+            sb.append("include(\":").append(kEsc(name)).append("\")\n");
+            if (rel.equals(name)) return;
+            sb.append("project(\":").append(kEsc(name)).append("\").projectDir = file(\"");
+            sb.append(kEsc(rel)).append("\")\n");
+        });
         return sb.toString();
     }
 
@@ -243,9 +306,18 @@ public final class GradleExporter {
         sb.append("}\n\n");
 
         sb.append("group = \"").append(kEsc(p.group())).append("\"\n");
-        sb.append("version = \"").append(kEsc(p.version())).append("\"\n\n");
+        sb.append("version = \"").append(kEsc(p.version())).append("\"\n");
+        if (p.description() != null) {
+            sb.append("description = \"").append(kEsc(p.description())).append("\"\n");
+        }
+        String path = exporting.projectPaths().get(p.group() + ":" + p.name());
+        if (path != null && !path.equals(":" + p.name())) {
+            sb.append("base.archivesName = \"").append(kEsc(p.name())).append("\"\n");
+        }
+        sb.append('\n');
 
         appendRepositories(sb, jk.repositories());
+        appendOptional(sb, jk);
         appendDependencies(sb, jk, exporting);
         appendToolchain(sb, p);
         appendCompile(sb, jk);
@@ -270,18 +342,59 @@ public final class GradleExporter {
         }
         appendTest(sb, ExportTests.of(jk, report));
         appendManifest(sb, jk.manifest());
+        if (assembly) sb.append(SHADOW_JAR);
         GRADLE.warnDropped(jk, report);
         return sb.toString();
     }
 
     private static void appendRepositories(StringBuilder sb, List<RepositorySpec> repos) {
-        sb.append("repositories {\n    mavenCentral()\n");
+        sb.append("repositories {\n");
+        // A repository of the build's own named central stands in for Maven Central, as in jk.
+        boolean moved = repos.stream()
+                .anyMatch(r -> r.name().equals(RepositorySpec.CENTRAL)
+                        && !RepositorySpec.isCentralHost(r.url().getHost()));
+        if (!moved) sb.append("    mavenCentral()\n");
         for (RepositorySpec r : repos) {
-            String u = r.url().toString();
-            if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) continue; // == mavenCentral
-            sb.append("    maven { url = uri(\"").append(kEsc(u)).append("\") }\n");
+            if (r.blocked() || RepositorySpec.isCentralHost(r.url().getHost())) continue;
+            List<String> body = new ArrayList<>();
+            body.add("url = uri(\"" + kEsc(r.url().toString()) + "\")");
+            if (r.allowInsecure()) body.add("isAllowInsecureProtocol = true");
+            if (!r.snapshots()) body.add("mavenContent { releasesOnly() }");
+            if (!r.releases()) body.add("mavenContent { snapshotsOnly() }");
+            sb.append("    maven { ").append(String.join("; ", body)).append(" }\n");
         }
         sb.append("}\n\n");
+    }
+
+    /** Whether {@code d}, in {@code scope}, is on the class paths of its own module alone. */
+    private static boolean optional(Scope scope, Dependency d) {
+        return d.optional() && (scope == Scope.EXPORT || scope == Scope.MAIN || scope == Scope.RUNTIME);
+    }
+
+    /** The configurations of {@code optional = true}, which Gradle has none of: no dependent sees what is in them. */
+    private static void appendOptional(StringBuilder sb, JkBuild jk) {
+        JkBuild.Dependencies deps = jk.dependencies();
+        boolean main = deps.of(Scope.EXPORT).stream().anyMatch(Dependency::optional)
+                || deps.of(Scope.MAIN).stream().anyMatch(Dependency::optional);
+        boolean runtime = deps.of(Scope.RUNTIME).stream().anyMatch(Dependency::optional);
+        if (main) {
+            appendOptional(
+                    sb,
+                    "optional",
+                    List.of("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath"));
+        }
+        if (runtime) appendOptional(sb, "optionalRuntime", List.of("runtimeClasspath", "testRuntimeClasspath"));
+    }
+
+    private static void appendOptional(StringBuilder sb, String name, List<String> classpaths) {
+        sb.append("// On this project's own class paths, and on no dependent's.\n");
+        sb.append("val ").append(name).append(" by configurations.creating {\n");
+        sb.append("    isCanBeConsumed = false\n    isCanBeResolved = false\n}\n");
+        for (String classpath : classpaths) {
+            sb.append("configurations.").append(classpath).append(" { extendsFrom(");
+            sb.append(name).append(") }\n");
+        }
+        sb.append('\n');
     }
 
     private static void appendDependencies(StringBuilder sb, JkBuild jk, Exporting exporting) {
@@ -317,14 +430,15 @@ public final class GradleExporter {
             for (Dependency d : declared) {
                 if (GRADLE.dropped(d, report)) continue;
                 String projectPath = exporting.projectPaths().get(d.module());
-                if (projectPath != null && (d.isTestsKind() || d.fixtures())) {
-                    report.warning(d.module() + ": tests of a workspace member written as the member itself");
-                }
+                if (projectPath != null) GRADLE.warnTests(d, report);
                 String notation = projectPath != null
                         ? "project(\"" + kEsc(projectPath) + "\")"
                         : "\"" + kEsc(gav(d, locked, report)) + "\"";
                 sb.append("    ")
-                        .append(pr.config())
+                        .append(
+                                !optional(pr.scope(), d)
+                                        ? pr.config()
+                                        : pr.scope() == Scope.RUNTIME ? "optionalRuntime" : "optional")
                         .append('(')
                         .append(notation)
                         .append(')')
@@ -332,21 +446,50 @@ public final class GradleExporter {
                         .append('\n');
             }
         }
-        // [java.managed-dependencies] are Gradle's constraints: a version for a module the graph brings in.
+        // [java.managed-dependencies] are Gradle's constraints, strict ones: jk's pin holds where a library
+        // asks for a newer version too, which a plain constraint gives way to.
         List<Dependency> managed = jk.dependencies().of(Scope.MANAGED);
         if (!managed.isEmpty()) {
             sb.append("    constraints {\n");
             for (Dependency d : managed) {
                 if (GRADLE.dropped(d, report)) continue;
                 sb.append("        implementation(\"")
-                        .append(kEsc(gav(d, locked, report)))
-                        .append("\")\n");
+                        .append(kEsc(d.module()))
+                        .append("\") { version { strictly(\"")
+                        .append(kEsc(GRADLE.version(d, locked, report)))
+                        .append("\") } }\n");
                 if (!d.exclusions().isEmpty()) {
                     report.warning(d.module() + ": exclusions " + String.join(", ", d.exclusions())
                             + " dropped; add them where the dependency is declared");
                 }
             }
             sb.append("    }\n");
+        }
+        sb.append("}\n");
+        appendLeftOut(sb, jk, report);
+    }
+
+    /**
+     * What is provided and nothing else of the project's own declares, off the runtime class path:
+     * Gradle's {@code compileOnly} leaves there what another dependency brings.
+     */
+    private static void appendLeftOut(StringBuilder sb, JkBuild jk, ImportReport.Builder report) {
+        Set<String> left = new LinkedHashSet<>();
+        for (Dependency d : jk.dependencies().of(Scope.PROVIDED)) {
+            if (!GRADLE.dropped(d, report)) left.add(d.module());
+        }
+        for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
+            for (Dependency d : jk.dependencies().of(scope)) left.remove(d.module());
+        }
+        if (left.isEmpty()) return;
+        sb.append("\n// Where the program runs brings these, so it ships none of them.\n");
+        sb.append("configurations.runtimeClasspath {\n");
+        for (String module : left) {
+            int colon = module.indexOf(':');
+            sb.append("    exclude(group = \"").append(kEsc(module.substring(0, colon)));
+            sb.append("\", module = \"")
+                    .append(kEsc(module.substring(colon + 1)))
+                    .append("\")\n");
         }
         sb.append("}\n");
     }

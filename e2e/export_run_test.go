@@ -342,7 +342,7 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 		{"micronaut", nil, "", []string{
 			"com.example.GreetingControllerTest serviceGreets",
 			"com.example.GreetingControllerTest endpointResponds",
-		}, []string{"[java.micronaut]", "[test.suites.", "[image]"}},
+		}, []string{"[java.micronaut]", "[test.suites.", "[image]", "[format]"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := e.sub(t)

@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.DomXml;
 import cc.jumpkick.model.JkBuild;
@@ -16,6 +17,58 @@ class PomExporterTest {
 
     private static JkBuild parse(String toml) {
         return JkBuildParser.parse(toml);
+    }
+
+    @Test
+    void a_fat_jar_merges_service_files_and_leaves_signatures_out() throws Exception {
+        PomExporter.Result r = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.application]
+                main = "a.Main"
+                assembly = true
+
+                [java.dependencies]
+                log4j-core = { group = "org.apache.logging.log4j", name = "log4j-core", version = "2.25.0" }
+                """));
+
+        assertThat(DomXml.parse(r.xml())).isNotNull();
+        assertThat(r.xml())
+                .contains("<transformer implementation=\"org.apache.maven.plugins.shade.resource."
+                        + "ServicesResourceTransformer\"/>")
+                .contains("<exclude>META-INF/*.RSA</exclude>")
+                .contains("<shadedClassifierName>all</shadedClassifierName>");
+        assertThat(r.report().issues())
+                .extracting(ImportReport.Issue::message)
+                .contains("[java.application] assembly: Log4j's Log4j2Plugins.dat not merged in Maven's fat jar");
+    }
+
+    /** Maven's war plugin leaves a war's own optional jars out, and asks for a web.xml. */
+    @Test
+    void a_war_holds_its_optional_dependencies_and_needs_no_web_xml() {
+        String toml = """
+                name  = "web"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
+                a = { group = "com.x", name = "a", version = "1.0", optional = true }
+                """;
+
+        assertThat(PomExporter.export(parse(toml)).xml())
+                .contains("<optional>true</optional>")
+                .doesNotContain("failOnMissingWebXml");
+        assertThat(PomExporter.export(parse(toml + "\n[java.war]\n")).xml())
+                .contains("<failOnMissingWebXml>false</failOnMissingWebXml>")
+                .doesNotContain("<optional>");
     }
 
     @Test

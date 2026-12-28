@@ -5,6 +5,8 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -22,10 +24,38 @@ import java.util.Set;
 final class ReactorManaged {
 
     private final Map<String, Map<String, String>> tables = new HashMap<>();
+    private final Map<String, Map<Scope, List<Dependency>>> rows = new HashMap<>();
 
     /** Keep what the reactor POM {@code ga} manages, as a member importing it receives it. */
     void add(String ga, EffectiveModel model) {
         tables.put(ga, model.managedTable());
+        rows.put(ga, PomDependencies.managedBy(model));
+    }
+
+    /**
+     * The rows that say of a member's graph what the reactor POM {@code ga}, imported as a BOM, says
+     * of it under Maven: the published BOMs and the managed versions it holds, those of a reactor
+     * POM it imports in its place, the first entry of a module.
+     */
+    Map<Scope, List<Dependency>> rows(String ga) {
+        Map<Scope, List<Dependency>> out = new EnumMap<>(Scope.class);
+        collect(ga, out, new HashSet<>());
+        return out;
+    }
+
+    private void collect(String ga, Map<Scope, List<Dependency>> out, Set<String> seen) {
+        Map<Scope, List<Dependency>> table = rows.get(ga);
+        if (table == null || !seen.add(ga)) return;
+        for (Dependency d : table.getOrDefault(Scope.MANAGED, List.of())) addTo(out, Scope.MANAGED, d);
+        for (Dependency bom : table.getOrDefault(Scope.PLATFORM, List.of())) {
+            if (rows.containsKey(bom.module())) collect(bom.module(), out, seen);
+            else addTo(out, Scope.PLATFORM, bom);
+        }
+    }
+
+    private static void addTo(Map<Scope, List<Dependency>> out, Scope scope, Dependency row) {
+        List<Dependency> rows = out.computeIfAbsent(scope, k -> new ArrayList<>());
+        if (rows.stream().noneMatch(d -> d.module().equals(row.module()))) rows.add(row);
     }
 
     /**

@@ -225,6 +225,28 @@ public record Project(
         return value;
     }
 
+    /** This project under another name. */
+    public Project withName(String newName) {
+        return new Project(
+                group,
+                newName,
+                version,
+                jdk,
+                java,
+                kotlin,
+                groovy,
+                scala,
+                sourcesMode,
+                javadocMode,
+                description,
+                m2integration,
+                installDestination,
+                layout,
+                workspaceInherits,
+                jdkSpec,
+                nodeSpec);
+    }
+
     /** Same project with a concrete {@code version} (workspace inheritance resolution). */
     public Project withVersion(String newVersion) {
         Objects.requireNonNull(newVersion, "version");

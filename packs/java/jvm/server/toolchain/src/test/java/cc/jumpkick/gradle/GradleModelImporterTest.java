@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.gradle;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -617,6 +618,46 @@ class GradleModelImporterTest {
         assertThat(managed.dependencies().byScope().get(Scope.MAIN))
                 .extracting(Dependency::module, Dependency::isPlatformManaged)
                 .containsExactly(tuple("org.jetbrains.kotlin:kotlin-stdlib", false), tuple("org.x:lib", true));
+    }
+
+    /**
+     * Gradle's {@code compileOnly} takes nothing off the runtime class path, as jk's provided table
+     * does: what another dependency brings there, a library or a project, is a plain dependency.
+     */
+    @Test
+    void a_compile_only_dependency_the_program_runs_with_is_a_plain_one() {
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel("""
+                {"gradle":"9.2.1","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":[],"configurations":[],"tasks":[]},
+                  {"path":":core","projectName":"core","dir":"core","group":"g","version":"1","plugins":["java"],"configurations":[],"tasks":[]},
+                  {"path":":spi","projectName":"spi","dir":"spi","group":"g","version":"1","plugins":["java"],"configurations":[],"tasks":[]},
+                  {"path":":app","projectName":"app","dir":"app","group":"g","version":"1","plugins":["java"],
+                   "shipped":[":core","org.x:brought","org.x:direct"],
+                   "configurations":[{"name":"compileOnly","dependencies":[
+                     {"kind":"project","projectPath":":core","excludes":[]},
+                     {"kind":"project","projectPath":":spi","excludes":[]},
+                     {"kind":"module","group":"org.x","artifact":"brought","version":"1.0","excludes":[]},
+                     {"kind":"module","group":"org.x","artifact":"direct","version":"1.0","excludes":[]},
+                     {"kind":"module","group":"org.x","artifact":"container","version":"1.0","excludes":[]}],"constraints":[]},
+                    {"name":"runtimeOnly","dependencies":[
+                     {"kind":"module","group":"org.x","artifact":"direct","version":"1.0","excludes":[]}],"constraints":[]}],
+                   "tasks":[]}]}
+                """, Path.of("/work/m"), RefreshVersions.NONE);
+
+        JkBuild app = requireNonNull(result.modules().get("app"));
+        assertThat(app.dependencies().of(Scope.MAIN))
+                .extracting(Dependency::library)
+                .containsExactly("core", "brought");
+        assertThat(app.dependencies().of(Scope.PROVIDED))
+                .extracting(Dependency::library)
+                .containsExactly("spi", "direct", "container");
+        assertThat(app.dependencies().of(Scope.RUNTIME))
+                .extracting(Dependency::library)
+                .containsExactly("direct");
+        assertThat(result.report().issues())
+                .extracting(ImportReport.Issue::message)
+                .anyMatch(m -> m.contains("compileOnly core, org.x:brought went to [java.dependencies]"));
     }
 
     /** concurrency-limits: a dependencies.lock holds spring-test 6.+ at a version that is not the newest. */

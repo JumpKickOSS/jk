@@ -306,10 +306,6 @@ reason = "recognises a foreign build file's declared repository: every spelling 
 in     = "server/toolchain/src/main/java/cc/jumpkick/mvn/RepoModelResolver.java"
 reason = "recognises a foreign build file's declared repository: every spelling a user may have typed"
 
-[[guards.central-address.allow]]
-in     = "shared/toolchain-jdk/src/main/java/cc/jumpkick/gradle/GradleExporter.java"
-reason = "writes a foreign build file's repository block in that file's own vocabulary"
-
 # G150. Whether a host is this machine has one answer, RepositorySpec.loopback (and loopbackAuthority
 # for a host:port): an address literal in 127/8 or ::1, in every spelling, no lookup. A string
 # comparison against a loopback literal is a second answer that misses the mapped and 127/8 forms.

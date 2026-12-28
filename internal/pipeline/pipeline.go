@@ -28,6 +28,7 @@ import (
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/sched"
 	"jumpkick.build/jk/internal/scratch"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/workspace"
@@ -49,6 +50,8 @@ type Config struct {
 	// CPUs this process may use (a cgroup's quota: a 7-CPU container on a 20-CPU host ran 20 go
 	// test steps at once, each linking, 11 GiB where go test ./... took 3; docs/scoreboard.md).
 	Slots int
+	// Held gets what every job and question declares secret, for the daemon's log; nil keeps none.
+	Held *secrets.Set
 	// Logger receives the pipeline's log; nil discards it.
 	Logger *slog.Logger
 	// Env is the base environment of the processes the pipeline starts outside any one job (pack

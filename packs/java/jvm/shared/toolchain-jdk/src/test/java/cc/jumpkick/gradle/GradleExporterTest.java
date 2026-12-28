@@ -3,6 +3,7 @@ package cc.jumpkick.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import java.util.LinkedHashMap;
@@ -63,7 +64,8 @@ class GradleExporterTest {
         String kts = GradleExporter.export(b, Map.of()).buildFiles().get("");
 
         assertThat(kts)
-                .contains("    constraints {\n        implementation(\"commons-io:commons-io:2.16.1\")\n    }\n");
+                .contains(
+                        "    constraints {\n        implementation(\"commons-io:commons-io\") { version { strictly(\"2.16.1\") } }\n    }\n");
         assertThat(kts).doesNotContain("\n    implementation(\"commons-io");
     }
 
@@ -121,7 +123,8 @@ class GradleExporterTest {
                 .contains("    implementation(\"io.netty:netty-all:4.2.7.Final\") {\n"
                         + "        isTransitive = false\n"
                         + "    }\n")
-                .contains("        implementation(\"com.google.guava:guava:33.5.0-jre\")\n");
+                .contains(
+                        "        implementation(\"com.google.guava:guava\") { version { strictly(\"33.5.0-jre\") } }\n");
         assertThat(result.report().issues())
                 .anySatisfy(i -> assertThat(i.message())
                         .contains("com.google.guava:guava")
@@ -282,8 +285,9 @@ class GradleExporterTest {
                 .doesNotContain("options.release");
     }
 
+    /** Gradle's {@code compileOnly} leaves on the runtime class path what another dependency brings there. */
     @Test
-    void what_is_provided_is_on_the_tests_class_path() {
+    void what_is_provided_is_on_the_tests_class_path_and_in_nothing_that_ships() {
         JkBuild b = parse("""
                 name  = "app"
                 version = "1.0.0"
@@ -294,11 +298,20 @@ class GradleExporterTest {
 
                 [java.provided-dependencies]
                 servlet = "jakarta.servlet:jakarta.servlet-api:6.1.0"
+                slf4j-api = "org.slf4j:slf4j-api:2.0.17"
+
+                [java.runtime-dependencies]
+                slf4j-api = "org.slf4j:slf4j-api:2.0.17"
                 """);
 
         assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
                 .contains("    compileOnly(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")")
-                .contains("    testImplementation(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")");
+                .contains("    testImplementation(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")")
+                .contains("""
+                        configurations.runtimeClasspath {
+                            exclude(group = "jakarta.servlet", module = "jakarta.servlet-api")
+                        }
+                        """);
     }
 
     /** A Quarkus test asks the Gradle plugin for its application, and fails without it. */
@@ -354,6 +367,99 @@ class GradleExporterTest {
         assertThat(r.report().issues())
                 .anyMatch(i -> i.message()
                         .equals("[java] kotlin: 2.4.21, 2.5.0 written as 2.5.0; a Gradle build has one" + " Kotlin"));
+    }
+
+    /** Two folders of one name in one group are one project to Gradle; its jar takes the project's name. */
+    @Test
+    void a_member_is_a_project_of_its_artifacts_name() {
+        String member = "name = \"%s\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"%s\"\nversion = 25\n%s";
+        Map<String, JkBuild> members = new LinkedHashMap<>();
+        members.put("libs/core", parse(member.formatted("lib-core", "com.acme", "")));
+        members.put(
+                "apps/core",
+                parse(member.formatted(
+                        "app-core", "com.acme", "[java.dependencies]\nlib-core = { workspace = true }\n")));
+        members.put("web", parse(member.formatted("web", "com.acme", "")));
+        members.put("other/web", parse(member.formatted("web", "com.other", "")));
+        JkBuild root = parse(member.formatted("root", "com.acme", "\n[workspace]\nmembers = [\"libs/*\"]\n"));
+
+        GradleExporter.Result r = GradleExporter.export(root, members, Map.of());
+
+        assertThat(r.settings())
+                .contains("include(\":lib-core\")\nproject(\":lib-core\").projectDir = file(\"libs/core\")\n")
+                .contains("include(\":app-core\")\nproject(\":app-core\").projectDir = file(\"apps/core\")\n")
+                .contains("include(\":com.other.web\")\n");
+        assertThat(r.buildFiles().get("apps/core")).contains("implementation(project(\":lib-core\"))");
+        assertThat(r.buildFiles().get("other/web")).contains("base.archivesName = \"web\"");
+        assertThat(r.buildFiles().get("libs/core")).doesNotContain("archivesName");
+    }
+
+    @Test
+    void an_optional_dependency_is_on_its_own_projects_class_paths_alone() {
+        String kts = GradleExporter.export(parse("""
+                name  = "lib"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.dependencies]
+                a = { group = "com.x", name = "a", version = "1.0", optional = true }
+                b = { group = "com.x", name = "b", version = "1.0" }
+
+                [java.runtime-dependencies]
+                c = { group = "com.x", name = "c", version = "1.0", optional = true }
+                """), Map.of()).buildFiles().get("");
+
+        assertThat(kts)
+                .contains("    optional(\"com.x:a:1.0\")\n")
+                .contains("    implementation(\"com.x:b:1.0\")\n")
+                .contains("    optionalRuntime(\"com.x:c:1.0\")\n")
+                .contains("configurations.testCompileClasspath { extendsFrom(optional) }\n")
+                .contains("configurations.runtimeClasspath { extendsFrom(optionalRuntime) }\n")
+                .doesNotContain("configurations.compileClasspath { extendsFrom(optionalRuntime) }");
+    }
+
+    @Test
+    void a_fat_jar_merges_service_files_and_leaves_signatures_out() {
+        String kts = GradleExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.application]
+                main = "a.Main"
+                assembly = true
+                """), Map.of()).buildFiles().get("");
+
+        assertThat(kts).contains("    mergeServiceFiles()\n").contains("\"META-INF/*.RSA\"");
+    }
+
+    @Test
+    void what_a_repository_refuses_is_written_and_its_login_is_not() {
+        GradleExporter.Result r = GradleExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.repositories]
+                central = "https://mirror.example.com/m2"
+                corp = { url = "https://repo.example.com/m2", token = "env:CORP", snapshots = false }
+                """), Map.of());
+
+        assertThat(r.buildFiles().get(""))
+                .contains("maven { url = uri(\"https://repo.example.com/m2\"); mavenContent { releasesOnly() } }")
+                .doesNotContain("mavenCentral()", "CORP");
+        assertThat(r.report().issues())
+                .extracting(ImportReport.Issue::message)
+                .contains("[java.repositories.corp] credentials dropped");
     }
 
     @Test
@@ -550,9 +656,9 @@ class GradleExporterTest {
         GradleExporter.Result r = GradleExporter.export(root, modules, Map.of());
 
         String kts = r.buildFiles().get("app");
-        assertThat(kts).contains("    implementation(project(\":libs:core\"))\n");
+        assertThat(kts).contains("    implementation(project(\":core\"))\n");
         assertThat(kts).contains("    implementation(\"com.google.guava:guava:33.5.0-jre\")\n");
-        assertThat(kts).contains("    testImplementation(project(\":libs:core\"))\n");
+        assertThat(kts).contains("    testImplementation(project(\":core\"))\n");
         assertThat(kts).doesNotContain("workspace:");
         assertThat(r.report().issues()).anyMatch(i -> i.message().startsWith("app: com.example:core: tests of"));
     }

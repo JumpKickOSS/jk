@@ -12,6 +12,7 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.model.WorkspaceMerge.Declares;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.resolver.JupiterLine;
 import cc.jumpkick.resolver.TestEngines;
@@ -54,11 +55,10 @@ final class ExportView {
         JkBuild own = WorkspaceMerge.resolveSiblingCoordinates(root, build, members);
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         own.dependencies().byScope().forEach((scope, deps) -> scopes.put(scope, new ArrayList<>(deps)));
-        if (build != root) {
-            JkBuild shared = WorkspaceMerge.resolveSiblingCoordinates(root, root, members);
-            for (Scope scope : List.of(Scope.PLATFORM, Scope.MANAGED)) {
-                for (Dependency d : shared.dependencies().of(scope)) add(scopes, scope, Set.of(scope), d);
-            }
+        // The BOMs and managed pins jk solves it under: the root's, its own, and those of the members it uses.
+        JkBuild folded = WorkspaceMerge.applyToModule(root, build, members);
+        for (Scope scope : List.of(Scope.PLATFORM, Scope.MANAGED)) {
+            scopes.put(scope, new ArrayList<>(folded.dependencies().of(scope)));
         }
 
         LanguageRuntimes declared = LanguageRuntimes.of(own, dir);
@@ -96,7 +96,7 @@ final class ExportView {
                 })
                 .collect(Collectors.toCollection(ArrayList::new)));
         return contributed(own, dir, kotlin, locked)
-                .withRepositories(repositories(own, locked))
+                .withRepositories(repositories(root, build, locked))
                 .withDependencyScopes(scopes)
                 .withProject(project.withCompilers(java, kotlin, groovy, scala));
     }
@@ -153,10 +153,15 @@ final class ExportView {
         return view.withDependencyScopes(scopes);
     }
 
-    /** {@code own}'s repositories, and JumpKick's, which jk asks unasked, when the lock holds something of it. */
-    private static List<RepositorySpec> repositories(JkBuild own, Map<String, String> locked) {
+    /**
+     * The root's repositories and {@code build}'s own, and JumpKick's, which jk asks unasked, when the lock
+     * holds something of it.
+     */
+    private static List<RepositorySpec> repositories(JkBuild root, JkBuild build, Map<String, String> locked) {
         RepositorySpec official = RepositorySpec.JUMPKICK;
-        List<RepositorySpec> out = new ArrayList<>(own.repositories());
+        List<Declares> declaring = new ArrayList<>(List.of(Declares.of(root, 0)));
+        if (build != root) declaring.add(Declares.of(build, 1));
+        List<RepositorySpec> out = new ArrayList<>(WorkspaceMerge.joinRepositories(declaring));
         if (out.stream().noneMatch(r -> r.name().equals(official.name()))
                 && locked.keySet().stream()
                         .anyMatch(id -> official.groups().contains(id.substring(0, id.indexOf(':'))))) {
