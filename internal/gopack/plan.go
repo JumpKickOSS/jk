@@ -64,7 +64,7 @@ func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanR
 	var out protocol.PlanResult
 	if in.Request != nil && in.Request.Tests != nil {
 		// go test selects by package (containers) and -run (cases); it has no suites or tags.
-		out.AppliedTests = []string{protocol.TestSelectionContainers, protocol.TestSelectionCases}
+		out.AppliedTests = []string{protocol.TestSelectionContainers, protocol.TestSelectionCases, protocol.TestSelectionCoverage}
 	}
 	var reqSec RequestSection
 	if in.Request != nil {
@@ -1222,6 +1222,16 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 			extra = append(extra, protocol.KeyItem{Name: "run", Value: str(r)})
 		}
 	}
+	outputs := []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}}
+	reports := []protocol.Report{{Output: "report", Format: FormatTestJSON}}
+	if pc.request != nil && pc.request.Tests != nil && pc.request.Tests.Coverage {
+		// go's own profile: each package's statements as its own tests run them. A build that
+		// fails writes none.
+		args = append(args, "-coverprofile", "${output:coverage}")
+		extra = append(extra, protocol.KeyItem{Name: "coverage", Value: str("true")})
+		outputs = append(outputs, protocol.OutputDecl{Name: "coverage", Path: "go/coverage.out", Kind: "file", Optional: true})
+		reports = append(reports, protocol.Report{Output: "coverage", Format: FormatCoverProfile})
+	}
 	if len(pc.req.TestFlags) > 0 {
 		args = append(args, pc.req.TestFlags...)
 		extra = append(extra, protocol.KeyItem{Name: "testFlags", Value: str(strings.Join(pc.req.TestFlags, " "))})
@@ -1241,8 +1251,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	a := &protocol.Action{
 		ID: pc.id("go:test", ""), Member: pc.member, Kind: "go:test", Label: label, Stage: "test",
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
-		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
-		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
+		Outputs:   outputs,
+		Reports:   reports,
 		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
 		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.testEnv())},
 		Cacheable: cacheable,

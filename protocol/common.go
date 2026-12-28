@@ -122,7 +122,8 @@ type Finding struct {
 	IgnoreExpired bool   `json:"ignoreExpired,omitempty"`
 	// Baselined: the rule's baseline accepts the site (reported, never failing).
 	Baselined bool `json:"baselined,omitempty"`
-	// Covered and Missed count lines, BranchesCovered and BranchesMissed branches.
+	// Covered and Missed count lines, or statements where the language's tool counts those (the
+	// diagnostic's message says which), BranchesCovered and BranchesMissed branches.
 	Covered         int64  `json:"covered,omitempty"`
 	Missed          int64  `json:"missed,omitempty"`
 	BranchesCovered int64  `json:"branchesCovered,omitempty"`

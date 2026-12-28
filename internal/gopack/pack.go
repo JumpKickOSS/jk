@@ -594,6 +594,8 @@ const (
 	FormatTestJSON  = "go-test-json"
 	FormatBuildJSON = "go-build-json"
 	FormatVetJSON   = "go-vet-json"
+	// FormatCoverProfile is go test's -coverprofile file.
+	FormatCoverProfile = "go-coverprofile"
 )
 
 func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
@@ -629,6 +631,12 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
 			}
 			out.Diagnostics = append(out.Diagnostics, d...)
+		case FormatCoverProfile:
+			d, err := coverage(data, path)
+			if err != nil {
+				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
+			}
+			out.Diagnostics = append(out.Diagnostics, d)
 		case FormatVetJSON:
 			out.Diagnostics = append(out.Diagnostics, testjson.ParseVetJSON(data)...)
 		default:

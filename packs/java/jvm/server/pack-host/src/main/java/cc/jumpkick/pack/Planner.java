@@ -389,6 +389,7 @@ final class Planner {
             applied.addAll(List.of("suites", "allSuites", "includeTags", "excludeTags", "containers", "cases"));
             if (picked.pick().guard()) applied.add("guard");
         }
+        if (picked.pick().coverage) applied.add("coverage"); // it selects nothing, so it may come alone
         return J.obj(
                 "actions",
                 actions,

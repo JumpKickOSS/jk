@@ -50,6 +50,30 @@ func TestUnappliedSelection(t *testing.T) {
 	}
 }
 
+// Coverage asked of a pack that measures none does not stop the tests: the answer says for which
+// members it does nothing, and nothing of a pack that measures it or plans no tests.
+func TestUncovered(t *testing.T) {
+	tests := &protocol.TestReporting{Results: "native"}
+	plan := &pack.Plan{Actions: map[string]*pack.PlannedAction{
+		"a": {Pack: "toy", Action: protocol.Action{Member: "web", Tests: tests}},
+		"b": {Pack: "toy", Action: protocol.Action{Member: "app", Tests: tests}},
+		"c": {Pack: "toy", Action: protocol.Action{Member: "app", Tests: tests}},
+		"d": {Pack: "toy", Action: protocol.Action{Member: "lib"}},
+		"e": {Pack: "go", Action: protocol.Action{Member: "srv", Tests: tests}},
+	}, AppliedTests: map[string][]string{"go": {protocol.TestSelectionCoverage}}}
+	if got := uncovered(plan, &protocol.TestSelection{Coverage: true}); got != "--coverage does nothing for the tests of pack toy, which measures none (app, web)" {
+		t.Errorf("%q", got)
+	}
+	for _, sel := range []*protocol.TestSelection{nil, {}, {Cases: []string{"x"}}} {
+		if got := uncovered(plan, sel); got != "" {
+			t.Errorf("%+v: %q", sel, got)
+		}
+	}
+	if got := unappliedSelection(plan, &protocol.TestSelection{Coverage: true}, callform.MCP); got != "" {
+		t.Errorf("coverage refused: %q", got)
+	}
+}
+
 func TestBinderPinFor(t *testing.T) {
 	b := &binder{pins: []workspace.ToolchainPin{
 		{Kind: "jdk", Toolchain: "toolchain:jdk:temurin-21.0.5", Version: "21.0.5", Members: []string{"legacy"}},

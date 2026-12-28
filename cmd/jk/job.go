@@ -238,7 +238,7 @@ func testSelectionOpts() []args.Opt {
 		args.Flag("Share the commit: the default and integration suites ([test] guard-suites), then the guard lanes", "-g", "--guard"),
 		args.Value("<TAG>", "Only tests with this tag", "-I", "--include-tag").SplitOn(","),
 		args.Value("<TAG>", "Leave out tests with this tag", "-E", "--exclude-tag").SplitOn(","),
-		args.Flag("Measure coverage: run the tests under the coverage agent and write the report", "-T", "--coverage"),
+		args.Flag("Measure what the tests cover and write the report; a warning names the tests it does nothing for", "-T", "--coverage"),
 		args.Value("<[HOST:]PORT>", "Start the test JVM for a debugger at this address (default localhost:5005, waiting; ,suspend=n starts it at once; 0 picks a free port)", "-U", "--debug-jvm").WithFallback(""),
 		args.Flag("Only the tests the workspace holds in quarantine (.jk/test/quarantine.toml)", "--quarantined"),
 		args.Flag("Only the -m members' tests run; the members they need are only built", "-X", "--exclusive"),
