@@ -90,8 +90,8 @@ type Pipeline struct {
 	cfg   Config
 	log   *slog.Logger
 	sched *sched.Scheduler
-	// remote is the remote cache as configured (remote.go): each job's uploads are its own.
-	remote RemoteSettings
+	// tiers are the jobs' remote caches (remote.go), each named by its own client and the home.
+	tiers *remoteTiers
 
 	// offTold is the roots whose older wiring this daemon told a person of once with updates
 	// off (wiringNote): later jobs say it at info level, for the agents' channels alone.
@@ -340,12 +340,11 @@ func New(cfg Config) (*Pipeline, error) {
 	if err := p.loadPacks(); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
-	// The action cache, and its remote tier when the user configured one (remote.go): every
-	// pack's step kinds are known by now, so its records may be uploaded.
-	remote, settings := remoteOptions(cfg.Home, cfg.Version, p.descs, log, getenv)
-	p.remote = settings
-	cacheOpts := append([]action.Option{action.WithLogger(func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })}, remote...)
-	if p.cache, err = action.New(filepath.Join(cfg.Home, "cache", "actions"), p.store, cacheOpts...); err != nil {
+	// The action cache; a job's remote tier is laid over it (jobCache). Every pack's step kinds are
+	// known by now, so their records may be uploaded.
+	p.tiers = newRemoteTiers(p.descs)
+	if p.cache, err = action.New(filepath.Join(cfg.Home, "cache", "actions"), p.store,
+		action.WithLogger(func(f string, a ...any) { log.Info(fmt.Sprintf(f, a...)) })); err != nil {
 		return nil, fmt.Errorf("pipeline: %w", err)
 	}
 	if p.claims, err = workspace.ClaimsFromDescriptors(nil, p.descs...); err != nil {
@@ -579,7 +578,7 @@ func (p *Pipeline) Close(ctx context.Context) error {
 	p.stopSampler()
 	p.bgCancel()
 	// Uploads still queued for the remote tier get what is left of the close's time.
-	_ = p.cache.FlushUploads(ctx)
+	p.tiers.flush(ctx)
 	if err := p.flushBindings(); err != nil {
 		p.log.Warn("toolchain bindings not kept", "err", err)
 	}
@@ -830,7 +829,7 @@ func (p *Pipeline) newManagerOut(root, out string) (*pack.Manager, map[string]In
 		Pressure: p.pressure, Pools: p.sharedPools(), Hosts: p.hosts, Memory: p.memoryBook(root),
 		Machine: p.machine, ShedIdle: p.shedIdle,
 		Fetch: registry.fetch, Put: registry.put, Login: registry.login, ForgeToken: registry.forgeToken,
-		Env: p.cfg.Env, HostIdleOverride: hostIdleOverride(p.getenv), NoPlanCache: p.getenv(PlanCacheEnv) == "0",
+		Env: p.sharedEnv, HostIdleOverride: hostIdleOverride(p.getenv), NoPlanCache: p.getenv(PlanCacheEnv) == "0",
 		Logf:    func(f string, a ...any) { p.log.Info(fmt.Sprintf(f, a...), "workspace", root) },
 		PackDir: p.packDir,
 	})

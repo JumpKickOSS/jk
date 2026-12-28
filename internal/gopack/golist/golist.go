@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/secrets"
 )
@@ -31,11 +32,11 @@ type Runner interface {
 // ExecRunner runs the real go binary.
 type ExecRunner struct{}
 
-// Run implements Runner.
+// Run implements Runner. The proxies are env's, the asker's, never this process's.
 func (ExecRunner) Run(ctx context.Context, goBin, dir string, env []string, args ...string) ([]byte, error) {
 	cmd := proc.CommandContext(ctx, goBin, args...)
 	cmd.Dir = dir
-	cmd.Env = CommandEnv(goBin, append(os.Environ(), env...))
+	cmd.Env = CommandEnv(goBin, append(netproxy.Without(os.Environ()), env...))
 	if dir != "" && runtime.GOOS != "windows" {
 		// The go command names directories as os.Getwd does: $PWD when it is this directory,
 		// else the path with every symbolic link resolved. Inherited, PWD names this process's

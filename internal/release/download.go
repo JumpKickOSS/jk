@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jumpkick.build/jk/internal/netproxy"
 )
 
 // download is one release file (a platform archive, a pack's payload) fetched from url into file
@@ -37,8 +39,10 @@ var stalledAfter = time.Minute
 var errTooLong = errors.New("refused, nothing unpacked")
 
 // siteClient asks a release site: no limit on the whole of an answer, which a slow link may need
-// longer for than any that would do (watchStall gives up on a silent one).
-func siteClient() *http.Client { return &http.Client{CheckRedirect: noDowngrade} }
+// longer for than any that would do (watchStall gives up on a silent one). It goes through the asker's proxy.
+func siteClient() *http.Client {
+	return &http.Client{Transport: netproxy.Transport(), CheckRedirect: noDowngrade}
+}
 
 // watchStall is ctx, cancelled once nothing was heard (alive) for stalledAfter; why turns the
 // error that makes into one that says so.

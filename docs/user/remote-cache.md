@@ -14,6 +14,12 @@ turn it on.
 | `jk repo login <host>`, else `JK_CACHE_REMOTE_TOKEN` | The credential sent to the service (to its own origin only) |
 | `JK_CACHE_KEY_SEED`, else the file `[cache] key-seed-file` names | The team's key seed (below), at least 16 characters; `off` for none. Unset: the seed the service hands its signed-in clients, if it issues one |
 
+All of it counts for each command as it runs, whichever command started the daemon: the variables
+are those of the `jk` command's own environment, and `config.toml` is read again for each. Two
+shells may name two services, `JK_CACHE_REMOTE=off jk build` asks none, and an edit of
+`config.toml` needs no `jk daemon restart`. The service is reached through the command's own
+`HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
+
 ## Which builds upload
 
 Whether a build uploads is its own. jk reads `JK_CACHE_REMOTE_WRITE`, the CI variables and the
@@ -129,6 +135,8 @@ refuses your credential, the seed it issued before is no longer used; while it i
   be shared without it.
 - Results keyed on a file outside the workspace (it names your machine, and keys alike nowhere
   else).
+- The login a proxy's URL holds (`HTTPS_PROXY=http://user:password@proxy:3128`), and a result keyed
+  on a value that holds it.
 - The credential and the key seed: jkd reads them and no pack host, worker, test or app gets them.
 - Tool messages (a compiler warning names files by absolute path).
 

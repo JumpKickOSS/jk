@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
@@ -25,7 +26,8 @@ import (
 type Config struct {
 	// Root is the store: <jk home>/toolchains.
 	Root string
-	// HTTP sends every request (catalog indexes, checksums, archives). Default http.DefaultClient.
+	// HTTP sends every request (catalog indexes, checksums, archives). By default each goes
+	// through its asker's proxy (netproxy.Transport).
 	HTTP Doer
 	// Platform is what installs are chosen for. Default HostPlatform().
 	Platform Platform
@@ -301,11 +303,11 @@ func (s *Service) report(p Progress) {
 	}
 }
 
-// defaultTransport is Go's default transport with bounds on the steps that otherwise wait for
+// defaultTransport is jkd's transport (each asker's own proxy) with bounds on the steps that otherwise wait for
 // the operating system's own timeouts: a host that drops packets fails in seconds, not minutes.
 // A body that stops arriving is the download's stall timeout's.
 func defaultTransport() http.RoundTripper {
-	t := http.DefaultTransport.(*http.Transport).Clone()
+	t := netproxy.Transport().Clone()
 	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	t.TLSHandshakeTimeout = 15 * time.Second
 	t.ResponseHeaderTimeout = 60 * time.Second

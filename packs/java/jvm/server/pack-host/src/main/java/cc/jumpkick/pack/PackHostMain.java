@@ -269,11 +269,20 @@ public final class PackHostMain {
             rpc.on(
                     "creds/lookup",
                     (p, c) -> reading(p, w -> RequestShell.where(jobEnv(p), () -> w.resolutions.credsLookup(p))));
-            // The project/* family: templates, a new project or member, an import (Projects).
-            rpc.on("project/templates", (p, c) -> Projects.plain(() -> projects.templates(p)));
-            rpc.on("project/new", (p, c) -> Projects.plain(() -> projects.create(p)));
-            rpc.on("project/lint", (p, c) -> Projects.plain(() -> projects.lint(p)));
-            rpc.on("project/import", (p, c) -> Projects.plain(() -> projects.importBuild(p)));
+            // The project/* family: templates, a new project or member, an import (Projects). What they
+            // start themselves (Gradle, git) goes through the asker's proxies.
+            rpc.on(
+                    "project/templates",
+                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.templates(p))));
+            rpc.on(
+                    "project/new",
+                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.create(p))));
+            rpc.on(
+                    "project/lint",
+                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.lint(p))));
+            rpc.on(
+                    "project/import",
+                    (p, c) -> Projects.plain(() -> RequestShell.where(proxied(p), () -> projects.importBuild(p))));
             // One program, two roles (JK_PACK_JAVA_ONE_HOST=1): the host also serves the tools
             // pools, compiling and driving tests on its own threads (descriptor: servedBy host).
             if (oneHost()) PackWorkerMain.serveOn(rpc, PackWorkerMain.POOL_JAVAC, true);
@@ -844,6 +853,17 @@ public final class PackHostMain {
     /** Notifications of one request. */
     interface Events {
         void emit(String type, Map<String, Object> fields);
+    }
+
+    /**
+     * This host's environment with the proxies of the request's asker ({@code env}: jkd sends a
+     * project/* request those variables and no other). The host's own names no proxy.
+     */
+    static Map<String, String> proxied(Map<String, Object> p) {
+        Map<String, String> out = ChildEnv.map();
+        out.putAll(ProcessEnv.all());
+        J.map(p, "env").forEach((k, v) -> out.put(k, String.valueOf(v)));
+        return out;
     }
 
     /**

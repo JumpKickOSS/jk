@@ -17,6 +17,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/webreq"
@@ -25,7 +26,7 @@ import (
 
 // registryFetch answers a pack host's fetch/get: one document a resolution reads from a package
 // registry. The credential is jkd's (creds.Store.Lookup: the realm's login bound to the URL's
-// origin, else the host's, else the pack's own lookup), sent only to that origin (webreq.Redirect); proxies are the environment's (http.ProxyFromEnvironment); a 404 or 410 is
+// origin, else the host's, else the pack's own lookup), sent only to that origin (webreq.Redirect); the proxy is the asker's (netproxy); a 404 or 410 is
 // NotFound so the pack can ask its next repository. The body is written to a new file in dir,
 // which the pack owns from then on. No credential reaches an error, a log line or the pack.
 type registryFetch struct {
@@ -75,7 +76,7 @@ const (
 func newRegistryFetch(store creds.Store, log *slog.Logger, net *hostLedger) *registryFetch {
 	f := &registryFetch{
 		logins: logins{store: store, log: log},
-		client: &http.Client{Transport: http.DefaultTransport, CheckRedirect: webreq.Redirect},
+		client: &http.Client{Transport: netproxy.Transport(), CheckRedirect: webreq.Redirect},
 		log:    log,
 		tries:  3,
 		wait:   func(n int) time.Duration { return time.Duration(250<<n) * time.Millisecond },

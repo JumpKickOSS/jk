@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/action"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/toolchain"
@@ -769,7 +770,7 @@ func CatalogIndex(host func() (*Host, error), kind string, plat protocol.Platfor
 		}
 		ask := func(ctx context.Context) (protocol.CatalogResult, error) {
 			var res protocol.CatalogResult
-			err := call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat}, &res)
+			err := call(ctx, "toolchain/catalog", protocol.CatalogParams{Kind: kind, Platform: plat, Proxies: netproxy.Asked(ctx)}, &res)
 			return res, err
 		}
 		return ask, release, nil

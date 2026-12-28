@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -69,6 +70,27 @@ func TestSecretsAreWhatTheWorkspaceDeclares(t *testing.T) {
 				t.Errorf("Secrets = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The login in a proxy's URL is the job's secret, whatever the verb, and the variable a credential.
+func TestSecretsOfAProxysLogin(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"jk.toml": "name = \"ws\"\n"})
+	p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	env := map[string]string{"HTTPS_PROXY": "http://ann:proxy-word@proxy:3128", "HTTP_PROXY": "http://proxy:3128"}
+	for _, verb := range []string{"build", "doctor"} {
+		set := p.Secrets(&daemon.Job{Verb: verb, Dir: root, Request: protocol.SubmitParams{Env: env}})
+		if got := set.String("through http://ann:proxy-word@proxy:3128"); strings.Contains(got, "proxy-word") {
+			t.Errorf("%s says %q", verb, got)
+		}
+		if !set.Credential("HTTPS_PROXY") || set.Credential("HTTP_PROXY") {
+			t.Errorf("%s: credentials: HTTPS_PROXY %v, HTTP_PROXY %v", verb, set.Credential("HTTPS_PROXY"), set.Credential("HTTP_PROXY"))
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"jumpkick.build/jk/internal/daemon"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/proc"
@@ -35,13 +36,15 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if job.Verb != protocol.VerbDev && !isPlannable(job.Verb) {
 		return protocol.JobOutcome{}, rpc.Errorf(rpc.CodeUnsupported, "jkd cannot %s yet (it runs %s)", job.Verb, strings.Join(Verbs(), ", "))
 	}
-	// Whether what the job stores goes to the remote cache is the job's own (remote.go), and
-	// why it does not under a CI set by hand is an info fact, once.
+	// The proxies the job's requests go through, the remote cache it looks in and whether what it
+	// stores goes there are its own (remote.go); why nothing does under a CI set by hand is an info
+	// fact, once. What a proxy's URL holds of a login is masked in all the job says.
 	held := job.Secrets()
 	if held == nil {
 		held = secrets.New()
 	}
-	ctx, note := p.jobUploads(pack.WithSecrets(ctx, held), job)
+	held.Add(netproxy.Logins(job.Request.Env))
+	ctx, note := p.jobRemote(netproxy.With(pack.WithSecrets(ctx, held), job.Request.Env), job)
 	if note != "" {
 		emit(&protocol.Note{Text: note})
 	}
@@ -427,7 +430,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	var early *pack.Early
 	if p.runsEarly(req) {
 		early = mgr.NewEarly(pack.WithJobEnv(ctx, env.vars), pack.EarlyOptions{
-			Options: pack.RunOptions{LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Force: req.Force, Packages: fetcher, OnProcess: procs.add},
+			Options: pack.RunOptions{Cache: jobCacheOf(ctx), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Force: req.Force, Packages: fetcher, OnProcess: procs.add},
 			Run: func(ctx context.Context, sj sched.Job) (*sched.Result, error) {
 				sj.ID, sj.MaxParallel = "job-"+strconv.FormatInt(job.ID, 10)+"-early", req.Workers
 				run := sj.Runner
@@ -706,7 +709,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	}
 	early.Wait()
 	p.prefetchPackages(pack.WithJobEnv(ctx, env.vars), plan, fetcher)
-	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
+	x := mgr.Executor(plan, pack.RunOptions{Sink: pack.EventSinkFunc(r.packEvent), Cache: jobCacheOf(ctx), LookupEnv: env.lookup, Env: env.environ(), Secrets: held, Publishing: publishes(verb), Force: req.Force, Offline: req.Offline,
 		Packages: fetcher, OnProcess: procs.add,
 		Quarantined: r.quarantineHolds(w.Root), RerunTests: req.RerunTests, Early: early, TestTimes: p.testTimes(w.Root), ContainerTimes: p.containerTimes(w.Root),
 		GraphReports: job.Request.Trigger == protocol.TriggerJkd,

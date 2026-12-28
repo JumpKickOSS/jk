@@ -678,6 +678,10 @@ type CatalogParams struct {
 	Platform Platform `json:"platform"`
 	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
 	Token string `json:"token,omitempty"`
+	// Proxies are the proxy variables of whoever asked (HTTPS_PROXY, NO_PROXY…, in both spellings),
+	// which a pack that reads the network itself goes by. A value may hold a login: it is in no
+	// message, log or answer.
+	Proxies map[string]string `json:"proxies,omitempty"`
 }
 
 // CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
@@ -719,6 +723,8 @@ type SelectParams struct {
 	Installed []Install     `json:"installed,omitempty"`
 	Platform  Platform      `json:"platform"`
 	Offline   bool          `json:"offline"`
+	// Proxies are the asker's, as CatalogParams.Proxies.
+	Proxies map[string]string `json:"proxies,omitempty"`
 }
 
 // SelectResult is the pin: an install that satisfies it, or a download.

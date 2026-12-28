@@ -25,6 +25,7 @@ import (
 	"jumpkick.build/jk/internal/gopack/gomove"
 	"jumpkick.build/jk/internal/gopack/testjson"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
@@ -211,7 +212,7 @@ func (p *Pack) Host() packsdk.Host {
 			if err := checkKind(in.Kind); err != nil {
 				return protocol.SelectResult{}, err
 			}
-			res, err := Select(ctx, in, p.index())
+			res, err := Select(netproxy.With(ctx, netproxy.Of(in.Proxies)), in, p.index())
 			if err != nil {
 				return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 			}
@@ -235,7 +236,7 @@ func (p *Pack) index() ReleaseIndex {
 	if p.opts.Index != nil {
 		return p.opts.Index
 	}
-	h := &HTTPIndex{MaxAge: 6 * time.Hour, Client: &http.Client{Timeout: 30 * time.Second}}
+	h := &HTTPIndex{MaxAge: 6 * time.Hour, Client: &http.Client{Transport: netproxy.Transport(), Timeout: 30 * time.Second}}
 	p.mu.Lock()
 	dir := p.opts.CacheDir
 	p.mu.Unlock()

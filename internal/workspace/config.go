@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -89,11 +90,16 @@ var CoreKeys = []Key{
 // the setting from a file: the file and line a refusal names, since the user set no variable.
 const ToolchainDownloadFrom = "JK_TOOLCHAIN_DOWNLOAD_FROM"
 
+// remoteCacheVars name the remote cache a command's results come from and go to, with its credential
+// and its key seed.
+var remoteCacheVars = []string{"JK_CACHE_REMOTE", "JK_CACHE_REMOTE_WRITE", "JK_CACHE_REMOTE_TOKEN", "JK_CACHE_KEY_SEED"}
+
 // CommandVar reports whether name is a variable that sets how one command runs (JK_OFFLINE,
-// JK_TOOLCHAIN_DOWNLOAD, JK_FORCE…): every one of CoreKeys' own but the machine keys'. A command
-// sends its own to jkd, so a daemon that command starts is not started with them.
+// JK_TOOLCHAIN_DOWNLOAD, JK_FORCE…): every one of CoreKeys' own but the machine keys', and the
+// remote cache's. A command sends its own to jkd, so a daemon that command starts is not started
+// with them.
 func CommandVar(name string) bool {
-	if strings.EqualFold(name, ToolchainDownloadFrom) {
+	if strings.EqualFold(name, ToolchainDownloadFrom) || slices.ContainsFunc(remoteCacheVars, func(v string) bool { return strings.EqualFold(v, name) }) {
 		return true
 	}
 	for _, k := range CoreKeys {

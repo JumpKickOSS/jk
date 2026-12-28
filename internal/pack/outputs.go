@@ -239,7 +239,7 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 		}
 		_ = os.RemoveAll(outs[o.Name].Path)
 	}
-	c := x.m.cfg.Cache
+	c := x.cache()
 	if len(r.Outputs) > 0 {
 		ok, err := c.RestoreMapped(ctx, r, pa.placer(stale))
 		if err != nil || !ok {
@@ -291,7 +291,7 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 // made only where nothing is (no file laid down there, under any case), with no link or file on
 // its way from root (osfile.LinkOnTheWay): nothing is written through one.
 func (x *Executor) makeLinks(d cas.Digest, root string) error {
-	b, err := x.m.cfg.Cache.ReadBlob(d)
+	b, err := x.cache().ReadBlob(d)
 	if err != nil {
 		return err
 	}
@@ -502,7 +502,7 @@ func collect(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo,
 
 // store puts a run's outputs in the cache under spec.
 func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spec, outs map[string]OutputInfo, st storedOutputs) error {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	if st.refused != nil {
 		return st.refused
 	}

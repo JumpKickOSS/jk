@@ -2,12 +2,17 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -16,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/ci"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -26,13 +32,15 @@ import (
 // CI (ci.Hosted: the own variable of a CI whose pull requests jk can tell, never CI alone, which a
 // coding agent's verification build sets on a laptop), and never for a pull or merge request
 // (ci.PullRequest, over everything). The job's variables are read from its client's environment
-// alone, jkd's only for a job that carries none (uploadEnv); a job jkd starts by itself never
+// alone, jkd's only for a job that carries none (lookupFor); a job jkd starts by itself never
 // uploads. The
 // credential is the service host's login in jkd's store (<home>/creds/host/<host>), else
 // JK_CACHE_REMOTE_TOKEN as a bearer token. The team's key seed (action.EnvSeal) is
 // JK_CACHE_KEY_SEED, else the file [cache] key-seed-file names (off: none, not even the one the
-// service issues); unset, the service's issued seed is taken. The service, the credential and the
-// seed are jkd's own (its environment, its home): one per daemon.
+// service issues); unset, the service's issued seed is taken. All of it is read for each job, the
+// variables from its client's environment alone (lookupFor), so two shells may name two services to
+// one daemon, and none outlives its command: jobCache keeps a view of the action cache per service,
+// credential, seed and proxies.
 
 // RemoteSettings is the remote tier as configured.
 type RemoteSettings struct {
@@ -99,6 +107,8 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 		if err := toml.Unmarshal(b, &file); err != nil {
 			fileErr = fmt.Errorf("config.toml: %v", err)
 		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		fileErr = err
 	}
 	s := RemoteSettings{URL: strings.TrimSpace(getenv("JK_CACHE_REMOTE")), From: "JK_CACHE_REMOTE"}
 	if s.URL == "" {
@@ -137,26 +147,27 @@ func ReadRemote(home string, getenv func(string) string) (RemoteSettings, error)
 	return s, fileErr
 }
 
-// uploadEnv is what a job's upload decision reads: its client's environment alone when it
-// carries one (every client's job does), so a setting or a CI's variable jkd was started with
-// never outlives the command that started it; jkd's own for a job that carries none.
-func (p *Pipeline) uploadEnv(env map[string]string) func(string) string {
-	if env == nil {
-		return p.getenv
-	}
-	return func(k string) string { return env[k] }
-}
-
-// jobUploads is the job's upload decision on ctx (action.Uploading), and the info note saying why
-// it does not upload under a CI that does not turn uploads on ("" for none). A job jkd starts by
-// itself (protocol.TriggerJkd: no client asked; its environment is the last asker's) never
-// uploads and says nothing.
-func (p *Pipeline) jobUploads(ctx context.Context, job *daemon.Job) (context.Context, string) {
+// jobRemote is the job's action cache on ctx (jobCacheOf) with its upload decision
+// (action.Uploading), and the info note saying why it does not upload under a CI that does not turn
+// uploads on ("" for none). A job jkd starts by itself (protocol.TriggerJkd: no client asked; its
+// environment is the last asker's) never uploads and says nothing.
+func (p *Pipeline) jobRemote(ctx context.Context, job *daemon.Job) (context.Context, string) {
+	lookup := p.lookupFor(job.Request.Env)
+	env := func(k string) string { v, _ := lookup(k); return v }
+	cache, s := p.jobCache(job.Request.Env, env)
+	ctx = context.WithValue(ctx, jobCacheKey{}, cache)
 	if job.Request.Trigger == protocol.TriggerJkd {
 		return action.Uploading(ctx, false), ""
 	}
-	env := p.uploadEnv(job.Request.Env)
-	return action.Uploading(ctx, p.remote.Uploads(env)), p.remote.UploadsNote(env)
+	return action.Uploading(ctx, s.Uploads(env)), s.UploadsNote(env)
+}
+
+type jobCacheKey struct{}
+
+// jobCacheOf is the action cache with the remote tier of ctx's job (jobRemote); nil for none.
+func jobCacheOf(ctx context.Context) *action.Cache {
+	c, _ := ctx.Value(jobCacheKey{}).(*action.Cache)
+	return c
 }
 
 func truthy(v string) bool {
@@ -167,43 +178,139 @@ func truthy(v string) bool {
 	return false
 }
 
-// remoteOptions are the action cache's options for the configured remote tier: the backend and
-// its uploads (the step kinds of every pack's namespaces may leave the machine), each job's by its
-// own answer (action.Uploading; a store under no job's answer uploads nothing); and the settings.
-func remoteOptions(home, version string, descs []protocol.Descriptor, log *slog.Logger, getenv func(string) string) ([]action.Option, RemoteSettings) {
-	s, err := ReadRemote(home, getenv)
-	if err != nil {
-		log.Warn("remote cache settings", "err", err)
-	}
-	if s.URL == "" {
-		return nil, s
-	}
-	auth := ""
-	if c, ok, err := (creds.Store{Dir: filepath.Join(home, "creds")}).Lookup("", s.URL); ok {
-		auth = c.Authorization()
-	} else if err != nil {
-		log.Warn("remote cache credential", "err", err)
-	}
-	if auth == "" {
-		if tok := strings.TrimSpace(getenv("JK_CACHE_REMOTE_TOKEN")); tok != "" {
-			auth = "Bearer " + tok
-		}
-	}
-	// The backend may write: whether a store uploads is its job's (action.Uploading).
-	b, err := httpcache.New(httpcache.Config{URL: s.URL, Write: true, Authorization: auth, Version: version,
-		Log: func(m string) { log.Warn(m) }})
-	if err != nil {
-		log.Warn("remote cache off", "from", s.From, "err", err)
-		return nil, RemoteSettings{}
-	}
-	known := action.Namespaces{}
+// remoteKey is all that tells one remote tier from another. It is kept in memory alone: it holds the
+// credential, the seed and what the proxies' URLs hold.
+type remoteKey struct {
+	url, auth, seed, proxies string
+	seedOff                  bool
+}
+
+// remoteTiers are the views of the action cache the jobs' remote tiers gave.
+type remoteTiers struct {
+	known action.Namespaces // the step kinds that may leave the machine: every pack's
+
+	mu   sync.Mutex
+	by   map[remoteKey]*remoteTier
+	said map[string]bool // what was logged of settings that do not hold
+}
+
+type remoteTier struct {
+	cache *action.Cache // nil: the service is refused
+	used  time.Time
+}
+
+// maxTiers is how many views are kept: more only where jobs bring a credential of their own each (a
+// CI's), and then the least recently used that uploads nothing goes.
+const maxTiers = 8
+
+func newRemoteTiers(descs []protocol.Descriptor) *remoteTiers {
+	t := &remoteTiers{known: action.Namespaces{}, by: map[remoteKey]*remoteTier{}, said: map[string]bool{}}
 	for _, d := range descs {
 		for _, k := range d.StepKinds {
 			if ns, _, ok := strings.Cut(k.Kind, ":"); ok {
-				known[ns] = true
+				t.known[ns] = true
 			}
 		}
 	}
-	log.Info("remote cache", "host", b.Name(), "from", s.From, "namespaces", len(known))
-	return []action.Option{action.WithRemote(b), action.WithUploads(known), action.WithKeySeed(s.KeySeed, s.SeedOff)}, s
+	return t
+}
+
+// flush waits until the uploads of every tier have been tried, or ctx ends.
+func (t *remoteTiers) flush(ctx context.Context) {
+	t.mu.Lock()
+	tiers := slices.Collect(maps.Values(t.by))
+	t.mu.Unlock()
+	for _, r := range tiers {
+		if r.cache != nil {
+			_ = r.cache.FlushUploads(ctx)
+		}
+	}
+}
+
+// warnRemote logs what is wrong with a job's settings, once each while jkd runs: jobs repeat them.
+func (p *Pipeline) warnRemote(msg string, args ...any) {
+	key := fmt.Sprint(append([]any{msg}, args...)...)
+	p.tiers.mu.Lock()
+	told := p.tiers.said[key]
+	if len(p.tiers.said) < 256 {
+		p.tiers.said[key] = true
+	}
+	p.tiers.mu.Unlock()
+	if !told {
+		p.log.Warn(msg, args...)
+	}
+}
+
+// jobCache is the action cache of a job whose client sent environ (nil: none) and whose variables
+// env reads, with the remote tier they and the home's config.toml name now, and the settings.
+func (p *Pipeline) jobCache(environ map[string]string, env func(string) string) (*action.Cache, RemoteSettings) {
+	s, err := ReadRemote(p.cfg.Home, env)
+	if err != nil {
+		p.warnRemote("remote cache settings", "err", err)
+	}
+	if s.URL == "" {
+		return p.cache, s
+	}
+	auth := ""
+	if c, ok, err := (creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}).Lookup("", s.URL); ok {
+		auth = c.Authorization()
+	} else if err != nil {
+		p.warnRemote("remote cache credential", "err", err)
+	}
+	if auth == "" {
+		if tok := strings.TrimSpace(env("JK_CACHE_REMOTE_TOKEN")); tok != "" {
+			auth = "Bearer " + tok
+		}
+	}
+	proxies := netproxy.Asked(netproxy.With(context.Background(), environ))
+	spelled, _ := json.Marshal(proxies) // sorted by name
+	key := remoteKey{url: s.URL, auth: auth, seed: string(s.KeySeed), seedOff: s.SeedOff, proxies: string(spelled)}
+	t := p.tiers
+	t.mu.Lock()
+	r := t.by[key]
+	if r != nil {
+		r.used = time.Now()
+	}
+	t.mu.Unlock()
+	if r == nil {
+		// The backend may write: whether a store uploads is its job's (action.Uploading).
+		b, err := httpcache.New(httpcache.Config{URL: s.URL, Write: true, Authorization: auth, Version: p.cfg.Version,
+			Proxies: proxies, Log: func(m string) { p.log.Warn(m) }})
+		r = &remoteTier{used: time.Now()}
+		if err != nil {
+			p.warnRemote("remote cache off", "from", s.From, "err", err)
+		} else {
+			p.log.Info("remote cache", "host", b.Name(), "from", s.From, "namespaces", len(t.known))
+			r.cache = p.cache.Sharing(action.WithRemote(b), action.WithUploads(t.known), action.WithKeySeed(s.KeySeed, s.SeedOff))
+		}
+		r = t.keep(key, r)
+	}
+	if r.cache == nil {
+		return p.cache, RemoteSettings{}
+	}
+	return r.cache, s
+}
+
+// keep files r under key, unless another job filed one first, and lets the views past maxTiers go.
+func (t *remoteTiers) keep(key remoteKey, r *remoteTier) *remoteTier {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if was := t.by[key]; was != nil {
+		return was
+	}
+	t.by[key] = r
+	for len(t.by) > maxTiers {
+		var oldest *remoteTier
+		var at remoteKey
+		for k, v := range t.by {
+			if v != r && (v.cache == nil || !v.cache.Uploads()) && (oldest == nil || v.used.Before(oldest.used)) {
+				oldest, at = v, k
+			}
+		}
+		if oldest == nil {
+			break // each still uploads: the next job's keep lets them go
+		}
+		delete(t.by, at)
+	}
+	return r
 }

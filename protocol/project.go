@@ -128,7 +128,9 @@ type ImportParams struct {
 	Offline   bool     `json:"offline,omitempty"`
 	// Env (client → jkd) is the asker's environment (jk sends its own), as a job's: the pack host
 	// this request starts is found on a toolchain home it names and fetched from the release site it
-	// names, though jkd's own environment has neither. No pack is sent it.
+	// names, though jkd's own environment has neither. (jkd → pack) Its proxy variables alone
+	// (HTTPS_PROXY, NO_PROXY…), for the tools the pack starts itself: the pack's own environment
+	// names no proxy. A value may hold a login: it is in no message, log or answer.
 	Env map[string]string `json:"env,omitempty"`
 	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
 	Token string `json:"token,omitempty"`

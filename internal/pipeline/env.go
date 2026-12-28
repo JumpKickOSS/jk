@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/secrets"
 )
 
@@ -83,3 +84,8 @@ func (e *jobEnv) environ() []string {
 	sort.Strings(out)
 	return out
 }
+
+// sharedEnv is the environment of the processes that serve every job (pack hosts, shared workers):
+// the pipeline's base one with no proxy in it, for it would be that of whoever started jkd. Each
+// request brings its asker's (netproxy).
+func (p *Pipeline) sharedEnv() []string { return netproxy.Without(p.cfg.Env()) }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
@@ -428,6 +429,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	var sel protocol.SelectResult
 	if err := h.Call(ctx, "toolchain/select", protocol.SelectParams{
 		Kind: r.Kind, Request: r.Request, Installed: installed, Platform: p.tools.Platform(), Offline: offline,
+		Proxies: netproxy.Asked(netproxy.With(ctx, b.jobEnv)),
 	}, &sel); err != nil {
 		return protocol.BoundToolchain{}, err
 	}
