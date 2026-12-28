@@ -112,6 +112,24 @@ class PomDeclaredPinsImportTest {
                 .noneMatch(i -> i.message().contains("swing-layout"));
     }
 
+    /** Central serves simple-jndi 0.11.4.1, which its version list does not name, and {@code jk lock} takes it. */
+    @Test
+    void a_pin_the_catalog_leaves_out_and_the_repository_serves_is_no_row(@TempDir Path tmp) throws Exception {
+        Path repo = tmp.resolve("repo");
+        writeMeta(repo, "net.java.dev.swing-layout", "swing-layout", "1.0", "1.0.1");
+        writeMeta(repo, "junit", "junit", "4.13.2");
+        Path served = repo.resolve(
+                MavenLayout.pomPath(Coordinate.ofModule("net.java.dev.swing-layout:swing-layout", "1.0.2")));
+        Files.createDirectories(served.getParent());
+        Files.writeString(served, "<project/>");
+        PomImporter importer = TestImporters.over(tmp, repo.toUri());
+
+        PomImporter.WorkspaceImportResult result = importer.importWorkspace(writePom(tmp));
+        ImportReport checked = DeclaredPins.check(result.root(), result.modules(), result.report(), importer);
+
+        assertThat(checked.issues()).noneMatch(i -> i.message().contains("swing-layout"));
+    }
+
     @Test
     void the_import_command_writes_the_row_into_the_report(@TempDir Path tmp) throws Exception {
         Path repo = tmp.resolve("repo");

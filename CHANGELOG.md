@@ -38,6 +38,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   project, so a POM may name an older library than its other dependencies need, however deep the need is
   (HikariCP). The import raises it where it is written, and its report names both versions and what needs the newer.
   Import again if `jk lock` refused the project.
+- **`jk import` no longer calls a version unlisted that the repository serves** (`simple-jndi` 0.11.4.1).
 - **A Kotlin older than the dependencies need is answered with the version to write**: `Set kotlin = "2.4.21" in
   [java]`, with the dependency that needs it, where the error spoke of a constraint on `kotlin-stdlib` nobody had
   written. The same for `groovy` and `scala`, and for a version nobody released. `jk import` writes a Kotlin the
