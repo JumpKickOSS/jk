@@ -251,9 +251,8 @@ func (m *Manager) Plan(ctx context.Context, req PlanRequest) (*Plan, error) {
 
 // planHeld is one plan of req with the hosts it calls held until it ends (planHolds).
 func (m *Manager) planHeld(ctx context.Context, req PlanRequest, bypass bool) (*Plan, *planSession, error) {
-	holds := &planHolds{}
-	defer holds.end()
-	ctx = withPlanHolds(ctx, holds)
+	ctx, end := HoldHosts(ctx)
+	defer end()
 	ps := &planSession{bypass: bypass, deferred: map[string][]deferredCall{}}
 	plan, err := m.plan(ctx, req, ps)
 	return plan, ps, err

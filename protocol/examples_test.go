@@ -249,7 +249,8 @@ var exampleParams = map[string][]any{
 		&PackEventParams{Token: "r1", Type: PackEventEarly, Member: "app", Packages: []ResolvedPackage{{Package: "maven:org.slf4j:slf4j-api", Version: "2.0.9",
 			Files: []PackageFile{{Name: "slf4j-api-2.0.9.jar", URL: "file:///store/ab/cd", Digest: "sha256:0123456789abcdef0123456789abcdef"}}, Members: []string{"app"}}}},
 	},
-	"pack/shutdown": {&PackShutdownParams{}},
+	MethodWorkspaceHold: {&WorkspaceHoldParams{Root: "/work", Held: true}, &WorkspaceHoldParams{Root: "/work"}},
+	"pack/shutdown":     {&PackShutdownParams{}},
 
 	"worker/hello": {&WorkerHelloParams{Contract: ContractVersion, JkdVersion: "1.0.0", Pool: "javac", MemoryBudgetBytes: 1 << 30, Concurrency: 4, Offline: true}},
 	"worker/execute": {&ExecuteParams{Exec: "e1", Action: "app:java:compile", Kind: "java:compile", Member: "app",

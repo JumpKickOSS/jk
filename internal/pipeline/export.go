@@ -23,6 +23,8 @@ import (
 func (p *Pipeline) ProjectExport(ctx context.Context, in protocol.ExportParams) (protocol.ExportResult, error) {
 	env := in.Env
 	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx, end := pack.HoldHosts(ctx) // the plan's hosts are asked more once it is made
+	defer end()
 	out := protocol.ExportResult{Format: strings.TrimSpace(in.Format)}
 	if out.Format == "" {
 		return out, errors.New("project/export: name a format")

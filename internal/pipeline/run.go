@@ -41,6 +41,10 @@ func (p *Pipeline) Run(ctx context.Context, job *daemon.Job, emit func(protocol.
 	if held == nil {
 		held = secrets.New()
 	}
+	// A build waits between its plan's questions (a download, a lease) while other workspaces are
+	// served, and asks the packs again after its plan (a login).
+	ctx, end := pack.HoldWorkspaces(ctx)
+	defer end()
 	ctx, note := p.jobUploads(pack.WithSecrets(ctx, held), job)
 	if note != "" {
 		emit(&protocol.Note{Text: note})

@@ -198,6 +198,36 @@ class WorkspacesTest {
         assertThat(read(ws, roots.get(0))).containsEntry("name", "w0");
     }
 
+    /**
+     * A build that pauses between its members' reads and its plan while other workspaces are served
+     * finds what it told the host: jkd holds its workspace. Dropped there, the plan met a sibling
+     * no request had named as an unknown package.
+     */
+    @Test
+    void aHeldWorkspaceIsNeverDropped(@TempDir Path tmp) throws Exception {
+        FakeClock clock = new FakeClock();
+        Workspaces ws = new Workspaces(clock);
+        Path root = Files.createDirectories(tmp.resolve("held"));
+        Map<String, Object> about = J.obj("root", root.toString());
+        List<String> ids = List.of("web", "app");
+        ws.hold(about, true);
+        ws.hold(about, true); // a job and the plan of another, at once
+        for (String id : ids) member(ws, root, ids, id, id.equals("app") ? "web.workspace = true\n" : "");
+        for (int i = 0; i < 6; i++) {
+            clock.advance(Duration.ofNanos(Workspaces.DROP_IDLE_NANOS + 1));
+            read(ws, workspace(tmp.resolve("other" + i), "other" + i, 25));
+        }
+        ws.evict(1, 0);
+        assertThat(held(ws, root, List.of("app"))).containsExactly("app", "web");
+
+        ws.hold(about, false);
+        ws.evict(0, 0);
+        assertThat(ws.roots()).as("one hold is left").containsExactly(root);
+        ws.hold(about, false);
+        ws.evict(0, 0);
+        assertThat(ws.roots()).isEmpty();
+    }
+
     /** What a request derived and listed ends with it, though a thread of it still holds the request. */
     @Test
     void aRequestsDerivedFactsGoWithIt() throws Exception {

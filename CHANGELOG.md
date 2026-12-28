@@ -108,6 +108,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.
 - **Annotation processors run in the order the table declares them.** A workspace member's own ran first.
+- **A build no longer fails now and then with "Package workspace:… was not found in any repository".** While
+  several other Java projects were built, a build that waited 20 seconds for a download could lose what
+  the pack had read of its members.
 
 ## 0.75.0
 

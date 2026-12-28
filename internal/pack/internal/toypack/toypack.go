@@ -275,7 +275,7 @@ func Descriptor(o Options) protocol.Descriptor {
 		Pack:     p, Version: "1.0.0", Depth: protocol.DepthIntercept,
 		Manifest:   protocol.ManifestUse{},
 		Resolution: resolution(),
-		Methods:    []string{"test/collect"},
+		Methods:    []string{"test/collect", protocol.MethodWorkspaceHold},
 		PlanCache:  planCacheDecl(),
 		StepKinds:  stepKinds(p),
 		PlanEnv:    planEnvDecl(),
@@ -469,6 +469,11 @@ func ServeHost(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 		Shutdown: func(context.Context) error {
 			awaitGate(os.Getenv("JK_TOY_SHUTDOWN_GATE"))
 			return nil
+		},
+		Hold: func(p protocol.WorkspaceHoldParams) {
+			if os.Getenv("JK_TOY_HOLDS") == "1" {
+				logCall(fmt.Sprintf("%s:%v", protocol.MethodWorkspaceHold, p.Held))
+			}
 		},
 		// A one-entry catalog of a kind "toyrt", for the tests of a kind whose catalog is the pack's.
 		Catalog: func(_ context.Context, p protocol.CatalogParams) (protocol.CatalogResult, error) {

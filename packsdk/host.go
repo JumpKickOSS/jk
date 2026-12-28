@@ -100,6 +100,9 @@ type Host struct {
 	Members func(context.Context, protocol.WorkspaceMembersParams) (protocol.WorkspaceMembersResult, error)
 	// Tool answers tool/resolve: a tool by the spec the user wrote, resolved to a program.
 	Tool func(context.Context, protocol.ToolResolveParams) (protocol.ToolResolveResult, error)
+	// Hold takes workspace/hold: work about a workspace began or ended. It is served in the order
+	// it came among the requests, so it must not block.
+	Hold func(protocol.WorkspaceHoldParams)
 	// Shutdown runs when jkd sends pack/shutdown, before it is answered.
 	Shutdown func(context.Context) error
 }
@@ -143,6 +146,7 @@ func (h Host) handler(done chan<- struct{}) (*rpc.Mux, error) {
 	opt("test/collect", h.Collect != nil, rpc.Typed(h.Collect))
 	opt("workspace/members", h.Members != nil, rpc.Typed(h.Members))
 	opt("tool/resolve", h.Tool != nil, rpc.Typed(h.Tool))
+	opt(protocol.MethodWorkspaceHold, h.Hold != nil, rpc.Notification(func(_ context.Context, p protocol.WorkspaceHoldParams) { h.Hold(p) }))
 	opt("graph/extract", h.Extract != nil, rpc.HandlerFunc(func(ctx context.Context, req *rpc.Request) (any, error) {
 		var p protocol.ExtractParams
 		if err := req.Decode(&p); err != nil {

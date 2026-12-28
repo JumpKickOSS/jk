@@ -651,6 +651,17 @@ type PackEventParams struct {
 // goes on. It is advisory: the resolve's answer stays the truth, and jkd may ignore it.
 const PackEventEarly = "early"
 
+// MethodWorkspaceHold is the notification that a workspace a host serves is held, or no longer.
+const MethodWorkspaceHold = "workspace/hold"
+
+// WorkspaceHoldParams: workspace/hold. Work that asks a host about a workspace more than once holds
+// it from before its first request until it ends; holds of one workspace overlap, and each held is
+// followed by one that is not. While a workspace has a hold the host keeps what it was told of it.
+type WorkspaceHoldParams struct {
+	Root string `json:"root"`
+	Held bool   `json:"held"`
+}
+
 // PackShutdownParams: pack/shutdown.
 type PackShutdownParams struct{}
 

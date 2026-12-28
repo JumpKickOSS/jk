@@ -34,6 +34,8 @@ func (p *Pipeline) Deps(ctx context.Context, method string, in protocol.DepsPara
 func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsParams) (protocol.DepsResult, error) {
 	env := in.Env
 	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx, end := pack.HoldHosts(ctx) // the plan's hosts are asked more once it is made
+	defer end()
 	var out protocol.DepsResult
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
@@ -204,6 +206,8 @@ func appendNew(to, from []string) []string {
 func (p *Pipeline) editMember(ctx context.Context, in protocol.DepsEditParams) (out protocol.DepsEditResult, wrote []undoFile, err error) {
 	env := in.Env
 	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx, end := pack.HoldHosts(ctx) // the plan's hosts are asked more once it is made
+	defer end()
 	e, loc, err := p.workspace(in.Dir)
 	if err != nil {
 		return out, nil, err

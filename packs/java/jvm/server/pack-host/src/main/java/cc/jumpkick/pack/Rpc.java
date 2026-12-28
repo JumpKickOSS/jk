@@ -35,6 +35,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -179,6 +180,14 @@ final class Rpc {
     /** Serves {@code method} with {@code h}; a cancel interrupts only the requests {@code interruptible} takes. */
     void on(String method, Handler h, Predicate<Map<String, Object>> interruptible) {
         methods.put(method, new Method(h, interruptible));
+    }
+
+    /** The notifications served, each on the reading thread, in the order they came among the requests. */
+    private final Map<String, Consumer<Map<String, Object>>> notifications = new ConcurrentHashMap<>();
+
+    /** Serves the notification {@code method} with {@code h}, which must not block: the reading thread runs it. */
+    void onNotification(String method, Consumer<Map<String, Object>> h) {
+        notifications.put(method, h);
     }
 
     /** After the current response is written, stop reading and return from {@link #serve}. */
@@ -365,6 +374,14 @@ final class Rpc {
         if (name.equals("$/cancel")) {
             Call c = inflight.get(String.valueOf(params.get("id")));
             if (c != null) c.cancel();
+            return;
+        }
+        Consumer<Map<String, Object>> served = notifications.get(name);
+        if (served == null) return;
+        try {
+            served.accept(params);
+        } catch (RuntimeException e) {
+            log.println("pack-host: " + name + ": " + e); // it has no answer to say it in
         }
         // Unknown notifications are ignored, as the contract asks of readers.
     }

@@ -51,7 +51,7 @@ event ordering).
 | `client-prompt` | `env/ask` (daemon asks the client) |
 | `client-history` | `history/list`, `history/get`, `history/details`, `history/last`, `tests/flaky`, `tests/slowest`, `steps/slowest`: the journal's queries |
 | `client-graph` | `graph/usages`, `graph/find`, `graph/outline`, `graph/impact`, `graph/status`: the code graph's questions |
-| `pack-describe` | `pack/describe` and the descriptor (with each toolchain kind described as data: `ToolchainKindDecl` and its parts), `pack/event`, `pack/shutdown` |
+| `pack-describe` | `pack/describe` and the descriptor (with each toolchain kind described as data: `ToolchainKindDecl` and its parts), `pack/event`, `workspace/hold`, `pack/shutdown` |
 | `pack-toolchain` | `toolchain/discover`, `toolchain/inspect`, `toolchain/select`, `toolchain/catalog`, the `Download` and its `Signature`, the lock's `ToolchainPin` |
 | `pack-resolve` | `member/read`, `workspace/members`, `deps/resolve` |
 | `pack-plan` | `plan/actions` and the action model |
@@ -115,6 +115,7 @@ Direction is sender → receiver. "req" expects a response; "notif" does not.
 | `test/collect` | jkd → pack | req | An action's declared reports in the pack's own formats (compiler messages, lint findings, test results; `Action.reports`) → diagnostics and the neutral test model; called after the action ends, success or failure, once per format, and again on a cache hit. After a run, `uncacheable` in the answer keeps that run's result out of the cache (the tool the action ran declined to reuse its own answer, say); a report that cannot be collected does the same. A report in the neutral `jk:jsonl` format needs none: jkd reads it itself |
 | `graph/extract` | jkd → pack | req | Graph fact fragments for files, per tier (syntactic, exact): `internal/graph`'s fragment model, SCIP-shaped symbol ids, byte-column spans |
 | `pack/event` | pack → jkd | notif | Progress / label / output / diagnostic of a request that passed a `token`; `early` (a member and its early resolution's packages) on a `deps/resolve` that asked for it |
+| `workspace/hold` | jkd → pack | notif | A workspace the host serves is `held`, or no longer; sent to a pack whose `methods` list it. A job, a plan or a question holds its workspace from before its first request until it ends, and the host keeps what it was told of a held workspace (the members read, their resolution) however many others it serves meanwhile |
 | `pack/shutdown` | jkd → pack | req | Finish, answer, exit |
 | `$/cancel` | either | notif | Cancel a request |
 

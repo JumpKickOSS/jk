@@ -79,14 +79,18 @@ final class Workspaces {
     static final int DEFAULT_KEEP = 4;
 
     /**
-     * A workspace past the kept ones is dropped only when no request of it ran for this long, so a
-     * plan between two of its requests (its member/read answered, its plan/actions not yet asked)
-     * keeps what it told the host. Shorter than the settle's own wait (the compiler idle about 30
+     * A workspace past the kept ones is dropped only when no request of it ran for this long: the
+     * next command in it often follows at once. What a command under way told the host is kept by
+     * its hold ({@link #hold}), however long it pauses. Shorter than the settle's own wait (the compiler idle about 30
      * s), or the settle that follows a build would find every workspace it served too fresh.
      */
     static final long DROP_IDLE_NANOS = 20_000_000_000L;
 
     private final Map<Path, Workspace> byRoot = new ConcurrentHashMap<>();
+
+    /** How many jobs, plans and questions of jkd's hold each workspace now (workspace/hold). */
+    private final Map<Path, Integer> holds = new ConcurrentHashMap<>();
+
     private volatile JkdFetch.@Nullable Caller through;
     private volatile @Nullable Path cache;
 
@@ -149,6 +153,19 @@ final class Workspaces {
         HostSettle.ifNothingRuns(() -> true, () -> evict(keep, DROP_IDLE_NANOS));
     }
 
+    /**
+     * workspace/hold: work of jkd's that asks about the workspace {@code p} names more than once
+     * began ({@code held}) or ended. While any is under way the workspace is never dropped: a build
+     * once read its members, waited 20 s for a download while others were built, and planned on
+     * a host that knew none of the members its request did not name.
+     */
+    void hold(Map<String, Object> p, boolean held) {
+        holds.compute(root(p), (k, n) -> {
+            int now = (n == null ? 0 : n) + (held ? 1 : -1);
+            return now > 0 ? now : null;
+        });
+    }
+
     /** The root {@code p} names; a request about a workspace that names none is refused. */
     static Path root(Map<String, Object> p) {
         String r = J.str(p, "root");
@@ -176,8 +193,8 @@ final class Workspaces {
     }
 
     /**
-     * Drops every workspace's state but the {@code keep} most recently used, of those with no
-     * request in flight and none for {@code idleNanos}; how many it dropped. The next request of a
+     * Drops every workspace's state but the {@code keep} most recently used, of those no one
+     * holds, with no request in flight and none for {@code idleNanos}; how many it dropped. The next request of a
      * dropped workspace reads it again (jkd's plan cache answers most of a no-op without asking).
      */
     int evict(int keep, long idleNanos) {
@@ -189,7 +206,8 @@ final class Workspaces {
             Workspace w = all.get(i);
             boolean[] gone = {false};
             byRoot.computeIfPresent(w.root, (k, v) -> {
-                if (v != w || v.inflight.get() != 0 || now - v.lastUsedNanos < idleNanos) return v;
+                if (v != w || v.inflight.get() != 0 || holds.containsKey(k) || now - v.lastUsedNanos < idleNanos)
+                    return v;
                 gone[0] = true;
                 return null;
             });
