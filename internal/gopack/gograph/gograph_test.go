@@ -133,7 +133,7 @@ func TestFixtureDecls(t *testing.T) {
 	}{
 		{pkgSym, graph.KindModule, "package", "", graph.VisPublic, "Package shapes measures shapes.", "", 2, 9, 15},
 		{pkgSym + "Shape#", graph.KindInterface, "interface", "", graph.VisPublic, "Shape is anything with an area.", "", 13, 6, 11},
-		{pkgSym + "Shape#Area().", graph.KindMethod, "abstract", pkgSym + "Shape#", graph.VisPublic, "", "", 14, 2, 6},
+		{pkgSym + "Shape#Area().", graph.KindMethod, "interface-method", pkgSym + "Shape#", graph.VisPublic, "", "", 14, 2, 6},
 		{pkgSym + "Square#", graph.KindType, "struct", "", graph.VisPublic, "Square has equal sides.", "", 19, 6, 12},
 		{pkgSym + "Square#Side.", graph.KindField, "", pkgSym + "Square#", graph.VisPublic, "", "", 20, 2, 6},
 		{pkgSym + "Square#Area().", graph.KindMethod, "", pkgSym + "Square#", graph.VisPublic, "Area of the square.", "", 24, 17, 21},
