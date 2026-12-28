@@ -111,6 +111,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A build no longer fails now and then with "Package workspace:… was not found in any repository".** While
   several other Java projects were built, a build that waited 20 seconds for a download could lose what
   the pack had read of its members.
+- **A build says when a snapshot library was installed again since the lock.** `jk build`, `jk test` and
+  `jk run` went on with the locked jar in silence after another `jk install` or `mvn install`; now they
+  warn, naming the library. Run `jk lock` to take the new one.
 
 ## 0.75.0
 

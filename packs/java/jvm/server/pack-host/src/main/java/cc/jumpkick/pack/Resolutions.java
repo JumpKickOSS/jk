@@ -378,6 +378,11 @@ final class Resolutions {
         // left them.
         Map<String, Object> section = "frozen".equals(mode) ? sectionIn : LockSection.of(lockOut);
         Map<String, Object> reads = reads(ids);
+        Object drifted = SnapshotDrift.of(
+                M2Dirs.localRepository(),
+                solved.values().stream().map(Resolved::lock).toList(),
+                reads);
+        if (drifted != null) diags.add(drifted);
         if (!"frozen".equals(mode)) {
             List<Lockfile> made =
                     ids.stream().map(lockOut::get).filter(Objects::nonNull).toList();
@@ -1360,16 +1365,10 @@ final class Resolutions {
             if (hex == null || hex.length() != 64) continue;
             String g = a.moduleGroup();
             String n = a.moduleArtifact();
-            String classifier = "";
-            String ext = "jar";
-            try {
-                PackageId pid = PackageId.parse(a.name());
-                classifier = pid.classifier() == null ? "" : pid.classifier();
-                ext = extension(pid.type());
-            } catch (RuntimeException e) {
-                // a row name jk's model does not parse: a plain jar
-            }
-            String named = n + "-" + a.version() + (classifier.isEmpty() ? "" : "-" + classifier) + "." + ext;
+            RowFile row = RowFile.of(a);
+            String classifier = row.classifier();
+            String ext = row.ext();
+            String named = row.name();
             String file = a.path() != null && !a.path().isBlank() ? a.path() : named;
             // A snapshot's build has a name of its own at its repository alone: here it is the version's.
             String here = Versions.isNonUniqueSnapshot(a.version()) ? named : file;
@@ -1383,11 +1382,7 @@ final class Resolutions {
                 url = local.toUri().toString();
                 size = Files.size(local);
             } else {
-                Path m2 = M2Dirs.localRepository()
-                        .resolve(g.replace('.', '/'))
-                        .resolve(n)
-                        .resolve(a.version())
-                        .resolve(here);
+                Path m2 = RowFile.dirIn(M2Dirs.localRepository(), a).resolve(here);
                 Path stored =
                         stored(cas, a.source(), g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + here, hex);
                 if (Files.isRegularFile(m2) && hex.equals(digestOf(m2))) {

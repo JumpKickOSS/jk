@@ -117,7 +117,14 @@ published artifact.
 `jk install` puts a project's jar and POM into this machine's Maven local repository as
 `<version>-SNAPSHOT`, unless the tree is a release. Another project asks for that version by name:
 `jk add com.acme:lib@0.3.0-SNAPSHOT`. It is never offered for `0.3.0`, nor for a dependency added
-with no version. On another machine, publish the library to a repository, or name its source
+with no version.
+
+The lock pins the bytes of the install it saw. After another `jk install` (or `mvn install`) of the
+library under the same version, the project still builds with the locked ones, and each `jk build`,
+`jk test` and `jk run` warns, naming the library: run `jk lock` to take the new install. To see every
+edit of the library at once, name its source instead ([above](#another-projects-source)).
+
+On another machine, publish the library to a repository, or name its source
 ([above](#another-projects-source)).
 
 ## Editing
