@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +81,8 @@ class ClassSelectionTest {
     void theLoaderOfTheSuite() {
         Thread.currentThread().setContextClassLoader(before);
         DeafEngineFixture.stoneDeaf = false;
+        DeafEngineFixture.mute = false;
+        DeafEngineFixture.asked = Set.of();
     }
 
     @Test
@@ -170,6 +173,52 @@ class ClassSelectionTest {
         Events listed = new Events();
         LauncherPath.runListOnly(root, null, List.of(), TagFilters.NONE, 0, listed);
         assertThat(listed.warnings()).as("a split suite's list").hasSize(1);
+    }
+
+    /** Kotest 6.0's answers: nothing for the root, the spec for a class selector. */
+    @Test
+    void anEngineThatAnswersNoScanIsAskedForTheClassesNobodyClaimed() {
+        DeafEngineFixture.mute = true;
+
+        Events ran = run(null, List.of());
+
+        assertThat(ran.discovered())
+                .containsExactlyInAnyOrder(
+                        JUPITER,
+                        "cc.jumpkick.testrunner.OneSpec",
+                        "cc.jumpkick.testrunner.TwoSpec",
+                        "cc.jumpkick.testrunner.ThreeSpec");
+        assertThat(ran.finished()).hasSize(7).doesNotHaveDuplicates();
+        assertThat(ran.warnings()).isEmpty();
+        assertThat(run("^.*\\.OneSpec$", List.of()).finished())
+                .containsExactly("cc.jumpkick.testrunner.OneSpec adds", "cc.jumpkick.testrunner.OneSpec fails");
+        Events listed = new Events();
+        LauncherPath.runListOnly(root, null, List.of(), TagFilters.NONE, 0, listed);
+        assertThat(listed.discovered()).as("a split suite's list").hasSize(4).doesNotHaveDuplicates();
+    }
+
+    /** Asked about it too, a second engine would run it a second time. */
+    @Test
+    void aClassAnotherEngineClaimedIsNotAskedForAgain() {
+        DeafEngineFixture.mute = true;
+
+        run(null, List.of());
+
+        assertThat(DeafEngineFixture.asked)
+                .contains("cc.jumpkick.testrunner.OneSpec")
+                .doesNotContain(JUPITER);
+    }
+
+    @Test
+    void aTestClassNoEngineClaimsBesideTestsThatRanIsNamed() throws IOException {
+        copy(TestableOnlyFixture.class.getName());
+
+        assertThat(run(null, List.of()).warnings())
+                .containsExactly("tests-unclaimed: a test class was not run: " + TestableOnlyFixture.class.getName()
+                        + "; no engine on the test class path finds a test in it");
+        assertThat(run("^.*PlainPassingFixture$", List.of()).warnings())
+                .as("a run that does not name it")
+                .isEmpty();
     }
 
     private Events run(@Nullable String filter, List<MethodSelection> methods) {

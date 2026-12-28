@@ -32,13 +32,17 @@ final class RunnerWarnings {
     /** Its code for JUnit 4 classes no engine on the test class path runs. */
     static final String JUNIT4_UNRUN = "junit4-unrun";
 
+    /** Its code for the other test classes in which no engine on the path finds a test. */
+    static final String TESTS_UNCLAIMED = "tests-unclaimed";
+
     /** Every code the runner emits, with the severity it is said at ({@code warningcodes_test.go} holds the list). */
     private static final Map<String, String> SEVERITIES = Map.of(
             NO_TESTS, "error",
             NO_TEST_CLASSES, "info",
             TAG_EXCLUDED, "warning",
             SELECTION_IGNORED, "warning",
-            JUNIT4_UNRUN, "warning");
+            JUNIT4_UNRUN, "warning",
+            TESTS_UNCLAIMED, "warning");
 
     /** Where a diagnostic goes: severity, code and message. */
     @FunctionalInterface

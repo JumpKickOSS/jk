@@ -17,6 +17,20 @@ under `## Unreleased`, which the commit that sets the version renames.
   runs whole. A Spock feature is selected by its title.
 - **JUnit 4 classes that no engine runs beside Jupiter's tests are a warning** that names them, where the run
   was green and silent. A cached run says it again.
+- **Kotest 6.0 specs run.** Its engine answers no scan of the test classes, so jk passed without them, or
+  said "no test engine" where there were only specs. jk asks such an engine for each class no other
+  engine claims. A test class that still none claims, beside tests that ran, is a warning that names it.
+- **A dependency's sources are never compiled into your classes.** `javac` takes the class path for a source
+  path when it has none: a jar with a `.java` newer than its class (`guava-gwt`) put classes into the
+  project's output or failed its build. `javadoc` had it too.
+- **A project's own `System.LoggerFinder` and `java.util.logging.config.file` work in tests.** jk's test runner
+  set up both before the project's code ran. The default time zone and the common pool are the tests' to
+  set as well.
+- **jk's own lint no longer fails a build with `-Werror`.** Where the compiler arguments hold it, from the
+  member, a profile or a plugin, jk adds no `-Xlint` of its own.
+- **A library that brings an older JUnit no longer stops the lock.** With `groovy-all` 4.0.24 and
+  `junit-jupiter` 5.11.4 for the tests, all of JUnit is now 5.11.4, as under Maven; run `jk lock` to have
+  it. A conflict says which version jk itself added and through which dependency it came.
 - **A JUnit 4 parameterized test and a Spock feature are named as the framework names them**: `[n=2]`, not
   `%5Bn=2%5D`, and `sum of #x`, not `$spock_feature_0_0`.
 - **The message about a hung test names the right setting**, `[test] idle-timeout`.

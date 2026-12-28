@@ -45,6 +45,6 @@ class ClassByClassTest {
     void theRunnersOwnClasspathRegistersNoVintageEngine() {
         ClassByClass.Engines engines = ClassByClass.engines(getClass().getClassLoader());
         assertThat(engines.vintage()).isFalse();
-        assertThat(engines.others()).as("Jupiter").isTrue();
+        assertThat(engines.others()).contains("junit-jupiter");
     }
 }
