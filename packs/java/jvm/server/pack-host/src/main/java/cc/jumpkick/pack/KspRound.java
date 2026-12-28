@@ -8,6 +8,8 @@ import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.Processes;
 import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.runtime.PlannerKsp;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -15,6 +17,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The KSP round ahead of a Kotlin compile, run on the {@link Langs#POOL} worker (op {@link
@@ -56,7 +63,7 @@ final class KspRound {
             ProcessBuilder ksp =
                     new ProcessBuilder(cmd).directory(x.cwd().toFile()).redirectErrorStream(true);
             Processes.Captured ran = Processes.capture(ksp, DEADLINE);
-            if (!said(x, ran)) return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
+            if (!said(x, ran, processorPath)) return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
             for (String[] sub : new String[][] {
                 {"kotlin", kotlinOut.toString()},
                 {"java", javaOut.toString()},
@@ -129,7 +136,7 @@ final class KspRound {
     }
 
     /** KSP's warnings and notes as diagnostics; false, with an error saying why, when it failed. */
-    private static boolean said(PackWorkerMain.Exec x, Processes.Captured ran) {
+    private static boolean said(PackWorkerMain.Exec x, Processes.Captured ran, List<Path> processorPath) {
         for (String[] d : PlannerKsp.diagnostics(ran.output())) {
             x.event(
                     "diagnostic",
@@ -145,6 +152,7 @@ final class KspRound {
         }
         if (ran.ok()) return true;
         String said = PickedUpOptions.drop(ran.output());
+        String broken = ran.timedOut() ? null : brokenProcessor(said, processorPath);
         x.event(
                 "diagnostic",
                 J.obj(
@@ -155,9 +163,64 @@ final class KspRound {
                                 "code",
                                 "java:ksp",
                                 "message",
-                                (!ran.timedOut() ? "KSP exited " + ran.exit() : "KSP timed out after 15 minutes")
-                                        + (said.isBlank() ? "" : ":\n" + tailOf(said, 60)))));
+                                broken != null
+                                        ? broken
+                                        : (!ran.timedOut()
+                                                        ? "KSP exited " + ran.exit()
+                                                        : "KSP timed out after 15 minutes")
+                                                + (said.isBlank() ? "" : ":\n" + tailOf(said, 60)))));
         return false;
+    }
+
+    /** What {@code ServiceLoader} says of a provider a service file names and it cannot load. */
+    private static final Pattern NOT_LOADED =
+            Pattern.compile("ServiceConfigurationError: (\\S+): (?:Provider )?(\\S+)[ :]+([^\\r\\n]+)");
+
+    /**
+     * The sentence for a run that ended because a processor jar's service file names a class that
+     * cannot be loaded, the jar and the class in it; null for any other end. KSP says it as a stack
+     * trace of its own loader, which names no jar.
+     */
+    static @Nullable String brokenProcessor(String output, List<Path> processorPath) {
+        Matcher m = NOT_LOADED.matcher(output);
+        if (!m.find()) return null;
+        String service = m.group(1);
+        String provider = m.group(2);
+        String jar = null;
+        for (Path p : processorPath) {
+            if (names(p, "META-INF/services/" + service, provider))
+                jar = p.getFileName().toString();
+        }
+        String why = m.group(3).strip().equals("not found")
+                ? "has no such class"
+                : "cannot load it: " + m.group(3).strip();
+        return "the KSP processor " + (jar == null ? "" : jar + " ") + "names " + provider + " in META-INF/services/"
+                + service + " and " + why + ". Use another version of it in [java.processor-dependencies]";
+    }
+
+    /** Whether the service file {@code entry} of the jar or directory {@code at} has a line that is {@code provider}. */
+    private static boolean names(Path at, String entry, String provider) {
+        try {
+            byte[] text;
+            if (Files.isDirectory(at)) {
+                Path file = at.resolve(entry);
+                if (!Files.isRegularFile(file)) return false;
+                text = Files.readAllBytes(file);
+            } else {
+                try (ZipFile zip = new ZipFile(at.toFile())) {
+                    ZipEntry e = zip.getEntry(entry);
+                    if (e == null) return false;
+                    text = zip.getInputStream(e).readAllBytes();
+                }
+            }
+            return new String(text, StandardCharsets.UTF_8)
+                    .lines()
+                    .map(l -> l.replaceFirst("#.*", "").strip())
+                    .anyMatch(provider::equals);
+        } catch (IOException unreadable) {
+            // The jar only names the culprit better: the failure is said without it.
+            return false;
+        }
     }
 
     private static String tailOf(String s, int lines) {

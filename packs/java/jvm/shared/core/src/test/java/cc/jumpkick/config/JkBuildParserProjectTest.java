@@ -247,6 +247,25 @@ class JkBuildParserProjectTest {
                 .isNotNull();
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "kotlin | abc | is not a version; write one such as kotlin = \"2.5.0\"",
+                "groovy | ^x | is not a version; write one such as groovy = \"6.0.2\"",
+                "groovy | 5 | names no release; for the newest 5.x write groovy = \"^5\"",
+                "scala | 3 | names no release; for the newest 3.x write scala = \"^3\"",
+                "kotlin | 2.5 | names no release; for the newest 2.5.x write kotlin = \"~2.5\"",
+                "kotlin | 1.9 | is older than 2.4.10, the oldest release jk supports here — set kotlin = \"2.4.10\"",
+                "scala | 2 | is older than 3.1.2, the oldest release jk supports here — set scala = \"3.10.1\""
+            })
+    void a_compiler_version_that_names_no_release_is_refused_with_what_to_write(
+            String key, String declared, String said) {
+        assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + key + " = \"" + declared + "\"\n"))
+                .isInstanceOf(JkBuildParseException.class)
+                .hasMessageEndingWith("[java]." + key + " = \"" + declared + "\" " + said);
+    }
+
     private static void refused(Path dir, String key, String declared, String floor, String write) throws Exception {
         Path file = dir.resolve("jk.toml");
         Files.writeString(

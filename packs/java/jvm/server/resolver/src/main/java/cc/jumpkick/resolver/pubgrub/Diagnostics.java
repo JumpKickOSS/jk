@@ -7,11 +7,13 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * English explanation of an {@link UnsatisfiableException} incompatibility DAG (post-order leaves
@@ -127,9 +129,14 @@ public final class Diagnostics {
         }
     }
 
+    /** The first numbers of a version. */
+    private static final Pattern LINE = Pattern.compile("\\d+(\\.\\d+)?");
+
     /** Suggestion lines in pre-order over the DAG, each node once; {@code a} before {@code b}. */
     private static LinkedHashSet<String> collectSuggestions(Incompatibility rootCause, Map<String, Origin> origins) {
         LinkedHashSet<String> lines = new LinkedHashSet<>();
+        Set<Term> absent = new HashSet<>();
+        Set<Term> asked = new HashSet<>();
         boolean unasked = false;
         Set<Incompatibility> visited = identitySet();
         Deque<Incompatibility> stack = new ArrayDeque<>();
@@ -143,8 +150,20 @@ public final class Diagnostics {
             } else {
                 unasked |= inco.cause() instanceof Incompatibility.Cause.NoVersions nv && nv.unasked()
                         || inco.cause() instanceof Incompatibility.Cause.Unavailable u && u.unasked();
+                if (inco.cause() instanceof Incompatibility.Cause.Unavailable u
+                        && LINE.matcher(u.version()).matches()) {
+                    absent.add(Term.positive(u.pkg(), VersionSet.exact(u.version())));
+                }
+                if (inco.cause() instanceof Incompatibility.Cause.Dependency dep && isRoot(dep)) asked.add(dep.to());
                 suggest(inco, lines, origins);
             }
+        }
+        // The project wrote the first numbers of a version: a bare one is that very release.
+        absent.retainAll(asked);
+        for (Term cut : absent) {
+            String version = versionsOf(cut.versions());
+            lines.addFirst("Write \"" + (version.indexOf('.') < 0 ? "^" : "~") + version + "\" for the newest "
+                    + version + ".x of " + displayPkg(cut.pkg()) + ": \"" + version + "\" is that very version");
         }
         // Advice about versions is no use where the ones there are were not asked for.
         return unasked ? new LinkedHashSet<>(List.of("jk is offline: " + Errors.ONLINE_ONCE)) : lines;

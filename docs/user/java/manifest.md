@@ -24,7 +24,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | Key or table | What |
 |---|---|
 | `[java] version = 25` | The language level (`--release`) and the toolchain request. `java = 25` at the top level is refused with what to write |
-| `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `node` | Keys under `[java]`. A `kotlin` older than 2.4.10, a `groovy` older than 5.0 or a `scala` older than 3.1.2 is refused with the version to write; a Groovy that only the dependencies bring may be older, and a warning then names the compiler that runs |
+| `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `node` | Keys under `[java]`. A `kotlin` older than 2.4.10, a `groovy` older than 5.0 or a `scala` older than 3.1.2 is refused with the version to write, and so is one older than the dependencies need (its library is locked at the compiler's version) or cut short (`"5"` is no release; `"^5"` is the newest 5.x); a Groovy that only the dependencies bring may be older, and a warning then names the compiler that runs |
 | `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests. Processors run in the order they are declared, a workspace member's among them |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |

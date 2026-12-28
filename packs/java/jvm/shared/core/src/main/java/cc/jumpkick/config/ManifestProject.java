@@ -19,6 +19,7 @@ import cc.jumpkick.version.VersionFloors;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.tomlj.TomlTable;
@@ -595,13 +596,39 @@ public final class ManifestProject {
                 LanguageCompiler.SCALA);
     }
 
-    /** {@code selector}, refused at its key when every release it admits is older than jk's compile path drives. */
+    /** The first numbers of a version, which name a line of releases and none of them. */
+    private static final Pattern LINE = Pattern.compile("\\d+(\\.\\d+)?");
+
+    /**
+     * {@code selector}, refused at its key when it is no version, when it names a line where a release
+     * belongs ({@code groovy = "5"}: a bare version is that very one), or when every release it admits
+     * is older than jk's compile path drives.
+     */
     private static VersionSelector atLeastFloor(VersionSelector selector, TomlTable java, LanguageCompiler compiler) {
-        if (!VersionFloors.below(selector, compiler.floor())) return selector;
+        String version = switch (selector) {
+            case VersionSelector.Exact e -> e.version();
+            case VersionSelector.Caret c -> c.version();
+            case VersionSelector.Tilde t -> t.version();
+            default -> null;
+        };
+        String wrong = null;
+        if (version != null && (version.isEmpty() || !Character.isDigit(version.charAt(0)))) {
+            wrong = " is not a version; write one such as " + compiler.key() + " = \"" + compiler.standard() + "\"";
+        } else if (selector instanceof VersionSelector.Exact exact
+                && LINE.matcher(exact.version()).matches()) {
+            String line = (exact.version().indexOf('.') < 0 ? "^" : "~") + exact.version();
+            wrong = VersionFloors.below(VersionSelector.parse(line), compiler.floor())
+                    ? compiler.tooOld()
+                    : " names no release; for the newest " + exact.version() + ".x write " + compiler.key() + " = \""
+                            + line + "\"";
+        } else if (VersionFloors.below(selector, compiler.floor())) {
+            wrong = compiler.tooOld();
+        }
+        if (wrong == null) return selector;
         throw JkBuildParseException.at(
                 java,
                 compiler.key(),
-                "[" + JavaTable.NAME + "]." + compiler.key() + " = \"" + selector.raw() + "\"" + compiler.tooOld());
+                "[" + JavaTable.NAME + "]." + compiler.key() + " = \"" + selector.raw() + "\"" + wrong);
     }
 
     /**
