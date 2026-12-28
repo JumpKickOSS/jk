@@ -12,6 +12,8 @@ import java.util.List;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** A javac plugin named in the options is found on the processor path and receives its options. */
 class ZincJavaCompilerPluginTest {
@@ -40,15 +42,16 @@ class ZincJavaCompilerPluginTest {
     }
 
     /**
-     * javac loads its plugins through the processor path's pooled loader, not one it builds per
-     * compile and closes: the second compile on the same path finds the plugin's class as the
-     * first left it, so the JIT's work on a plugin (Error Prone, and through it NullAway) is done
-     * once per loader rather than once per compile. The plugin is compiled here, so no loader above
-     * the processor path's can hand out its class (javac's own loader asks the application's first).
+     * Error Prone's classes come from a kept loader, not one built per compile: the second compile on
+     * the same path finds the plugin's class as the first left it, so the JIT's work on Error Prone,
+     * and through it NullAway, is done once per loader. Any other plugin starts each compile anew:
+     * what its static fields hold is not known. The plugin is compiled here, so no loader above the
+     * processor path's can hand out its class (javac's own loader asks the application's first).
      */
-    @Test
-    void a_plugin_class_outlives_its_compile_on_the_same_processor_path(@TempDir Path dir) throws Exception {
-        List<Path> processorPath = initCountPlugin(dir.resolve("init-count"));
+    @ParameterizedTest
+    @CsvSource({"ErrorProne, 2", "JkInitCount, 1"})
+    void only_error_prones_classes_outlive_a_compile(String plugin, String second, @TempDir Path dir) throws Exception {
+        List<Path> processorPath = initCountPlugin(dir.resolve("init-count"), plugin);
         Path record = dir.resolve("inits.txt");
         for (String name : List.of("A", "B")) {
             Path src = Files.createDirectories(dir.resolve("src-" + name));
@@ -60,27 +63,25 @@ class ZincJavaCompilerPluginTest {
                     dir.resolve("zinc-work-" + name),
                     null,
                     25,
-                    List.of("-Xplugin:JkInitCount " + record),
+                    List.of("-Xplugin:" + plugin + " " + record),
                     processorPath));
             assertThat(r.success()).as(r.diagnostics().toString()).isTrue();
         }
-        assertThat(Files.readAllLines(record))
-                .as("each compile's plugin instance comes from the one class the first compile loaded")
-                .containsExactly("1", "2");
+        assertThat(Files.readAllLines(record)).containsExactly("1", second);
     }
 
     /**
      * A plugin that counts, in a static field, the tasks it was initialised for and appends the
      * count to the file its option names, compiled into {@code root} with its service registration.
      */
-    private static List<Path> initCountPlugin(Path root) throws IOException {
+    private static List<Path> initCountPlugin(Path root, String name) throws IOException {
         Path src = Files.createDirectories(root.resolveSibling("init-count-src").resolve("probe"));
         Files.writeString(src.resolve("InitCount.java"), """
                 package probe;
                 import java.nio.file.*;
                 public final class InitCount implements com.sun.source.util.Plugin {
                     private static int inits;
-                    public String getName() { return "JkInitCount"; }
+                    public String getName() { return "NAME"; }
                     public void init(com.sun.source.util.JavacTask task, String... args) {
                         int n;
                         synchronized (InitCount.class) { n = ++inits; }
@@ -91,7 +92,7 @@ class ZincJavaCompilerPluginTest {
                         }
                     }
                 }
-                """);
+                """.replace("NAME", name));
         ByteArrayOutputStream errors = new ByteArrayOutputStream();
         int rc = ToolProvider.getSystemJavaCompiler()
                 .run(
@@ -110,14 +111,12 @@ class ZincJavaCompilerPluginTest {
     /** Its own processor path: {@code -processorpath} in the options keeps javac's own loader. */
     @Test
     void a_processor_path_the_options_name_keeps_javacs_own_loader() {
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-Xlint:all")))
-                .isTrue();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(null)).isTrue();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-processorpath", "x.jar")))
+        assertThat(SharedProcessorPath.javacReadsPath(List.of("-Xlint:all"))).isTrue();
+        assertThat(SharedProcessorPath.javacReadsPath(List.of("-processorpath", "x.jar")))
                 .isFalse();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("--processor-module-path", "m")))
+        assertThat(SharedProcessorPath.javacReadsPath(List.of("--processor-module-path", "m")))
                 .isFalse();
-        assertThat(SharedProcessorPath.javacReadsPooledPath(List.of("-XDaccessInternalAPI")))
+        assertThat(SharedProcessorPath.javacReadsPath(List.of("-XDaccessInternalAPI")))
                 .isFalse();
     }
 

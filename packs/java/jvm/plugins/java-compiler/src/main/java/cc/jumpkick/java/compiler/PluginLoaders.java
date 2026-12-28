@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.java.compiler;
 
-import com.sun.source.util.JavacTask;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.lang.reflect.Field;
-import java.net.MalformedURLException;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
@@ -20,35 +22,76 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.ServiceConfigurationError;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import javax.annotation.processing.Processor;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The annotation processors' class loaders a compile worker keeps: one pool per processor path
- * and digest, leased to one compile at a time, bounded and evicting, and a fresh processor set per
- * javac task. Split from {@link ZincJavaCompiler}, which asks it for a compile's loader.
+ * The class loaders a compile worker keeps for Error Prone: one pool per processor path and digest,
+ * leased to one compile at a time, bounded and evicting. Its classes and NullAway's are most of what
+ * a compile that runs them loads and has the JIT compile, so a compile that found them warm costs
+ * half as much ({@link SharedProcessorPath}).
+ *
+ * <p>Only Error Prone's: a loader that is used again hands the next compile the static fields the
+ * last one left. Error Prone's and NullAway's hold caches and constants, and the caches are emptied
+ * between compiles ({@link PluginCaches}). What another plugin or an annotation processor keeps in
+ * its own is not known, and some of it decides what the next compile generates, so those load afresh
+ * for every javac task ({@link TaskProcessors}), from a loader of their own even where Error Prone is
+ * on the same path.
  */
-final class ProcessorLoaders {
+final class PluginLoaders {
 
-    private ProcessorLoaders() {}
+    private PluginLoaders() {}
+
+    /** Error Prone's name to {@code -Xplugin}. */
+    private static final String ERROR_PRONE = "-Xplugin:ErrorProne";
+
+    /** Where a processor path registers the checks Error Prone runs beside its own. */
+    private static final String CHECKERS = "META-INF/services/com.google.errorprone.bugpatterns.BugChecker";
+
+    /** The packages of the checks whose static state is known to carry nothing from compile to compile. */
+    private static final List<String> KNOWN_CHECKERS = List.of("com.google.errorprone.", "com.uber.nullaway.");
+
+    /** Whether Error Prone is the one plugin {@code options} run: only its classes are kept. */
+    private static boolean runsErrorProneAlone(List<String> options) {
+        boolean runs = false;
+        for (String o : options) {
+            if (!o.startsWith("-Xplugin:")) continue;
+            if (!o.equals(ERROR_PRONE) && !o.startsWith(ERROR_PRONE + " ")) return false;
+            runs = true;
+        }
+        return runs;
+    }
+
+    /** Whether every check {@code loader}'s path registers is one of {@link #KNOWN_CHECKERS}. */
+    private static boolean knownCheckers(PooledLoader loader) throws IOException {
+        for (URL url : Collections.list(loader.findResources(CHECKERS))) {
+            URLConnection at = url.openConnection();
+            // The JDK's cache of jars would hold this one open for the life of the process.
+            at.setUseCaches(false);
+            try (BufferedReader names =
+                    new BufferedReader(new InputStreamReader(at.getInputStream(), StandardCharsets.UTF_8))) {
+                boolean known = names.lines()
+                        .map(l -> l.replaceFirst("#.*", "").strip())
+                        .filter(l -> !l.isEmpty())
+                        .allMatch(l -> KNOWN_CHECKERS.stream().anyMatch(l::startsWith));
+                if (!known) return false;
+            }
+        }
+        return true;
+    }
 
     /**
-     * The processor path's classloader, shared by every compile that asks for that path. Holds no
-     * {@link Processor} instances: each javac round loads its own (see {@link #freshProcessors}).
+     * One compile's hold on a loader of the pool.
      *
      * <p>Leased, because compiles share a worker: a compile {@link #acquire acquires} the loader for
      * its whole run and {@link #release releases} it at the end, and a loader the cache drops (an
      * evicted path, a path whose contents changed) is {@link #retire retired} and closes only when
-     * its last lease ends, never under a compile still loading processor classes from it.
+     * its last lease ends, never under a compile still loading classes from it.
      */
-    static final class ProcessorLoad {
-        private static final ProcessorLoad NONE = new ProcessorLoad(false, null, null);
+    static final class Lease {
+        private static final Lease NONE = new Lease(null, null);
 
-        private final boolean any;
         private final @Nullable PooledLoader loader;
         /** The pool this loader goes back to when its compile ends; null for {@link #none()}. */
         private final @Nullable Pool pool;
@@ -66,27 +109,23 @@ final class ProcessorLoaders {
 
         private @Nullable String acquired;
 
-        ProcessorLoad(boolean any, @Nullable PooledLoader loader, @Nullable Pool pool) {
-            this.any = any;
+        Lease(@Nullable PooledLoader loader, @Nullable Pool pool) {
             this.loader = loader;
             this.pool = pool;
         }
 
-        static ProcessorLoad none() {
+        static Lease none() {
             return NONE;
         }
 
-        boolean any() {
-            return any;
-        }
-
+        /** The loader Error Prone's classes come from; null when this compile runs on no kept one. */
         @Nullable
         URLClassLoader loader() {
             return loader;
         }
 
         /**
-         * What the processors on this loader could see of its path so far ({@link
+         * What the classes on this loader could see of its path so far ({@link
          * PooledLoader#sight}); null, everything, for {@link #none()}.
          */
         ZincWorkdir.@Nullable Sight sight() {
@@ -94,7 +133,7 @@ final class ProcessorLoaders {
         }
 
         /** Hold the loader for one compile; pair with {@link #release}. */
-        synchronized ProcessorLoad acquire() {
+        synchronized Lease acquire() {
             leases++;
             return this;
         }
@@ -131,7 +170,7 @@ final class ProcessorLoaders {
         }
 
         /** Note what the loader has seen as its compile is handed it, and the path's digest over that. */
-        private ProcessorLoad handedOut(List<Path> path, @Nullable String digest) {
+        private Lease handedOut(List<Path> path, @Nullable String digest) {
             acquiredSight = sight();
             try {
                 acquired = digest != null ? digest : ZincWorkdir.sightDigest(path, acquiredSight);
@@ -141,7 +180,7 @@ final class ProcessorLoaders {
             return acquire();
         }
 
-        /** Whether the path still reads, as far as this loader's processors could see, as it did when it was released. */
+        /** Whether the path still reads, as far as this loader's classes could see, as it did when it was released. */
         private boolean stillSees(List<Path> path) {
             if (released == null) return false;
             try {
@@ -169,20 +208,19 @@ final class ProcessorLoaders {
 
     /**
      * The loaders of one processor path at one digest, idle ones waiting for the next compile. Each
-     * compile holds a loader of its own: processor classes keep static state (caches, registries)
-     * that compiles of different modules running at once would otherwise share. Read and
-     * changed under the cache's lock.
+     * compile holds a loader of its own: static caches would otherwise be shared by compiles of
+     * different modules running at once. Read and changed under the cache's lock.
      */
     static final class Pool {
         final List<Path> path;
-        final ArrayDeque<ProcessorLoad> idle = new ArrayDeque<>();
+        final ArrayDeque<Lease> idle = new ArrayDeque<>();
 
         Pool(List<Path> path) {
             this.path = path;
         }
 
         void retireAll() {
-            for (ProcessorLoad l : idle) l.retire();
+            for (Lease l : idle) l.retire();
             idle.clear();
         }
     }
@@ -190,11 +228,11 @@ final class ProcessorLoaders {
     /** Idle loaders one pool keeps; more than this many compiles at once close their extras when done. */
     private static final int IDLE_PER_POOL = 4;
 
-    private static synchronized void returnToPool(ProcessorLoad load) {
-        Pool pool = Objects.requireNonNull(load.pool);
-        boolean current = PROCESSOR_LOADERS.containsValue(pool);
-        if (current && pool.idle.size() < IDLE_PER_POOL) pool.idle.addFirst(load);
-        else load.retire();
+    private static synchronized void returnToPool(Lease lease) {
+        Pool pool = Objects.requireNonNull(lease.pool);
+        boolean current = POOLS.containsValue(pool);
+        if (current && pool.idle.size() < IDLE_PER_POOL) pool.idle.addFirst(lease);
+        else lease.retire();
     }
 
     /**
@@ -202,25 +240,16 @@ final class ProcessorLoaders {
      * workspace compiling many modules at once can have that many paths in flight; an evicted one
      * is only reloaded, never closed under a compile.
      */
-    private static final int PROCESSOR_LOADER_CAP = 16;
+    private static final int POOL_CAP = 16;
 
     /**
-     * One loader per processor path, reused by every compile in the job that asks for that path.
-     *
-     * <p>Building it per compile means each module loads the processor's classes from its jar from
-     * scratch. That is close to free on Linux and brutal on NTFS: a build was measured opening one
-     * Lombok jar 14,797 times in fifteen seconds, and every open is followed by a walk of all nine
-     * path components to canonicalise it, at roughly 92 µs an open against 4 µs on ext4.
-     *
-     * <p>Bounded and evicting, because a workspace may use several processor paths and a loader that
-     * nothing will ask for again should not be held open. Access is synchronized, and the loader
-     * handed out is leased ({@link ProcessorLoad#acquire}): compiles share the worker, and a loader
-     * dropped from the cache closes only after the last compile using it has finished.
+     * The pools, by processor path. Bounded and evicting, because a workspace may use several
+     * processor paths and a loader that nothing will ask for again should not be held open.
      */
-    private static final LinkedHashMap<List<Path>, Pool> PROCESSOR_LOADERS = new LinkedHashMap<>(8, 0.75f, true) {
+    private static final LinkedHashMap<List<Path>, Pool> POOLS = new LinkedHashMap<>(8, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<List<Path>, Pool> eldest) {
-            if (size() <= PROCESSOR_LOADER_CAP) return false;
+            if (size() <= POOL_CAP) return false;
             eldest.getValue().retireAll();
             return true;
         }
@@ -228,16 +257,12 @@ final class ProcessorLoaders {
 
     /**
      * Closes every idle loader (a loader a compile holds closes when that compile ends): what a
-     * process that has stayed idle gives back. A processor's static state outlives its compile in
-     * an idle loader, and some of it holds the compile's trees: Lombok's field augments
-     * ({@code lombok.javac.JavacAugments}) are weak maps whose values point back at their keys, so
-     * every compile that ran Lombok on the loader stayed reachable (on jk's own tree, about 260 MB
-     * of javac trees and symbols after a cold build). The next compile of a path loads it afresh.
-     * How many were closed.
+     * process that has stayed idle gives back. The next compile of a path loads it afresh. How many
+     * were closed.
      */
     static synchronized int retireIdle() {
         int n = 0;
-        for (Pool pool : PROCESSOR_LOADERS.values()) {
+        for (Pool pool : POOLS.values()) {
             n += pool.idle.size();
             pool.retireAll();
         }
@@ -246,14 +271,13 @@ final class ProcessorLoaders {
 
     /**
      * Closes the idle loaders of each pool but the one a compile returned last: what the end of a
-     * build gives back. Each loader holds its processors' and plugins' classes (Error Prone and
-     * NullAway among them, {@link SharedProcessorPath}) and their compiled code; the next edit
-     * compiles on the warm one, and a wide build after it loads the rest again. How many were
-     * closed.
+     * build gives back. Each loader holds Error Prone's and NullAway's classes ({@link
+     * SharedProcessorPath}) and their compiled code; the next edit compiles on the warm one, and a
+     * wide build after it loads the rest again. How many were closed.
      */
     static synchronized int retireIdleButLatest() {
         int n = 0;
-        for (Pool pool : PROCESSOR_LOADERS.values()) {
+        for (Pool pool : POOLS.values()) {
             while (pool.idle.size() > 1) {
                 pool.idle.pollLast().retire();
                 n++;
@@ -265,153 +289,66 @@ final class ProcessorLoaders {
     /** Test seam: how many loaders sit idle across the pools. */
     static synchronized int idleCount() {
         int n = 0;
-        for (Pool pool : PROCESSOR_LOADERS.values()) n += pool.idle.size();
+        for (Pool pool : POOLS.values()) n += pool.idle.size();
         return n;
     }
 
     /**
-     * The loader for {@code processorPath}, built once per worker and reused while the path still
-     * reads, as far as the loader's processors could see it ({@link PooledLoader#sight}), as it did
-     * when its last compile ended: a processor jar is read from the immutable dependency store, but
-     * a sibling module's classes directory is rewritten in place, and a loader that defined a class
-     * from its previous content would generate the previous code. A classes directory the loader
-     * served nothing from moves it only where a name it looked up could now be found; an edit of a
-     * module on a classpath that holds Lombok, the whole of which is then the processor path, keeps
-     * the loader. Only the loader: what the processors read through javac rather than through it
-     * (the Filer, the Elements) is the analysis's to judge, on every directory whole ({@link
+     * A kept loader of {@code processorPath} for a compile with {@code options}, or {@link
+     * Lease#none()} when the compile runs anything but Error Prone and checks known to keep nothing.
+     * The loader is reused while the path still reads, as far as its classes could see it ({@link
+     * PooledLoader#sight}), as it did when its last compile ended: a plugin's jar is read from the
+     * immutable dependency store, but a sibling module's classes directory is rewritten in place. A
+     * classes directory the loader served nothing from moves it only where a name it looked up could
+     * now be found; an edit of a module on a classpath that is the processor path too keeps the
+     * loader. Only the loader: what a plugin reads through javac rather than through it (the
+     * Elements) is the analysis's to judge, on every directory whole ({@link
      * ZincWorkdir#processorDigest(List, Path)}).
      *
-     * <p>Reuse is bounded by that digest, not the job: the engine keeps a worker for a short linger
-     * after its build, and a later build's processor path is digested the same way, so a loader
-     * outlives its build only while the path still reads as what it loaded.
+     * <p>Reuse is bounded by that digest, not the job: a later build's processor path is digested
+     * the same way, so a loader outlives its build only while the path still reads as what it loaded.
      *
-     * <p>The cache's lock is held only to take a loader from its pool: reading a path and loading
-     * its processors take long, and a compile on another path does not wait for them.
+     * <p>The cache's lock is held only to take a loader from its pool: reading a path takes long,
+     * and a compile on another path does not wait for it.
      */
-    static ProcessorLoad processorsFor(List<Path> processorPath) {
-        if (processorPath == null || processorPath.isEmpty()) return ProcessorLoad.none();
+    static Lease leaseFor(List<Path> processorPath, List<String> options) throws IOException {
+        if (processorPath.isEmpty() || !runsErrorProneAlone(options) || !SharedProcessorPath.javacReadsPath(options))
+            return Lease.none();
         List<Path> key = List.copyOf(processorPath);
         Pool pool = pool(key);
-        for (ProcessorLoad idle; (idle = takeIdle(pool)) != null; ) {
+        for (Lease idle; (idle = takeIdle(pool)) != null; ) {
             if (idle.stillSees(key)) return idle.handedOut(key, idle.released);
             idle.retire();
         }
+        PooledLoader loader = new PooledLoader(TaskProcessors.urls(key), key);
+        if (!knownCheckers(loader)) {
+            loader.close();
+            return Lease.none();
+        }
         // A pool evicted meanwhile takes this loader back no more: it closes with its compile.
-        return loadProcessors(key, pool).handedOut(key, null);
+        return new Lease(loader, pool).handedOut(key, null);
     }
 
     private static synchronized Pool pool(List<Path> key) {
-        Pool pool = PROCESSOR_LOADERS.get(key);
+        Pool pool = POOLS.get(key);
         if (pool == null) {
             pool = new Pool(key);
-            PROCESSOR_LOADERS.put(key, pool);
+            POOLS.put(key, pool);
         }
         return pool;
     }
 
     /** A loader of {@code pool} no compile holds, now the caller's; null when none is idle. */
-    private static synchronized @Nullable ProcessorLoad takeIdle(Pool pool) {
+    private static synchronized @Nullable Lease takeIdle(Pool pool) {
         return pool.idle.pollFirst();
     }
 
-    private static ProcessorLoad loadProcessors(List<Path> processorPath, Pool pool) {
-        if (processorPath == null || processorPath.isEmpty()) return ProcessorLoad.none();
-        URL[] urls = new URL[processorPath.size()];
-        for (int i = 0; i < processorPath.size(); i++) {
-            try {
-                urls[i] = processorPath.get(i).toUri().toURL();
-            } catch (MalformedURLException e) {
-                throw new IllegalArgumentException("bad processor path entry: " + processorPath.get(i), e);
-            }
-        }
-        PooledLoader loader = new PooledLoader(urls, processorPath);
-        // Full iteration, not a hasNext() probe: hasNext validates only the FIRST services entry
-        // (it loads the provider class without instantiating), so a jar whose second entry is
-        // broken would otherwise blow up mid-Zinc-compile as a raw ServiceConfigurationError.
-        // Fail fast here instead, where compile()'s RuntimeException catch turns it into a
-        // diagnosed Result. The instances are discarded — per-cycle sets come from
-        // freshProcessors, because AbstractProcessor.init is single-shot.
-        boolean any;
-        try {
-            any = false;
-            for (Processor ignored : ServiceLoader.load(Processor.class, loader)) any = true;
-        } catch (ServiceConfigurationError e) {
-            try {
-                loader.close();
-            } catch (IOException ignored) {
-                // loader teardown is best-effort on the failure path
-            }
-            throw unusable(e);
-        } catch (LinkageError e) {
-            try {
-                loader.close();
-            } catch (IOException ignored) {
-                // loader teardown is best-effort on the failure path
-            }
-            throw unlinkable(e);
-        }
-        return new ProcessorLoad(any, loader, pool);
-    }
-
     /**
-     * A new {@link Processor} instance set per Zinc cycle (each cycle is its own {@link JavacTask};
-     * within one task javac's real annotation rounds correctly reuse these instances, per the
-     * processor contract). {@link javax.annotation.processing.AbstractProcessor#init} is single-shot
-     * — it throws {@code "Cannot call init more than once."} — so a set handed to one task is never
-     * reusable by the next cycle. Do not move this inside the task. Package-private so a test can
-     * pin that two loads share nothing.
-     */
-    static List<Processor> freshProcessors(URLClassLoader loader) {
-        List<Processor> processors = new ArrayList<>();
-        try {
-            for (Processor p : ServiceLoader.load(Processor.class, loader)) processors.add(p);
-        } catch (ServiceConfigurationError e) {
-            // SCE extends Error and would sail past every catch in compile(), potentially after a
-            // cycle already wrote class files without persistAnalysis. loadProcessors fails fast
-            // for entries broken at load time; this guards ones that break mid-compile (a jar
-            // rewritten under us).
-            throw unusable(e);
-        } catch (LinkageError e) {
-            throw unlinkable(e);
-        }
-        return processors;
-    }
-
-    /** A processor that is registered and not there, or whose constructor or class initialiser threw. */
-    private static IllegalStateException unusable(ServiceConfigurationError e) {
-        Throwable cause = e.getCause();
-        return new IllegalStateException(
-                "broken annotation processor registration: " + e.getMessage()
-                        + (cause == null ? "" : ProcessorFailure.wayOut() + "\n" + ZincJavaCompiler.trace(cause)),
-                e);
-    }
-
-    /**
-     * A processor whose class does not link on the processor path (a class it needs is on no entry
-     * of it): named, as a compile failure, not an {@link Error} past every catch of the compile.
-     */
-    static IllegalStateException unlinkable(LinkageError e) {
-        if (e instanceof UnsupportedClassVersionError) {
-            return new IllegalStateException(
-                    "an annotation processor on the processor path is built for a newer JDK than the one that"
-                            + " compiles (" + e.getMessage() + "): take a version of it for JDK "
-                            + Runtime.version().feature(),
-                    e);
-        }
-        return new IllegalStateException(
-                "an annotation processor on the processor path cannot load (" + e + "): a class it needs is"
-                        + " not on the processor path; add its dependency there, or turn processing off"
-                        + " with -proc:none",
-                e);
-    }
-
-    /**
-     * A processor path's loader. Parent is the platform loader so {@link Processor} resolves, but
-     * {@link ServiceLoader} does not inherit {@code META-INF/services} registrations from the worker
-     * classpath — those are not on the user's {@code -processorpath}.
+     * A processor path's loader that outlives its compile. Its parent is the platform loader, as a
+     * {@link TaskProcessors} loader's is.
      *
      * <p>It keeps the classes it defined so that a released compile's static caches can be emptied
-     * ({@link PluginCaches}), and what its processors could see of the classes directories on its
+     * ({@link PluginCaches}), and what its classes could see of the classes directories on its
      * path ({@link #sight}): the directories it served a class or a resource from, and the package
      * directories it looked a name up in. A class or resource it is asked for comes from the first
      * entry that has it, so a directory it served nothing from changes what it would load only where
@@ -482,7 +419,7 @@ final class ProcessorLoaders {
         }
 
         /**
-         * What the processors could see of the path so far: every directory when a caller could
+         * What the loaded classes could see of the path so far: every directory when a caller could
          * have read past the loader, else the directories served from and the packages looked in.
          */
         ZincWorkdir.@Nullable Sight sight() {

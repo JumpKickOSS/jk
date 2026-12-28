@@ -191,7 +191,7 @@ func TestJavaHostGivesHeapBack(t *testing.T) {
 	t.Logf("the host's heap after the build: %d MiB committed, %d MiB resident", c>>20, hostRSS(h)>>20)
 }
 
-// pooledLoaders is how many pooled processor loaders (ProcessorLoaders$PooledLoader) with classes the
+// pooledLoaders is how many pooled plugin loaders (PluginLoaders$PooledLoader) with classes the
 // JVM pid holds (jcmd VM.classloader_stats), -1 when it cannot be read.
 func pooledLoaders(pid int) int {
 	out, err := exec.Command(jcmdFor(pid), strconv.Itoa(pid), "VM.classloader_stats").CombinedOutput()
@@ -202,26 +202,26 @@ func pooledLoaders(pid int) int {
 	for _, l := range strings.Split(string(out), "\n") {
 		f := strings.Fields(l)
 		// ClassLoader Parent CLD* Classes ChunkSz BlockSz Type
-		if len(f) >= 7 && f[len(f)-1] == "cc.jumpkick.java.compiler.ProcessorLoaders$PooledLoader" && f[3] != "0" {
+		if len(f) >= 7 && f[len(f)-1] == "cc.jumpkick.java.compiler.PluginLoaders$PooledLoader" && f[3] != "0" {
 			n++
 		}
 	}
 	return n
 }
 
-// TestJavaHostClosesIdleProcessorLoaders: a build whose member runs an annotation processor leaves
-// the processor path's loader warm for the next compile; once the host has stayed idle past its
+// TestJavaHostClosesIdlePluginLoaders: a build whose member runs Error Prone (here a plugin of its
+// name) leaves its loader warm for the next compile; once the host has stayed idle past its
 // settle time (CompilerSettle.AFTER_MS, 25 s after the build's trim; here JK_PACK_HOST_SETTLE_MS
 // makes it 5 s, room for the read of the loaders right after the build) it closes the idle loader
-// and collects, so the loader and its classes are gone (a processor's static state held its last
+// and collects, so the loader and its classes are gone (its static state held its last
 // compiles' trees: docs/design/leases.md section 15).
-func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
+func TestJavaHostClosesIdlePluginLoaders(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads the host through jcmd")
 	}
 	e := javaEnv(t)
 	e.vars = append(e.vars, "JK_PACK_HOST_SETTLE_MS=5000")
-	dir := fixture(t, "javaproc")
+	dir := fixture(t, "javaerrorprone")
 	r := firstJavaBuild(t, e, dir, "build", "-S")
 	if r.code != 0 {
 		t.Fatal(r)
@@ -232,17 +232,17 @@ func TestJavaHostClosesIdleProcessorLoaders(t *testing.T) {
 	}
 	before := pooledLoaders(h)
 	if before < 1 {
-		t.Fatalf("no processor loader is held after a build that ran a processor (%d)", before)
+		t.Fatalf("no plugin loader is held after a build that ran a plugin (%d)", before)
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		n := pooledLoaders(h)
 		if n >= 0 && n < before {
-			t.Logf("processor loaders with classes: %d after the build, %d once the host settled", before, n)
+			t.Logf("plugin loaders with classes: %d after the build, %d once the host settled", before, n)
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the idle host still holds %d processor loaders 30 s after the build (%d right after it), settling after 5 s", n, before)
+			t.Fatalf("the idle host still holds %d plugin loaders 30 s after the build (%d right after it), settling after 5 s", n, before)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -274,7 +274,7 @@ func hostLoad() string {
 
 // TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory: under a budget too small for a
 // test run's JVMs at their ceiling beside the host, jkd asks the host to give back what it keeps
-// warm before they start (worker/trim with memoryWanted) and the host closes its idle processor
+// warm before they start (worker/trim with memoryWanted) and the host closes its idle plugin
 // loaders then, not 25 s later; under a roomy budget it asks nothing and the loaders stay warm for
 // the next edit.
 func TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory(t *testing.T) {
@@ -297,7 +297,7 @@ func TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory(t *testing.T
 			if tc.budget != "" {
 				e.vars = append(e.vars, "JK_MEMORY_BUDGET="+tc.budget)
 			}
-			dir := fixture(t, "javaprocdeps")
+			dir := fixture(t, "javaerrorprone")
 			if r := firstJavaBuild(t, e, dir, "-O", "jsonl", "test"); r.code != 0 {
 				t.Fatalf("jk test: %s", r)
 			}
@@ -308,16 +308,16 @@ func TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory(t *testing.T
 			loaders := pooledLoaders(h)
 			b, _ := os.ReadFile(transport.Paths(e.home).Log)
 			gave := strings.Contains(string(b), "gave back what it keeps warm")
-			t.Logf("budget %q: processor loaders with classes right after the test: %d; jkd asked the host to give back: %v", tc.budget, loaders, gave)
+			t.Logf("budget %q: plugin loaders with classes right after the test: %d; jkd asked the host to give back: %v", tc.budget, loaders, gave)
 			switch {
 			case tc.want && !gave:
 				t.Fatalf("jkd did not ask the host to give back before the test JVMs under a budget of %s; jkd's log:\n%s", tc.budget, b)
 			case tc.want && loaders != 0:
-				t.Fatalf("the host still holds %d processor loaders right after a test run that was short of memory", loaders)
+				t.Fatalf("the host still holds %d plugin loaders right after a test run that was short of memory", loaders)
 			case !tc.want && gave:
 				t.Fatalf("jkd asked the host to give back under a roomy budget; jkd's log:\n%s", b)
 			case !tc.want && loaders < 1:
-				t.Fatalf("the host holds no processor loader right after the test under a roomy budget (%d): the next edit would load them again", loaders)
+				t.Fatalf("the host holds no plugin loader right after the test under a roomy budget (%d): the next edit would load them again", loaders)
 			}
 		})
 	}

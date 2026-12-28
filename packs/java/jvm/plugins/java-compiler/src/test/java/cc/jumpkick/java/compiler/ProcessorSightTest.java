@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.ServiceLoader;
+import javax.annotation.processing.Processor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,9 +24,11 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ProcessorSightTest {
 
+    private static final List<String> ERROR_PRONE = List.of("-Xplugin:ErrorProne");
+
     @AfterEach
     void closeIdle() {
-        ProcessorLoaders.retireIdle();
+        PluginLoaders.retireIdle();
     }
 
     /**
@@ -40,6 +44,11 @@ class ProcessorSightTest {
 
     private interface Edit {
         void apply(Path sibling, Path proc) throws Exception;
+    }
+
+    /** What finding the classes a path registers looks up on its loader, and loads from it. */
+    private static void loadProcessors(URLClassLoader loader) {
+        assertThat(ServiceLoader.load(Processor.class, loader)).hasSize(1);
     }
 
     private static final Look NOTHING = (sib, l) -> {};
@@ -138,14 +147,14 @@ class ProcessorSightTest {
             Path proc = writeProcessor(base.resolve("proc"));
             List<Path> path = List.of(sib, proc);
 
-            ProcessorLoaders.ProcessorLoad first = ProcessorLoaders.processorsFor(path);
+            PluginLoaders.Lease first = PluginLoaders.leaseFor(path, ERROR_PRONE);
             URLClassLoader loader = Objects.requireNonNull(first.loader());
-            assertThat(ProcessorLoaders.freshProcessors(loader)).hasSize(1);
+            loadProcessors(loader);
             c.look().apply(sib, loader);
             first.release();
             c.edit().apply(sib, proc);
 
-            ProcessorLoaders.ProcessorLoad again = ProcessorLoaders.processorsFor(path);
+            PluginLoaders.Lease again = PluginLoaders.leaseFor(path, ERROR_PRONE);
             assertThat(again.loader() == loader).as(c.name()).isEqualTo(c.keeps());
             again.release();
         }
@@ -164,9 +173,9 @@ class ProcessorSightTest {
             Path proc = writeProcessor(base.resolve("proc"));
             Path classes = Files.createDirectories(base.resolve("classes"));
             List<Path> path = List.of(sib, proc);
-            ProcessorLoaders.ProcessorLoad load = ProcessorLoaders.processorsFor(path);
+            PluginLoaders.Lease load = PluginLoaders.leaseFor(path, ERROR_PRONE);
             URLClassLoader loader = Objects.requireNonNull(load.loader());
-            ProcessorLoaders.freshProcessors(loader);
+            loadProcessors(loader);
             c.look().apply(sib, loader);
             Files.createDirectories(base.resolve("work"));
             ZincWorkdir work = ZincWorkdir.of(base.resolve("work"));
@@ -184,14 +193,14 @@ class ProcessorSightTest {
     }
 
     /**
-     * End to end: a module whose processor path is its classpath, a sibling's classes and the
-     * processor, recompiles in full after the sibling changed (its processors may have read it
-     * through javac), on the loader it had (it loaded nothing from the sibling).
+     * End to end: a module whose processor path is its classpath, a sibling's classes and Error
+     * Prone's (here a plugin of its name), recompiles in full after the sibling changed (the plugin
+     * may have read it through javac), on the loader it had (it loaded nothing from the sibling).
      */
     @Test
     void an_edit_of_a_sibling_recompiles_the_module_on_the_loader_it_had(@TempDir Path tmp) throws Exception {
         Path sib = writeSibling(tmp.resolve("sib"));
-        Path proc = writeProcessor(tmp.resolve("proc"));
+        Path proc = writePlugin(tmp.resolve("proc"));
         Path src = tmp.resolve("src/m");
         Files.createDirectories(src);
         Files.writeString(src.resolve("A.java"), "package m; public class A { int a() { return 1; } }");
@@ -204,12 +213,12 @@ class ProcessorSightTest {
                 tmp.resolve("work"),
                 tmp.resolve("gen"),
                 25,
-                List.of(),
+                ERROR_PRONE,
                 List.of(sib, proc));
 
         ZincJavaCompiler.Result first = ZincJavaCompiler.compileJava(job);
         assertThat(first.success()).as("%s", first.diagnostics()).isTrue();
-        ProcessorLoaders.ProcessorLoad held = ProcessorLoaders.processorsFor(List.of(sib, proc));
+        PluginLoaders.Lease held = PluginLoaders.leaseFor(List.of(sib, proc), ERROR_PRONE);
         URLClassLoader loader = Objects.requireNonNull(held.loader());
         held.release();
 
@@ -222,7 +231,7 @@ class ProcessorSightTest {
         assertThat(second.success()).as("%s", second.diagnostics()).isTrue();
         assertThat(second.fullReason()).isEqualTo("annotation processors changed");
         assertThat(second.compiledSources()).containsExactlyInAnyOrderElementsOf(sources);
-        ProcessorLoaders.ProcessorLoad after = ProcessorLoaders.processorsFor(List.of(sib, proc));
+        PluginLoaders.Lease after = PluginLoaders.leaseFor(List.of(sib, proc), ERROR_PRONE);
         assertThat(after.loader()).as("the loader the first compile used").isSameAs(loader);
         after.release();
     }
@@ -396,6 +405,25 @@ class ProcessorSightTest {
         Path services = dir.resolve("META-INF/services/javax.annotation.processing.Processor");
         Files.createDirectories(services.getParent());
         Files.writeString(services, "gen.GenProc\n");
+        return dir;
+    }
+
+    /** A javac plugin of Error Prone's name that does nothing. */
+    private static Path writePlugin(Path dir) throws Exception {
+        Path src = dir.resolveSibling(dir.getFileName() + "-src/chk/Noop.java");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, """
+                package chk;
+                public class Noop implements com.sun.source.util.Plugin {
+                    public String getName() { return "ErrorProne"; }
+                    public void init(com.sun.source.util.JavacTask task, String... args) {}
+                }
+                """);
+        Files.createDirectories(dir);
+        FixtureJavac.compile(dir, src);
+        Path services = dir.resolve("META-INF/services/com.sun.source.util.Plugin");
+        Files.createDirectories(services.getParent());
+        Files.writeString(services, "chk.Noop\n");
         return dir;
     }
 

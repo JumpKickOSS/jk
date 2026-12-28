@@ -11,11 +11,11 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The static caches of the classes a pooled processor loader defined, emptied when the compile
- * that held the loader hands it back ({@link ProcessorLoaders}).
+ * The static caches of the classes a pooled plugin loader defined, emptied when the compile
+ * that held the loader hands it back ({@link PluginLoaders}).
  *
- * <p>A pooled loader outlives its compile so that the next compile runs on the plugin and
- * processor classes already loaded and compiled by the JIT ({@link SharedProcessorPath}); their
+ * <p>A pooled loader outlives its compile so that the next compile runs on Error Prone's
+ * and NullAway's classes already loaded and compiled by the JIT ({@link SharedProcessorPath}); their
  * static fields outlive it too. Error Prone memoizes in static caches keyed or valued by what its
  * compile made (its dataflow's control-flow graphs and analyses, its nullness inference), and each
  * entry reaches javac's symbol table, trees, log and every listener of that compile: on guava 370
@@ -36,7 +36,7 @@ final class PluginCaches {
      * those of classes defined since the last call, found now. Called with the loader idle (no
      * compile holds it). How many caches were emptied.
      */
-    static int empty(ProcessorLoaders.PooledLoader loader) {
+    static int empty(PluginLoaders.PooledLoader loader) {
         for (Class<?> c : loader.definedSinceScan()) {
             for (Field f : staticCacheFields(c)) loader.caches.add(f);
         }

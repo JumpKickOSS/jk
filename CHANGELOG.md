@@ -468,6 +468,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   Windows deletes no program that runs. jk now ends it when it has been idle for two seconds.
 - **A malformed `package.json` is named with its line and column**, not `rpc error -32000 (request-failed)`.
 - **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
+- **Lombok, MapStruct and `lombok-mapstruct-binding` build in every module, and again with `--redo`.** The second
+  module on one daemon failed with "Unknown property … in result type": jk kept the processors' classes loaded, and
+  Lombok notes in a static field that it has run. Annotation processors and javac plugins now start anew for each compile, as in
+  Maven and Gradle; only Error Prone's and NullAway's classes stay loaded. A full rebuild with Lombok takes longer for it.
 
 ## 0.75.0
 

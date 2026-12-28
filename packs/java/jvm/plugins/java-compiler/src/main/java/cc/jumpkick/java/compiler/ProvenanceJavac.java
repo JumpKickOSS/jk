@@ -45,21 +45,21 @@ import xsbti.compile.Output;
  */
 final class ProvenanceJavac implements JavaCompiler {
 
-    /**
-     * Null when this compile has no processors to install, which is not the same as installing an
-     * empty list: {@code setProcessors} with an empty list turns annotation processing <em>off</em>
-     * outright, while leaving it unset lets javac decide. A compile without a {@code -processorpath}
-     * that asks for {@code -proc:full} is entitled to run a processor from its own compile classpath,
-     * and that only works if this stays unset.
-     */
-    private final @Nullable URLClassLoader loader;
+    /** The processor path each run loads its processors from ({@link TaskProcessors}); empty for none. */
+    private final List<Path> processorPath;
 
     /**
-     * The pooled loader of the processor path javac reads, which javac's own processor-path lookups
-     * (its {@code -Xplugin} plugins) go through ({@link SharedProcessorPath}); null: javac builds its
-     * own for the task.
+     * Whether javac's own processor-path lookups (its {@code -Xplugin} plugins) are of {@link
+     * #processorPath}, and so go through a loader of this compile ({@link SharedProcessorPath});
+     * else javac builds its own for the task.
      */
-    private final @Nullable URLClassLoader pathLoader;
+    private final boolean javacReadsPath;
+
+    /**
+     * The loader kept between compiles that those lookups go through ({@link PluginLoaders}); null:
+     * they go through the task's own, the one its processors are on.
+     */
+    private final @Nullable URLClassLoader plugins;
 
     private final ApProvenance provenance;
     private final Charset encoding;
@@ -74,23 +74,16 @@ final class ProvenanceJavac implements JavaCompiler {
     private final @Nullable CollectingReporter keyed;
 
     ProvenanceJavac(
-            @Nullable URLClassLoader loader,
+            List<Path> processorPath,
+            boolean javacReadsPath,
+            @Nullable URLClassLoader plugins,
             ApProvenance provenance,
             Charset encoding,
             @Nullable ConstantDeps constants,
             @Nullable CollectingReporter keyed) {
-        this(loader, null, provenance, encoding, constants, keyed);
-    }
-
-    ProvenanceJavac(
-            @Nullable URLClassLoader loader,
-            @Nullable URLClassLoader pathLoader,
-            ApProvenance provenance,
-            Charset encoding,
-            @Nullable ConstantDeps constants,
-            @Nullable CollectingReporter keyed) {
-        this.loader = loader;
-        this.pathLoader = pathLoader;
+        this.processorPath = processorPath;
+        this.javacReadsPath = javacReadsPath;
+        this.plugins = plugins;
         this.provenance = provenance;
         this.encoding = encoding;
         this.constants = constants;
@@ -131,8 +124,9 @@ final class ProvenanceJavac implements JavaCompiler {
         // This path reads sources through the file manager, and the charset given here is what
         // decides: it outranks -encoding, which BaseFileManager.getDecoder only falls back to.
         // Same constant as the flag, so the two spellings of the charset cannot drift apart.
-        try (ReusedJavacFileManager.Lease lease = ReusedJavacFileManager.acquire(
-                javac, encoding, diags, locations, pathEntriesNamed(options), releaseOf(options))) {
+        try (TaskProcessors own = processorPath.isEmpty() ? null : TaskProcessors.load(processorPath);
+                ReusedJavacFileManager.Lease lease = ReusedJavacFileManager.acquire(
+                        javac, encoding, diags, locations, pathEntriesNamed(options), releaseOf(options))) {
             StandardJavaFileManager fm = lease.manager();
             Files.createDirectories(classOut);
             fm.setLocationFromPaths(StandardLocation.CLASS_OUTPUT, List.of(classOut));
@@ -157,7 +151,9 @@ final class ProvenanceJavac implements JavaCompiler {
             // Processors get javac's own environment; what they write is recorded where the Filer
             // meets the file manager instead, see ProvenanceFileManager. With processing turned on
             // and no processor path, javac finds the processors on the classpath itself.
-            boolean processorsMayRun = loader != null || ZincWorkdir.processingAsked(Arrays.asList(options));
+            List<Processor> processors = own == null ? List.of() : own.processors();
+            if (!processors.isEmpty()) provenance.processorsRun();
+            boolean processorsMayRun = !processors.isEmpty() || ZincWorkdir.processingAsked(Arrays.asList(options));
             JavaFileManager manager = named ? new ClassesOnlyPath(fileOps.wrap(fm)) : fileOps.wrap(fm);
             if (processorsMayRun) {
                 manager = provenance.manager(
@@ -165,10 +161,15 @@ final class ProvenanceJavac implements JavaCompiler {
                         descriptorRoot(srcPaths),
                         path -> fm.getJavaFileObjects(path).iterator().next());
             }
-            if (pathLoader != null) manager = new SharedProcessorPath(manager, pathLoader);
+            if (own != null && javacReadsPath) {
+                manager = new SharedProcessorPath(manager, plugins != null ? plugins : own.loader());
+            }
             JavacTask task = (JavacTask) javac.getTask(written, manager, diags, Arrays.asList(options), null, units);
-            List<Processor> processors = loader != null ? ProcessorLoaders.freshProcessors(loader) : List.of();
-            if (loader != null) task.setProcessors(processors);
+            // With none to install it stays unset, which is not the same as an empty list: that turns
+            // annotation processing off outright, while unset lets javac decide. A compile without a
+            // -processorpath that asks for -proc:full is entitled to run a processor from its own
+            // compile classpath.
+            if (!processors.isEmpty()) task.setProcessors(processors);
             if (constants != null) constants.listen(task);
             References refs = References.ENABLED ? new References(task, References.namesFor(task, classOut)) : null;
             if (refs != null) task.addTaskListener(refs);

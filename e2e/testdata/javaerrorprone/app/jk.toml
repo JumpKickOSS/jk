@@ -1,0 +1,10 @@
+name = "app"
+
+[java.processor-dependencies]
+check.workspace = true
+
+[java.javac]
+args = ["-Xplugin:ErrorProne"]
+
+[java.test-dependencies]
+junit-jupiter = "6.1.3"
