@@ -957,7 +957,10 @@ final class LauncherPath {
     /** {@link #throwableMap} of what an engine failed by: the Platform's own wrapper names the engine alone. */
     static Map<String, Object> engineThrowable(Throwable t) {
         Throwable why = t;
-        while (why.getCause() != null && namesTheEngineAlone(String.valueOf(why.getMessage()))) why = why.getCause();
+        for (Throwable cause : Errors.chain(t)) {
+            why = cause;
+            if (!namesTheEngineAlone(String.valueOf(cause.getMessage()))) break;
+        }
         Map<String, Object> m = throwableMap(t);
         m.put("class", why.getClass().getName());
         m.put("message", capMessage(why.getMessage() == null ? "" : why.getMessage()));

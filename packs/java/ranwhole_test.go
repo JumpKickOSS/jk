@@ -24,6 +24,8 @@ import org.junit.platform.engine.support.descriptor.ClassSource;
 import org.junit.platform.engine.support.descriptor.EngineDescriptor;
 
 public class PlainEngine implements TestEngine {
+    public PlainEngine() {}
+
     static class Node extends AbstractTestDescriptor {
         final Type type;
 
@@ -87,7 +89,8 @@ const passes = "to.executionStarted(type); to.executionStarted(test); to.executi
 // TestJavaRunIsGreenOnlyWhenAllOfItFinished proves the rule of a test run: it is green only when
 // every engine, container and test it found said it finished, or was skipped, and none failed. In
 // each red row something else ended, with no failed test to say so; the reason given is the one
-// that was thrown. In one JVM and as a queue the same.
+// that was thrown. The same in one JVM, with a JVM for each class, and with two JVMs that share the
+// classes, where an engine fails in each of them.
 func TestJavaRunIsGreenOnlyWhenAllOfItFinished(t *testing.T) {
 	parallelRows(t)
 	const res, java = "src/test/resources/", "src/test/java/com/example/"
@@ -98,6 +101,17 @@ func TestJavaRunIsGreenOnlyWhenAllOfItFinished(t *testing.T) {
 			res + "META-INF/services/org.junit.platform.engine.TestEngine": "com.example.PlainEngine\n",
 		}
 	}
+	// broken is an engine built for another release of the Platform: it fails where it is first used.
+	broken := func(at, with string) map[string]string {
+		files := engine(passes)
+		text := files[java+"PlainEngine.java"]
+		if !strings.Contains(text, at) {
+			t.Fatalf("the engine has no %q", at)
+		}
+		files[java+"PlainEngine.java"] = strings.Replace(text, at, at+" if (true) "+with, 1)
+		return files
+	}
+	const mismatch = `throw new NoSuchMethodError("'org.junit.platform.engine.Store Request.getStore()'");`
 	session := func(event string) map[string]string {
 		return map[string]string{
 			java + "Licence.java": strings.Replace(sessionTemplate, "EVENT", event, 1),
@@ -125,6 +139,9 @@ class HookTest {
 	}{
 		{"an engine that cannot start", map[string]string{res + "junit-platform.properties": "junit.jupiter.execution.parallel.enabled=true\njunit.jupiter.execution.parallel.config.strategy=fixed\n"},
 			"failed", "fixed.parallelism' must be set"},
+		{"an engine of another release, as it runs", engine("if (engine != null) " + mismatch), "failed", "Request.getStore()"},
+		{"an engine of another release, as it looks for tests", broken("discover(EngineDiscoveryRequest request, UniqueId id) {", mismatch), "failed", "Request.getStore()"},
+		{"an engine that cannot be made", broken("public PlainEngine() {", mismatch), "failed", "Request.getStore()"},
 		{"an engine that throws", engine(`if (engine != null) throw new IllegalStateException("no licence for this host");`), "failed", "no licence for this host"},
 		{"an engine that fails after its tests", engine(passes + ` if (engine != null) throw new IllegalStateException("no licence for this host");`), "failed", "no licence for this host"},
 		{"an engine that says it failed", engine(passes + ` to.executionFinished(engine, TestExecutionResult.failed(new IllegalStateException("no licence for this host"))); if (engine != null) return;`), "failed", "no licence for this host"},
@@ -139,7 +156,7 @@ class HookTest {
 		{"a shutdown hook that exits 3", hook("3"), "failed", "exited 3"},
 		{"a shutdown hook that exits 0", hook("0"), "ran", ""},
 	} {
-		for _, mode := range []struct{ name, toml string }{{"one JVM", ""}, {"pulled", "\n[java.test]\nclasses-per-jvm = 1\n"}} {
+		for _, mode := range []struct{ name, toml string }{{"one JVM", ""}, {"pulled", "\n[java.test]\nclasses-per-jvm = 1\n"}, {"two JVMs", "\n[test]\nworkers = 2\n"}} {
 			t.Run(c.name+", "+mode.name, func(t *testing.T) {
 				f := setup(t)
 				dir := fixture(t)
@@ -148,6 +165,7 @@ class HookTest {
 				for name, body := range c.files {
 					write(t, filepath.Join(dir, filepath.FromSlash(name)), body)
 				}
+				write(t, filepath.Join(dir, filepath.FromSlash(java+"MoreTest.java")), "package com.example;\n\nclass MoreTest {\n    @org.junit.jupiter.api.Test\n    void works() {}\n}\n")
 				b := newBuilder(t, f, dir)
 				did, _ := b.build()
 				expect(t, "build", did, map[string]string{"test": c.did})
