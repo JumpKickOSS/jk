@@ -493,6 +493,7 @@ final class GradleModelImporter {
         if (level > 0 && level != rootJava) project.java(level);
         Map<String, String> manifest = new LinkedHashMap<>(p.manifest());
         manifest.remove("Manifest-Version");
+        GradleContents.leaveOutBnd(p, manifest, local);
         String mainClass = p.mainClass() != null ? p.mainClass() : manifest.remove("Main-Class");
         manifest.remove("Main-Class");
         BuildBlock build = carried.into(BuildBlock.EMPTY.withFixtures(fixturesRoot(p, applied, local)));

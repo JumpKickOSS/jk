@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -228,6 +229,20 @@ class GradleNothingDroppedTest {
                 ",\"war\":{\"name\":\"g-1.0.war\",\"webapp\":\"src/main/webapp\"}");
         assertThat(plain.root().build().war()).isEqualTo(new BuildBlock.War(null, "src/main/webapp"));
         assertThat(rows(plain)).isEmpty();
+    }
+
+    /** bnd reads these to compute the headers and entries of the jar: written as they are, they say something false. */
+    @Test
+    void what_bnd_is_told_in_the_manifest_is_said_and_not_written(@TempDir Path root) {
+        String manifest = ",\"manifest\":{\"Export-Package\":\"a.*\",\"-removeheaders\":\"Tool\",\"Built-By\":\"me\"}";
+        GradleBuildImport.Result r = read(root, "\"java\",\"biz.aQute.bnd.builder\"", MAIN_AND_TEST, "", manifest);
+        assertThat(r.root().manifest()).containsExactly(Map.entry("Built-By", "me"));
+        assertThat(rows(r))
+                .contains("bnd instructions Export-Package, -removeheaders: not imported; the jar is without the OSGi"
+                        + " headers and the classes and files bnd adds to it");
+
+        GradleBuildImport.Result plain = read(root, "\"java\"", MAIN_AND_TEST, "", manifest);
+        assertThat(plain.root().manifest()).containsKeys("Export-Package", "-removeheaders", "Built-By");
     }
 
     @Test

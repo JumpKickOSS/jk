@@ -33,6 +33,10 @@ final class GradleContents {
     /** What of a Groovy template is not a {@code ${name}}: another reference, a scriptlet, an escape. */
     private static final Pattern MORE_THAN_NAMES = Pattern.compile("\\$(?!\\{[A-Za-z_]\\w*})|<%|\\\\");
 
+    /** The manifest attributes bnd takes for patterns to work with rather than text to copy. */
+    private static final Set<String> BND_INSTRUCTIONS =
+            Set.of("Export-Package", "Import-Package", "Private-Package", "Include-Resource", "Bundle-ClassPath");
+
     static JkBuild apply(GradleModel.Project p, Path dir, JkBuild build, ImportReport.Builder report) {
         for (GradleModel.Contents c : p.contents()) {
             boolean war = c.task().equals("war");
@@ -55,6 +59,23 @@ final class GradleContents {
             }
         }
         return build;
+    }
+
+    /**
+     * Takes bnd's instructions out of {@code manifest}: its Gradle plugin reads them there and writes the
+     * headers it computes, so {@code Export-Package: a.*} or {@code -removeheaders} is never in Gradle's jar.
+     */
+    static void leaveOutBnd(GradleModel.Project p, Map<String, String> manifest, ImportReport.Builder report) {
+        if (p.plugins().stream().noneMatch(id -> id.startsWith("biz.aQute.bnd"))
+                && p.pluginClasses().stream().noneMatch(c -> c.startsWith("aQute.bnd."))) return;
+        List<String> instructions = manifest.keySet().stream()
+                .filter(name -> name.startsWith("-") || BND_INSTRUCTIONS.contains(name))
+                .toList();
+        instructions.forEach(manifest::remove);
+        if (!instructions.isEmpty()) {
+            report.warning("bnd instructions " + String.join(", ", instructions)
+                    + ": not imported; the jar is without the OSGi headers and the classes and files bnd adds to it");
+        }
     }
 
     /** {@code build} filtering {@code c}'s resource root, or null when that would not give Gradle's files. */
