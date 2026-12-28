@@ -9,6 +9,7 @@ import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.MemberPaths;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.ArtifactLocator;
@@ -189,13 +190,20 @@ public final class ClasspathResolver {
      * {@code provided}, on a class path without that table ({@link ModuleRoots#left}).
      */
     public static List<Lockfile.Artifact> moduleRows(Lockfile lock, Set<Scope> scopes, JkBuild module, Path moduleDir) {
+        return moduleRows(lock, MemberPaths.Shape.of(scopes), module, moduleDir);
+    }
+
+    /** As above, of the class path of {@code shape}. */
+    public static List<Lockfile.Artifact> moduleRows(
+            Lockfile lock, MemberPaths.Shape shape, JkBuild module, Path moduleDir) {
+        Set<Scope> scopes = shape.scopes();
         Map<String, Lockfile.Artifact> rows = new LinkedHashMap<>();
-        Set<String> left = ModuleRoots.left(module, moduleDir, scopes, lock);
+        Set<String> left = ModuleRoots.left(module, moduleDir, shape, lock);
         for (Lockfile.Artifact row :
                 selected(lock, scopes).reachable(ModuleRoots.own(module, moduleDir, scopes, lock), left)) {
             rows.putIfAbsent(row.name(), row);
         }
-        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, scopes, lock);
+        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, shape, lock);
         if (!inherited.isEmpty()) {
             LockView passed = selected(lock, ModuleRoots.inheritedRowScopes(scopes));
             for (Lockfile.Artifact row : passed.reachable(inherited, left)) rows.putIfAbsent(row.name(), row);

@@ -15,6 +15,9 @@ import org.jspecify.annotations.Nullable;
  * records it, empty for a workspace sibling that has none. Read them; do not reconstruct a
  * coordinate from {@code jar}'s path — entries are served out of the content-addressed store,
  * so the path is a hash and carries no Maven layout.
+ *
+ * <p>{@code provided}: where the program runs may bring it, so an artifact that a container takes too
+ * (a war) holds it apart. Only a packager whose program runs with what is declared provided is handed one.
  */
 public record RuntimeEntry(
         String fileName,
@@ -23,10 +26,23 @@ public record RuntimeEntry(
         @Nullable Path container,
         String group,
         String artifact,
-        String version) {
+        String version,
+        boolean provided) {
 
     public RuntimeEntry(String fileName, @Nullable Path jar, boolean snapshot, @Nullable Path container) {
         this(fileName, jar, snapshot, container, "", "", "");
+    }
+
+    /** One that is not {@code provided}. */
+    public RuntimeEntry(
+            String fileName,
+            @Nullable Path jar,
+            boolean snapshot,
+            @Nullable Path container,
+            String group,
+            String artifact,
+            String version) {
+        this(fileName, jar, snapshot, container, group, artifact, version, false);
     }
 
     /** {@code group:artifact:version}, or empty when this entry has no coordinate. */

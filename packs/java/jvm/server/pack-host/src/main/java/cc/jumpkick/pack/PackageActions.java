@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.jsonl.MiniJson;
+import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.LibDir;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.manifest.PluginModule;
 import cc.jumpkick.runtime.PackagingKeys;
 import cc.jumpkick.runtime.PlannerTails;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 
@@ -152,18 +155,19 @@ final class PackageActions {
                         a.diagnostic("warning", "java:dev-dependencies", a.m.name() + ": " + notLaunched(packaging)));
         }
         if (a.want.jar() && app != null && (app.assembly() || app.libDir() != null)) {
-            List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r.runtime());
+            List<Object> deps = a.seams.graph().runtimeDeps(a.m, a.r, a.r.runtime());
             if (app.assembly()) out.add(assemble(a, deps));
             if (app.libDir() != null) out.add(libDir(a, app.libDir(), deps));
         }
     }
 
-    /** Whether the member has packages or members of its development scopes, for its runs alone. */
+    /** Whether the member runs with packages or members that it does not ship: development ones, or optional ones. */
     private static boolean develops(MemberActions a) {
         Members members = a.seams.members();
+        Unshipped unshipped = Unshipped.of(a.b, a.m.dir(), a.r.lock());
         return !a.r.launched().equals(a.r.runtime())
-                || !members.closure(a.m.id(), ClasspathResolver.RUN)
-                        .equals(members.closure(a.m.id(), ClasspathResolver.RUNTIME));
+                || !members.closure(a.m.id(), unshipped.launches())
+                        .equals(members.closure(a.m.id(), unshipped.ships()));
     }
 
     /**
@@ -245,7 +249,32 @@ final class PackageActions {
                         JvmModules.SPEC,
                         JvmModules.spec(modules))),
                 "program",
-                J.obj("name", ".", "output", "jar", "argv", argv));
+                J.obj("name", ".", "output", "jar", "argv", argv, "hint", notThere(a.b, a.r)));
+    }
+
+    /** The columns a program's hint has. */
+    private static final int HINT = 70;
+
+    /**
+     * That what the member declares provided is not where its program runs, in the client's one line
+     * for a program that failed; null when there is none. An optional entry is for the compiler alone.
+     */
+    static @Nullable String notThere(JkBuild b, Resolutions.Resolved r) {
+        Set<String> there = new HashSet<>();
+        for (Resolutions.Pkg k : r.launched()) there.add(k.id());
+        List<String> names = new ArrayList<>();
+        for (Dependency d : b.dependencies().of(Scope.PROVIDED)) {
+            if (!d.optional() && !d.isWorkspace() && !there.contains("maven:" + d.module())) names.add(d.library());
+        }
+        if (names.isEmpty()) return null;
+        String said = "provided, so not on its class path: ";
+        String more = names.size() == 1 ? "" : " and " + (names.size() - 1) + " more";
+        String all = said + String.join(", ", names);
+        String first = said + names.getFirst() + more;
+        if (all.length() <= HINT) return all;
+        return first.length() <= HINT
+                ? first
+                : "what is provided is not on its class path (" + names.size() + " entries)";
     }
 
     /** The fat jar: the main classes and every runtime jar, with jk's attributes and relocations. */

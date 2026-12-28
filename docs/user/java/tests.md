@@ -14,6 +14,10 @@ them, or anything they need, is Jupiter, TestNG or another JUnit Platform engine
 `spring-boot-starter-test`), or `junit:junit` is declared: that framework and its version are then the
 module's.
 
+Jupiter tests need Jupiter 5.8 (JUnit Platform 1.8) or later, which Spring Boot manages from 2.6 on. With
+Boot 2.5 or older, or an older Jupiter of your own, the module builds and runs, and `jk test` stops before it
+compiles anything and says what to write: `junit-jupiter = "5.8.2"` in `[java.test-dependencies]`. `jk import` says it too.
+
 JUnit 4 and TestNG have no engine of their own, so `jk lock` adds it (Vintage, `testng-engine`) from what
 the test class path holds: a declared `junit:junit` or `testng`, kotlin-test's library for one
 (`kotlin-test-junit`, `kotlin-test-testng`), and one that a library brings where nothing brings Jupiter or

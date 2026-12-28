@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.CycloneDxSbom;
 import cc.jumpkick.compile.JavadocTool;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
@@ -133,7 +134,14 @@ final class Shipping {
 
         /** The packages of the member's runtime class path that ship ({@link Unshipped}). */
         List<Resolutions.Pkg> packages() {
-            return Unshipped.of(m.build(), m.dir()).packages(r.runtime());
+            return Unshipped.of(m.build(), m.dir(), r.lock()).packages(r.runtime());
+        }
+
+        /** What the member ships, as its bill of materials names it. */
+        CycloneDxSbom.Closure shippedClosure() {
+            JkBuild b = m.build();
+            return CycloneDxSbom.closure(
+                    r.lock(), Unshipped.of(b, m.dir(), r.lock()).ships(), b, m.dir());
         }
 
         /**

@@ -1595,6 +1595,9 @@ type Program struct {
 	// Argv starts it; ${output:<name>} (this action's outputs) and ${toolchain} expand. Default:
 	// the output alone.
 	Argv []string `json:"argv,omitempty"`
+	// Hint is what may be why, should the program end with a failure: one line of at most 70
+	// columns, which the client shows then and never otherwise.
+	Hint string `json:"hint,omitempty"`
 }
 
 // ReportJSONL is the neutral report format jkd reads itself (no test/collect): a file of JSON

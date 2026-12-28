@@ -607,6 +607,8 @@ type RunCommand struct {
 	Program string `json:"program"`
 	// Argv is absolute: placeholders expanded, the program's path first.
 	Argv []string `json:"argv"`
+	// Hint is the pack's Program.Hint, for a program that ends with a failure.
+	Hint string `json:"hint,omitempty"`
 }
 
 // Exit codes a JobOutcome carries (sysexits.h where one applies; 130 is the shell's 128+SIGINT).

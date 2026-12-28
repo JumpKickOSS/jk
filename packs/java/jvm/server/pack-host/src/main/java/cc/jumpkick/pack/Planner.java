@@ -548,6 +548,10 @@ final class Planner {
         MemberActions member = new MemberActions(seams, m, r, toolchain, runs, newest, tests, wantHere, profile);
         List<Object> planned = member.plan();
         if (wantHere.runTests()) {
+            String junit = JUnitFloor.tooOld(m.name(), r.testRuntime());
+            if (junit != null && planned.removeIf(a -> KIND_TEST.equals(((Map<?, ?>) a).get("kind")))) {
+                diags.add(manifestDiagnostic(m, "error", "java:test-junit", junit));
+            }
             testJdks.ran(m, tests, need);
             Map<String, Object> nearer = TestJdk.raised(m, tests, need);
             if (nearer != null) seams.picked().needs.add(nearer);
@@ -869,7 +873,8 @@ final class Planner {
                                 || picked.natives.contains(m.id())
                                 || Bundles.readsRuntime(m.build(), verb)
                                 || AotCaches.asked(request)
-                        ? graph.runtimeDeps(m, Unshipped.of(m.build(), m.dir()).packages(r.runtime()))
+                        ? graph.runtimeDeps(
+                                m, r, Unshipped.of(m.build(), m.dir(), r.lock()).packages(r.runtime()))
                         : List.of(),
                 mainClass(m),
                 members.siblingCoordinates(),

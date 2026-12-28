@@ -131,7 +131,7 @@ final class Images {
         }
         entrypoint.addAll(List.of("-jar", program.jar()));
 
-        CycloneDxSbom.Closure closure = CycloneDxSbom.closure(c.r().lock(), b, m.dir());
+        CycloneDxSbom.Closure closure = c.shippedClosure();
         List<Object> documents = new ArrayList<>();
         ShipEvidence.write(
                 into.actions(),
@@ -201,7 +201,7 @@ final class Images {
         List<Bundles.Entry> entries = named(Bundles.runtimeEntries(c, members, "lib"));
         List<Object> jars = entries.stream().<Object>map(Bundles.Entry::input).toList();
         List<Object> specs = Bundles.entrySpecs(entries);
-        Map<String, Object> unshipped = Unshipped.of(b, m.dir()).spec();
+        Map<String, Object> unshipped = Unshipped.of(b, m.dir(), c.r().lock()).spec();
         List<Object> inputs = new ArrayList<>();
         if (unshipped == null) {
             inputs.addAll(jars);

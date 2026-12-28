@@ -128,8 +128,9 @@ final class Resolutions {
      * is the part of {@code testRuntime} only the test platform jk adds reaches ({@link
      * ClasspathResolver#testRunnerOnlyRows}): the test JVM loads it beside jk's runner, apart from the
      * tests' class path. {@code launched} is what {@code jk run} and {@code jk dev} start the program
-     * with: {@code runtime}, or with it the development scopes' packages when the member declares any
-     * ({@link ClasspathResolver#RUN}). {@code declaredProcessors} and {@code declaredTestProcessors}:
+     * with: {@code runtime}, or with it the development scopes' packages when the member declares any,
+     * and optional ones its framework does not ship. {@code warLib} is what of {@code runtime} is in the
+     * war's {@code WEB-INF/lib}, empty without a war. {@link Unshipped} says what each of the three is. {@code declaredProcessors} and {@code declaredTestProcessors}:
      * {@link ProcessorTables#declared}, of the main compile and of the tests'.
      */
     record Resolved(
@@ -142,6 +143,7 @@ final class Resolutions {
             List<Pkg> testProcessors,
             List<Pkg> runtime,
             List<Pkg> launched,
+            List<Pkg> warLib,
             boolean declaredProcessors,
             boolean declaredTestProcessors) {}
 
@@ -1149,13 +1151,15 @@ final class Resolutions {
         List<Pkg> runner = pkgs(cas, from, runnerRows(lock, eff, m.dir(), runRows));
         List<Pkg> proc = processors(cas, from, lock, eff, m, false);
         List<Pkg> testProc = processors(cas, from, lock, eff, m, true);
+        Unshipped unshipped = Unshipped.of(eff, m.dir(), lock);
         List<Pkg> runtime =
-                pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, eff, m.dir())));
-        boolean dev = !eff.dependencies().of(Scope.DEV).isEmpty()
-                || !eff.dependencies().of(Scope.TEST_DEV).isEmpty();
-        List<Pkg> launched = dev
-                ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, ClasspathResolver.RUN, eff, m.dir())))
+                pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, unshipped.ships(), eff, m.dir())));
+        List<Pkg> launched = runsWithMore(eff, unshipped)
+                ? pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, unshipped.launches(), eff, m.dir())))
                 : runtime;
+        List<Pkg> warLib = eff.build().war() == null
+                ? List.of()
+                : pkgs(cas, from, own.apply(ClasspathResolver.moduleRows(lock, unshipped.warLib(), eff, m.dir())));
         return new Resolved(
                 lock,
                 main,
@@ -1166,8 +1170,19 @@ final class Resolutions {
                 testProc,
                 runtime,
                 launched,
+                warLib,
                 ProcessorTables.declared(eff, false),
                 ProcessorTables.declared(eff, true));
+    }
+
+    /** Whether {@code jk run} starts the program with entries of its own tables that it does not ship. */
+    private static boolean runsWithMore(JkBuild eff, Unshipped unshipped) {
+        for (Scope scope : unshipped.launches().scopes()) {
+            for (Dependency d : eff.dependencies().of(scope)) {
+                if (unshipped.launches().takes(scope, d) && !unshipped.ships().takes(scope, d)) return true;
+            }
+        }
+        return false;
     }
 
     /** The packages of the main compile's processor path, or of the tests' ({@link ProcessorTables}). */

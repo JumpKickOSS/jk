@@ -559,6 +559,7 @@ export interface Rerun {
 
 export interface RunCommand {
   argv: string[];
+  hint?: string;
   member: string;
   program: string;
 }

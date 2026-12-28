@@ -110,6 +110,11 @@ record GradleModel(
             Map<String, String> substituted,
             /** What it runs with and ships: {@code group:artifact} of a module, the path of a project. */
             Set<String> shipped,
+            /**
+             * What the war plugin leaves out of the war though more than what declares it asks for it, {@code compileOnly} included:
+             * {@code group:artifact:version}, with {@code :managed} after it where the project manages that.
+             */
+            List<String> leftOut,
             /** What {@code compileJava} hands javac, argument providers included; null without the task. */
             @Nullable List<String> mainCompilerArgs,
             /** What {@code compileTestJava} hands javac; null without the task. */
@@ -716,6 +721,7 @@ record GradleModel(
                 resolved(strings(p, "ruledVersions")),
                 substituted(p),
                 Set.copyOf(strings(p, "shipped")),
+                strings(p, "leftOut"),
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_JAVA)
                         ? null
                         : Jsonl.strArray(compilerArgs, COMPILE_JAVA),
