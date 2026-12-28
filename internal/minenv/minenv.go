@@ -18,10 +18,6 @@ var minimalNames = map[string]bool{
 	"TMPDIR": true, "TMP": true, "TEMP": true,
 	"LANG": true, "LANGUAGE": true, "TZ": true,
 	"XDG_RUNTIME_DIR": true, "XDG_CONFIG_HOME": true, "XDG_CACHE_HOME": true, "XDG_DATA_HOME": true, "XDG_STATE_HOME": true,
-	// The network's proxies: jkd downloads packages and toolchains through them (net/http's
-	// ProxyFromEnvironment), as a pack host resolving dependencies does.
-	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "ALL_PROXY": true,
-	"http_proxy": true, "https_proxy": true, "no_proxy": true, "all_proxy": true,
 	// The Go runtime's own knobs: jkd reads them for itself (its soft memory limit).
 	"GOMEMLIMIT": true, "GOGC": true, "GOTRACEBACK": true,
 	// Windows: the system, the user's profile and the program directories.
@@ -33,11 +29,9 @@ var minimalNames = map[string]bool{
 	"NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true, "OS": true,
 }
 
-// proxyNames are the proxy settings, in both spellings tools read (curl and Go's net/http take
-// the lower-case ones first): a jkd that a client spawns fetches packages, toolchains and registry
-// documents through the client's proxy, and so does the Java engine before it (its
-// ProxyEnvironment). A proxy URL may carry a login; it goes only to the processes jkd starts
-// outside a job, as the client's own environment already holds it.
+// proxyNames are the proxy settings, in both spellings tools read. They are those of a job that
+// brought no environment; a daemon a client spawns is not given the client's (internal/transport)
+// and no process that serves many jobs has any (internal/netproxy: each request goes by its asker's).
 var proxyNames = map[string]bool{
 	"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "ALL_PROXY": true,
 	"http_proxy": true, "https_proxy": true, "no_proxy": true, "all_proxy": true,
@@ -87,10 +81,7 @@ func keepMinimal(name string, fold bool) bool {
 	if fold {
 		n = strings.ToUpper(name)
 	}
-	if minimalNames[n] && (fold || n == strings.ToUpper(n) || strings.HasSuffix(n, "_proxy")) {
-		return true
-	}
-	if proxyNames[name] || (fold && proxyNames[n]) {
+	if minimalNames[n] || proxyNames[name] || (fold && proxyNames[n]) {
 		return true
 	}
 	for _, p := range minimalPrefixes {

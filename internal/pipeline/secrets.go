@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/daemon"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/secrets"
@@ -20,6 +21,7 @@ import (
 // edited while it waited, a project a member includes. A job in no workspace has none.
 func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
 	set := secrets.New()
+	set.Add(netproxy.Logins(j.Request.Env))
 	if !isPlannable(j.Verb) && j.Verb != protocol.VerbDev {
 		return set
 	}
@@ -38,6 +40,7 @@ func (p *Pipeline) questionSecrets(ctx context.Context, w *workspace.Workspace, 
 	set, lookup := secrets.New(), newJobEnv(env, p.cfg.Env()).lookup
 	grow = func(w *workspace.Workspace) { set.Add(p.declaredSecrets(w, dir, lookup)) }
 	grow(w)
+	set.Add(netproxy.Logins(env))
 	return pack.WithSecrets(ctx, set), grow
 }
 

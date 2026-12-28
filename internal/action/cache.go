@@ -39,22 +39,41 @@ var (
 // Cache is the action cache: key to record to outputs in the CAS, plus a task to key pointer.
 // It is safe for concurrent use, and several processes may share one root.
 type Cache struct {
-	local   *LocalBackend
+	*disk
+
+	// The remote tier and what is remembered of it, each view's own (Sharing).
 	remote  Backend
-	host    string
-	now     func() time.Time
-	admit   func(bytes int64) bool
-	logf    func(format string, args ...any)
-	mode    cas.Mode
-	extra   []*cas.Store
-	lanes   int
 	remMiss misses
 	slots   sync.Map // stable Key -> map[Key][]byte: read-set slots a remote miss answered, until taken
 	nslots  atomic.Int64
 	up      *uploader // WithUploads; nil uploads nothing
 	seed    seedState
+}
+
+// disk is what every view of a cache shares: this machine's records and blobs, how they are read
+// and laid down, and the counters.
+type disk struct {
+	local *LocalBackend
+	host  string
+	now   func() time.Time
+	admit func(bytes int64) bool
+	logf  func(format string, args ...any)
+	mode  cas.Mode
+	extra []*cas.Store
+	lanes int
 
 	hits, misses, refused, torn, remoteHits, remoteErrors, stored, restored atomic.Int64
+}
+
+// Sharing is a view of c with the remote tier opts give (WithRemote, WithUploads, WithKeySeed) in
+// place of c's, none without: one machine's cache serves jobs whose askers name different ones.
+// What a tier was asked and what it issued stay the view's.
+func (c *Cache) Sharing(opts ...Option) *Cache {
+	v := &Cache{disk: c.disk}
+	for _, o := range opts {
+		o(v)
+	}
+	return v
 }
 
 // Option configures a Cache.
@@ -86,12 +105,12 @@ func WithMaterializeMode(m cas.Mode) Option { return func(c *Cache) { c.mode = m
 
 // New opens the action cache whose records live under root and whose blobs live in store.
 func New(root string, store *cas.Store, opts ...Option) (*Cache, error) {
-	c := &Cache{
+	c := &Cache{disk: &disk{
 		host:  HostPlatform(),
 		now:   time.Now,
 		logf:  func(string, ...any) {},
 		lanes: 16,
-	}
+	}}
 	for _, o := range opts {
 		o(c)
 	}

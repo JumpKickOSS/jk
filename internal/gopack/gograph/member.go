@@ -27,6 +27,7 @@ import (
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/gopack/golist"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/protocol"
 )
@@ -498,7 +499,7 @@ const listMode = packages.NeedName | packages.NeedFiles | packages.NeedImports |
 	packages.NeedModule | packages.NeedForTest
 
 func (m *Member) env(extra ...string) []string {
-	env := append(os.Environ(), "GOTOOLCHAIN=local")
+	env := append(netproxy.Without(os.Environ()), "GOTOOLCHAIN=local")
 	env = append(env, m.Env...)
 	return golist.CommandEnv(m.GoBin, append(env, extra...))
 }

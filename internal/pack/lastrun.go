@@ -70,7 +70,7 @@ func (x *Executor) wholeKey(ctx context.Context, pa *PlannedAction, p *prepared)
 // of these inputs, and none that differs only in the member's names). A selection answers only
 // while the whole suite's last run on these inputs is not red.
 func (x *Executor) lookupNewest(ctx context.Context, pa *PlannedAction, p *prepared, want action.Want) (*action.Record, action.Spec, string) {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	stable := p.stable
 	why := ""
 	if selection(pa) {
@@ -261,7 +261,7 @@ func suiteOf(stable action.Spec) action.SuiteRun {
 // its names alone; "" otherwise. It keeps the member's names as they are now for the next such
 // lookup, once per names digest (a walk of the member, before the tests run).
 func (x *Executor) noteSuite(pa *PlannedAction, p *prepared) string {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	id := suiteID(pa)
 	now := suiteOf(p.stable)
 	was, ok := c.Suite(id)
@@ -316,7 +316,7 @@ func staleListing(sr action.SuiteRun, p *prepared) bool {
 // namesMoved says which names moved between the listing kept for was and the names now: "names
 // under the member moved" when none kept is of was's names. lists gets the names now, by input.
 func (x *Executor) namesMoved(id string, was, now action.SuiteRun, p *prepared, lists map[string][]string) string {
-	old := readNamesFile(x.m.cfg.Cache.SuiteFile(id, "names"))
+	old := readNamesFile(x.cache().SuiteFile(id, "names"))
 	var added, gone []string
 	vague := false
 	for _, in := range p.names {
@@ -471,7 +471,7 @@ func (x *Executor) settleOutReads(rs *protocol.ExecReads, before map[string]stri
 // noteLastRun records how a test action's run under its stable key ended (action.LastRun); a
 // selection that went red holds the whole suite's key for the inputs it ran with red too.
 func (x *Executor) noteLastRun(ctx context.Context, pa *PlannedAction, p *prepared, lr action.LastRun) {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	if c == nil {
 		return
 	}

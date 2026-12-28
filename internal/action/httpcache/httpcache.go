@@ -42,6 +42,7 @@ import (
 
 	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/webreq"
 )
 
@@ -64,6 +65,9 @@ type Config struct {
 	// Client is the HTTP client; by default one that keeps the credential to the service's origin
 	// (webreq.Redirect). The bounds on time are this package's, not the client's.
 	Client *http.Client
+	// Proxies are the proxy variables every request goes by, the uploads behind a build among
+	// them (netproxy.Of the asker's environment; nil: the request's context says). Not used with Client.
+	Proxies map[string]string
 	// Stall is how long a transfer may move no byte (10 s by default), and Lookup how long a
 	// lookup may take (5 s by default).
 	Stall, Lookup time.Duration
@@ -111,7 +115,7 @@ func New(cfg Config) (*Backend, error) {
 		return nil, fmt.Errorf("remote cache: %s: the scheme must be https", u)
 	}
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{CheckRedirect: webreq.Redirect}
+		cfg.Client = &http.Client{Transport: netproxy.Bound(cfg.Proxies), CheckRedirect: webreq.Redirect}
 	}
 	if cfg.Stall <= 0 {
 		cfg.Stall = defaultStall

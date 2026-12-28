@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
@@ -92,7 +93,7 @@ func PackOf(ctx context.Context) string {
 // plan sends remember it by their token, so a fetch/get one of them sends can be answered with
 // the job's logins named by variables. It is the one way an environment reaches ctx, and so a pack
 // host (creds/lookup), a job's or that of a request that is no job (deps/*, ide/model, project/*):
-// the secrets no host may hold stay out of it here, whoever sent them (secrets.DaemonOnly, and the
+// the asker's proxies are its requests' too (netproxy). The secrets no host may hold stay out of it here, whoever sent them (secrets.DaemonOnly, and the
 // signing passphrase, which its step is given by the executor alone). A nil env changes nothing.
 func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
 	if env == nil {
@@ -106,7 +107,7 @@ func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
 			break
 		}
 	}
-	return context.WithValue(ctx, jobEnvKey{}, env)
+	return context.WithValue(netproxy.With(ctx, env), jobEnvKey{}, env)
 }
 
 // WithSecrets carries what the job holds secret on ctx: a planning answer that holds a value of it

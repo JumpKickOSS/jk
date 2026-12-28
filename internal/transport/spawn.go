@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/minenv"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/workspace"
@@ -92,12 +93,13 @@ func DaemonEnv(environ []string, home string) []string {
 
 // daemonEnv: jkd runs with a minimal environment: each job brings its client's, and nothing of
 // the first client's shell (its tool flags, its secrets) may reach later jobs or the pack hosts.
-// Nor may its settings of one command (workspace.CommandVar: JK_OFFLINE=1 jk build), which each
+// Nor may its settings of one command (workspace.CommandVar: JK_OFFLINE=1 jk build) or its proxies
+// (netproxy; one's URL may hold a password, which a service would keep on disk), which each
 // command sends for itself: they would decide for every later one that sends no environment, and
 // a service would keep them for good. What jkd has of them was given to it on purpose: a line added
 // to its unit, or the shell of a `jk daemon run`.
 func daemonEnv(environ []string, kind string) []string {
-	env := slices.DeleteFunc(minenv.Of(environ), func(kv string) bool {
+	env := slices.DeleteFunc(netproxy.Without(minenv.Of(environ)), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return workspace.CommandVar(name)
 	})

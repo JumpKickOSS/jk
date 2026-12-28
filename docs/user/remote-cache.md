@@ -14,8 +14,11 @@ turn it on.
 | `jk repo login <host>`, else `JK_CACHE_REMOTE_TOKEN` | The credential sent to the service (to its own origin only) |
 | `JK_CACHE_KEY_SEED`, else the file `[cache] key-seed-file` names | The team's key seed (below), at least 16 characters; `off` for none. Unset: the seed the service hands its signed-in clients, if it issues one |
 
-jkd reads these when it starts, `JK_CACHE_REMOTE_WRITE` alone with each command: after a change, run
-`jk daemon restart` (with a variable, in the shell that has it).
+All of it counts for each command as it runs, whichever command started the daemon: the variables
+are those of the `jk` command's own environment, and `config.toml` is read again for each. Two
+shells may name two services, `JK_CACHE_REMOTE=off jk build` asks none, and an edit of
+`config.toml` needs no `jk daemon restart`. The service is reached through the command's own
+`HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
 
 ## The service
 
@@ -43,7 +46,6 @@ Then, on each machine:
 ```
 export JK_CACHE_REMOTE=https://cache.example.com
 export JK_CACHE_REMOTE_TOKEN=<its token>          # or once: jk repo login cache.example.com
-jk daemon restart
 ```
 
 To try it on one machine, leave `--url` out and set `JK_CACHE_REMOTE=http://127.0.0.1:8795`. It deletes
@@ -141,8 +143,9 @@ refuses your credential, the seed it issued before is no longer used; while it i
   archives, a passing check, a test result whose tests all passed. A failed test result is never
   uploaded.
 - With each result its record: the step's kind, the toolchain, the content digests of its inputs
-  and outputs, and the blobs it names. Absolute paths of your machine, and anything naming your
-  home directory, are left out of the record.
+  and outputs, and the blobs it names. A setting that names an absolute path, in your home
+  directory or anywhere else, is left out of the record, and a record that would still name one is
+  not uploaded. Files are named relative to the workspace.
 - For a test result kept under what its suite read beyond the planned key (a variable of your
   environment, a data file, a directory's listing), the **read set**: the names the suite read,
   never their values. File and directory names are relative to the workspace. Up to eight read
@@ -186,6 +189,8 @@ refuses your credential, the seed it issued before is no longer used; while it i
   be shared without it.
 - Results keyed on a file outside the workspace (it names your machine, and keys alike nowhere
   else).
+- The login a proxy's URL holds (`HTTPS_PROXY=http://user:password@proxy:3128`), and a result keyed
+  on a value that holds it.
 - The credential and the key seed: jkd reads them and no pack host, worker, test or app gets them.
 - Tool messages (a compiler warning names files by absolute path).
 

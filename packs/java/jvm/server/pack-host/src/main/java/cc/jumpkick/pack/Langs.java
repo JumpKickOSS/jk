@@ -429,10 +429,15 @@ final class Langs {
                 ? CompileSupport.kotlinJvmTarget(release, host)
                 : CompileSupport.effectiveRelease(release, host);
         List<Object> ins = aheadInputs(m, mix, part, ext, javacInputs, friend);
+        // The compiler takes the roots' paths; the key takes them as the member names them, so another
+        // checkout of the same sources has the same key.
         List<Object> javaRoots = new ArrayList<>();
+        List<Object> rootNames = new ArrayList<>();
         for (String root : roots(m, part)) {
-            if (Files.isDirectory(m.dir().resolve(root)))
-                javaRoots.add(m.dir().resolve(root).toString());
+            Path dir = m.dir().resolve(root);
+            if (!Files.isDirectory(dir)) continue;
+            javaRoots.add(dir.toString());
+            rootNames.add(m.dir().relativize(dir).toString().replace('\\', '/'));
         }
         List<String> args = compilerArgs(m, r, mix, tool.version());
         String moduleName = m.name();
@@ -480,7 +485,7 @@ final class Langs {
                         "plugins",
                         pluginKey.isEmpty() ? null : Hashing.sha256Hex(pluginKey.toString()),
                         "javaRoots",
-                        MiniJson.write(javaRoots)),
+                        MiniJson.write(rootNames)),
                 "run",
                 J.obj(
                         "worker",

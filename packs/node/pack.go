@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/packsdk"
@@ -150,7 +153,7 @@ func New(opts Options) *Pack {
 		opts.Version = "0.0.0-dev"
 	}
 	if opts.Index == nil {
-		opts.Index = HTTPIndex{}
+		opts.Index = HTTPIndex{Client: &http.Client{Transport: netproxy.Transport(), Timeout: 30 * time.Second}}
 	}
 	return &Pack{opts: opts, names: map[string]roundNames{}, pending: map[string]*pendingPass{}, platform: protocol.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 }
@@ -192,7 +195,7 @@ func (p *Pack) Host() packsdk.Host {
 			if in.Kind != Kind {
 				return protocol.CatalogResult{}, rpc.Errorf(rpc.CodeInvalidParams, "toolchain kind %q is not the node pack's", in.Kind)
 			}
-			rs, err := p.opts.Index.Releases(ctx)
+			rs, err := p.opts.Index.Releases(netproxy.With(ctx, netproxy.Of(in.Proxies)))
 			if err != nil {
 				return protocol.CatalogResult{}, packsdk.Errorf(packsdk.CodeRequestFailed, "Node.js releases: %v", err)
 			}

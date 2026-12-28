@@ -48,8 +48,8 @@ func sealed(k protocol.KeyItem) bool { return len(k.Env) > 0 || k.Personal }
 // keys are all made alike.
 func (x *Executor) envSeal() *action.EnvSeal {
 	x.sealOnce.Do(func() {
-		if x.m != nil && x.m.cfg.Cache != nil {
-			x.seal = x.m.cfg.Cache.EnvSeal(context.Background())
+		if c := x.cache(); c != nil {
+			x.seal = c.EnvSeal(context.Background())
 		}
 	})
 	return x.seal

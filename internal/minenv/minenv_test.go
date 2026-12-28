@@ -28,7 +28,7 @@ func TestKeepMinimalCase(t *testing.T) {
 		{"path", false, false},
 		{"jk_home", true, true},
 		{"GOFLAGS", true, false},
-		// The proxies, in both spellings: a spawned jkd fetches through the client's proxy.
+		// The proxies, in both spellings: what a job that brought no environment goes by.
 		{"HTTPS_PROXY", false, true},
 		{"https_proxy", false, true},
 		{"no_proxy", false, true},
