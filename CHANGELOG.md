@@ -310,7 +310,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   task's name and web application, and `-Xlint:-options`.** For Maven it reads the default folders of the
   protobuf plugin by ascopes, JUnit's configuration parameters, and quoted arguments of `argLine`.
 - **`jk import` names a pin that another dependency of the POM needs newer**, with the version to write.
-  Maven runs on the older one and `jk lock` refuses it. So does it a Lombok too old for JDK 25.
+  Maven runs on the older one and `jk lock` refuses it. It names a Lombok too old for JDK 25 as well.
 - **`jk import` no longer says that a JUnit version a BOM manages is too old.** It judges the version the
   build resolves, and says nothing where it knows none.
 - **`jk import` of a Gradle build carries more, and names the rest.** Excluded tags and TestNG groups become
