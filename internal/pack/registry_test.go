@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -204,6 +205,10 @@ func TestJobEnv(t *testing.T) {
 		os.Unsetenv(name)
 	}
 	t.Setenv("HTTPS_PROXY", "http://jkd.invalid")
+	proxies := `"HTTPS_PROXY":"http://jkd.invalid"`
+	if runtime.GOOS == "windows" { // where the two spellings are one variable
+		proxies += `,"https_proxy":"http://jkd.invalid"`
+	}
 	m := New(Config{})
 	off := &offlineCalls{}
 	defer off.serving("r1", callJob{env: map[string]string{"A": "one", "B": "two"}, by: m})()
@@ -222,7 +227,7 @@ func TestJobEnv(t *testing.T) {
 		{`{"names":["A","C"],"token":"r1"}`, `{"vars":{"A":"one"}}`},
 		{`{"names":["A"],"token":"r2"}`, `{"unknown":true}`},
 		{`{"all":true,"token":"r1"}`, `{"vars":{"A":"one","B":"two"}}`},
-		{`{"all":true,"token":"r2"}`, `{"vars":{"HTTPS_PROXY":"http://jkd.invalid"},"unknown":true}`},
+		{`{"all":true,"token":"r2"}`, `{"vars":{` + proxies + `},"unknown":true}`},
 		{`{"names":["A"],"token":"r9"}`, "is not running"},
 	} {
 		got, err := mux.Handle(context.Background(), &rpc.Request{Method: "job/env", Params: []byte(c.params)})
