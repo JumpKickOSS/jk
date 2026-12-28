@@ -6,7 +6,8 @@ GitHub release's notes are that section (`scripts/release/publish.sh`). What is 
 under `## Unreleased`, which the commit that sets the version renames.
 - **A test run is green only when all of it ran and said that it ended.** An engine that failed
   (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
-  shutdown before the end could leave "Tests passed" with no test run, or only "the test JVM exited 1".
+  shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over
+  several JVMs, or only "the test JVM exited 1".
   They fail now, with the engine's reason. A Go or Jest test that exits the program with status 0 fails
   too, and failures that Maven or Gradle are set to ignore are a warning.
 - **The tests run on one JUnit release.** A library that brought another version of the Platform
