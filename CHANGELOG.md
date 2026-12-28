@@ -47,6 +47,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   installed from such a shell kept them for good: run `jk daemon install-service` again.
 - **`jk update` edits every member's `jk.toml` or none.** When one member's edit failed, those before it
   stayed changed with no lock to match.
+- **Your own packs live in `~/.jk/local-packs`,** and no install, update or rollback changes that
+  directory. An installed jk never read a pack put into `~/.jk/packs`, and an update deleted it: move
+  it. Of two packs with one name neither is loaded, and jk names both.
+- **A pack built for another version of jk is named as such,** with its contract version and jk's. jk
+  advised `jk daemon restart`, which changed nothing. `jk pack list` and `jk doctor` say it too.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.

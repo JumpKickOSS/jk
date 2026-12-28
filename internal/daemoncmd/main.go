@@ -108,7 +108,7 @@ func run(args []string, version string, stderr io.Writer) int {
 	idle := fs.Duration("idle-timeout", defaultIdleTimeout, "stop after this long with no clients, no jobs and nothing held: hosts, workers, graphs, HTTP requests (0: never)")
 	noHTTP := fs.Bool("no-http", false, "serve no HTTP: no REST API, dashboard or MCP over HTTP")
 	httpAddr := fs.String("http-addr", "", "serve HTTP on this loopback host:port (default: the last port, else any)")
-	packs := fs.String("packs", "", "directories holding language packs (a path list), searched before $JK_PACKS and <home>/packs")
+	packs := fs.String("packs", "", "directories holding language packs (a path list), searched before $JK_PACKS and the home's local-packs and packs")
 	updatesOff := fs.String("updates-off", "", "the setting of the client that started this daemon which turns the background update off (CI=true, JK_AUTO_UPDATE=0): held for the daemon's life")
 	memLimit := fs.String("memory-limit", "auto", "the daemon's soft memory limit: auto (a sixteenth of the host's memory, 768 MiB..2 GiB), off, or a size such as 1.5GiB; GOMEMLIMIT wins")
 	if err := fs.Parse(args); err != nil {

@@ -94,11 +94,20 @@ Two things about the jars are not covered:
 
 **How a pack is found.** `jkd` looks for packs in this order:
 1. `--packs` and `$JK_PACKS`;
-2. the `packs/` beside the `bin/` its own executable is in, through symlinks;
-3. `<home>/packs`.
+2. `<home>/local-packs`, the person's own (`pack.LocalDir`): jk only reads it, so no install, update,
+   rollback or cleanup of an old version touches it;
+3. the `packs/` beside the `bin/` its own executable is in, through symlinks; for the home's installed
+   jk its own version's (`release.OwnPacks`), in place of
+4. `<home>/packs`, which every activation replaces.
+
+A pack in 1 stands before the others of its name, and 3 and 4 hold the same packs. A name in 2 that
+the release has too, or that two directories of one place have, loads neither (`pack.Find`): a build
+would otherwise use one its person did not mean.
 
 `jkd` reads these directories once, when it starts. A table named for a pack it did not load is
 refused at its line, saying why when it knows:
+- The pack is there and refused: the contract version it speaks, what is wrong with its files, or the
+  other pack of its name. No restart changes that, and none is advised.
 - The pack is in one of the directories now: it came after this daemon started, and `jk daemon
   restart` loads it. `jk pack install <pack>` stops (draining) a running daemon that lacks the pack,
   so the next command starts one that has it.
@@ -486,6 +495,7 @@ Under the jk home:
 <home>/bin/jk                   a copy of current's executable
 <home>/bin/jkx                  jk under the name that runs jk tool run (a symlink; a hard link on Windows)
 <home>/packs/                   current's packs
+<home>/local-packs/             the person's own packs; read, never written
 <home>/activation/              the shell hook's cached activation, a file per workspace, rebuilt when stale
 ```
 

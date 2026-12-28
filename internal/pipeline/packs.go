@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
-	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/toolchain"
@@ -25,12 +25,13 @@ import (
 	"jumpkick.build/jk/protocol"
 )
 
-// PacksEnv lists extra pack directories (a path list), searched before <home>/packs: how a
+// PacksEnv lists extra pack directories (a path list), searched before the home's: how a
 // development tree's packs/ reaches a jkd that a client spawned.
 const PacksEnv = "JK_PACKS"
 
 // PackDirs is where a pipeline looks for out-of-process packs: the directories of JK_PACKS (a
-// path list, from getenv) first, then <home>/packs. A pack found twice is taken from the first.
+// path list, from getenv) first, then the person's own (pack.LocalDir), then the release's,
+// <home>/packs. What two packs of one name make: pack.Find.
 func PackDirs(home string, getenv func(string) string) []string {
 	var out []string
 	for _, d := range filepath.SplitList(getenv(PacksEnv)) {
@@ -38,70 +39,110 @@ func PackDirs(home string, getenv func(string) string) []string {
 			out = append(out, filepath.Clean(d)) // C:/x/packs and C:\x\packs are one directory
 		}
 	}
-	return append(out, filepath.Join(home, "packs"))
+	return append(out, filepath.Join(home, pack.LocalDir), filepath.Join(home, "packs"))
 }
 
 // loadPacks reads <dir>/<pack>/pack.json under each of the configured directories. A pack's
 // describe file (written by the pack's build from its host) supplies its claims and toolchain
 // kinds before any host runs; a pack without one is still registered, but claims no member until
-// it is rebuilt with one. A pack found in two directories is taken from the first (a development
-// tree's JK_PACKS over the installed ones); one with the id of a pack hosted in jkd is an error:
-// jkd would otherwise build with a pack the user did not mean.
+// it is rebuilt with one. One with the id of a pack hosted in jkd is an error: jkd would otherwise
+// build with a pack the user did not mean. One that cannot be read, or shares its name (pack.Find),
+// is left out, and what needs it says why (notLoaded).
 func (p *Pipeline) loadPacks() error {
-	seen := map[string]bool{}
 	builtin := map[string]bool{}
 	for _, ip := range p.cfg.InProcess {
 		builtin[ip.Descriptor.Pack] = true
 	}
-	for _, dir := range p.cfg.Packs {
-		ds, err := pack.LoadDir(dir)
-		if err != nil {
-			p.log.Warn("pack descriptors", "dir", dir, "err", err)
+	found, err := p.findPacks()
+	if err != nil {
+		return err
+	}
+	for _, r := range found.Refused {
+		if builtin[r.Pack] {
+			return builtinClash(r.Pack, r.Dirs[0])
 		}
-		for _, d := range ds {
-			if builtin[d.Pack] {
-				return fmt.Errorf("the pack in %s is named %q, as the pack built into jkd is; rename it or remove it from %s", d.Dir, d.Pack, dir)
-			}
-			if seen[d.Pack] {
-				p.log.Info("pack shadowed by an earlier directory", "pack", d.Pack, "dir", d.Dir)
-				continue
-			}
-			seen[d.Pack] = true
-			p.disk = append(p.disk, d)
-			if d.Static == nil {
-				p.log.Warn("pack has no describe file: it claims no member", "pack", d.Pack, "dir", d.Dir)
-				continue
-			}
-			p.descs = append(p.descs, withHostDownloads(*d.Static, d))
-			if d.HostDownloads != nil {
-				if p.hostBoot == nil {
-					p.hostBoot = map[string]*pack.Descriptor{}
-				}
-				if _, ok := p.hostBoot[d.Host.Toolchain]; !ok {
-					dd := d
-					p.hostBoot[d.Host.Toolchain] = &dd
-				}
-			}
-			p.log.Info("pack loaded", "pack", d.Pack, "dir", d.Dir, "version", d.Static.Version)
+		p.log.Warn("pack not loaded", "pack", r.Pack, "why", r.Why)
+	}
+	for _, d := range found.Shadowed {
+		p.log.Info("pack shadowed by an earlier directory", "pack", d.Pack, "dir", d.Dir)
+	}
+	for _, d := range found.Packs {
+		if builtin[d.Pack] {
+			return builtinClash(d.Pack, d.Dir)
 		}
+		p.disk = append(p.disk, d)
+		if d.Static == nil {
+			p.log.Warn("pack has no describe file: it claims no member", "pack", d.Pack, "dir", d.Dir)
+			continue
+		}
+		p.descs = append(p.descs, withHostDownloads(*d.Static, d))
+		if d.HostDownloads != nil {
+			if p.hostBoot == nil {
+				p.hostBoot = map[string]*pack.Descriptor{}
+			}
+			if _, ok := p.hostBoot[d.Host.Toolchain]; !ok {
+				dd := d
+				p.hostBoot[d.Host.Toolchain] = &dd
+			}
+		}
+		p.log.Info("pack loaded", "pack", d.Pack, "dir", d.Dir, "version", d.Static.Version)
 	}
 	return nil
 }
 
-// absentPack says why a manifest's table [id] names no pack this daemon loaded: a pack of that
-// name put in one of its pack directories since it started, which it loads when it restarts; or a
-// pack this jk's release ships that the home lacks, and the command that installs it. "" for a
-// name it knows nothing of.
-func (p *Pipeline) absentPack(id string) string {
-	for _, d := range p.disk {
-		if d.Pack == id {
-			return "" // loaded without a describe file, which its warning says
+func builtinClash(id, dir string) error {
+	return fmt.Errorf("the pack in %s is named %q, as the pack built into jkd is; rename it or remove it from %s", dir, id, filepath.Dir(dir))
+}
+
+// findPacks reads the pack directories as they are now.
+func (p *Pipeline) findPacks() (pack.Found, error) {
+	return pack.Find(p.cfg.Packs, filepath.Join(p.cfg.Home, pack.LocalDir))
+}
+
+// notLoaded is, by name, why each pack that is in the pack directories now is not one this daemon
+// loaded: it is refused, or it came or was mended since the daemon started, which reads them once.
+func (p *Pipeline) notLoaded() map[string]string {
+	out := map[string]string{}
+	found, err := p.findPacks()
+	if err != nil {
+		return out
+	}
+	loaded := func(id string) bool {
+		return slices.ContainsFunc(p.disk, func(d pack.Descriptor) bool { return d.Pack == id })
+	}
+	for _, r := range found.Refused {
+		if !loaded(r.Pack) {
+			out[r.Pack] = r.Why
 		}
 	}
-	for _, dir := range p.cfg.Packs {
-		if at := filepath.Join(dir, id); osfile.IsFile(filepath.Join(at, "pack.json")) {
-			return fmt.Sprintf("the %s pack in %s came after this daemon started; `jk daemon restart` loads it", id, at)
+	for _, d := range found.Packs {
+		if !loaded(d.Pack) {
+			out[d.Pack] = fmt.Sprintf("the %s pack in %s came after this daemon started; `jk daemon restart` loads it", d.Pack, d.Dir)
 		}
+	}
+	return out
+}
+
+// NotLoaded is a sentence for each pack on disk that this daemon did not load, by name.
+func (p *Pipeline) NotLoaded() []string {
+	by := p.notLoaded()
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(by)) {
+		out = append(out, by[id])
+	}
+	return out
+}
+
+// absentPack says why a manifest's table [id] names no pack this daemon loaded: what is wrong with
+// the pack of that name on disk (notLoaded), or that it is one this jk's release ships and the home
+// lacks, and the command that installs it. "" for a name it knows nothing of, and for a pack loaded
+// without a describe file, which its warning says.
+func (p *Pipeline) absentPack(id string) string {
+	if slices.ContainsFunc(p.disk, func(d pack.Descriptor) bool { return d.Pack == id }) {
+		return ""
+	}
+	if why := p.notLoaded()[id]; why != "" {
+		return why
 	}
 	if slices.Contains(release.ShippedPacks(), id) {
 		return fmt.Sprintf("the %s pack is not installed (%s has no %s); `jk self update %s` installs this jk's release, its packs with it (the installer, for a jk outside a home)",

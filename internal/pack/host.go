@@ -1268,13 +1268,29 @@ func (r hostResident) Yield() {
 // CheckContract says whether a peer answering contract version v can be spoken to: only one
 // answering protocol.ContractVersion. jkd and the packs it ships change together before 1.0.
 func CheckContract(v string) error {
-	switch v {
-	case protocol.ContractVersion:
+	if v == protocol.ContractVersion {
 		return nil
-	case "":
-		return fmt.Errorf("names no contract version; this jkd speaks %s", protocol.ContractVersion)
 	}
-	return fmt.Errorf("speaks contract %s; this jkd speaks %s", v, protocol.ContractVersion)
+	return &ContractError{v}
+}
+
+// ContractError is a peer of another contract version than protocol.ContractVersion.
+type ContractError struct{ Version string }
+
+func (e *ContractError) Error() string {
+	if e.Version == "" {
+		return "names no contract version; this jkd speaks " + protocol.ContractVersion
+	}
+	return fmt.Sprintf("speaks contract %s; this jkd speaks %s", e.Version, protocol.ContractVersion)
+}
+
+// newer reports whether the peer's contract is a later one than this jkd's.
+func (e *ContractError) newer() bool {
+	number := func(v string) int {
+		n, _ := strconv.Atoi(strings.TrimPrefix(v, "pack/"))
+		return n
+	}
+	return number(e.Version) > number(protocol.ContractVersion)
 }
 
 // validateDescriptor checks what jkd relies on in a pack/describe answer.

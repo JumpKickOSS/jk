@@ -146,8 +146,8 @@ need be.
 
 `jk daemon stop` (and `jk daemon uninstall-service`, if you installed the service), delete `~/.jk`
 (`JK_HOME`), and take its `bin` out of `PATH`: the line you added to your shell's profile, or on
-Windows the entry in your user `Path`. `~/.jk` holds jk's settings, logins, build history, caches and
-the toolchains it downloaded; a project keeps only its `jk.toml`, `jk-lock.toml` and `target/`. With
+Windows the entry in your user `Path`. `~/.jk` holds jk's settings, logins, build history, caches, your own
+packs (`local-packs`) and the toolchains it downloaded; a project keeps only its `jk.toml`, `jk-lock.toml` and `target/`. With
 Homebrew or Scoop, uninstall the package too.
 
 ## From source

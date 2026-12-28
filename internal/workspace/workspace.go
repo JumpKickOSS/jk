@@ -267,7 +267,7 @@ func (l *loader) load() (*Workspace, error) {
 		}
 	} else {
 		if rootMan == nil && !l.isProject(l.root) {
-			return nil, fmt.Errorf("%s: no %s and no file a pack recognises", l.root, ManifestName)
+			return nil, fmt.Errorf("%s: no %s and no file a pack recognises%s", l.root, ManifestName, l.claims.NotLoaded())
 		}
 		if ids, err = l.memberIDs(rootMan); err != nil {
 			return nil, err
@@ -349,7 +349,7 @@ func (l *loader) nativeIDs(nw nativeMatch) ([]string, error) {
 			continue
 		}
 		if !l.isProject(filepath.Join(l.root, filepath.FromSlash(id))) {
-			return nil, &Error{Pos: Pos{File: file}, Msg: fmt.Sprintf("%s names %s, which holds no %s and no file a pack recognises", file, id, ManifestName)}
+			return nil, &Error{Pos: Pos{File: file}, Msg: fmt.Sprintf("%s names %s, which holds no %s and no file a pack recognises%s", file, id, ManifestName, l.claims.NotLoaded())}
 		}
 		ids = append(ids, id)
 	}
@@ -389,13 +389,13 @@ func (l *loader) memberIDs(rootMan *Manifest) ([]string, error) {
 				}
 			}
 			if len(kept) == 0 {
-				return nil, errorf(e.Pos, "[workspace] members entry `%s` matches no directory with a %s or a file a pack recognises", e.Value, ManifestName)
+				return nil, errorf(e.Pos, "[workspace] members entry `%s` matches no directory with a %s or a file a pack recognises%s", e.Value, ManifestName, l.claims.NotLoaded())
 			}
 			got = kept
 		} else {
 			dir := filepath.Join(l.root, filepath.FromSlash(got[0]))
 			if !l.isProject(dir) {
-				return nil, errorf(e.Pos, "[workspace] members entry `%s`: %s holds no %s and no file a pack recognises", e.Value, got[0], ManifestName)
+				return nil, errorf(e.Pos, "[workspace] members entry `%s`: %s holds no %s and no file a pack recognises%s", e.Value, got[0], ManifestName, l.claims.NotLoaded())
 			}
 		}
 		for _, id := range got {

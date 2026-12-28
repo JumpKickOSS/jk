@@ -89,8 +89,14 @@ stdio to it. `jk agents` writes each agent's configuration. See [mcp.md](mcp.md)
 
 ## Harnesses
 
-A harness knows one ecosystem. jkd finds them in `jk daemon run --packs <dir>`, `$JK_PACKS`, then
-`<home>/packs`; each is a directory with a `pack.json`.
+A harness knows one ecosystem. Those of the table come with jk. One of your own, or somebody
+else's, goes into `<home>/local-packs/<name>/`, a directory with a `pack.json` (then `jk daemon
+restart`). No install, update or rollback of jk changes that directory; `<home>/packs` is the
+release's, and each of them replaces it. `jk pack list` and `jk doctor` say when a pack is not loaded
+and why: one built for another version of jk's pack contract has to be rebuilt by its author, and of
+two packs with one name neither is loaded. While you develop a pack, `$JK_PACKS` or `jk daemon run
+--packs <dir>` name directories whose packs stand before every other of the same name.
+[writing-a-pack.md](../writing-a-pack.md) says how to write one.
 
 | Harness | Native tool | Depth today |
 |---|---|---|

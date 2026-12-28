@@ -15,7 +15,12 @@ walk-through. Worked examples in this repository:
 
 ## 1. The files jkd loads
 
-A pack is a directory jkd finds under `--packs`, `$JK_PACKS` or `<jk home>/packs`:
+A pack is a directory jkd finds, when it starts, under `<jk home>/local-packs`: the place for a person's
+own packs, which jk reads and never writes. (`<jk home>/packs` is the release's: an update replaces it.)
+`--packs` and `$JK_PACKS` name other directories, for development; their packs stand before any other
+of the same name. Otherwise a name two packs have loads neither of them, and a project that needs it
+is told both places. A pack of another contract version than jkd's (`describe.json`'s `contract`) is
+not loaded either: rebuild it with the `packsdk` of that jk.
 
 ```
 <dir>/<pack>/pack.json       how to start the host

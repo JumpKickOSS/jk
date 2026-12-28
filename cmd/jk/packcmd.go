@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -35,24 +38,31 @@ func (c *client) packCommand() *args.Command {
 	}
 }
 
-// packDirs are the directories jkd reads packs from, in its order: $JK_PACKS, the packs of this
-// jk's release when it runs where the archive was unpacked, <home>/packs.
+// packDirs are the directories jkd reads packs from, in its order: $JK_PACKS, the person's own
+// packs, the packs of this jk's release when it runs where the archive was unpacked, <home>/packs.
 func (c *client) packDirs() []string {
 	var dirs []string
 	for _, d := range filepath.SplitList(c.envLookup()("JK_PACKS")) {
 		if d != "" {
-			dirs = append(dirs, d)
+			dirs = append(dirs, filepath.Clean(d))
 		}
+	}
+	home := c.jkHome()
+	if home != "" {
+		dirs = append(dirs, filepath.Join(home, pack.LocalDir))
 	}
 	if exe, err := os.Executable(); err == nil {
 		if p := release.PacksBeside(exe); p != "" {
 			dirs = append(dirs, p)
 		}
 	}
-	return append(dirs, c.homePacks()...)
+	if home != "" {
+		dirs = append(dirs, filepath.Join(home, "packs"))
+	}
+	return dirs
 }
 
-// packOnDisk is one pack jkd would load, the first of its id.
+// packOnDisk is one pack jkd would load, or refuse (Err).
 type packOnDisk struct {
 	ID, Dir string
 	Payload *release.PackPayload
@@ -61,22 +71,18 @@ type packOnDisk struct {
 
 func (c *client) packsOnDisk() []packOnDisk {
 	var out []packOnDisk
-	seen := map[string]bool{}
-	for _, dir := range c.packDirs() {
-		ents, err := os.ReadDir(dir)
+	found, _ := pack.Find(c.packDirs(), filepath.Join(c.jkHome(), pack.LocalDir))
+	for _, d := range found.Packs {
+		p, err := release.ReadPackPayload(d.Dir)
 		if err != nil {
-			continue
+			err = fmt.Errorf("broken: %w", err)
 		}
-		for _, e := range ents {
-			d := filepath.Join(dir, e.Name())
-			if _, err := os.Stat(filepath.Join(d, "pack.json")); err != nil || seen[e.Name()] {
-				continue
-			}
-			seen[e.Name()] = true
-			p, err := release.ReadPackPayload(d)
-			out = append(out, packOnDisk{ID: e.Name(), Dir: d, Payload: p, Err: err})
-		}
+		out = append(out, packOnDisk{ID: d.Pack, Dir: d.Dir, Payload: p, Err: err})
 	}
+	for _, r := range found.Refused {
+		out = append(out, packOnDisk{ID: r.Pack, Dir: r.Dirs[0], Err: errors.New(r.Why)})
+	}
+	slices.SortFunc(out, func(a, b packOnDisk) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
 
@@ -90,7 +96,7 @@ func (c *client) cmdPackList(_ context.Context, inv *args.Invocation) int {
 		state, dir := "complete", p.Dir
 		switch {
 		case p.Err != nil:
-			state = "broken: " + p.Err.Error()
+			state = p.Err.Error()
 		case p.Payload != nil:
 			if got, ok := release.PackPayloadInstalled(c.jkHome(), p.Payload); ok {
 				state, dir = "installed "+p.Payload.Version, got

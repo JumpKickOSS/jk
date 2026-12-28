@@ -371,6 +371,7 @@ func (c *client) cmdDoctor(ctx context.Context, inv *args.Invocation) int {
 	defer con.Close()
 	checks := []doctorCheck{c.checkConfig(inv), c.checkClient(), c.checkTerminal(d), c.checkGlyphs(d), c.checkHome()}
 	checks = append(checks, c.checkDaemon(ctx)...)
+	checks = append(checks, c.checkPacks()...)
 	checks = append(checks, c.checkHooks(ctx)...)
 	failed := false
 	for _, ch := range checks {
@@ -551,6 +552,17 @@ func (c *client) checkHome() doctorCheck {
 		}
 	}
 	return doctorCheck{checkOK, "home", home}
+}
+
+// checkPacks warns of each pack on disk that jkd does not load.
+func (c *client) checkPacks() []doctorCheck {
+	var out []doctorCheck
+	for _, p := range c.packsOnDisk() {
+		if p.Err != nil {
+			out = append(out, doctorCheck{checkWarn, "pack " + p.ID, p.Err.Error()})
+		}
+	}
+	return out
 }
 
 // checkDaemon probes the daemon without starting one, and names the home's others.
