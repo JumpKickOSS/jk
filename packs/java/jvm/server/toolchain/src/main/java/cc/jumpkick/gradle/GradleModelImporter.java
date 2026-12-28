@@ -235,7 +235,7 @@ final class GradleModelImporter {
     /** The workspace root's {@code java} and {@code jdk}, which a member inherits rather than repeats; 0 for none. */
     private int rootJava;
 
-    private int rootJdk;
+    private @Nullable String rootJdk;
 
     /** Whether the build asks Maven Central before any other repository it declares. */
     private boolean centralFirst;
@@ -324,7 +324,7 @@ final class GradleModelImporter {
         nameMembers(members);
         Project rootProject = rootProject(root, members);
         rootJava = rootProject.java();
-        rootJdk = rootProject.jdkMajor();
+        rootJdk = rootProject.jdk();
         Map<String, JkBuild> modules = new LinkedHashMap<>();
         for (GradleModel.Project p : members) {
             String name = Objects.requireNonNull(namesByPath.get(p.path()), p.path());
@@ -400,13 +400,14 @@ final class GradleModelImporter {
         if (version == null) version = mostCommon(members, p -> versionOf(p.version()), "0.1.0");
         Project.Builder builder =
                 Project.builder(group, model.rootName().isBlank() ? root.name() : model.rootName(), version);
-        int toolchain = 0;
+        String jdk = null;
         int java = 0;
         for (GradleModel.Project p : members) {
-            toolchain = Math.max(toolchain, toolchainMajor(p));
+            String pin = GradleJdks.pin(p);
+            if (Project.majorOf(pin) > Project.majorOf(jdk)) jdk = pin;
             java = Math.max(java, GradleLevels.main(p));
         }
-        if (toolchain > 0) builder.jdkMajor(toolchain);
+        if (jdk != null) builder.jdk(jdk);
         if (java > 0) builder.java(java);
         return builder.description(root.description()).build();
     }
@@ -491,10 +492,10 @@ final class GradleModelImporter {
         GradleOutputDirs.reportTasks(p, local, carried.tasks());
         reportSourceSets(p, local);
 
-        int toolchain = toolchainMajor(p);
-        ImportedLombok.tooOld(deps, p.resolved(), toolchain, local);
+        String jdk = GradleJdks.pin(p);
+        ImportedLombok.tooOld(deps, p.resolved(), Project.majorOf(jdk), local);
         int java = GradleLevels.main(p);
-        GradleModuleSettings.reportOldToolchain(p, local);
+        GradleJdks.reportVendor(p, local);
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
                         p.group().isBlank() ? "com.example" : p.group(),
@@ -507,12 +508,12 @@ final class GradleModelImporter {
                 .groovy(groovy)
                 .scala(scala)
                 .description(p.description() != null ? p.description() : GradleModuleSettings.pomDescription(p));
-        // Only a toolchain the host JDK cannot stand in for is a `jdk` pin (see toolchainMajor). A
+        // Only a toolchain the host JDK cannot stand in for is a `jdk` pin (see GradleJdks). A
         // Kotlin or Groovy module compiles Java only when `java` is declared, as Gradle compiles its
         // src/*/java: written when the module has Java sources, at the level of the JDK compiling
         // when Gradle names none. One of Kotlin alone has its jvmTarget. A member does not repeat the level or the JDK
         // its root declares.
-        if (toolchain > 0 && toolchain != rootJdk) project.jdkMajor(toolchain);
+        if (jdk != null && !jdk.equals(rootJdk)) project.jdk(jdk);
         int level = kotlin == null && groovy == null && scala == null
                 ? java
                 : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : p.kotlinJvmTarget();
@@ -572,6 +573,15 @@ final class GradleModelImporter {
                 p.sourceSets().stream().filter(s -> compiledAsTests(p, s)).toList(),
                 applied.contains("java-test-fixtures"),
                 local);
+        if (holdsTests(p)) {
+            Project declared = jkBuild.project();
+            jkBuild = GradleJdks.forTests(
+                    p,
+                    jkBuild,
+                    declared.java() > 0 ? declared.java() : rootJava,
+                    Project.majorOf(declared.jdk() != null ? declared.jdk() : rootJdk),
+                    local);
+        }
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
@@ -652,18 +662,6 @@ final class GradleModelImporter {
             out.merge(ImportedKotlin.STDLIB, asked, (a, b) -> Versions.compare(a, b) >= 0 ? a : b);
         }
         return out;
-    }
-
-    /**
-     * The JDK the project's {@code java.toolchain} pins; {@code 0} when it asks for none, or for a
-     * major the host JDK compiles to with {@code --release} and names no vendor — a language level,
-     * which {@code java} already says.
-     */
-    private static int toolchainMajor(GradleModel.Project p) {
-        GradleModel.Java java = p.java();
-        if (java == null || java.toolchain() == 0) return 0;
-        if (java.vendor() == null && java.toolchain() <= Runtime.version().feature()) return 0;
-        return java.toolchain();
     }
 
     /** Whether a {@code .java} file sits under the project's main or test Java roots, or anywhere under its src/. */

@@ -1150,6 +1150,29 @@ def warModel(Project p, Task war) {
     return [name: name, webapp: dir == null ? null : relDirs(p, [dir])[0]]
 }
 
+// The major of the JDK the build gives a test task itself, its `javaLauncher`; null for the project's
+// toolchain. One that is not installed is told by the request Gradle could not meet.
+def ownJdk(Project p, Task test) {
+    if (answers(test, 'getJavaLauncher')) {
+        def launcher = test.javaLauncher
+        // Asked for only then: Gradle would fetch the toolchain to answer.
+        if (answers(launcher, 'isExplicit') && launcher.explicit) return read(p, "the JDK of $test.name".toString()) {
+            attempt({ launcher.orNull?.metadata?.languageVersion?.asInt() }) { e ->
+                def said = null
+                for (def t = e; t != null && said == null; t = t.cause) {
+                    def asked = t.message =~ /languageVersion=(\d+)/
+                    if (asked.find()) said = asked.group(1) as int
+                }
+                if (said == null) throw e
+                said
+            }
+        }
+    }
+    def runs = new File(System.getProperty('java.home')).toPath()
+    if (test.executable && !new File(test.executable).toPath().startsWith(runs)) notCarried(p, "$test.name's executable, a path on this machine")
+    return null
+}
+
 // The test task: its system properties and JVM arguments, which classes and tests it runs, and where.
 def testTask(Project p, Task test) {
     def r = [systemProperties: [:], jvmArgs: (test.jvmArgs ?: []).collect { it.toString() }]
@@ -1185,6 +1208,8 @@ def testTask(Project p, Task test) {
     read(p, 'which tests the test task selects') { r.putAll(testSelection(p, test)) }
     read(p, "the test task's environment") { r.putAll(testEnvironment(test)) }
     if (test.ignoreFailures) r.ignoreFailures = true
+    def jdk = ownJdk(p, test)
+    if (jdk) r.jdk = jdk
     // The task's filter { includeTestsMatching … }, over class and method names.
     read(p, "the test task's filter") {
         def filters = test.filter.includePatterns.collect { it.toString() }
@@ -1283,6 +1308,8 @@ def otherTestTasks(Project p) {
         if (set == null && p.plugins.hasPlugin('org.jetbrains.kotlin.multiplatform')) return null
         def r = [name: t.name, sourceSet: set?.name ?: dirs.collect { relPath(p, it) }.join(', ')]
         read(p, "which tests $t.name selects".toString()) { r.putAll(testSelection(p, t)) }
+        def jdk = ownJdk(p, t)
+        if (jdk) notCarried(p, "test task $t.name's own JDK $jdk")
         return r
     }.findAll { it != null }
 }

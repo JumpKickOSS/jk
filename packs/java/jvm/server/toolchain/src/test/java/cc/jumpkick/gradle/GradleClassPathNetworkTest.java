@@ -299,4 +299,42 @@ class GradleClassPathNetworkTest {
                         "task run's jvmArgs -Ddev=1: not imported",
                         "task run's system properties k: not imported");
     }
+
+    /** No JDK is fetched to read one: 22 is not on the machine, and the request says it. */
+    @Test
+    void the_jdks_of_the_tests_are_read_from_a_convention_plugin_and_a_launcher(@TempDir Path tmp) throws Exception {
+        GradleBuildImport.Result r = imported(
+                tmp,
+                "settings.gradle",
+                "rootProject.name = 'p'\ninclude 'lib', 'app', 'plain'\n",
+                "buildSrc/build.gradle",
+                "plugins { id 'groovy-gradle-plugin' }\n",
+                "buildSrc/src/main/groovy/house.gradle",
+                """
+                plugins { id 'java' }
+                java { toolchain { languageVersion = JavaLanguageVersion.of(21); vendor = JvmVendorSpec.AMAZON } }
+                tasks.withType(JavaCompile).configureEach { options.release = 8 }
+                """,
+                "lib/build.gradle",
+                "plugins { id 'house' }\n",
+                "lib/src/test/java/A.java",
+                "class A {}\n",
+                "app/build.gradle",
+                """
+                plugins { id 'java' }
+                java { sourceCompatibility = 17; targetCompatibility = 17 }
+                test { javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(22) } }
+                """,
+                "app/src/test/java/A.java",
+                "class A {}\n",
+                "plain/build.gradle",
+                "plugins { id 'java' }\njava { sourceCompatibility = 17; targetCompatibility = 17 }\n",
+                "plain/src/test/java/A.java",
+                "class A {}\n");
+
+        assertThat(r.root().project().jdk()).isEqualTo("corretto-21");
+        assertThat(Objects.requireNonNull(r.modules().get("app")).build().testJdk())
+                .isEqualTo("22");
+        assertThat(rows(r)).noneMatch(m -> m.contains("could not read"));
+    }
 }

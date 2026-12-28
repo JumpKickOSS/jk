@@ -18,6 +18,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   adds, and a platform of the tests alone that moves main's versions have a row in the report.
 - **`applicationDefaultJvmArgs` are `[java.application] jvm-args` after an import**, the level a Kotlin test compile
   has of its own is `[java.javac.test] release`, and a module of Kotlin alone has its `jvmTarget` as `[java] version`.
+- **After an import of a Gradle build the tests run on the JDK Gradle ran them on.** A toolchain, or a test task's
+  `javaLauncher`, that is another than the Java level is `[java.test] jdk`, and a toolchain's vendor is in `[java] jdk`.
 - **`jk export` leaves out the dependencies of features that are off**, and names them. A workspace whose root has no
   sources and shares its name with a member exports too, whatever else its `src/` holds.
 - **`jk why` says when the tests have a version because main has it.**

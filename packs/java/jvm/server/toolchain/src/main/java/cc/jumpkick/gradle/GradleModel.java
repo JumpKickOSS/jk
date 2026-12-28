@@ -553,7 +553,9 @@ record GradleModel(
             Map<String, String> env,
             /** Those whose value is not the import's to write, each with why. */
             List<String> envUnwritten,
-            boolean ignoreFailures) {}
+            boolean ignoreFailures,
+            /** The major of the {@code javaLauncher} the build gives the task itself; 0 for the project's toolchain. */
+            int jdk) {}
 
     /** A {@code Test} task beside {@code test}, over {@code sourceSet}'s classes, and the tags it selects. */
     record OtherTests(String name, String sourceSet, List<String> includeTags, List<String> excludeTags) {}
@@ -860,7 +862,8 @@ record GradleModel(
                 strings(testJson, "selectors"),
                 strings(Jsonl.nested(testJson, "env")),
                 strings(testJson, "envUnwritten"),
-                Jsonl.bool(testJson, "ignoreFailures", false));
+                Jsonl.bool(testJson, "ignoreFailures", false),
+                Jsonl.intValue(testJson, "jdk", 0));
     }
 
     private static List<AsyncApiSpec> asyncApiSpecs(String project) {
