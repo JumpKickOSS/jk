@@ -86,7 +86,11 @@ final class GradleModelImporter {
             "org.jetbrains.kotlin.kapt",
             "org.jetbrains.kotlin.plugin.spring",
             "org.jetbrains.kotlin.plugin.jpa",
-            "org.jetbrains.kotlin.plugin.serialization",
+            GradleKotlin.SERIALIZATION,
+            GradleKotlin.ALL_OPEN,
+            GradleKotlin.NO_ARG,
+            GradleKotlin.SAM_WITH_RECEIVER,
+            GradleKotlin.POWER_ASSERT,
             "com.google.devtools.ksp",
             GradleImporter.DOKKA_PLUGIN,
             GradleImporter.GIT_PROPERTIES_PLUGIN,
@@ -112,7 +116,11 @@ final class GradleModelImporter {
             "org.jetbrains.kotlin.jvm",
             "org.jetbrains.kotlin.plugin.spring",
             "org.jetbrains.kotlin.plugin.jpa",
-            "org.jetbrains.kotlin.plugin.serialization",
+            GradleKotlin.SERIALIZATION,
+            GradleKotlin.ALL_OPEN,
+            GradleKotlin.NO_ARG,
+            GradleKotlin.SAM_WITH_RECEIVER,
+            GradleKotlin.POWER_ASSERT,
             "org.jetbrains.kotlin.kapt",
             "com.gradleup.shadow",
             "com.github.johnrengelman.shadow",
@@ -132,6 +140,9 @@ final class GradleModelImporter {
             // Its arguments reach [java.javac] args (or [java.nullness]) through the compile tasks.
             "net.ltgt.gradle.errorprone",
             "org.jetbrains.kotlin.gradle",
+            "org.jetbrains.kotlin.allopen.gradle",
+            "org.jetbrains.kotlin.noarg.gradle",
+            "org.jetbrains.kotlinx.serialization.gradle",
             "org.springframework.boot.gradle",
             "io.spring.gradle.dependencymanagement",
             "org.jetbrains.dokka",
@@ -250,8 +261,9 @@ final class GradleModelImporter {
         for (GradleModel.Project p : byPath) {
             if (p.isRoot()) continue;
             if (p.applies("java-platform")) {
-                report.warning(p.path() + " (" + p.dir() + ") is a java-platform BOM, not a module; publish it with"
-                        + " jk export bom if needed");
+                report.warning(
+                        p.path() + " (" + p.dir() + ") is a java-platform BOM, not a module: the modules that take"
+                                + " it have its versions; publish it with jk export bom if needed");
             } else if (!p.hasJvmSources() && p.configurations().isEmpty()) {
                 skipped.add(p.path());
             } else {
@@ -478,6 +490,9 @@ final class GradleModelImporter {
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
+        jkBuild = GradleTests.apply(p, buildRoot.resolve(p.dir()), jkBuild, paths, set -> suiteRoot(p, set), local);
+        jkBuild = GradleContents.apply(p, buildRoot.resolve(p.dir()), jkBuild, local);
+        jkBuild = GradleKotlin.apply(p, applied, jkBuild, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
         jkBuild = GradleModuleSettings.publication(p, jkBuild);
@@ -651,13 +666,12 @@ final class GradleModelImporter {
         }
         for (GradleModel.Dependency d : c.dependencies()) mapDependency(p, c.name(), scope, d, deps, local, platformed);
         for (GradleModel.Constraint k : c.constraints()) {
-            if (k.version().isBlank() || k.module().indexOf(':') <= 0) continue;
+            if (k.version().isBlank() || k.module().indexOf(':') <= 0 || isMember(k.module())) continue;
+            List<Dependency> managed = deps.computeIfAbsent(Scope.MANAGED, s -> new ArrayList<>());
+            if (managed.stream().anyMatch(d -> d.module().equals(k.module()))) continue;
             String artifact = k.module().substring(k.module().indexOf(':') + 1);
-            deps.computeIfAbsent(Scope.MANAGED, s -> new ArrayList<>())
-                    .add(Dependency.of(
-                            shortNames.of(k.module()).orElse(artifact),
-                            k.module(),
-                            VersionSelector.parse(k.version())));
+            managed.add(Dependency.of(
+                    shortNames.of(k.module()).orElse(artifact), k.module(), VersionSelector.parse(k.version())));
         }
         if (scope == Scope.TEST
                 && c.name().equals("testCompileOnly")
@@ -670,6 +684,11 @@ final class GradleModelImporter {
                                     .toList())
                     + " went to [java.test-dependencies], so also on the test runtime");
         }
+    }
+
+    /** Whether {@code module} is one of the build's own projects, which a platform's constraint may name. */
+    private boolean isMember(String module) {
+        return model.projects().stream().anyMatch(q -> module.equals(q.group() + ":" + q.name()));
     }
 
     /**
@@ -1018,6 +1037,19 @@ final class GradleModelImporter {
         return false;
     }
 
+    /** Whether {@code p} has test sources: files of its test source set, or of one jk compiles with it. */
+    private boolean holdsTests(GradleModel.Project p) {
+        Path dir = buildRoot.resolve(p.dir());
+        for (GradleModel.SourceSet s : p.sourceSets()) {
+            if (!s.name().equals("test") && suiteRoot(p, s) == null) continue;
+            for (List<String> roots : List.of(s.java(), s.kotlin())) {
+                for (String root : roots) if (holdsFiles(dir.resolve(root))) return true;
+            }
+        }
+        // Groovy and Scala have source directory sets of their own, under src/test.
+        return holdsFiles(dir.resolve("src/test/groovy")) || holdsFiles(dir.resolve("src/test/scala"));
+    }
+
     /** Whether a regular file sits anywhere under {@code dir}. */
     private static boolean holdsFiles(Path dir) {
         if (!Files.isDirectory(dir)) return false;
@@ -1034,19 +1066,6 @@ final class GradleModelImporter {
      * variables becomes a {@code ~/.jk/config.toml} table naming them, since a project manifest may
      * read no variable but the repository's own {@code JK_REPO_<ID>_*}.
      */
-    /** Whether {@code p} has test sources: files of its test source set, or of one jk compiles with it. */
-    private boolean holdsTests(GradleModel.Project p) {
-        Path dir = buildRoot.resolve(p.dir());
-        for (GradleModel.SourceSet s : p.sourceSets()) {
-            if (!s.name().equals("test") && suiteRoot(p, s) == null) continue;
-            for (List<String> roots : List.of(s.java(), s.kotlin())) {
-                for (String root : roots) if (holdsFiles(dir.resolve(root))) return true;
-            }
-        }
-        // Groovy and Scala have source directory sets of their own, under src/test.
-        return holdsFiles(dir.resolve("src/test/groovy")) || holdsFiles(dir.resolve("src/test/scala"));
-    }
-
     private void repository(GradleModel.Repository repo) {
         String url = repo.url();
         if (GradleImporter.isCentral(url) && repositories.isEmpty()) centralFirst = true;

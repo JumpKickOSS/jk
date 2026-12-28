@@ -119,6 +119,14 @@ under `## Unreleased`, which the commit that sets the version renames.
   run once.
 - **`jk import` no longer says that a JUnit version a BOM manages is too old.** It judges the version the
   build resolves, and says nothing where it knows none.
+- **`jk import` of a Gradle build carries more, and names the rest.** Excluded tags and TestNG groups become
+  suites, the test task's variables `[test] env`, `ignoreFailures` `failures = "report"`, a plain
+  `processResources { expand(...) }` `[java.resources] filtered`, `allOpen`, `noArg` and serialization
+  `[[java.kotlin-plugins]]`, and the versions of a `java-platform` project go to the modules that take it.
+  Included tags, other `Test` tasks, files a `jar { from }` adds and Kotlin's `freeCompilerArgs` are rows
+  in the report.
+- **A value in `[java.resources.properties]` may name the project's own**: `version = "${project.version}"`.
+- **`[[java.kotlin-plugins]]` is documented** (`docs/user/java/manifest.md`).
 
 ## 0.75.0
 
