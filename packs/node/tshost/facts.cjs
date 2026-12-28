@@ -152,7 +152,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     // the memory its objects do.
     // Its digest is of the bytes jkd receives (the text in UTF-8), which Held names.
     const text = JSON.stringify(frag);
-    const e = { sf, imports: importsOf(checker, sf), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags, missing };
+    const e = { sf, imports: importsOf(checker, sf), text, sum: crypto.createHash('sha256').update(text, 'utf8').digest('hex'), diags, missing, mocks: f.mocks };
     answer(e, rel);
     awaits(rel, missing);
     out.diagnostics.push(...diags);
@@ -189,7 +189,7 @@ function seed(cache, k, first, req, held, root, options) {
   for (const [rel, sum] of Object.entries(group.files || {})) {
     if (!held.has(sum)) continue;
     const sf = byKey.get(key(path.join(root, ...rel.split('/'))));
-    if (!sf) continue;
+    if (!sf || MOCKS.test(sf.text)) continue; // no basis says which modules a mock names
     cache.entries.set(fileKey(sf), { sf, sum, diags: [], imports: undefined, resolved: first.resolved.get(fileKey(sf)) });
   }
   return cache.entries.size;
@@ -315,9 +315,11 @@ function cacheFor(ts, program, checker, cache, k, now, dts, first) {
 // (cacheFor).
 function invalidate(ts, program, checker, entries, now, edited, created, gone, dts, first) {
   const roots = [];
+  let shape = created.length + gone.length > 0;
   for (const [o, sf] of edited) {
     entries.delete(fileKey(sf));
     if (sameShape(ts, o, sf, dts)) continue;
+    shape = true;
     // The host followed the change through the files importing it as far as their declaration
     // files carry it (dts.reach); without that, through every importer at any depth.
     if (dts && dts.reach) for (const k of dts.reach) entries.delete(k);
@@ -351,6 +353,8 @@ function invalidate(ts, program, checker, entries, now, edited, created, gone, d
       }
     }
   }
+  // The module a file mocks may be one it does not import, and may export another's names.
+  if (shape) for (const [k, e] of entries) if (e.mocks) entries.delete(k);
   if (roots.length === 0) return;
   // Who imports whom, in this program: each file's imports (a kept entry's are what they were).
   const importers = new Map();
@@ -618,6 +622,24 @@ class Ids {
     return m;
   }
 
+  // moduleFile is the program's file that spec names in the file from, undefined for none.
+  moduleFile(spec, from) {
+    if (this.ts.sys && typeof this.ts.resolveModuleName === 'function') {
+      const r = this.ts.resolveModuleName(spec, from.fileName, this.program.getCompilerOptions(), this.ts.sys).resolvedModule;
+      return r && this.program.getSourceFile(r.resolvedFileName);
+    }
+    // The native compiler has no such question: a relative path is one of its files'.
+    if (!/^\.\.?(\/|$)/.test(spec)) return undefined;
+    if (!this.files) this.files = new Map(this.program.getSourceFiles().map((sf) => [fileKey(sf), sf]));
+    const at = path.resolve(path.dirname(from.fileName), spec);
+    const bare = at.replace(/\.([cm]?)jsx?$/, '');
+    for (const f of [at, ...['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'].flatMap((x) => [bare + x, at + x]), path.join(at, 'index.ts'), path.join(at, 'index.tsx'), path.join(at, 'index.js')]) {
+      const sf = this.files.get(key(f));
+      if (sf) return sf;
+    }
+    return undefined;
+  }
+
   // ours is whether a file is the project's own.
   ours(sf) {
     return Object.keys(this.moduleOf(sf).pkg).length === 0;
@@ -754,6 +776,26 @@ class Ids {
   }
 }
 
+// MOCKS are the calls that put what a factory returns in a module's place, as text tells them.
+const MOCKS = /\b(vi|vitest|jest)\s*\.\s*(mock|doMock|unstable_mockModule)\s*\(/;
+
+// mockOf is the call of vi.mock or jest.mock whose factory returns literal, undefined for none.
+function mockOf(ts, literal) {
+  let n = literal;
+  while (ts.isParenthesizedExpression(n.parent)) n = n.parent;
+  let f = n.parent;
+  if (ts.isReturnStatement(f)) {
+    f = f.parent;
+    while (f && !ts.isFunctionLike(f)) f = f.parent;
+  } else if (!ts.isArrowFunction(f) || f.body !== n) {
+    return undefined;
+  }
+  const call = f && f.parent;
+  if (!call || !ts.isCallExpression(call) || call.arguments[1] !== f) return undefined;
+  const e = call.expression;
+  return ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && MOCKS.test(`${e.expression.text}.${e.name.text}(`) ? call : undefined;
+}
+
 // isTypeAround is whether n is a type whose properties are those of a type written in it: a
 // parenthesized one, a union, an intersection, or a generic's one argument (ParentProps<{ … }>;
 // with two, one name could be a property of each).
@@ -827,6 +869,8 @@ class FileFacts {
     this.idCache = new Map(); // ts.Symbol -> id or null
     this.from = []; // the enclosing declarations' ids
     this.free = new Map(); // an object literal's property -> its declaration, until a type is found to name it
+    this.mocks = false; // whether it puts an object in a module's place (mockedExport)
+    this.mocked = new Map(); // the object a mock's factory returns -> what the mocked module exports, by name
     this.exported = exportedSymbols(ts, checker, sf);
     this.mays = new Set(); // what may recorded
     this.contextual = new Contextual(ts, checker);
@@ -1462,13 +1506,57 @@ class FileFacts {
       this.patternKey(p.parent, n);
       return;
     }
-    const ids = this.idsOfAll(this.contextual.properties(p.parent, n.text));
+    const mocked = this.mockedExport(p.parent, n.text);
+    const ids = this.idsOfAll(this.contextual.properties(p.parent, n.text).concat(mocked ? [mocked] : []));
     for (const id of ids) this.key(id, 'write', n);
     const d = this.free.get(p);
     if (d && ids.length > 0) { // the type it is written for names it: a use of that one's
       delete d.sub;
       if (d.sym.startsWith('local ')) delete d.sig;
     }
+  }
+
+  // mockedExport is the export named name of the module that literal, what the factory of a vi.mock
+  // or jest.mock returns, stands in for: the test's imports of the name read the literal's property,
+  // which the types do not say. The default export is not one: its declaration has another name.
+  mockedExport(literal, name) {
+    if (name === 'default') return undefined;
+    let exports = this.mocked.get(literal);
+    if (!exports) {
+      exports = new Map();
+      this.mocked.set(literal, exports);
+      const call = mockOf(this.ts, literal);
+      if (call) this.mocks = true;
+      const module = call && this.mockedModule(call.arguments[0]);
+      if (module) {
+        try {
+          for (const e of this.checker.getExportsOfModule(module)) exports.set(e.name, this.resolve(e));
+        } catch {
+          // no module
+        }
+      }
+    }
+    return exports.get(name);
+  }
+
+  // mockedModule is the module a mock names: a path, or import(path). The compiler looks up only what
+  // an import names, so a path the file does not import is resolved here.
+  mockedModule(named) {
+    const ts = this.ts;
+    const a = ts.isCallExpression(named) && named.expression.kind === ts.SyntaxKind.ImportKeyword ? named.arguments[0] : named;
+    if (!a || !ts.isStringLiteral(a)) return undefined;
+    const same = a !== named ? a : (this.sf.imports || []).find((l) => l.text === a.text);
+    let s;
+    try {
+      s = same && this.checker.getSymbolAtLocation(same);
+      if (!s) {
+        const sf = this.ids.moduleFile(a.text, this.sf);
+        s = sf && this.checker.getSymbolAtLocation(sf);
+      }
+    } catch {
+      s = undefined;
+    }
+    return s;
   }
 
   // key is ref of a property's name, which may be written between quotes.

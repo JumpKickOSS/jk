@@ -468,6 +468,18 @@ under `## Unreleased`, which the commit that sets the version renames.
   Windows deletes no program that runs. jk now ends it when it has been idle for two seconds.
 - **A malformed `package.json` is named with its line and column**, not `rpc error -32000 (request-failed)`.
 - **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
+- **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
+  "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
+- **A Node package that only the workspace root's `build` script would build is named,** with the remedy
+  (`[node] build = "build"` in the root `jk.toml`), by `jk build` and by `jk test` where its entry waits for that
+  build. jk built nothing and said so to agents alone.
+- **`GOOS` and `GOARCH` in the terminal, or from `go env -w`, choose what `jk build` builds,** as for `go build`, and
+  the platform is named. It built for this machine under them. Tests or a program that this machine cannot
+  run are refused with the reason, where they failed "outside any test".
+- **An unknown key in `[go]`, `[go.image]` or `[node]` is named with its file, its line and the nearest key.** What a pack
+  says of any other key of its table has its place too.
+- **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,
+  the tests failed, and the answer said "Nothing is left".
 
 ## 0.75.0
 

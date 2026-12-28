@@ -181,7 +181,7 @@ func (v *view) headline(sb *strings.Builder, outcome string) int {
 		fmt.Fprintf(sb, " · jid %d", r.Job)
 	}
 	if r.Noop != "" {
-		sb.WriteString(" · " + agentAllProven) // never "up to date": an agent reads it as not checked
+		sb.WriteString(" · " + v.allBefore()) // never "up to date": an agent reads it as not checked
 	}
 	sb.WriteByte('\n')
 	var meta []string
@@ -1480,8 +1480,37 @@ func (v *view) failingNote() string {
 	return reportedNote
 }
 
+// ranNone counts the test containers their tool passed with no test of them run.
+func (v *view) ranNone() int {
+	n := 0
+	for _, d := range v.r.Diagnostics {
+		if strings.HasSuffix(d.Diagnostic.Code, protocol.NoTestRanSuffix) {
+			n++
+		}
+	}
+	return n
+}
+
+// noTestRan reports whether the run had tests of which none ran, though their tool passed.
+func (v *view) noTestRan() bool {
+	t := v.r.Tests
+	return v.ranNone() > 0 && (t == nil || t.Total+t.FailedContainers == 0)
+}
+
+// allBefore says that everything the run holds was so before on the same inputs.
+func (v *view) allBefore() string {
+	if v.noTestRan() {
+		return agentNoneAgain
+	}
+	return agentAllProven
+}
+
 func (v *view) testsCount(sb *strings.Builder) bool {
 	t := v.r.Tests
+	if v.noTestRan() {
+		sb.WriteString("Tests: **none ran**\n")
+		return true
+	}
 	if v.hasCases() {
 		roll := v.rollup()
 		step, stepFailed := v.testStepFailed()
@@ -1506,6 +1535,9 @@ func (v *view) testsCount(sb *strings.Builder) bool {
 		}
 		if roll.reruns > 0 {
 			fmt.Fprintf(sb, " · %d passed on a rerun", roll.reruns)
+		}
+		if n := v.ranNone(); n > 0 {
+			sb.WriteString(" · **" + plural(n, "test container") + " ran no test**")
 		}
 		if stepFailed && roll.fail == 0 {
 			sb.WriteString(" · **" + step + " failed**")

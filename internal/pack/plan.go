@@ -160,6 +160,8 @@ type PlannedAction struct {
 // PackDiagnostic is a diagnostic a pack reported while reading, resolving or planning.
 type PackDiagnostic struct {
 	Pack string
+	// Member is the member read when it was reported, "" outside member/read.
+	Member string
 	// Phase is where it was reported: PhaseRead (member/read), PhaseResolve (deps/resolve) or
 	// PhasePlan (plan/actions).
 	Phase string
@@ -356,11 +358,12 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 	}
 	packs := slices.Sorted(maps.Keys(byPack))
 	var problems []string
-	diag := func(pack, phase string, ds []protocol.Diagnostic) {
+	diagOf := func(pack, phase, member string, ds []protocol.Diagnostic) {
 		for _, d := range ds {
-			plan.Diagnostics = appendNew(plan.Diagnostics, PackDiagnostic{Pack: pack, Phase: phase, Diagnostic: d})
+			plan.Diagnostics = appendNew(plan.Diagnostics, PackDiagnostic{Pack: pack, Member: member, Phase: phase, Diagnostic: d})
 		}
 	}
+	diag := func(pack, phase string, ds []protocol.Diagnostic) { diagOf(pack, phase, "", ds) }
 	tally := func(reused bool) {
 		if reused {
 			plan.Reused++
@@ -391,7 +394,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 			return nil, err
 		}
 		tally(reused)
-		diag(mem.Pack, PhaseRead, r.Diagnostics)
+		diagOf(mem.Pack, PhaseRead, mem.ID, r.Diagnostics)
 		pm := plan.Members[mem.ID]
 		pm.Read = r
 		plan.Members[mem.ID] = pm

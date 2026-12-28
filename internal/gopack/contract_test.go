@@ -452,9 +452,9 @@ func TestContractErrors(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n"), 0o644)
-	err = jkd.Call(ctx, "member/read", protocol.MemberReadParams{Member: "x", Dir: dir, Tables: json.RawMessage(`{"go":{"nope":1}}`)}, &out)
-	if !rpc.IsCode(err, rpc.CodeInvalidParams) {
-		t.Errorf("unknown [go] key: %v", err)
+	read := call[protocol.MemberReadResult](t, jkd, "member/read", protocol.MemberReadParams{Member: "x", Dir: dir, Tables: json.RawMessage(`{"go":{"nope":1}}`)})
+	if len(read.Diagnostics) != 1 || read.Diagnostics[0].ManifestKey != "go.nope" {
+		t.Errorf("unknown [go] key: %+v", read.Diagnostics)
 	}
 	err = jkd.Call(ctx, "test/collect", protocol.CollectParams{Action: "a", Member: "x", Format: "junit-xml", Reports: []string{filepath.Join(dir, "go.mod")}}, &out)
 	if !rpc.IsCode(err, rpc.CodeInvalidParams) {

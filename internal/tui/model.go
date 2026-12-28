@@ -57,6 +57,8 @@ type memberState struct {
 	testsKept    int
 	testsSkipped int
 	testsFailed  int
+	// ranNone counts the test containers their tool passed with no test of them run.
+	ranNone int
 	// testsRerun counts the outermost test containers that passed only on a rerun.
 	testsRerun int
 	// block is the member's output to print as one piece: its diagnostics, in arrival order.
@@ -395,8 +397,11 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 				w.brief = firstLine(d.Message)
 			}
 		}
-		if d.Code == "test-failure" || d.Test != nil {
+		switch {
+		case testFailure(d):
 			r.testFailures++
+		case strings.HasSuffix(d.Code, protocol.NoTestRanSuffix):
+			r.member(ev.Member).ranNone++
 		}
 	case *protocol.TestCase:
 		if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
@@ -516,6 +521,15 @@ func isTestStep(w *row) bool {
 	}
 	k := w.phaseKey()
 	return k == "test" || k == "tests"
+}
+
+// noTestRan reports whether m has tests and none of them ran, though their tool passed.
+func (m *memberState) noTestRan() bool { return m.ranNone > 0 && m.testsTotal == 0 }
+
+// testFailure reports whether d is a failed test: an error about one. A warning that names a test
+// container is a warning.
+func testFailure(d protocol.Diagnostic) bool {
+	return d.Code == "test-failure" || d.Test != nil && d.Severity == protocol.SeverityError
 }
 
 // testsServed reports whether m's tests all passed before: a test step was answered from the

@@ -13,7 +13,7 @@ import (
 // value's rename gives { origin: source }, the property's { start: origin }, both { start }. The
 // grammar says which names are puns and how its syntax writes them apart; the rename says which
 // of the two it renames: a type's member (a field, a property, a method) is the property, anything
-// else the value. A name whose parse cannot say whether it is a pun is never rewritten: a planned
+// else the value, but where it is set from another file (setsExport). A name whose parse cannot say whether it is a pun is never rewritten: a planned
 // edit there refuses the rename, a use matched by name only is left and named.
 
 // readPuns is one file's puns as read, or why they could not be.
@@ -65,6 +65,13 @@ func propertySide(k graph.DeclKind) bool {
 	return k == graph.KindField || k == graph.KindProperty || k == graph.KindMethod
 }
 
+// setsExport reports whether e, a use of n that is no type's member, sets it from another file. An
+// import is read only: what sets one at a pun is the key of an object that stands in for the module
+// (a mock's), so the property is the one renamed.
+func setsExport(n graph.Node, e graph.Edge) bool {
+	return e.Rel == graph.RelWrite && e.File != n.File
+}
+
 // punEdit is a pun the plan edits: the renames that reach it write their names apart in one edit.
 type punEdit struct {
 	path        string
@@ -75,9 +82,9 @@ type punEdit struct {
 	props, vals []string // the old ids of the renames of each
 }
 
-// add records the rename of old (of kind k) to to at the pun.
-func (e *punEdit) add(old string, k graph.DeclKind, to string) {
-	if propertySide(k) {
+// add records the rename of old to to at the pun, as its property or its value.
+func (e *punEdit) add(old string, prop bool, to string) {
+	if prop {
 		if e.prop == "" {
 			e.prop = to
 		}
