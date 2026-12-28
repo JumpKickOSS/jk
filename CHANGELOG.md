@@ -4,6 +4,9 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+
+## Unreleased
+
 - **A test run is green only when all of it ran and said that it ended.** An engine that failed
   (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
   shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over
@@ -18,9 +21,6 @@ under `## Unreleased`, which the commit that sets the version renames.
   `[java.spring-boot] include-tools = false` leaves them out.
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.
-
-## Unreleased
-
 - **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs
   `junit:junit` or TestNG left the tests without an engine: "no tests discovered". `jk lock` now adds the
   engine from what the test class path holds, in imported and hand-written projects, and `kotlin-test`
