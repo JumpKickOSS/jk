@@ -2,7 +2,6 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
-import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.model.ReleaseSources;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,6 +22,9 @@ import org.jspecify.annotations.Nullable;
  * {@code <compileSourceRoots>} at its {@code <release>} into {@code META-INF/versions/<release>/}:
  * that is a {@code [java.multi-release]} entry. Executions of a profile Maven activates on this machine
  * (a JDK-range {@code multi-release} profile) are in the effective model and map the same way.
+ *
+ * <p>So does a further execution of {@code module-info.java} alone, at a level the classes are below
+ * (guava's): jk has one main compile, so a descriptor compiled apart is the versioned one.
  */
 final class MultiReleasePlugins {
 
@@ -31,6 +33,9 @@ final class MultiReleasePlugins {
     static List<ReleaseSources> map(Model model, ImportReport.Builder report) {
         Optional<Plugin> compiler = PluginFacts.lifecycleBoundPlugin(model, "maven-compiler-plugin");
         if (compiler.isEmpty()) return List.of();
+        int mainLevel = PluginFacts.compilerLevel(model)
+                .map(PluginFacts.CompilerLevel::release)
+                .orElse(Integer.MAX_VALUE);
         Path baseDir = model.getProjectDirectory() == null
                 ? null
                 : model.getProjectDirectory().toPath();
@@ -38,12 +43,14 @@ final class MultiReleasePlugins {
         Map<Integer, List<String>> includesByRelease = new TreeMap<>();
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
-            boolean multiRelease = EnvValues.parseBool(
-                            PluginFacts.usable(PluginFacts.text(config.getChild("multiReleaseOutput"))))
-                    .orElse(false);
-            if (!multiRelease) continue;
+            boolean multiRelease = PluginFacts.multiReleaseOutput(config);
+            if (!multiRelease && !PluginFacts.descriptorAlone(execution, config)) continue;
             String label = "maven-compiler-plugin execution " + execution.getId();
             Integer release = release(config);
+            // Classes at 9 or later take the descriptor with them.
+            if (!multiRelease
+                    && (release == null || release < ReleaseSources.FLOOR || mainLevel >= ReleaseSources.FLOOR))
+                continue;
             if (release == null) {
                 report.warning(label + ": multi-release with no <release>; add a [java.multi-release] entry");
                 continue;
@@ -54,6 +61,13 @@ final class MultiReleasePlugins {
                 continue;
             }
             List<String> roots = roots(config.getChild("compileSourceRoots"), baseDir);
+            if (!multiRelease) {
+                if (roots.isEmpty()) {
+                    roots = List.of(SourceTreePlugins.moduleRelative(PluginFacts.mainSourceDirectory(model), baseDir));
+                }
+                report.warning(label + ": module-info.java compiles at " + release + " into META-INF/versions/"
+                        + release + "; Maven writes it beside the classes");
+            }
             if (roots.isEmpty()) {
                 report.warning(label + ": Java " + release
                         + " sources share the main root; move them to their own [java.multi-release] directory");

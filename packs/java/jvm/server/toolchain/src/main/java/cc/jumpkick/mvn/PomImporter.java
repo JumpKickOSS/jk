@@ -487,7 +487,8 @@ public final class PomImporter {
     private static List<String> mainExcludes(Model model, ImportReport.Builder report) {
         List<String> globs = PluginFacts.compilerSourceGlobs(model, "excludes", false);
         if (globs.isEmpty() || !declaresModule(model) || descriptorVersioned(model)) return globs;
-        List<String> kept = globs.stream().filter(g -> !namesDescriptor(g)).toList();
+        List<String> kept =
+                globs.stream().filter(g -> !PluginFacts.namesDescriptor(g)).toList();
         boolean linted = PluginFacts.compilerArgs(model).main().stream()
                 .anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
         if (kept.size() != globs.size() && !linted) {
@@ -496,10 +497,6 @@ public final class PomImporter {
                     + " compiles with the classes, so the jar is a module as the one a later Maven step writes");
         }
         return kept;
-    }
-
-    private static boolean namesDescriptor(String glob) {
-        return glob.equals("module-info.java") || glob.endsWith("/module-info.java");
     }
 
     /** {@code com.sun.tools.javac.api} out of {@code -J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED}. */
@@ -953,7 +950,7 @@ public final class PomImporter {
     private static PluginFacts.CompilerArgs withoutModuleLints(
             Model model, PluginFacts.CompilerArgs args, ImportReport.Builder report) {
         boolean excluded = PluginFacts.compilerSourceGlobs(model, "excludes", false).stream()
-                .anyMatch(PomImporter::namesDescriptor);
+                .anyMatch(PluginFacts::namesDescriptor);
         boolean linted = args.main().stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
         if (!excluded || !linted || !declaresModule(model) || descriptorVersioned(model)) return args;
         report.warning("module-info.java, which Maven's compile excluded, compiles with the classes: -Xlint:-exports"
