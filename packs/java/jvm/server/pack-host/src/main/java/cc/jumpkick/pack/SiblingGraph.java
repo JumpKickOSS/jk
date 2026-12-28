@@ -10,9 +10,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * How a member's actions reach its siblings' outputs: the sibling edges member/read found (main
- * and provided edges for the compile, those and test edges for the tests, main edges alone for what
- * runs or ships), each the sibling action's output.
+ * How a member's actions reach its siblings' outputs: the sibling edges member/read found, of the
+ * scopes the class path asked for is made of, each the sibling action's output.
  */
 final class SiblingGraph {
 
@@ -71,13 +70,17 @@ final class SiblingGraph {
         return out;
     }
 
-    /** The runtime classpath jk packages, as dependency inputs: the lock's runtime rows, then the main siblings' jars. */
-    List<Object> runtimeDeps(Members.Member m, Resolutions.Resolved r) {
-        return runtimeDeps(m, r.runtime());
+    /** The class path the member ships with, as dependency inputs: {@code packages}, then the siblings' jars. */
+    List<Object> runtimeDeps(Members.Member m, List<Resolutions.Pkg> packages) {
+        return dependencies(m, packages, ClasspathResolver.RUNTIME);
     }
 
-    /** {@link #runtimeDeps(Members.Member, Resolutions.Resolved)} with {@code packages} for its packages. */
-    List<Object> runtimeDeps(Members.Member m, List<Resolutions.Pkg> packages) {
+    /** The class path {@code jk run} and {@code jk dev} start the member with: the development scopes' too. */
+    List<Object> launchedDeps(Members.Member m, Resolutions.Resolved r) {
+        return dependencies(m, r.launched(), ClasspathResolver.RUN);
+    }
+
+    private List<Object> dependencies(Members.Member m, List<Resolutions.Pkg> packages, Set<Scope> scopes) {
         List<Object> deps = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Resolutions.Pkg k : packages) {
@@ -93,7 +96,7 @@ final class SiblingGraph {
                     "version",
                     k.version()));
         }
-        for (Members.Member s : members.closure(m.id(), ClasspathResolver.RUNTIME)) {
+        for (Members.Member s : members.closure(m.id(), scopes)) {
             deps.add(J.obj("role", "dependency", "action", Planner.prefix(s) + "java:jar", "output", "jar"));
         }
         return deps;

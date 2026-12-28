@@ -17,9 +17,13 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class WorkspaceMergeTest {
 
@@ -1094,6 +1098,96 @@ class WorkspaceMergeTest {
                     .extracting(Dependency::module)
                     .containsExactly("org.ow2.asm:asm");
         }
+    }
+
+    /**
+     * What a sibling of a table brings is locked in that table's scope, its runtime externals too, and
+     * a development or test sibling's is no consumer's. One that main brings as well is main's alone.
+     */
+    @ParameterizedTest
+    @EnumSource(
+            value = Scope.class,
+            names = {"RUNTIME", "DEV", "TEST_DEV", "TEST"})
+    void a_siblings_dependencies_are_in_the_scope_that_names_it(Scope scope) {
+        JkBuild root = workspaceRoot("ws", List.of("base", "lib", "main", "mid", "app"));
+        JkBuild base = newProject("base", Map.of(Scope.MAIN, List.of(dep("asm", "org.ow2.asm:asm", "9.9"))));
+        JkBuild lib = newProject(
+                "lib",
+                Map.of(
+                        Scope.MAIN, List.of(dep("shared", "com.foo:shared", "1.0"), workspacePlaceholder("base")),
+                        Scope.RUNTIME, List.of(dep("driver", "com.foo:driver", "1.0"))));
+        JkBuild main = newProject("main", Map.of(Scope.MAIN, List.of(dep("shared", "com.foo:shared", "1.0"))));
+        JkBuild mid = newProject(
+                "mid",
+                Map.of(scope, List.of(workspacePlaceholder("lib")), Scope.MAIN, List.of(workspacePlaceholder("main"))));
+        JkBuild app = newProject("app", Map.of(Scope.MAIN, List.of(workspacePlaceholder("mid"))));
+        List<JkBuild> all = List.of(base, lib, main, mid, app);
+
+        assertThat(modules(WorkspaceMerge.applyToModule(root, mid, all)))
+                .isEqualTo(Map.of(
+                        Scope.MAIN, Set.of("com.foo:shared"), scope, Set.of("org.ow2.asm:asm", "com.foo:driver")));
+        assertThat(modules(WorkspaceMerge.applyToModule(root, app, all)))
+                .isEqualTo(
+                        scope == Scope.RUNTIME
+                                ? Map.of(
+                                        Scope.MAIN,
+                                        Set.of("com.foo:shared"),
+                                        scope,
+                                        Set.of("org.ow2.asm:asm", "com.foo:driver"))
+                                : Map.of(Scope.MAIN, Set.of("com.foo:shared")));
+    }
+
+    /**
+     * What an edge onto a sibling excludes is in nothing that comes through it: not among the
+     * sibling's own packages or its siblings', nor below one that does come. Another member's edge
+     * without the list has it all, as has a package the member declares itself.
+     */
+    @Test
+    void what_an_edge_onto_a_sibling_excludes_does_not_come_through_it() {
+        JkBuild root = workspaceRoot("ws", List.of("base", "server", "kit", "own", "plain"));
+        JkBuild base = newProject(
+                "base",
+                Map.of(
+                        Scope.MAIN, List.of(dep("http", "org.jetty:http", "1.0"), dep("asm", "org.ow2.asm:asm", "9.9")),
+                        Scope.RUNTIME, List.of(dep("log", "com.foo:log", "1.0"))));
+        JkBuild server = newProject(
+                "server",
+                Map.of(
+                        Scope.MAIN,
+                        List.of(
+                                dep("jetty", "org.jetty:server", "1.0"),
+                                dep("web", "com.foo:web", "1.0").withExclusions(List.of("a:b")),
+                                workspacePlaceholder("base"))));
+        List<String> exclude = List.of("org.jetty:*", "*:log");
+        Dependency edge = workspacePlaceholder("server").withExclusions(exclude);
+        JkBuild kit = newProject("kit", Map.of(Scope.MAIN, List.of(edge)));
+        JkBuild own = newProject("own", Map.of(Scope.TEST, List.of(edge, dep("jetty", "org.jetty:server", "1.0"))));
+        JkBuild plain = newProject("plain", Map.of(Scope.MAIN, List.of(workspacePlaceholder("server"))));
+        List<JkBuild> all = List.of(base, server, kit, own, plain);
+
+        JkBuild k = WorkspaceMerge.applyToModule(root, kit, all);
+        assertThat(modules(k)).isEqualTo(Map.of(Scope.MAIN, Set.of("com.foo:web", "org.ow2.asm:asm")));
+        assertThat(k.dependencies().of(Scope.MAIN))
+                .extracting(Dependency::exclusions)
+                .containsExactly(List.of("a:b", "org.jetty:*", "*:log"), exclude);
+        assertThat(modules(WorkspaceMerge.applyToModule(root, own, all)))
+                .isEqualTo(Map.of(Scope.TEST, Set.of("com.foo:web", "org.ow2.asm:asm", "org.jetty:server")));
+        assertThat(modules(WorkspaceMerge.applyToModule(root, plain, all)))
+                .isEqualTo(Map.of(
+                        Scope.MAIN,
+                        Set.of("com.foo:web", "org.ow2.asm:asm", "org.jetty:server", "org.jetty:http"),
+                        Scope.RUNTIME,
+                        Set.of("com.foo:log")));
+    }
+
+    /** The packages of {@code build} by scope, the scopes with none left out. */
+    private static Map<Scope, Set<String>> modules(JkBuild build) {
+        Map<Scope, Set<String>> out = new EnumMap<>(Scope.class);
+        build.dependencies().byScope().forEach((scope, deps) -> {
+            if (!deps.isEmpty())
+                out.put(scope, deps.stream().map(Dependency::module).collect(Collectors.toSet()));
+        });
+        return out;
     }
 
     private static JkBuild newProject(String artifact, Map<Scope, List<Dependency>> depsByScope) {

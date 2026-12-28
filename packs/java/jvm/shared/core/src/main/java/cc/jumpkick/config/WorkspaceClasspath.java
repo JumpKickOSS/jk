@@ -44,31 +44,27 @@ import org.jspecify.annotations.Nullable;
  */
 public final class WorkspaceClasspath {
 
-    /**
-     * Scopes through which a consumed sibling's MODULE (workspace) deps propagate to its
-     * consumer's classpath. A sibling's {@code runtime-dependencies} that are themselves
-     * workspace modules do NOT ride — only export/main module edges chain. This is the single
-     * source of truth: {@code jk tree}'s sibling walk mirrors it, so display and the
-     * real classpath cannot drift apart again.
-     */
-    public static final List<Scope> SIBLING_MODULE_SCOPES = List.of(Scope.EXPORT, Scope.MAIN);
+    private static final Set<Scope> COMPILED = Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN));
+
+    private static final Set<Scope> RUN =
+            Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME));
 
     /**
-     * The direct edges a module's main compile reads: its export, main and provided siblings, as
-     * Maven's compile classpath holds a {@code provided} dependency.
+     * The scopes of a sibling's own edges, onto workspace modules and packages alike, that reach a
+     * consumer's class path of {@code scopes}: export and main; runtime as well for one that runs (a
+     * test JVM, an application, an annotation processor), as Maven has it.
      */
-    public static final Set<Scope> COMPILE_SCOPES =
-            Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED));
-
-    /** The direct edges a module's test compile and test run read: {@link #COMPILE_SCOPES} plus the test scopes. */
-    public static final Set<Scope> TEST_SCOPES = Collections.unmodifiableSet(
-            EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED, Scope.TEST, Scope.TEST_DEV));
+    public static Set<Scope> passedOn(Set<Scope> scopes) {
+        boolean runs = scopes.contains(Scope.RUNTIME)
+                || scopes.stream().allMatch(s -> s == Scope.PROCESSOR || s == Scope.TEST_PROCESSOR);
+        return runs ? RUN : COMPILED;
+    }
 
     private WorkspaceClasspath() {}
 
     /**
      * The workspace siblings {@code projectDir} depends on through {@code scopes}, transitively
-     * over {@link #SIBLING_MODULE_SCOPES}, each as its directory and manifest in discovery order.
+     * over what each passes on ({@link #passedOn}), each as its directory and manifest in discovery order.
      * Empty for a module outside a workspace.
      */
     public static Map<Path, JkBuild> closureSiblings(Path projectDir, JkBuild project, Set<Scope> scopes)
@@ -366,16 +362,18 @@ public final class WorkspaceClasspath {
                 }
             }
         }
+        Set<Scope> below = passedOn(scopes);
         while (!queue.isEmpty()) {
             String coord = queue.poll();
             JkBuild sibBuild = sib.manifestByCoord().get(coord);
             if (sibBuild == null) continue;
             // MAIN and EXPORT propagate transitively: a sibling's exported deps
             // (api semantics) ride along to anything that depends on it, and MAIN
-            // deps stay visible down the workspace chain (io→core→model).
+            // deps stay visible down the workspace chain (io→core→model); RUNTIME
+            // does to a class path that runs.
             // Tests kind never propagates transitively, and neither does an optional
             // edge: it is the sibling's own, as a POM's optional dependency is.
-            for (Scope scope : SIBLING_MODULE_SCOPES) {
+            for (Scope scope : below) {
                 for (Dependency dep : sibBuild.dependencies().of(scope)) {
                     if (dep.optional()) continue;
                     String depModule = resolveWorkspaceRef(dep.module(), siblingCoordByName);

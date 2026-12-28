@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.TestSuites;
@@ -96,7 +96,7 @@ final class CaseLaunches {
         // the classes trees, ready before a jar is written.
         boolean modular = TestModules.declared(m.dir().resolve(a.l.testRoot()));
         for (Planner.SiblingOutput s :
-                a.withCompiledTests(a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, modular))) {
+                a.withCompiledTests(a.seams.graph().siblings(m, ClasspathResolver.TEST, true, modular))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         // What the project's tests see is its own test classpath; the launcher and engines jk adds,

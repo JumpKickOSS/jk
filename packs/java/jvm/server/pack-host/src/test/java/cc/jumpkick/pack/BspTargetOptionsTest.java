@@ -76,6 +76,13 @@ class BspTargetOptionsTest {
                 .noneSatisfy(entry -> assertThat(entry).contains("/cache/a.jar"));
     }
 
+    /** Where a module runs holds a runtime member, a development one among them. */
+    @Test
+    void a_runtime_sibling_is_on_the_run_environment() {
+        assertThat(BspTargetOptions.runtimeClasspath(model(IdeWireModel.SCOPE_RUNTIME), 1, false))
+                .isEqualTo(BspTargetOptions.runtimeClasspath(model(IdeWireModel.SCOPE_COMPILE), 1, false));
+    }
+
     @Test
     void the_run_environment_holds_the_main_classpath_of_the_module_and_what_it_depends_on() {
         assertThat(BspTargetOptions.runtimeClasspath(model(IdeWireModel.SCOPE_COMPILE), 1, false))

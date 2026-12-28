@@ -5,7 +5,6 @@ import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.compile.JavacDefaults;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
@@ -186,7 +185,7 @@ final class MemberActions {
         // whose descriptor is a multi-release entry is one only inside its jar (TestModules).
         boolean modular = TestModules.declared(m.dir().resolve(l.testRoot()));
         List<Planner.SiblingOutput> testSiblings =
-                withCompiledTests(seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, modular, modular));
+                withCompiledTests(seams.graph().siblings(m, ClasspathResolver.COMPILE_TEST, modular, modular));
         if (fixtures) compileFixtures(args.main(), release, testSiblings, out);
         if (!testsHere) return out;
         compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);
@@ -330,7 +329,7 @@ final class MemberActions {
         Resources mainRes = Resources.main(m, l, BuildInfoFiles.of(m, seams.picked(), diags));
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
-        for (Planner.SiblingOutput s : seams.graph().siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
+        for (Planner.SiblingOutput s : seams.graph().siblings(m, ClasspathResolver.COMPILE_MAIN, false)) {
             Planner.classpath(ins, s.action(), s.output(), s.classes());
             siblingClasspath.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
