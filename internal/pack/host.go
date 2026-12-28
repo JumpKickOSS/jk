@@ -121,6 +121,19 @@ type hostProc struct {
 	// where a worker is offered fewer slots than run at once the host serves several, all of them
 	// on this one connection.
 	execs sync.Map // string → *worker
+	// strays are the events that name no execution running here.
+	strays strayEvents
+}
+
+// strayEvents says, once an execution, that a worker's event names one that is not running: what it
+// held (a diagnostic, a line of output) reached no report. A cancelled execution's last events are
+// such; of any other it is a defect.
+type strayEvents struct{ said sync.Map } // the execution's token → struct{}
+
+func (s *strayEvents) say(logf func(string, ...any), who string, ev protocol.WorkerEvent) {
+	if _, before := s.said.LoadOrStore(ev.Exec, struct{}{}); !before {
+		logf("%s: a %s event of execution %s was dropped: no such execution is running", who, ev.Type, ev.Exec)
+	}
 }
 
 type hostConn struct {
@@ -1005,7 +1018,9 @@ func (p *hostProc) start(ctx context.Context, m *Manager) (*hostConn, error) {
 			if f, ok := w.subs.Load(ev.Exec); ok {
 				f.(func(protocol.WorkerEvent))(ev)
 			}
+			return
 		}
+		p.strays.say(m.logf, p.label(), ev)
 	}))
 	mux.Register("worker/report", rpc.Notification(func(_ context.Context, r protocol.WorkerReport) {
 		if w := p.served.Load(); w != nil {

@@ -170,10 +170,13 @@ func dialWorker(ctx context.Context, spec peerSpec, hello protocol.WorkerHelloPa
 
 func (w *worker) connect(ctx context.Context, spec peerSpec, hello protocol.WorkerHelloParams, logf func(string, ...any)) error {
 	mux := rpc.NewMux()
+	var strays strayEvents
 	mux.Register(protocol.MethodWorkerEvent, rpc.Notification(func(_ context.Context, ev protocol.WorkerEvent) {
 		if f, ok := w.subs.Load(ev.Exec); ok {
 			f.(func(protocol.WorkerEvent))(ev)
+			return
 		}
+		strays.say(logf, spec.label, ev)
 	}))
 	mux.Register("worker/report", rpc.Notification(func(_ context.Context, r protocol.WorkerReport) {
 		w.report.Store(&r)
@@ -242,10 +245,11 @@ func (w *worker) execute(ctx context.Context, p protocol.ExecuteParams, onEvent 
 		defer w.host.execs.Delete(p.Exec)
 	}
 	w.retire.Store(false)
-	if onEvent != nil {
-		w.subs.Store(p.Exec, onEvent)
-		defer w.subs.Delete(p.Exec)
+	if onEvent == nil {
+		onEvent = func(protocol.WorkerEvent) {}
 	}
+	w.subs.Store(p.Exec, onEvent)
+	defer w.subs.Delete(p.Exec)
 	if grow != nil {
 		w.growers.Store(p.Exec, grow)
 		defer w.growers.Delete(p.Exec)
