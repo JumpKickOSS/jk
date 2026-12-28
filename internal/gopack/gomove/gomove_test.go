@@ -2,6 +2,7 @@ package gomove
 
 import (
 	"context"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -601,5 +602,29 @@ func TestMoveThroughALink(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A move reads the packages with its GoBin, on this process's PATH or not: go/packages starts "go" by name.
+func TestMoveWithNoGoOnPath(t *testing.T) {
+	goBin, err := filepath.EvalSymlinks(needGo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for name, text := range shop {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	ld := Loader{GoBin: goBin, Env: testEnv, Root: root, Dir: root}
+	pkgs, err := ld.packages(t.Context(), token.NewFileSet(), []string{"./catalog"})
+	if err != nil || len(pkgs) == 0 || len(pkgs[0].Errors) != 0 {
+		t.Fatalf("%v, %v", pkgs, err)
 	}
 }

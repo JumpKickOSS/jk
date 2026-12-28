@@ -261,6 +261,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A `GOROOT` that names another Go no longer breaks `jk test`,** which failed with "compile: version … does
   not match go tool version". Go tests run with the toolchain jk chose, and with `--offline`, `[go] cgo` and
   that choice they have jk's `GOPROXY`, `CGO_ENABLED` and `GOTOOLCHAIN` over your shell's.
+- **The daemon no longer ends when a code graph is saved while facts for it arrive.** Two of its maps were
+  written and read at once.
+- **Moving or renaming a Go package uses the Go that jk chose,** not the first `go` on the daemon's path. With two
+  installs it was refused as "does not compile here", and with no `go` on the path it could not run.
 - **An ordinary value in a `.env` file is not masked any more.** `COMPOSE_PROJECT_NAME=backend` made `***`
   of paths and test names. Masked are the values of names that say so (`API_KEY`, `DB_PASSWORD`), and
   what looks like a secret under any other name: a URL's password, a private key, a token, a random string.

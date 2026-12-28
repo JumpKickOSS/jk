@@ -679,7 +679,7 @@ func (m *Member) hostFlags() []string {
 func (m *Member) list(ctx context.Context, dir string, mode packages.LoadMode, env, flags, patterns []string) ([]*packages.Package, error) {
 	cfg := &packages.Config{Context: ctx, Mode: mode, Dir: dir, Env: env, BuildFlags: flags, Tests: true}
 	var roots []*packages.Package
-	err := onPath(m.GoBin, func() error {
+	err := golist.OnPath(m.GoBin, func() error {
 		var err error
 		roots, err = packages.Load(cfg, patterns...)
 		return err

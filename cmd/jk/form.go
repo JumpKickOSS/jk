@@ -291,6 +291,12 @@ func (c *client) memberPath(inv *args.Invocation) string {
 		if rel, ok := osfile.Below(wd, dir); ok {
 			return rel
 		}
+		// A member of a group is named by its real path: macOS's /tmp and /var are links.
+		if real, err := osfile.EvalLinks(wd); err == nil {
+			if rel, ok := osfile.Below(real, dir); ok {
+				return rel
+			}
+		}
 	}
 	return dir
 }

@@ -29,6 +29,7 @@ batch suites e2e TestJavaImportGradleAndroidDeclaredNotApplied
 batch suites e2e TestJavaImportGradleBuild
 batch suites e2e TestJavaImportKeepsLint
 batch suites e2e TestJavaImportLintAsMaven
+batch suites e2e TestJavaImportUsesTheTerminalsGradleHome
 batch suites e2e TestJavaIntellij
 batch suites e2e TestJavaJavaFX
 batch suites e2e TestJavaKspMemberProcessor
@@ -99,6 +100,7 @@ merge suites e2e TestJavaImportGradleAndroidDeclaredNotApplied
 merge suites e2e TestJavaImportGradleBuild
 merge suites e2e TestJavaImportKeepsLint
 merge suites e2e TestJavaImportLintAsMaven
+merge suites e2e TestJavaImportUsesTheTerminalsGradleHome
 merge suites e2e TestJavaIntellij
 merge suites e2e TestJavaJavaFX
 merge suites e2e TestJavaKspMemberProcessor

@@ -1695,7 +1695,8 @@ func (st *wsState) tableNow(gen uint64) *table {
 	for _, d := range slices.Sorted(maps.Keys(st.members)) {
 		m := *st.members[d]
 		m.Pending = m.Pending || st.running[d]
-		m.Env = maps.Clone(m.Env)
+		// Written off the lock (persistLater), while a pass adds to the member's own.
+		m.Env, m.By, m.Beside = maps.Clone(m.Env), maps.Clone(m.By), maps.Clone(m.Beside)
 		t.Members = append(t.Members, &m)
 	}
 	return t
