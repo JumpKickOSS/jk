@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -316,6 +317,40 @@ func TestInstallUninstall(t *testing.T) {
 	m3 := manager(t, Launchd, f3.run)
 	if _, err := m3.Install(context.Background(), spec(home)); err != nil {
 		t.Fatalf("a bootout of a job not loaded failed the install: %v", err)
+	}
+}
+
+// An install the manager refuses leaves what was there: no unit file, or the unit installed before.
+func TestFailedInstallIsUndone(t *testing.T) {
+	for name, refused := range map[string]string{Systemd: "systemctl --user enable", Launchd: "launchctl bootstrap", TaskScheduler: "schtasks /Create"} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeRunner{fail: map[string]bool{refused: true}}
+			m, home := manager(t, name, f.run), t.TempDir()
+			if _, err := m.Install(t.Context(), spec(home)); err == nil || !strings.Contains(err.Error(), "boom") {
+				t.Fatalf("a refused install: %v", err)
+			}
+			if u, ok := m.Installed(home); ok {
+				t.Errorf("the refused install left %s", u.File)
+			}
+			f.fail = nil
+			u, err := m.Install(t.Context(), spec(home))
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, err := os.ReadFile(u.File)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.fail = map[string]bool{refused: true}
+			other := spec(home)
+			other.Exe = "/opt/other/jk"
+			if _, err := m.Install(t.Context(), other); err == nil {
+				t.Fatal("a refused reinstall succeeded")
+			}
+			if now, err := os.ReadFile(u.File); err != nil || !bytes.Equal(now, first) {
+				t.Errorf("the refused reinstall left (%v)\n%s\nwant the first install's\n%s", err, now, first)
+			}
+		})
 	}
 }
 

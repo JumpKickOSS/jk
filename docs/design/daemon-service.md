@@ -37,6 +37,9 @@ successfully. A `jk.exe` that cannot be started at the logon is not tried again 
 (conhost started, and ended with the reason); the next client asks for the task's start.
 `docs/user/install.md` states the Windows builds the task is for.
 
+An install that fails is undone: the unit file it wrote is removed and unloaded, or the unit that was there
+before is written and loaded again.
+
 Only a crash is restarted. `jk daemon stop`, `jk self update` and a jkd that finds another
 already serving the home exit 0, and no manager restarts a clean exit.
 
