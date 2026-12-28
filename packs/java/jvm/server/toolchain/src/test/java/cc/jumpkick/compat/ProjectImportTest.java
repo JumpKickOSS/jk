@@ -216,7 +216,7 @@ class ProjectImportTest {
                 false,
                 root.resolve("report.md"),
                 ImportProgress.NONE,
-                (lockDir, progress) -> {
+                (lockDir, overrides, progress) -> {
                     Path manifest = lockDir.resolve("jk.toml");
                     Files.writeString(manifest, Files.readString(manifest) + "# raised\n");
                     return List.of("raised one pin");
@@ -359,7 +359,7 @@ class ProjectImportTest {
                 false,
                 null,
                 ImportProgress.NONE,
-                (lockDir, progress) -> {
+                (lockDir, overrides, progress) -> {
                     probed.add(lockDir);
                     return List.of();
                 });

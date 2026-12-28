@@ -208,7 +208,7 @@ public final class JkBuildEditor {
     public static String removeDependency(String content, Scope scope, String name) {
         requireWritable(scope);
         String tablePath = scope.tomlTable();
-        validateName(name);
+        requireName(name);
         Lines manifest = Lines.split(content);
         List<String> lines = manifest.lines();
         int hit = findDepKey(lines, scope, name);

@@ -68,7 +68,8 @@ public final class ProjectImport {
     /**
      * The build as read, before anything is written: the root manifest, the members keyed by
      * root-relative path, the report, the frontend files a POM import moves and rewrites, the
-     * {@code ~/.jk/config.toml} tables, and whether the pins are versions Gradle resolved.
+     * {@code ~/.jk/config.toml} tables, whether the pins are versions Gradle resolved, and the
+     * managed versions that are the build's own.
      */
     public record Converted(
             JkBuild root,
@@ -76,7 +77,8 @@ public final class ProjectImport {
             ImportReport report,
             FrontendFiles frontend,
             List<UserConfigEditor.CredentialTable> machineCredentials,
-            boolean pinsResolved) {}
+            boolean pinsResolved,
+            List<ManagedOverride> overrides) {}
 
     /** What the write stage left: the converted build, every file written (or a dry run would write), the report so far. */
     public record Written(Converted converted, List<Path> wrote, ImportReport report) {}
@@ -147,11 +149,17 @@ public final class ProjectImport {
                 ImportReport report = DeclaredPins.check(result.root(), modules, result.report(), poms);
                 return Staged.of(IntegrationTag.kept(
                         new Converted(
-                                result.root(), modules, report, frontends.files(), result.machineCredentials(), false),
+                                result.root(),
+                                modules,
+                                report,
+                                frontends.files(),
+                                result.machineCredentials(),
+                                false,
+                                result.overrides()),
                         directoryOf(source)));
             }
             if (GradleBuildImport.isGradleSource(filename)) {
-                GradleBuildImport.Result result = gradle.importBuild(source, progress);
+                GradleBuildImport.Result result = managed(gradle.importBuild(source, progress), poms);
                 return Staged.of(IntegrationTag.kept(
                         new Converted(
                                 result.root(),
@@ -159,13 +167,40 @@ public final class ProjectImport {
                                 result.report(),
                                 FrontendFiles.NONE,
                                 result.machineCredentials(),
-                                result.pinsResolved()),
+                                result.pinsResolved(),
+                                List.of()),
                         directoryOf(source)));
             }
             return Staged.stopped(Outcome.failed(Exit.USAGE, "unrecognised source: " + source.getFileName()));
         } catch (IOException e) {
             return Staged.stopped(Outcome.failed(1, e.getMessage()));
         }
+    }
+
+    /** {@code read} with the versions that the build manages otherwise than the BOMs its manifests have. */
+    private static GradleBuildImport.Result managed(GradleBuildImport.Result read, PomImporter poms)
+            throws IOException {
+        ImportReport.Builder report = rebuilt(read.report());
+        List<ManagedOverride> overrides = new ArrayList<>();
+        JkBuild root = read.root();
+        Map<String, JkBuild> modules = new LinkedHashMap<>(read.modules());
+        for (Map.Entry<String, GradleBuildImport.ManagedVersions> e :
+                read.managed().entrySet()) {
+            JkBuild member = modules.isEmpty() ? root : modules.get(e.getKey());
+            if (member == null) continue;
+            JkBuild with = poms.managed(
+                    member,
+                    root.repositories(),
+                    e.getValue().boms(),
+                    e.getValue().versions(),
+                    overrides,
+                    report);
+            if (modules.isEmpty()) root = with;
+            else modules.put(e.getKey(), with);
+        }
+        if (!overrides.isEmpty()) report.warning(ManagedOverride.line(overrides));
+        return new GradleBuildImport.Result(
+                root, modules, report.build(), read.machineCredentials(), read.pinsResolved(), read.managed());
     }
 
     private static Path directoryOf(Path source) {
@@ -325,10 +360,16 @@ public final class ProjectImport {
     /** The written report with a row per pin {@code raise} lifted, or one naming why the pins were not checked. */
     public static ImportReport checkPins(Written w, Path out, PinRaise raise, ImportProgress progress) {
         try {
-            return raisedAt(w.report(), raise, out, w.converted().modules().isEmpty(), progress);
+            return raisedAt(
+                    w.report(),
+                    raise,
+                    w.converted().overrides(),
+                    out,
+                    w.converted().modules().isEmpty(),
+                    progress);
         } catch (IOException e) {
             ImportReport.Builder b = rebuilt(w.report());
-            b.warning(notChecked(e));
+            notChecked(e, w.converted().overrides(), b);
             return b.build();
         }
     }
@@ -399,14 +440,14 @@ public final class ProjectImport {
 
     /**
      * Raises the written project's exact pins that {@code jk lock} would refuse, returning one line
-     * per raise; {@code progress} hears its solves. The pack host supplies it; the import alone cannot
+     * per raise, and takes out those of {@code overrides} that no class path meets; {@code progress} hears its solves. The pack host supplies it; the import alone cannot
      * solve.
      */
     @FunctionalInterface
     public interface PinRaise {
-        List<String> raise(Path lockDir, ImportProgress progress) throws Exception;
+        List<String> raise(Path lockDir, List<ManagedOverride> overrides, ImportProgress progress) throws Exception;
 
-        PinRaise NONE = (lockDir, progress) -> List.of();
+        PinRaise NONE = (lockDir, overrides, progress) -> List.of();
     }
 
     /**
@@ -437,14 +478,20 @@ public final class ProjectImport {
      * writes.
      */
     private static ImportReport raisedAt(
-            ImportReport report, PinRaise raise, Path out, boolean single, ImportProgress progress) throws IOException {
+            ImportReport report,
+            PinRaise raise,
+            List<ManagedOverride> overrides,
+            Path out,
+            boolean single,
+            ImportProgress progress)
+            throws IOException {
         Path dir = Objects.requireNonNull(out.toAbsolutePath().getParent());
         if (!single || out.getFileName().toString().equals(ManifestPaths.MANIFEST))
-            return raised(report, raise, dir, progress);
+            return raised(report, raise, overrides, dir, progress);
         Path scratch = HostTemp.directory("import");
         try {
             Path manifest = Files.copy(out, scratch.resolve(ManifestPaths.MANIFEST));
-            ImportReport checked = raised(report, raise, scratch, progress);
+            ImportReport checked = raised(report, raise, overrides, scratch, progress);
             Files.copy(manifest, out, StandardCopyOption.REPLACE_EXISTING);
             return checked;
         } finally {
@@ -452,27 +499,33 @@ public final class ProjectImport {
         }
     }
 
-    /** The report row for a pin check that could not run; the cause goes to the log. */
-    private static String notChecked(Exception e) {
+    /** The report's rows for a pin check that could not run, {@code overrides} all kept; the cause goes to the log. */
+    private static void notChecked(Exception e, List<ManagedOverride> overrides, ImportReport.Builder out) {
         Log.debug("import: pins not checked", e);
-        return "pins not checked; jk lock reports any set too low";
+        if (!overrides.isEmpty()) out.warning(ManagedOverride.line(overrides));
+        out.warning("pins not checked; jk lock reports any set too low");
     }
 
     /** {@code report} with one warning per raised pin, or one naming why the pins were not checked. */
-    private static ImportReport raised(ImportReport report, PinRaise raise, Path lockDir, ImportProgress progress) {
+    private static ImportReport raised(
+            ImportReport report,
+            PinRaise raise,
+            List<ManagedOverride> overrides,
+            Path lockDir,
+            ImportProgress progress) {
         List<String> lines;
-        String failed = null;
+        Exception failed = null;
         try {
-            lines = raise.raise(lockDir, progress);
+            lines = raise.raise(lockDir, overrides, progress);
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             lines = List.of();
-            failed = notChecked(e);
+            failed = e;
         }
         if (lines.isEmpty() && failed == null) return report;
         ImportReport.Builder out = rebuilt(report);
         for (String line : lines) out.warning(line);
-        if (failed != null) out.warning(failed);
+        if (failed != null) notChecked(failed, overrides, out);
         return out.build();
     }
 

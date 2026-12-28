@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -39,7 +40,7 @@ public final class PomDependencies {
      * platformSupplied} collects the modules declared without a version that a platform entry (one
      * written, or the plugin table's) supplies, and {@code bomSupplied} those of them a BOM import
      * supplied rather than an ancestor's own entry; {@code reactorSupplied} those a reactor parent's
-     * own entry supplied.
+     * own entry supplied. {@code overrides} adds what the POM manages otherwise than the platforms written.
      */
     static Map<Scope, List<Dependency>> map(
             EffectiveModel em,
@@ -50,7 +51,8 @@ public final class PomDependencies {
             PomAggregators aggregators,
             Set<String> platformSupplied,
             Set<String> bomSupplied,
-            Set<String> reactorSupplied) {
+            Set<String> reactorSupplied,
+            BiConsumer<EffectiveModel.Management, Map<Scope, List<Dependency>>> overrides) {
         Map<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
         Set<String> used = new HashSet<>();
         for (Pom.Dep path : processorPaths) used.add(path.module() + ":jar");
@@ -87,6 +89,7 @@ public final class PomDependencies {
             mapDependency(declared.dep(), aggregators, byScope, report);
         }
         mapManagement(mgmt, byScope, report, hoisted, pluginPlatform);
+        overrides.accept(mgmt, byScope);
         managedBy.forEach((source, modules) ->
                 report.warning("versions for " + String.join(", ", modules) + " managed by " + source));
         inheritedFrom.forEach((source, modules) ->
