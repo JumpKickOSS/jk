@@ -270,12 +270,16 @@ func toyConcurrency() int {
 func Descriptor(o Options) protocol.Descriptor {
 	o = o.fill()
 	p := o.Pack
+	methods := []string{"test/collect", protocol.MethodWorkspaceHold}
+	if os.Getenv("JK_TOY_CREDS") == "1" { // said, not served: a test sees what is sent before it
+		methods = append(methods, "creds/lookup")
+	}
 	return protocol.Descriptor{
 		Contract: cmp.Or(os.Getenv("JK_TOY_CONTRACT"), protocol.ContractVersion), // another, to refuse in tests
 		Pack:     p, Version: "1.0.0", Depth: protocol.DepthIntercept,
 		Manifest:   protocol.ManifestUse{},
 		Resolution: resolution(),
-		Methods:    []string{"test/collect", protocol.MethodWorkspaceHold},
+		Methods:    methods,
 		PlanCache:  planCacheDecl(),
 		StepKinds:  stepKinds(p),
 		PlanEnv:    planEnvDecl(),

@@ -45,7 +45,7 @@ func (p *Pipeline) prefetchPackages(ctx context.Context, plan *pack.Plan, f *pac
 		return
 	}
 	bg := &packageFetcher{p: p, logins: f.logins}
-	c, cancel := context.WithCancel(context.WithoutCancel(ctx)) // keeps the job's environment, for its logins
+	c, cancel := context.WithCancel(pack.WithPlan(context.WithoutCancel(ctx), plan)) // keeps the job's environment, for its logins
 	stop := context.AfterFunc(p.bg, cancel)
 	if !p.goBackground(func() {
 		defer cancel()

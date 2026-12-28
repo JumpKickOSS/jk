@@ -78,7 +78,7 @@ func (p *Pipeline) sync(ctx context.Context, dir string, env map[string]string, 
 	plan, err := mgr.Plan(ctx, req)
 	if err == nil {
 		// A host the plan cache answered for must hold the members it read.
-		err = primeAll(mgr, plan)
+		err = primeAll(ctx, mgr, plan)
 		if errors.Is(err, pack.ErrStalePlan) {
 			req.NoCache = true
 			plan, err = mgr.Plan(ctx, req)
@@ -177,7 +177,7 @@ func holdAll(ctx context.Context, mgr *pack.Manager, members []pack.Member) func
 }
 
 // primeAll primes the host of every pack whose members the plan holds (pack.Manager.Prime).
-func primeAll(mgr *pack.Manager, plan *pack.Plan) error {
+func primeAll(ctx context.Context, mgr *pack.Manager, plan *pack.Plan) error {
 	seen := map[string]bool{}
 	for _, id := range sortedPacks(plan.Members) {
 		pk := plan.Members[id].Pack
@@ -185,7 +185,7 @@ func primeAll(mgr *pack.Manager, plan *pack.Plan) error {
 			continue
 		}
 		seen[pk] = true
-		if err := mgr.Prime(plan, pk); err != nil {
+		if err := mgr.Prime(ctx, plan, pk); err != nil {
 			return err
 		}
 	}
@@ -214,6 +214,7 @@ func (p *Pipeline) layDown(ctx context.Context, mgr *pack.Manager, plan *pack.Pl
 		}
 	}
 	f := &packageFetcher{p: p, offline: offline, logins: p.loginsOf(mgr)}
+	ctx = pack.WithPlan(ctx, plan)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, min(8, max(2, runtime.NumCPU()/2)))

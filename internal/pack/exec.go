@@ -1237,7 +1237,7 @@ func (x *Executor) materializePackages(ctx context.Context, pa *PlannedAction, p
 		return fmt.Errorf("%s: takes packages, and no package fetcher is configured", pa.ID)
 	}
 	// A login the fetch needs and jkd's store lacks is the planning pack's to look up.
-	ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+	ctx = WithPlan(WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv())), x.plan)
 	inputs, rest := make([]protocol.MaterialInput, 0, len(p.inputs)+len(p.pkgs)), 0
 	for _, pi := range p.pkgs {
 		path, err := x.opts.Packages.Fetch(ctx, pi.pkg, pi.file)
@@ -2196,7 +2196,7 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 	}
 	declared := slices.Clone(pa.Logins)
 	return func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
-		ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+		ctx = WithPlan(WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv())), x.plan)
 		var out protocol.WorkerLoginsResult
 		for _, want := range p.Logins {
 			i := slices.IndexFunc(declared, func(d protocol.LoginRef) bool { return d.Realm == want.Realm && d.URL == want.URL })
@@ -2220,7 +2220,7 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 
 // callJob is the job an execution's registry requests are answered for (a publish's fetch/put).
 func (x *Executor) callJob() callJob {
-	return callJob{env: environMap(x.jobEnv()), by: x.m}
+	return callJob{env: environMap(x.jobEnv()), by: x.m, plan: x.plan}
 }
 
 // jobEnv is the base environment of the job's exec actions.

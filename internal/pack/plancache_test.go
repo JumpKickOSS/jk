@@ -21,6 +21,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/filesum"
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -797,7 +798,7 @@ func TestPlanCacheKeepsOnlyWhatItCanJudge(t *testing.T) {
 			h := &Host{m: m, name: "toy", disk: &Descriptor{PlanCache: &protocol.PlanCacheDecl{UncachedKinds: c.kinds}}}
 			var r protocol.PlanResult
 			_, err := m.planCall(context.Background(), &planSession{deferred: map[string][]deferredCall{}}, h, protocol.Descriptor{}, "id", "plan/actions", nil, struct{}{}, &r,
-				true, func() bool { return true }, func() error {
+				true, func() bool { return true }, func(context.Context) error {
 					r = *pc
 					r.Reads, r.UnknownSuites = c.reads, c.lacks
 					if c.diag != "" {
@@ -1480,13 +1481,13 @@ func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
 	if got := hostCalls(t, calls); len(got) != 0 || p.Asked != 0 {
 		t.Fatalf("a cached plan asked the host %v (asked %d)", got, p.Asked)
 	}
-	if err := w.m.Prime(p, "toy"); err != nil {
+	if err := w.m.Prime(context.Background(), p, "toy"); err != nil {
 		t.Fatal(err)
 	}
 	if got := hostCalls(t, calls); !reflect.DeepEqual(got, []string{"member/read"}) {
 		t.Fatalf("Prime sent %v, want the cached member/read", got)
 	}
-	if err := w.m.Prime(p, "toy"); err != nil || len(hostCalls(t, calls)) != 0 {
+	if err := w.m.Prime(context.Background(), p, "toy"); err != nil || len(hostCalls(t, calls)) != 0 {
 		t.Fatalf("a second Prime replayed again (%v)", err)
 	}
 
@@ -1498,7 +1499,7 @@ func TestPlanCachePrimeReplaysToTheHost(t *testing.T) {
 	}
 	w.m.memo.mu.Unlock()
 	p = w.planReq(PlanRequest{Verb: "lock", Members: []Member{lib}, ResolveOnly: true})
-	if err := w.m.Prime(p, "toy"); !errors.Is(err, ErrStalePlan) {
+	if err := w.m.Prime(context.Background(), p, "toy"); !errors.Is(err, ErrStalePlan) {
 		t.Fatalf("Prime over a stale cache: %v, want ErrStalePlan", err)
 	}
 	hostCalls(t, calls)
@@ -1737,5 +1738,77 @@ func TestReadMemberThroughThePlanCache(t *testing.T) {
 		if !slices.Contains(hc, "member/read") || st != starts+1 {
 			t.Errorf("%s: host calls %v, starts %d (before %d): the moved input was not read again", c.name, hc, st, starts)
 		}
+	}
+}
+
+// A login asked for on behalf of a plan that came from the cache tells the host of the plan's
+// members first, once however many ask at the same time; a plan nothing is fetched for, and a request
+// that names no plan, ask the host nothing. A read the host answers otherwise by then does not stop
+// the download, and Prime still says the plan is stale (ticket JK-23JPW).
+func TestALoginForACachedPlanTellsTheHostItsMembers(t *testing.T) {
+	defer filesum.SetRacyWindow(0)()
+	w, calls := planCacheWS(t, `{"files":[{"path":"jk.toml"}]}`, withEnv("JK_TOY_CREDS=1"))
+	files := map[string]string{"src/a.txt": "x\n", "jk.toml": "[toy]\n"}
+	req := PlanRequest{Members: []Member{w.member("a", "toy", "{}", files), w.member("b", "toy", "{}", files)}}
+	w.planReq(req)
+	cached := func() *Plan {
+		t.Helper()
+		w.m.hosts["toy"].Stop(context.Background())
+		hostCalls(t, calls)
+		p := w.planReq(req)
+		if got := hostCalls(t, calls); len(got) != 0 || p.Asked != 0 {
+			t.Fatalf("a cached plan asked the host %v (asked %d)", got, p.Asked)
+		}
+		return p
+	}
+	ask := func(p *Plan, refused bool) {
+		// The toy says it answers creds/lookup and does not: what it was told before is the test.
+		var gone *rpc.Error
+		_, err := w.m.LookupCreds(WithPlan(context.Background(), p), "toy", protocol.CredsLookupParams{URL: "https://x", Refused: refused})
+		if !errors.As(err, &gone) || gone.Code != rpc.CodeMethodNotFound {
+			t.Errorf("creds/lookup: %v", err)
+		}
+	}
+	reads := []string{"member/read", "member/read"}
+
+	cached()
+	job, end := context.WithCancel(context.Background())
+	p, err := w.m.Plan(job, PlanRequest{Verb: "build", Members: req.Members})
+	end() // a background download goes on after its job
+	if err != nil || p.Asked != 0 {
+		t.Fatalf("planned again: %v, %d asked", err, p.Asked)
+	}
+	ask(nil, false)
+	ask(p, true)
+	if got := hostCalls(t, calls); len(got) != 0 {
+		t.Errorf("a login for no plan, or another for a refused one, sent %v first", got)
+	}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { ask(p, false) })
+	}
+	wg.Wait()
+	if got := hostCalls(t, calls); !slices.Equal(got, reads) {
+		t.Errorf("eight logins at once sent %v first, want %v", got, reads)
+	}
+	if err := w.m.Prime(context.Background(), p, "toy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := hostCalls(t, calls); !slices.Equal(got, []string{"plan/actions"}) {
+		t.Errorf("Prime after a login sent %v, want what the login did not", got)
+	}
+
+	w.m.memo.mu.Lock()
+	for _, e := range w.m.memo.entries {
+		e.result = []byte(strings.Replace(string(e.result), `"version":"1"`, `"version":"0"`, 1))
+	}
+	w.m.memo.mu.Unlock()
+	p = cached()
+	ask(p, false)
+	if got := hostCalls(t, calls); !slices.Equal(got, reads) {
+		t.Errorf("a login over a stale cache sent %v first, want %v", got, reads)
+	}
+	if err := w.m.Prime(context.Background(), p, "toy"); !errors.Is(err, ErrStalePlan) {
+		t.Errorf("Prime after it: %v, want ErrStalePlan", err)
 	}
 }

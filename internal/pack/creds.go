@@ -10,6 +10,7 @@ import (
 )
 
 type packKey struct{}
+type planKey struct{}
 type jobEnvKey struct{}
 type secretsKey struct{}
 type notesKey struct{}
@@ -73,6 +74,14 @@ func WithPack(ctx context.Context, pack string) context.Context {
 	return context.WithValue(ctx, packKey{}, pack)
 }
 
+// WithPlan names on ctx the plan a request to a registry is sent for (a package it names, an
+// execution of an action of it), whose members may declare the login (LookupCreds). What a host
+// asks for while it answers a request of jkd's names none: that request may be the one that tells
+// it of the members, and would wait for itself.
+func WithPlan(ctx context.Context, plan *Plan) context.Context {
+	return context.WithValue(ctx, planKey{}, plan)
+}
+
 // PackOf is the pack WithPack named, or "".
 func PackOf(ctx context.Context) string {
 	s, _ := ctx.Value(packKey{}).(string)
@@ -123,7 +132,10 @@ func JobEnvOf(ctx context.Context) map[string]string {
 
 // LookupCreds asks pack's host for the login a request to p.URL under p.Realm needs
 // (creds/lookup), when its descriptor lists the method; an empty Scheme is none. The host is
-// started if it is not running.
+// started if it is not running, and is first told of the members of the plan the request is for
+// (WithPlan) when that plan came from the cache: a member may declare the login with its
+// repository. Another login for one a registry refused is asked for as it is: the pack knew enough
+// to give the first.
 func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 	h, err := m.Host(pack)
 	if err != nil {
@@ -138,6 +150,11 @@ func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.Creds
 	}
 	if !slices.Contains(desc.Methods, "creds/lookup") {
 		return protocol.CredsLookupResult{}, nil
+	}
+	if plan, _ := ctx.Value(planKey{}).(*Plan); plan != nil && !p.Refused {
+		if err := m.tellMembers(ctx, plan, pack); err != nil {
+			return protocol.CredsLookupResult{}, err
+		}
 	}
 	var r protocol.CredsLookupResult
 	err = h.watchedCall(ctx, "creds/lookup", p, &r, nil)

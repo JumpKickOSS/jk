@@ -894,7 +894,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				defer watches.fetching(p.Token, p.URL)()
 				// The credential path may ask this pack for a login (creds/lookup), with the job's
 				// environment when the request that sent it carried one.
-				r, err := u.cfg.Fetch(WithJobEnv(WithPack(ctx, pack), job.env), dir, p)
+				r, err := u.cfg.Fetch(WithPlan(WithJobEnv(WithPack(ctx, pack), job.env), job.plan), dir, p)
 				return r, refusedByRegistry(err)
 			}))
 		}
@@ -938,7 +938,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				if u.cfg.Offline || off.refuses(p.Token) {
 					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
 				}
-				r, err := u.cfg.Put(WithJobEnv(WithPack(ctx, pack), job.env), p)
+				r, err := u.cfg.Put(WithPlan(WithJobEnv(WithPack(ctx, pack), job.env), job.plan), p)
 				return r, refusedByRegistry(err)
 			}))
 		}
