@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * solved as {@code jk lock} solves it. Where that finds no versions, it is solved again with its
  * pins read as floors, and every pin the graph needs higher is raised where it is written, to the version the
  * graph holds: one line each. A project that locks is left as it was imported, and nothing is locked
- * here.
+ * here. What a module that locks ships otherwise than with Maven is {@link ImportNearest}'s.
  */
 final class ImportPins implements ProjectImport.PinRaise {
 
@@ -90,13 +90,14 @@ final class ImportPins implements ProjectImport.PinRaise {
         for (int round = 0; round < MAX_ROUNDS; round++) {
             read(dirs);
             Map<List<Object>, Raise> raises = new LinkedHashMap<>();
+            Map<String, Lockfile> solved = new LinkedHashMap<>();
             List<String> refused = new ArrayList<>();
             for (String id : dirs.keySet()) {
                 Members.Member m = members.get(id);
                 if (m == null) throw new IOException(id + ": its jk.toml could not be read back");
                 progress.detail("resolving " + m.name());
                 try {
-                    solves.solve(m, false);
+                    solved.put(id, solves.solve(m, false));
                 } catch (UnsatisfiableException conflict) {
                     List<Raise> found;
                     try {
@@ -114,10 +115,28 @@ final class ImportPins implements ProjectImport.PinRaise {
             }
             if (raises.isEmpty()) {
                 lines.addAll(refused);
+                lines.addAll(nearest(dirs, solved));
                 break;
             }
             write(raises.values());
             for (Raise r : raises.values()) lines.add(line(lockDir, r));
+        }
+        return lines;
+    }
+
+    /** What {@link ImportNearest} finds in the members that lock, each solved again where that wrote an exclusion. */
+    private List<String> nearest(Map<String, Path> dirs, Map<String, Lockfile> solved) throws Exception {
+        List<String> lines = new ArrayList<>();
+        for (Map.Entry<String, Lockfile> e : solved.entrySet()) {
+            lines.addAll(ImportNearest.exclusions(members.require(e.getKey(), dirs.get(e.getKey())), e.getValue()));
+        }
+        boolean again = !lines.isEmpty();
+        if (again) read(dirs);
+        for (Map.Entry<String, Lockfile> e : solved.entrySet()) {
+            Members.Member m = members.require(e.getKey(), dirs.get(e.getKey()));
+            Lockfile lock = again ? solves.solve(m, false) : e.getValue();
+            String newer = ImportNearest.newer(m, lock, new EdgeSelectors(solves.repositories(m), lock));
+            if (newer != null) lines.add(newer);
         }
         return lines;
     }

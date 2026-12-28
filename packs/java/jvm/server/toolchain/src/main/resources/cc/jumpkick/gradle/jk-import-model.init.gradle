@@ -31,6 +31,7 @@ import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentSelector
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 def outPath = gradle.startParameter.projectProperties['jk.import.out']
 def probeIds = (gradle.startParameter.projectProperties['jk.import.plugins'] ?: '').split(',').findAll { it }
@@ -119,6 +120,7 @@ gradle.allprojects { Project p ->
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
             m.shipped = shipped(p)
+            m.leftOut = leftOut(p)
             m.unread = UNREAD[p.path] ?: []
             m.notCarried = NOT_CARRIED[p.path] ?: []
             projectFile(p).text = JsonOutput.toJson(m)
@@ -418,6 +420,40 @@ def shipped(Project p) {
     def out = named('runtimeClasspath') - p.path
     if (out) out -= named('providedRuntime')
     return out.sort()
+}
+
+// Of the modules the war plugin leaves out of the war, with what each brings, those that something
+// else in the war or `compileOnly` asks for as well: `group:artifact:version`, with `:managed` after it where the
+// dependency-management plugin gives that version.
+def leftOut(Project p) {
+    def left = p.configurations.findByName('providedRuntime')
+    def runs = p.configurations.findByName('runtimeClasspath')
+    if (left == null || runs == null) return []
+    return read(p, 'what the war leaves out', []) {
+        def ids = left.incoming.resolutionResult.allComponents.collect { it.id }.findAll { it instanceof ModuleComponentIdentifier }
+        def out = ids.collect { it.group + ':' + it.module } as Set
+        def compiled = p.configurations.findByName('compileOnly')?.allDependencies?.collect { it.group + ':' + it.name } ?: []
+        def asked = ids.findAll { compiled.contains(it.group + ':' + it.module) } as Set
+        def root = runs.incoming.resolutionResult.root
+        def queue = [root]
+        def seen = [root.id] as Set
+        while (out && queue) {
+            def from = queue.remove(0)
+            from.dependencies.each { d ->
+                def to = d instanceof ResolvedDependencyResult ? d.selected : null
+                if (to == null) return
+                def id = to.id
+                if (id instanceof ModuleComponentIdentifier && out.contains(id.group + ':' + id.module)) {
+                    if (!from.is(root)) asked << id
+                } else if (seen.add(id)) queue << to
+            }
+        }
+        def managed = p.extensions.findByName('dependencyManagement')?.managedVersions ?: [:]
+        return asked.collect { id ->
+            def module = id.group + ':' + id.module
+            module + ':' + id.version + (managed[module]?.toString() == id.version ? ':managed' : '')
+        }.sort()
+    }
 }
 
 // Whether a resolved component is a project of an included build.
@@ -789,7 +825,9 @@ def shadowSettings(Project p, Task shadow) {
 
 // The war's file name and the directory its web application is read from.
 def warModel(Project p, Task war) {
-    def name = answers(war, 'getArchiveFileName') ? war.archiveFileName.orNull : war.archiveName
+    // Spring Boot's own war is the one that ships; it gives the plain one another name.
+    def ships = p.tasks.findByName('bootWar') ?: war
+    def name = answers(ships, 'getArchiveFileName') ? ships.archiveFileName.orNull : ships.archiveName
     def dir = answers(war, 'getWebAppDirectory') ? war.webAppDirectory.asFile.orNull : conventionOf(p, p)?.get('war')?.webAppDir
     return [name: name, webapp: dir == null ? null : relDirs(p, [dir])[0]]
 }

@@ -26,6 +26,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **What is optional ships where Maven ships it**: in no war of a plain module, and from Spring Boot 4 in no
   boot jar, war or image (Lombok did). `jk run` has it still.
 - **A program that ends in an error says what is declared provided and so not on its class path.**
+- **`jk import` writes a war that holds what the original held.** A library that the POM declares for the tests is
+  no longer shipped because another one brings it (Mockito in a war), a Gradle war leaves out all that
+  `providedRuntime` brings, and `<excludes>` of Boot's Maven plugin are kept. A library that jk ships
+  newer than Maven did is named in the report, with both versions. Import again to have it.
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.
 - **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs

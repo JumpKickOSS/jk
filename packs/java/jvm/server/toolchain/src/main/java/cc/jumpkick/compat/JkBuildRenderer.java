@@ -739,6 +739,11 @@ public final class JkBuildRenderer {
         return sorted.values();
     }
 
+    /** The line of {@code d} in its table, as an imported manifest has it. */
+    public static String entry(Dependency d) {
+        return renderEntry(d, LibraryCatalog.bundled());
+    }
+
     /**
      * One dependency line, spelled as {@code jk add} writes it: a plain Maven coordinate is one
      * string — the version alone when {@code catalog} maps the key to the coordinate, else

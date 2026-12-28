@@ -178,4 +178,40 @@ class ImportPinsTest {
                 .doesNotContain("\n");
         assertThat(Files.readString(toml)).isEqualTo(before);
     }
+
+    /**
+     * spring-framework-petclinic: mockito-junit-jupiter among the program's dependencies brings
+     * mockito-core, which the POM declares for the tests. Maven then has it in no war.
+     */
+    @Test
+    void what_the_pom_declares_for_the_tests_is_excluded_from_what_brings_it() throws Exception {
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nmiddle = \"org.demo:middle:1.0\"\nhalf = \"org.demo:half:1.0\"\n\n"
+                        + "[java.test-dependencies]\nleaf = \"org.demo:leaf:2.0\"\n");
+
+        assertThat(raise(toml.getParent()))
+                .containsExactlyInAnyOrder(
+                        "root: half excludes org.demo:leaf, which the POM declares for the tests: Maven then ships none"
+                                + " of it, whatever brings it",
+                        "root: middle excludes org.demo:leaf, which the POM declares for the tests: Maven then ships"
+                                + " none of it, whatever brings it");
+        assertThat(Files.readString(toml))
+                .contains("middle = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:leaf\"] }")
+                .contains("leaf = \"org.demo:leaf:2.0\"");
+        assertThat(raise(toml.getParent())).as("nothing is left to exclude").isEmpty();
+    }
+
+    /** What no POM of the project pins: Maven has what the nearest asks for, jk the highest. */
+    @Test
+    void a_shipped_library_that_is_newer_than_with_maven_is_said() throws Exception {
+        Path toml = manifest(".", "[java.dependencies]\nhalf = \"org.demo:half:1.0\"\ndeep = \"org.demo:deep:1.0\"\n");
+
+        assertThat(raise(toml.getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("root: newer than with Maven")
+                .contains("org.demo:leaf 2.0 (1.5)")
+                .contains("[java.managed-dependencies]");
+    }
 }
