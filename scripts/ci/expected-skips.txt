@@ -85,6 +85,7 @@ merge suites e2e TestInstallCost
 merge suites e2e TestJavaBuildLogicKotlin
 merge suites e2e TestJavaCoverage
 merge suites e2e TestJavaDayOneExamples
+merge suites e2e TestJavaExportPackagesTheSame
 merge suites e2e TestJavaExportRunsTheSameCases
 merge suites e2e TestJavaFirstRunNoJDK
 merge suites e2e TestJavaFixturesInOtherLanguages/Scala

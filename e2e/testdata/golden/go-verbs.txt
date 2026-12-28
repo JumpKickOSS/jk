@@ -90,7 +90,7 @@ exit 0
 jk: = Graph > <DIR>
   Active    yes, until <DATE>: builds keep the graph current
   Files     4 (4 with exact facts, 0 syntactic only, 0 outline only, 0 partial)
-  Graph     38 nodes, 63 edges
+  Graph     39 nodes, 71 edges
   Tier      exact
   Indexed   <T> <T> ago
   Refreshed <T> <T> ago
@@ -104,7 +104,7 @@ exit 0
 jk: = Graph > <DIR>
   Active    yes, until <DATE>: builds keep the graph current
   Files     4 (4 with exact facts, 0 syntactic only, 0 outline only, 0 partial)
-  Graph     38 nodes, 63 edges
+  Graph     39 nodes, 71 edges
   Tier      exact
   Indexed   <T> <T> ago
   Refreshed <T> <T> ago
