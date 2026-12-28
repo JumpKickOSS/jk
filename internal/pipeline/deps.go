@@ -70,7 +70,7 @@ func (p *Pipeline) deps(ctx context.Context, method string, in protocol.DepsPara
 	plan, err := planWidening(ctx, mgr, w, &req, fetch, grow)
 	// The hosts are asked next: one the plan cache answered for must hold what it read.
 	if err == nil {
-		if err = primeAll(mgr, plan); errors.Is(err, pack.ErrStalePlan) {
+		if err = primeAll(ctx, mgr, plan); errors.Is(err, pack.ErrStalePlan) {
 			req.NoCache = true
 			plan, err = mgr.Plan(ctx, req)
 		}

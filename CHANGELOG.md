@@ -119,6 +119,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A new library outside git builds with no warning about `git.properties`,** and new Micronaut and Ktor
   projects log from INFO up: `jk run` of the first printed over 1,000 DEBUG lines.
 - **`jk run` works in a folder named with accents where no locale is set (Linux).**
+- **A build that has to download a jar again sends the login that `[java.repositories]` declares.** Where
+  nothing else had changed since the last build and jk's daemon had started anew, it asked without one
+  and failed with HTTP 401.
 
 ## 0.75.0
 

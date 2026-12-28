@@ -746,3 +746,73 @@ func TestJavaPublishToAnObjectStore(t *testing.T) {
 	}
 	nowhere(t, "refused", e, dir, r)
 }
+
+// A build whose whole plan comes from the cache, in a daemon and a pack host started since, fetches a
+// package its store no longer holds with the login that the project declares beside its repository:
+// the host is told of the members before it is asked for one (ticket JK-23JPW).
+func TestJavaDeclaredLoginAfterACachedPlan(t *testing.T) {
+	javaPacks(t)
+	parallel(t, jvmSlots)
+	repo := newCredsRepo(t)
+	online := func() *env {
+		e := javaEnvWith(t, func(dir string) javatest.Stores { return javatest.Seed(t, dir, nil) })
+		e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
+		return e
+	}
+	dir := fixture(t, "javaapp")
+	manifest := filepath.Join(dir, "jk.toml")
+	write(t, manifest, strings.Replace(read(t, manifest), "commons-lang3 = \"3.21.0\"\n",
+		"commons-lang3 = \"3.21.0\"\nsecret-lib = { group = \"com.corp\", name = \"secret-lib\", version = \"1.0\" }\n", 1)+
+		"\n[java.repositories.corp]\nurl = \""+repo.srv.URL+"/maven/\"\ngroups = [\"com.corp\"]\n"+
+		"username = \""+credsUser+"\"\npassword = \""+credsPass+"\"\n")
+	if r := online().jk(dir, "lock"); r.code != 0 {
+		t.Fatalf("jk lock: %s", r)
+	}
+	// Another machine, with the lock: its plan names the jar where the repository has it, not a copy
+	// in the store, so the plan holds when the store loses the jar.
+	e := online()
+	build := func(cached bool) {
+		t.Helper()
+		before := len(repo.requests())
+		r := e.jk(dir, "-O", "jsonl", "build", "-S", "-F")
+		asked := repo.requests()[before:]
+		if r.code != 0 || !slices.Equal(asked, []string{"/maven/com/corp/secret-lib/1.0/secret-lib-1.0.jar login=true"}) {
+			t.Fatalf("the repository was asked %v: %s\n%s", asked, r, read(t, transport.Paths(e.home).Log))
+		}
+		if strings.Contains(r.stdout, "from the plan cache") != cached {
+			t.Fatalf("a plan from the cache: want %v: %s", cached, r)
+		}
+	}
+	build(false)
+	e.stopDaemon()
+	forget(t, filepath.Join(e.home, "cache"), "secret-lib-1.0.jar")
+	build(true)
+}
+
+// forget removes from the store at root the file laid down as name and the content it is a copy of.
+func forget(t *testing.T, root, name string) {
+	t.Helper()
+	var laid, all []string
+	if err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			all = append(all, p)
+			if d.Name() == name {
+				laid = append(laid, p)
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(laid) == 0 {
+		t.Fatalf("no %s under %s", name, root)
+	}
+	text := read(t, laid[0])
+	for _, p := range all {
+		if read(t, p) == text {
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

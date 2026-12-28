@@ -262,11 +262,11 @@ func (m *Manager) planHeld(ctx context.Context, req PlanRequest, bypass bool) (*
 // reads, its resolution), so a method the plan did not make (ide/model, deps/tree) finds the
 // host holding what a live plan would have left it. A replayed answer that differs from the
 // cached one is ErrStalePlan: plan again with NoCache.
-func (m *Manager) Prime(plan *Plan, pack string) error {
+func (m *Manager) Prime(ctx context.Context, plan *Plan, pack string) error {
 	if plan == nil || plan.session == nil {
 		return nil
 	}
-	err := m.callAfterReplay(plan.session, pack, func() error { return nil })
+	err := m.replayAll(ctx, plan.session, pack)
 	var stale *errStaleCache
 	if errors.As(err, &stale) {
 		return fmt.Errorf("%w: %v", ErrStalePlan, err)
@@ -299,7 +299,7 @@ func (m *Manager) ReadMember(ctx context.Context, pack string, params protocol.M
 	}
 	ps := &planSession{bypass: m.cfg.NoPlanCache, deferred: map[string][]deferredCall{}}
 	_, err = m.planCall(ctx, ps, h, d, ident, "member/read", []string{params.Dir}, params, &r,
-		true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
+		true, func() bool { return true }, func(ctx context.Context) (err error) { r, err = h.ReadMember(ctx, params); return err },
 		func() *protocol.PlanReads { return r.Reads })
 	return r, err
 }
@@ -378,7 +378,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		var r protocol.MemberReadResult
 		reused, err := m.planCall(ctx, ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
-			true, func() bool { return true }, func() (err error) {
+			true, func() bool { return true }, func(ctx context.Context) (err error) {
 				// Not in params, which key the kept answer: a round is this plan's alone.
 				p := params
 				p.Round = round
@@ -479,7 +479,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 				// A resolve that failed may do better when it asks again; one from the lock alone will not.
 				return mode == protocol.ResolveFrozen || mode == protocol.ResolveLock && !moved() && !failed(r.Diagnostics)
 			},
-			func() (err error) {
+			func(ctx context.Context) (err error) {
 				live := params
 				live.Early = early && req.Early.open()
 				if live.Early && phases.On() {
@@ -607,7 +607,10 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		var r protocol.PlanResult
 		reused, err := m.planCall(ctx, ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
-			frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
+			frozen[p], func() bool { return frozen[p] }, func(ctx context.Context) (err error) {
+				r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p))
+				return err
+			},
 			func() *protocol.PlanReads { return r.Reads }, memberReads(plan.Members, ids)...)
 		if err != nil {
 			return nil, err
