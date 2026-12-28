@@ -197,6 +197,7 @@ final class LockfileAssembler {
         mergeGraph(solved.main(), mainTags, Scope.MAIN, tagsByKey, modByKey);
         mergeGraph(solved.test(), testTags, Scope.TEST, tagsByKey, modByKey);
         mergeGraph(solved.processor(), processorTags, Scope.PROCESSOR, tagsByKey, modByKey);
+        withEdgesOfTests(solved.test(), modByKey);
         withConditionalEdges(solved.joined(), modByKey);
         // A member's coordinate is the member on the main and test classpaths, and no row; on the
         // processor path it is the published artifact the processor graph resolved (Error Prone's
@@ -366,6 +367,28 @@ final class LockfileAssembler {
                 tagsByKey.put(key, EnumSet.copyOf(tags));
                 modByKey.put(key, mod);
             }
+        }
+    }
+
+    /**
+     * Each row main's exclusions pruned with the edges the test graph keeps, where the tests reach the
+     * package on a path that excludes nothing. A row holds the first graph's module at its version;
+     * what is added is test's alone, or main's by another path, so only a walk that has it follows
+     * the edge.
+     */
+    private static void withEdgesOfTests(Resolution tests, Map<String, Resolution.ResolvedModule> modByKey) {
+        for (Resolution.ResolvedModule mod : tests.modules().values()) {
+            String key = mod.module() + "@" + mod.version();
+            Resolution.ResolvedModule row = modByKey.get(key);
+            if (row == null || row.excluded().isEmpty() || row.deps().containsAll(mod.deps())) continue;
+            Set<String> pruned = new HashSet<>();
+            for (String line : row.excluded()) pruned.add(line.substring(0, line.indexOf(" <- ")));
+            List<String> deps = new ArrayList<>(row.deps());
+            for (String dep : mod.deps()) {
+                String pkg = dep.substring(0, dep.lastIndexOf('@'));
+                if (!deps.contains(dep) && pruned.contains(PackageId.parse(pkg).ga())) deps.add(dep);
+            }
+            modByKey.put(key, row.withDeps(deps));
         }
     }
 
