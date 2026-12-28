@@ -429,6 +429,8 @@ public final class RepoArtifactStore {
             materialize(relativePath, source, sha256, false);
         } catch (HeldOpen.Held held) {
             Log.warn("jk: warning: " + held.getMessage());
+        } catch (IOException e) {
+            Log.warn("jk: warning: could not store " + relativePath + " under " + root + ": " + e);
         }
     }
 
@@ -442,88 +444,78 @@ public final class RepoArtifactStore {
      * stays as it is, and {@link #verify} then says it does not match. A file jk downloaded and that
      * no longer verifies is its own damage, and is replaced.
      *
-     * <p>Any other failure to store is warned about and left for the caller's check of what
-     * landed; a stored file another process keeps open, so that other bytes cannot replace it,
-     * throws {@link HeldOpen.Held}, whose message names the file, its holder and the fix.
+     * <p>A failure to store is thrown as it is; for a stored file another process keeps open, so that
+     * other bytes cannot replace it, it is {@link HeldOpen.Held}, whose message names the file, its
+     * holder and the fix.
      */
-    public void materialize(String relativePath, Path source, String sha256, boolean fetched) throws HeldOpen.Held {
+    public void materialize(String relativePath, Path source, String sha256, boolean fetched) throws IOException {
         materialize(relativePath, source, sha256, fetched, () -> {});
     }
 
     /** As {@link #materialize(String, Path, String, boolean)}, running {@code published} after the move: a test seam. */
     void materialize(String relativePath, Path source, String sha256, boolean fetched, Runnable published)
-            throws HeldOpen.Held {
+            throws IOException {
         if (root == null || source == null || !Files.isRegularFile(source)) return;
         Path artifact = writePath(relativePath, source);
+        if (inM2(artifact) && Files.isRegularFile(artifact) && !Files.isSameFile(artifact, source)) {
+            boolean same = Hashing.sha256Hex(artifact).equalsIgnoreCase(sha256);
+            boolean ours = ArtifactMemo.read(sidecarPath(relativePath))
+                    .map(memo -> memo.fetched())
+                    .orElse(false);
+            if (!same && !ours) {
+                Log.warn("jk: warning: " + artifact + " holds other bytes than " + sha256 + "; leaving it in place");
+                return;
+            }
+        }
+        if (Files.isRegularFile(artifact)
+                && verify(relativePath, sha256) == IndexState.VERIFIED
+                && Files.isSameFile(artifact, source)) {
+            return;
+        }
+        // Hashed rather than judged by the memo's stat, so a store copy corrupted in place under
+        // the same size and mtime is still replaced by the fetch.
+        if (Files.isRegularFile(artifact)
+                && !Files.isSameFile(artifact, source)
+                && Hashing.sha256Hex(artifact).equalsIgnoreCase(sha256)) {
+            verify(relativePath, sha256);
+            return;
+        }
+        Files.createDirectories(artifact.getParent());
+        recordOrigin();
+        if (Files.isRegularFile(artifact) && Files.isSameFile(source, artifact)) {
+            writeMemo(relativePath, artifact, sha256, fetched);
+            return;
+        }
+        // Each writer stages its own copy, and the move and the memo happen under one lock with
+        // the memo built from the staged file: two writers of other bytes for one path leave the
+        // memo of whichever file is on disk, never one writer's digest on the other's. In the
+        // Maven local repository every store, of any home, writes the same file and keeps its
+        // own memo, so the lock is the local repository's, and the published file's mtime is
+        // after the one it replaces: no other store's memo of an earlier file describes it.
+        Path tmp = Files.createTempFile(artifact.getParent(), "." + artifact.getFileName() + ".", ".part");
+        Path lock = inM2(artifact)
+                ? Objects.requireNonNull(m2).resolve(M2_LOCK_NAME)
+                : rootOf(this).resolve(SHELF_LOCK_NAME);
+        Files.createDirectories(lock.getParent());
+        // Failure path only — moveInto consumed tmp on success.
+        boolean[] moved = new boolean[1];
         try {
-            if (inM2(artifact) && Files.isRegularFile(artifact) && !Files.isSameFile(artifact, source)) {
-                boolean same = Hashing.sha256Hex(artifact).equalsIgnoreCase(sha256);
-                boolean ours = ArtifactMemo.read(sidecarPath(relativePath))
-                        .map(memo -> memo.fetched())
-                        .orElse(false);
-                if (!same && !ours) {
-                    Log.warn(
-                            "jk: warning: " + artifact + " holds other bytes than " + sha256 + "; leaving it in place");
-                    return;
-                }
-            }
-            if (Files.isRegularFile(artifact)
-                    && verify(relativePath, sha256) == IndexState.VERIFIED
-                    && Files.isSameFile(artifact, source)) {
-                return;
-            }
-            // Hashed rather than judged by the memo's stat, so a store copy corrupted in place under
-            // the same size and mtime is still replaced by the fetch.
-            if (Files.isRegularFile(artifact)
-                    && !Files.isSameFile(artifact, source)
-                    && Hashing.sha256Hex(artifact).equalsIgnoreCase(sha256)) {
-                verify(relativePath, sha256);
-                return;
-            }
-            Files.createDirectories(artifact.getParent());
-            recordOrigin();
-            if (Files.isRegularFile(artifact) && Files.isSameFile(source, artifact)) {
-                writeMemo(relativePath, artifact, sha256, fetched);
-                return;
-            }
-            // Each writer stages its own copy, and the move and the memo happen under one lock with
-            // the memo built from the staged file: two writers of other bytes for one path leave the
-            // memo of whichever file is on disk, never one writer's digest on the other's. In the
-            // Maven local repository every store, of any home, writes the same file and keeps its
-            // own memo, so the lock is the local repository's, and the published file's mtime is
-            // after the one it replaces: no other store's memo of an earlier file describes it.
-            Path tmp = Files.createTempFile(artifact.getParent(), "." + artifact.getFileName() + ".", ".part");
-            Path lock = inM2(artifact)
-                    ? Objects.requireNonNull(m2).resolve(M2_LOCK_NAME)
-                    : rootOf(this).resolve(SHELF_LOCK_NAME);
-            Files.createDirectories(lock.getParent());
-            // Failure path only — moveInto consumed tmp on success.
-            boolean[] moved = new boolean[1];
-            try {
-                Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
-                // The release runs between two takes of the lock, never under it.
-                HeldOpen.replace(artifact, () -> {
-                    FileLocks.withLock(lock, () -> {
-                        stampAfter(tmp, artifact);
-                        // The move keeps the inode, so the staged copy's size and mtime are the published file's.
-                        ArtifactMemo memo = memoOf(relativePath, tmp, sha256, fetched);
-                        AtomicWrites.moveInto(tmp, artifact);
-                        moved[0] = true;
-                        published.run();
-                        memo.write(sidecarPath(relativePath));
-                    });
-                    return artifact;
+            Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
+            // The release runs between two takes of the lock, never under it.
+            HeldOpen.replace(artifact, () -> {
+                FileLocks.withLock(lock, () -> {
+                    stampAfter(tmp, artifact);
+                    // The move keeps the inode, so the staged copy's size and mtime are the published file's.
+                    ArtifactMemo memo = memoOf(relativePath, tmp, sha256, fetched);
+                    AtomicWrites.moveInto(tmp, artifact);
+                    moved[0] = true;
+                    published.run();
+                    memo.write(sidecarPath(relativePath));
                 });
-            } finally {
-                if (!moved[0]) Files.deleteIfExists(tmp);
-            }
-        } catch (HeldOpen.Held held) {
-            throw held;
-        } catch (IOException | RuntimeException e) {
-            // Best-effort store write: the caller re-checks presence and fails loudly if nothing
-            // landed. Surface the cause so a disk-full/permissions failure is diagnosable
-            // rather than silent.
-            Log.warn("jk: warning: could not store " + relativePath + " under " + root + ": " + e);
+                return artifact;
+            });
+        } finally {
+            if (!moved[0]) Files.deleteIfExists(tmp);
         }
     }
 

@@ -6,6 +6,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.http.CentralMirror;
@@ -19,6 +20,7 @@ import cc.jumpkick.util.StoreWriteGate;
 import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1174,14 +1176,19 @@ public final class MavenRepo {
      * bytes that jk did not put there is left alone, and the placement fails rather than replace it.
      */
     private Path placeArtifact(Coordinate coord, String relativePath, Path source, String sha256) throws IOException {
-        repoStore.materialize(relativePath, source, sha256, true);
-        // Fail loudly rather than returning the transient download temp as the "stored" path: a
-        // swallowed store-write error (disk full, permissions) otherwise makes sync report success
-        // and the later requirePresent gate throws a misleading "run jk sync -F" loop.
+        try {
+            repoStore.materialize(relativePath, source, sha256, true);
+        } catch (HeldOpen.Held | ClosedByInterruptException said) {
+            throw said; // names the holder; or the run was stopped, which is no fault of the disk
+        } catch (IOException e) {
+            throw new IOException("failed to store " + relativePath + " in " + repoStore.root() + ": " + e, e);
+        }
+        // Never the transient download temp as the "stored" path: sync would report success and the
+        // later requirePresent gate ask for "jk sync -F" for ever.
         Path placed = repoStore
                 .locate(relativePath)
                 .orElseThrow(() -> new IOException("failed to store " + coord.group() + ":" + coord.artifact() + ":"
-                        + coord.version() + " at " + relativePath + "; check disk space and permissions"));
+                        + coord.version() + " at " + relativePath + ": the download was gone before it was stored"));
         if (repoStore.verify(relativePath, sha256) != RepoArtifactStore.IndexState.VERIFIED) {
             throw new IOException(placed + " does not match the locked sha256 of " + coord.group() + ":"
                     + coord.artifact() + ":" + coord.version() + " and JumpKick did not write it; remove the file, or"
