@@ -277,6 +277,9 @@ func findTool(m Manager, env map[string]string, plat protocol.Platform, nodeHome
 	if m.Name == "bun" {
 		return pmTool{}, &toolError{fmt.Sprintf("%s, which is not on PATH: %s and run jk again", why, install)}
 	}
+	if m.Pin != "" { // Node has shipped without corepack since 25
+		return pmTool{}, &toolError{fmt.Sprintf("%s, which is not on PATH, and this Node has no corepack to fetch %s %s with: %s, or corepack (npm install -g corepack && corepack enable), and run jk again", why, m.Name, m.Pin, install)}
+	}
 	return pmTool{}, &toolError{fmt.Sprintf("%s, which is not on PATH: %s, or pin it in package.json (\"packageManager\": \"%s@<version>\") for Node's corepack to fetch", why, install, m.Name)}
 }
 

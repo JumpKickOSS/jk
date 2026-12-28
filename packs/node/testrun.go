@@ -31,7 +31,7 @@ var testReporterSource string
 const ReportTests = "node-tests"
 
 // codeNoReport is the diagnostic of a test script whose cases jk cannot know.
-const codeNoReport = "node:report"
+const codeNoReport = "node:cases-unknown"
 
 // placement is how the script's runner is given jk's reporter and jk test -S's selection.
 type placement string
@@ -195,24 +195,44 @@ func optionWord(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
-// reportFiles are the report files in the directories given, in the order their runs ended.
-func reportFiles(dirs []string) ([]string, error) {
-	var out []string
+// reportFiles are the report files in the directories given, in the order their runs ended, and the
+// runners that started and left none (place.cjs's .run files), each once: what they ran is unknown.
+func reportFiles(dirs []string) (reports, silent []string, _ error) {
 	for _, d := range dirs {
 		es, err := os.ReadDir(d)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		written := map[string]bool{}
+		var started []string
 		for _, e := range es {
-			if x := filepath.Ext(e.Name()); e.Type().IsRegular() && (x == ".xml" || x == ".json") {
-				out = append(out, filepath.Join(d, e.Name()))
+			if !e.Type().IsRegular() {
+				continue
+			}
+			switch run, x := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), filepath.Ext(e.Name()); x {
+			case ".xml", ".json":
+				reports, written[run] = append(reports, filepath.Join(d, e.Name())), true
+			case ".run":
+				started = append(started, run)
+			}
+		}
+		for _, run := range started {
+			if written[run] {
+				continue
+			}
+			b, err := os.ReadFile(filepath.Join(d, run+".run"))
+			if err != nil {
+				return nil, nil, err
+			}
+			if name := string(b); !slices.Contains(silent, name) {
+				silent = append(silent, name)
 			}
 		}
 	}
-	return out, nil
+	return reports, silent, nil
 }
 
 // collectReports reads a run's report files into the neutral model (collectJUnit, collectJest). A

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
@@ -168,6 +169,19 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 		for _, a := range applied {
 			if !slices.Contains(out.AppliedTests, a) {
 				out.AppliedTests = append(out.AppliedTests, a)
+			}
+		}
+	}
+	// A root's tests are of its packages, as built.
+	for i := range out.Actions {
+		t := &out.Actions[i]
+		m := p.members.Get(in.Root, t.Member)
+		if t.Kind != KindTest || !m.root {
+			continue
+		}
+		for _, a := range out.Actions {
+			if u := p.members.Get(in.Root, a.Member); a.Kind == KindBuild && u != m && osfile.Holds(m.dir, u.dir) {
+				t.Deps = append(slices.Clip(t.Deps), a.ID)
 			}
 		}
 	}
@@ -350,8 +364,16 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		acts = append(acts, check)
 	}
 	var applied []string
-	if w.tests && (!m.root || m.cfg.Test != "") {
-		t, tdiags, app := p.testAction(m, pc, pm, prefix, inputs, env)
+	if w.tests && m.root && m.pj.Scripts["test"] != "" && !p.runsTests(pc.root, m) {
+		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:test",
+			Message: fmt.Sprintf("%s: the workspace root's \"test\" script is not run: it runs its packages' scripts, and jk runs each of those itself ([node] test in the root jk.toml runs it)", m.label)})
+	} else if w.tests {
+		tm, inputs := m, inputs
+		if m.root {
+			tm = p.wholeTree(pc.root, m)
+			inputs = append(sourceInputs(tm), inputs[1:]...)
+		}
+		t, tdiags, app := p.testAction(tm, pc, pm, prefix, inputs, env)
 		diags = append(diags, tdiags...)
 		if t != nil {
 			// The tests start after the member's build passed and do not run when it failed: a
@@ -361,6 +383,11 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 			// type error and a failing test are both reported by one build.
 			t.Deps = compiled
 			t.Cost = dirLock(m)
+			if m.root {
+				for _, n := range m.nested {
+					t.Cost.Locks = append(t.Cost.Locks, dirLock(&member{dir: filepath.Join(m.dir, filepath.FromSlash(n))}).Locks...)
+				}
+			}
 			acts = append(acts, *t)
 			if t.Tests != nil {
 				applied = app
@@ -654,6 +681,9 @@ func sourceInputs(m *member) []protocol.Input {
 // sourceExcludes are the member's files that are no source: neverSources, the build's output, what
 // the framework's build writes beside its sources, and nested members.
 func sourceExcludes(m *member) []string {
+	if m.whole != nil {
+		return m.whole
+	}
 	ex := neverSources()
 	if m.out.Dir != "" {
 		ex = append(ex, outputTop(m.out.Dir)+"/**")

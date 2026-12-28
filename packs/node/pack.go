@@ -119,6 +119,9 @@ type member struct {
 	out     Output
 	warn    []string
 	nested  []string // member-relative directories of other members inside this one
+	// whole are, on a workspace's root as its test script sees it (wholeTree), the exclude patterns
+	// of the workspace as one source tree.
+	whole []string
 	// installer is the member whose install the member's packages come from: its own id, or the
 	// workspace root's (npm, Yarn and Bun workspaces, pnpm's) that holds the lock file.
 	installer string
@@ -128,8 +131,9 @@ type member struct {
 	// uses are the workspace members the package's dependencies name: their builds come first,
 	// and their outputs are the build's and the tests' inputs.
 	uses []string
-	// root: the member is the install root of other members; its own build and test scripts,
-	// which build those members, are not run unless [node] names them.
+	// root: the member is the install root of other members. Its own build script, which builds
+	// those members, is not run unless [node] names it, nor is a test script that only runs theirs
+	// (runsTests).
 	root bool
 	// guardTier: jk test -g runs this member's tests, which are the default tier's: the workspace
 	// root's [test] guard-suites (else the member's own) names "default", or names nothing.

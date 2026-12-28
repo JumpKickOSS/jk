@@ -102,6 +102,15 @@ func TestTestScriptKeepsTheJobsNodeOptions(t *testing.T) {
 // the PATH, else the test is skipped.
 func node(t *testing.T, dir string, env map[string]string, args ...string) string {
 	t.Helper()
+	out, err := runNode(t, dir, env, args...)
+	if err != nil {
+		t.Fatalf("node %v: %v\n%s", args, err, out)
+	}
+	return out
+}
+
+func runNode(t *testing.T, dir string, env map[string]string, args ...string) (string, error) {
+	t.Helper()
 	bin, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("no node on the PATH")
@@ -117,10 +126,7 @@ func node(t *testing.T, dir string, env map[string]string, args ...string) strin
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("node %v: %v\n%s", args, err, out)
-	}
-	return string(out)
+	return string(out), err
 }
 
 // What place.cjs gives each process of a script: a runner, known by the package its program belongs
@@ -138,6 +144,7 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		"node_modules/vitest/package.json": `{"name":"vitest"}`, "node_modules/vitest/vitest.mjs": show,
 		"node_modules/jest/package.json": `{"name":"jest"}`, "node_modules/jest/bin/jest.js": show,
 		"node_modules/@angular/cli/package.json": `{"name":"@angular/cli"}`, "node_modules/@angular/cli/bin/ng.js": show,
+		"node_modules/mocha/package.json": `{"name":"mocha"}`, "node_modules/mocha/bin/mocha.js": show,
 		"node_modules/eslint/package.json": `{"name":"eslint"}`, "node_modules/eslint/bin/eslint.js": show,
 		"package.json": `{"name":"app"}`,
 	})
@@ -155,11 +162,12 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		{"ng test", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, []string{"test", "--reporters=default", "--reporters=junit", "--output-file=REPORT.xml"}},
 		{"ng test, not Vitest's builder", nil, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, nil},
 		{"ng build", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "build"}, nil},
+		{"mocha, which takes no reporter from jk", []string{runnerMocha}, []string{"node_modules/mocha/bin/mocha.js", "test"}, []string{"test"}},
 		{"another tool of the script", []string{runnerVitest}, []string{"node_modules/eslint/bin/eslint.js", "src"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			env := placeEnv(files, "--no-warnings", c.runners, []string{"-t", "adds"}, false)
-			env["JK_NODE_TESTS"] = filepath.Join(dir, "reports")
+			env["JK_NODE_TESTS"] = filepath.Join(t.TempDir(), "reports")
 			var got struct {
 				Argv, Env []string
 				Options   string
@@ -177,6 +185,9 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 					t.Errorf("a process that is no runner was changed: %+v", got)
 				}
 				return
+			}
+			if _, silent, err := reportFiles([]string{env["JK_NODE_TESTS"]}); err != nil || len(silent) != 1 {
+				t.Errorf("nothing says that the runner started: %v, %v", silent, err)
 			}
 			if !slices.Equal(got.Argv, c.want) {
 				t.Errorf("argv %q\nwant %q", got.Argv, c.want)
@@ -212,7 +223,7 @@ func TestPlacedInNodeTest(t *testing.T) {
 			env := placeEnv(files, "", []string{runnerNode}, c.extra, true)
 			env["JK_NODE_TESTS"] = reports
 			node(t, dir, env, "--test")
-			found, err := reportFiles([]string{reports})
+			found, _, err := reportFiles([]string{reports})
 			if err != nil || len(found) != 1 {
 				t.Fatalf("reports %v (%v), want one", found, err)
 			}
@@ -234,6 +245,75 @@ func TestPlacedInNodeTest(t *testing.T) {
 	}
 }
 
+// The report of node --test says what each test did whatever Node wrote it: the file of a case and the
+// title it was given, a test that failed though its subtests passed, a hook that failed, and neither
+// a suite that holds no test nor an unfinished one (todo) as a failure.
+func TestNodeTestReport(t *testing.T) {
+	p := cached(t)
+	if err := p.writeTestRun(); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := p.testRunFiles()
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"name":"app"}`, "a.test.js": `
+const {test, describe, it, after} = require("node:test");
+test('says "hi" & <b>', () => {});
+test("colour \u001b[31mred\u001b[0m, bell \u0007", () => {});
+test("two\nlines", () => {});
+test("parent", async (t) => { await t.test("kid", () => {}); throw new Error("by itself"); });
+test("grandparent", async (t) => { await t.test("bad", () => { throw new Error("no"); }); });
+describe("hooked", () => { after(() => { throw new Error("hook"); }); it("runs", () => {}); });
+describe("empty", () => {});
+test("later", {todo: true}, () => { throw new Error("not yet"); });
+test("never", {skip: "off"}, () => {});
+`})
+	reports := t.TempDir()
+	env := placeEnv(files, "", []string{runnerNode}, nil, true)
+	env["JK_NODE_TESTS"] = reports
+	if out, err := runNode(t, dir, env, "--test"); err == nil {
+		t.Fatalf("a run with failed tests passed:\n%s", out)
+	}
+	found, _, err := reportFiles([]string{reports})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("reports %v (%v), want one", found, err)
+	}
+	selected := func(file, id string) *protocol.TestSelector {
+		return &protocol.TestSelector{Container: filepath.Base(file), Case: id}
+	}
+	res, err := collectReports("app", dir, dir, found, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range res.Cases {
+		in := c.Test.Container[len(c.Test.Container)-1]
+		if filepath.IsAbs(in) {
+			in = filepath.Base(in)
+		}
+		line := fmt.Sprintf("%s: %s %s", in, c.Test.Case, c.Outcome)
+		if c.Outcome == protocol.TestFailed {
+			line += " " + c.Message + " " + c.Selector.Container
+		}
+		got = append(got, line)
+	}
+	slices.Sort(got)
+	want := []string{
+		"a.test.js: colour red, bell \uFFFD passed",
+		"a.test.js: hooked failed failed running after hook a.test.js",
+		"a.test.js: later skipped",
+		"a.test.js: never skipped",
+		"a.test.js: parent failed by itself a.test.js",
+		`a.test.js: says "hi" & <b> passed`,
+		"a.test.js: two\nlines passed",
+		"grandparent: bad failed no a.test.js",
+		"hooked: runs passed",
+		"parent: kid passed",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("cases:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // Every test is a case of its own: a title two tests of a file share, and a file that ran in two
 // runs, are numbered, and the counts are those of the runner.
 func TestCollectReportsKeepsEveryCase(t *testing.T) {
@@ -244,7 +324,7 @@ func TestCollectReportsKeepsEveryCase(t *testing.T) {
 	bad := `<testcase name="adds"><failure message="no"/></testcase>`
 	reports := t.TempDir()
 	write(t, reports, map[string]string{"1-1.xml": suite(`<testcase name="adds"/>`, bad, `<testcase name="adds (2)"/>`), "2-2.xml": suite(bad), "notes.txt": "x"})
-	files, err := reportFiles([]string{reports, filepath.Join(dir, "gone")})
+	files, _, err := reportFiles([]string{reports, filepath.Join(dir, "gone")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +361,7 @@ func TestCollectSaysWhatIsKnown(t *testing.T) {
 		failed   bool
 		severity protocol.Severity // "" for nothing said
 	}{
-		{"the suite", ta, false, protocol.SeverityInfo},
+		{"the suite", ta, false, protocol.SeverityNotice},
 		{"a selection, which may have run anything", sel, false, protocol.SeverityWarning},
 		{"a failed run, whose failure says why", ta, true, ""},
 	} {
@@ -292,5 +372,39 @@ func TestCollectSaysWhatIsKnown(t *testing.T) {
 		if said := len(res.Diagnostics) == 1 && res.Diagnostics[0].Code == codeNoReport && res.Diagnostics[0].Severity == c.severity; said != (c.severity != "") || (res.Uncacheable != "") != (c.severity == protocol.SeverityWarning) {
 			t.Errorf("%s: %+v", c.name, res)
 		}
+	}
+}
+
+// A runner that started and left no report is named, whether or not another one of the script wrote
+// its own: the count is not of every test.
+func TestCollectNamesTheSilentRunner(t *testing.T) {
+	dir, p := relatedMember(t, "mocha && vitest run")
+	ta := testOf(planTests(t, p, dir, nil))
+	report := `<testsuites><testsuite name="test/a.test.ts"><testcase name="adds"/></testsuite></testsuites>`
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		said  string
+	}{
+		{"both reported", map[string]string{"1-1.run": "jest", "1-1.json": `{"testResults":[]}`, "2-2.run": "vitest", "2-2.xml": report}, ""},
+		{"one of two", map[string]string{"1-1.run": "mocha", "2-2.run": "vitest", "2-2.xml": report}, "mocha ran too and wrote no report, so its cases are unknown"},
+		{"the only one", map[string]string{"1-1.run": "vitest"}, "but vitest wrote no report, so its cases are unknown"},
+		{"none jk knows", map[string]string{}, "but its runner wrote no report, so its cases are unknown"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			reports := t.TempDir()
+			write(t, reports, c.files)
+			res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{reports}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := ""
+			for _, d := range res.Diagnostics {
+				said += d.Message
+			}
+			if !strings.Contains(said, c.said) || (said == "") != (c.said == "") {
+				t.Errorf("said %q, want %q", said, c.said)
+			}
+		})
 	}
 }

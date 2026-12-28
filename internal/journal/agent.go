@@ -478,7 +478,7 @@ func (v *agentView) notices(reason string) []string {
 			}
 		}
 		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != inputChangedCode && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode && d.Diagnostic.Code != imageCode &&
-			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
+			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, casesUnknownSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
 			continue
 		}
 		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))
@@ -490,7 +490,7 @@ func (v *agentView) notices(reason string) []string {
 			// kept): a note, as the other agent surfaces show notes, never a W.
 			mark := "W "
 			switch {
-			case d.Diagnostic.Severity == protocol.SeverityInfo:
+			case d.Diagnostic.Severity == protocol.SeverityInfo, d.Diagnostic.Severity == protocol.SeverityNotice && strings.HasSuffix(d.Diagnostic.Code, casesUnknownSuffix):
 				mark = "note: "
 			case d.Diagnostic.Code == formCode:
 				// What the run did to the project that the agent commits.
@@ -968,6 +968,10 @@ const guardsNotRunSuffix = ":guards-not-run"
 // suiteUnreadableSuffix ends the code of a pack's warning that a test run left out a directory
 // that may hold a suite, since it cannot be read (<pack>:suite-unreadable).
 const suiteUnreadableSuffix = ":suite-unreadable"
+
+// casesUnknownSuffix ends the code of a pack's notice that tests ran whose cases it cannot know
+// (<pack>:cases-unknown): a verdict without a count, or with a short one, must say so.
+const casesUnknownSuffix = ":cases-unknown"
 
 // testRanAgainSuffix ends the code of a note that a test step ran rather than replay, and why
 // (core:test-ran-again: its last run went red, was not kept, or what it read moved).

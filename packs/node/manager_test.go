@@ -61,6 +61,8 @@ func TestManagerInstalls(t *testing.T) {
 		{"pnpm pinned, through corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.31.0","scripts":{"build":"b"}}`}, false, true,
 			"${toolchain}/bin/corepack pnpm install --frozen-lockfile --prefer-offline", "node_modules/.modules.yaml", "pnpm 12.31.0", "${toolchain}/bin/corepack pnpm run build", ""},
 		{"pnpm pinned, no corepack", map[string]string{"pnpm-lock.yaml": "", "package.json": `{"packageManager":"pnpm@12.31.0","scripts":{"build":"b"}}`}, false, false,
+			"", "", "", "", `pnpm-lock.yaml names pnpm, which is not on PATH, and this Node has no corepack to fetch pnpm 12.31.0 with: install pnpm (https://pnpm.io/installation), or corepack (npm install -g corepack && corepack enable), and run jk again`},
+		{"pnpm neither pinned nor there", map[string]string{"pnpm-lock.yaml": ""}, false, false,
 			"", "", "", "", `pnpm-lock.yaml names pnpm, which is not on PATH: install pnpm (https://pnpm.io/installation), or pin it in package.json ("packageManager": "pnpm@<version>") for Node's corepack to fetch`},
 		{"bun absent", map[string]string{"bun.lock": ""}, false, true,
 			"", "", "", "", "bun.lock names bun, which is not on PATH: install Bun (https://bun.sh) and run jk again"},
