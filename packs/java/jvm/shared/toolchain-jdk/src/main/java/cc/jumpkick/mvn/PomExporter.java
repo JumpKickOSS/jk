@@ -355,6 +355,10 @@ public final class PomExporter {
             sb.append("          </compilerArgs>\n");
         }
         if (!processors.isEmpty()) appendProcessorPaths(sb, processors, "          ", false, locked, report);
+        if (!processors.isEmpty() || !testProcessors.isEmpty()) {
+            // What a processor brings is at the managed version too, as on the class path.
+            element(sb, "          ", "annotationProcessorPathsUseDepMgmt", "true");
+        }
         sb.append("        </configuration>\n");
         if (!testProcessors.isEmpty() || (!inherit && !processors.isEmpty())) {
             List<Dependency> all = new ArrayList<>(inherit ? processors : List.of());

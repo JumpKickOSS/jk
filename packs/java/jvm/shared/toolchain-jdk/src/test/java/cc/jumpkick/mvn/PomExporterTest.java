@@ -425,6 +425,7 @@ class PomExporterTest {
         String xml = PomExporter.export(b).xml();
 
         assertThat(xml).contains("<annotationProcessorPaths>");
+        assertThat(xml).contains("<annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>");
         assertThat(xml).contains("<artifactId>mapstruct-processor</artifactId>");
     }
 

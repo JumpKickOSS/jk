@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
@@ -116,7 +117,7 @@ public final class GenerateOps {
     }
 
     private static GeneratedFiles exportMaven(Path dir, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, ExportView::forMaven);
+        Loaded loaded = load(dir, locks, (view, pins) -> ExportView.forMaven(view, pins.versions()));
         List<String> paths = new ArrayList<>();
         List<String> contents = new ArrayList<>();
         Notes notes = new Notes(loaded);
@@ -154,7 +155,7 @@ public final class GenerateOps {
      * (default {@code target/<name>-bom.pom}).
      */
     private static GeneratedFiles exportBom(Path dir, Map<String, String> params, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, (view, locked) -> view);
+        Loaded loaded = load(dir, locks, (view, pins) -> view);
         Lockfile lock = locks.of(dir);
         if (lock == null) {
             return GeneratedFiles.error("no jk-lock.toml; run jk lock before jk export bom");
@@ -178,7 +179,7 @@ public final class GenerateOps {
     }
 
     private static GeneratedFiles exportGradle(Path dir, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, (view, locked) -> view);
+        Loaded loaded = load(dir, locks, (view, pins) -> ExportView.forGradle(view, pins.byPlatform()));
 
         Map<String, JkBuild> byRel = new LinkedHashMap<>();
         Map<String, Layout> layoutByRel = new LinkedHashMap<>();
@@ -237,8 +238,7 @@ public final class GenerateOps {
      * The root and its members at the versions their manifests declare, each as {@link ExportView}
      * writes it out, and as {@code tool} needs that.
      */
-    private static Loaded load(Path dir, Locks locks, BiFunction<JkBuild, Map<String, String>, JkBuild> tool)
-            throws IOException {
+    private static Loaded load(Path dir, Locks locks, BiFunction<JkBuild, Pins, JkBuild> tool) throws IOException {
         Path toml = ManifestPaths.manifestIn(dir);
         if (!Files.exists(toml)) {
             throw new IOException("no jk.toml in " + dir);
@@ -252,8 +252,7 @@ public final class GenerateOps {
         }
     }
 
-    private static Loaded loadDeclared(
-            Path dir, Path toml, Locks locks, BiFunction<JkBuild, Map<String, String>, JkBuild> tool)
+    private static Loaded loadDeclared(Path dir, Path toml, Locks locks, BiFunction<JkBuild, Pins, JkBuild> tool)
             throws IOException {
         JkBuild declared = JkBuildParser.parse(toml);
         Loaded loaded = members(dir, declared);
@@ -266,22 +265,22 @@ public final class GenerateOps {
                     new Workspace(WorkspaceModules.expand(dir, workspace.modules()), workspace.dependencies()));
         }
         // A member the caller holds no lock for reads what the others pinned.
-        Map<String, String> all = new LinkedHashMap<>(lockedVersions(dir, locks));
-        for (Path moduleDir : modules.keySet()) lockedVersions(moduleDir, locks).forEach(all::putIfAbsent);
+        Pins all = Pins.of(dir, locks);
+        for (Path moduleDir : modules.keySet()) all.fill(Pins.of(moduleDir, locks));
         Map<Path, JkBuild> views = new LinkedHashMap<>();
         for (Map.Entry<Path, JkBuild> e : modules.entrySet()) {
-            Map<String, String> own = lockedVersions(e.getKey(), locks);
-            Map<String, String> pins = own.isEmpty() ? all : own;
+            Pins own = Pins.of(e.getKey(), locks);
+            Pins pins = own.versions().isEmpty() ? all : own;
             JkBuild view = ExportView.of(
                     e.getKey(),
                     root,
                     e.getValue(),
                     modules.values(),
-                    pins,
+                    pins.versions(),
                     addsJupiter(e.getKey(), e.getValue(), locks));
             views.put(e.getKey(), tool.apply(view, pins));
         }
-        JkBuild view = ExportView.of(dir, root, root, modules.values(), all, addsJupiter(dir, root, locks));
+        JkBuild view = ExportView.of(dir, root, root, modules.values(), all.versions(), addsJupiter(dir, root, locks));
         return new Loaded(tool.apply(view, all), views, loaded.renamed());
     }
 
@@ -314,11 +313,28 @@ public final class GenerateOps {
         return lock != null && ClasspathResolver.addsJupiter(lock, build, dir);
     }
 
-    private static Map<String, String> lockedVersions(Path dir, Locks locks) {
-        Lockfile lock = locks.of(dir);
-        Map<String, String> out = new LinkedHashMap<>();
-        if (lock != null) for (Lockfile.Artifact a : lock.artifacts()) out.put(a.name(), a.version());
-        return out;
+    /**
+     * What a lock pins: the version of each package id, and of each {@code group:artifact} a platform or
+     * a managed pin gave its version, {@code byPlatform}.
+     */
+    private record Pins(Map<String, String> versions, Map<String, String> byPlatform) {
+
+        static Pins of(Path dir, Locks locks) {
+            Pins out = new Pins(new LinkedHashMap<>(), new TreeMap<>());
+            Lockfile lock = locks.of(dir);
+            if (lock == null) return out;
+            for (Lockfile.Artifact a : lock.artifacts()) {
+                out.versions.put(a.name(), a.version());
+                if (a.pinnedBy() != null) out.byPlatform.put(a.moduleGroup() + ":" + a.moduleArtifact(), a.version());
+            }
+            return out;
+        }
+
+        /** Adds what {@code other} pins and these do not. */
+        void fill(Pins other) {
+            other.versions.forEach(versions::putIfAbsent);
+            other.byPlatform.forEach(byPlatform::putIfAbsent);
+        }
     }
 
     private static Layout resolveLayout(Path dir, JkBuild build) {

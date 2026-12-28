@@ -154,6 +154,24 @@ final class ExportView {
     }
 
     /**
+     * {@code view} for Gradle. A library that asks for a newer version than a platform's gets it
+     * there, where in jk the platform's holds: what a platform gave its version ({@code byPlatform})
+     * is managed at the lock's.
+     */
+    static JkBuild forGradle(JkBuild view, Map<String, String> byPlatform) {
+        List<Dependency> managed = new ArrayList<>(view.dependencies().of(Scope.MANAGED));
+        byPlatform.forEach((module, version) -> {
+            if (managed.stream().noneMatch(d -> d.module().equals(module)))
+                managed.add(new Dependency(module, new VersionSelector.Exact("=" + version, version)));
+        });
+        if (managed.isEmpty()) return view;
+        Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
+        scopes.putAll(view.dependencies().byScope());
+        scopes.put(Scope.MANAGED, managed);
+        return view.withDependencyScopes(scopes);
+    }
+
+    /**
      * The root's repositories and {@code build}'s own, and JumpKick's, which jk asks unasked, when the lock
      * holds something of it.
      */
