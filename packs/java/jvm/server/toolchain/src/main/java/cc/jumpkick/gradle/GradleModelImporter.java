@@ -890,7 +890,8 @@ final class GradleModelImporter {
                 dep = Dependency.platformManaged(shortName, module);
             }
         } else if (GradleVersions.moves(version)) {
-            dep = Dependency.of(shortName, module, GradleVersions.selector(module, version, local));
+            dep = Dependency.of(
+                    shortName, module, GradleVersions.moving(module, version, p.resolved().get(module), local));
         } else if (platformed && managedAbove(p, module, version)) {
             // Gradle's dependency-management lets a declared version undercut the BOM; a jk pin below
             // the version the platform aligns the rest of the graph on does not resolve.

@@ -8,6 +8,7 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -38,6 +39,27 @@ class GradleVersionsTest {
                 .asString()
                 .startsWith("g:a")
                 .contains(said);
+    }
+
+    /** concurrency-limits locks spring-test 6.+ at 6.1.5; the newest 6 needs a jar its build has not. */
+    @ParameterizedTest
+    @CsvSource({
+        "6.+, 6.1.5, 6.1.5",
+        "3+, 3.6.1, 3.6.1",
+        "+, 2.0, 2.0",
+        "latest.release, 2.0, 2.0",
+        "1.7.+, 2.0.9, '[1.7,1.8)'",
+        "6.+, , '[6,7)'"
+    })
+    void a_dynamic_version_is_what_gradle_resolves_it_to(String declared, @Nullable String resolved, String written) {
+        ImportReport.Builder report = ImportReport.builder();
+
+        assertThat(GradleVersions.moving("g:a", declared, resolved, report)).isEqualTo(VersionSelector.parse(written));
+        assertThat(report.build().issues())
+                .extracting(ImportReport.Issue::message)
+                .singleElement()
+                .asString()
+                .startsWith("g:a " + declared + " is dynamic; wrote " + written);
     }
 
     @Test

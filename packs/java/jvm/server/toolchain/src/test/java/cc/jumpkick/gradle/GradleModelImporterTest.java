@@ -589,6 +589,24 @@ class GradleModelImporterTest {
                 .containsExactly(tuple("org.jetbrains.kotlin:kotlin-stdlib", false), tuple("org.x:lib", true));
     }
 
+    /** concurrency-limits: a dependencies.lock holds spring-test 6.+ at a version that is not the newest. */
+    @Test
+    void a_dynamic_version_is_written_as_the_one_gradle_resolved() {
+        JkBuild build = GradleModelImporter.importModel("""
+                {"gradle":"8.6","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["java"],
+                   "resolved":["org.x:lib@6.1.5"],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"org.x","artifact":"lib","version":"6.+"}],"constraints":[]}],
+                   "tasks":[]}]}
+                """, Path.of("/work/m"), RefreshVersions.NONE)
+                .root();
+
+        assertThat(build.dependencies().byScope().get(Scope.MAIN))
+                .extracting(d -> d.version().raw())
+                .containsExactly("6.1.5");
+    }
+
     /**
      * mockito-core: the test task's include patterns are [java.test] include-classes, a test
      * classpath holding the project's own jar in place of its classes is on-jar, and the jar task's
