@@ -47,3 +47,33 @@ func TestRenameMemberAlikeByShape(t *testing.T) {
 		t.Errorf("left: %s", line)
 	}
 }
+
+// An interface of a package read apart, whose methods the type has though nothing relates them:
+// deleting one is refused, and a rename says what it leaves.
+func TestAnotherPackagesInterface(t *testing.T) {
+	const box, shutter = "go mod lib . l/Box#", "go mod app . a/shutter#"
+	const lib, app = "type Box\nfunc Shut\n", "type shutter\nfunc Shut\nx.Shut()\n"
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("l/l.x", lib, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: box, Kind: graph.KindType, Name: "Box", Span: span(lib, 1, "Box", 0)},
+		{Symbol: box + "Shut().", Kind: graph.KindMethod, Name: "Shut", Parent: box, Span: span(lib, 2, "Shut", 0), Extent: span(lib, 2, "func Shut", 0)},
+	}
+	f = tr.file("a/a.x", app, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: shutter, Kind: graph.KindInterface, Name: "shutter", Span: span(app, 1, "shutter", 0)},
+		{Symbol: shutter + "Shut().", Kind: graph.KindMethod, Subkind: "interface-method", Name: "Shut", Parent: shutter, Span: span(app, 2, "Shut", 0)},
+	}
+	f.Refs = []graph.Ref{{To: shutter + "Shut().", Rel: graph.RelCall, Span: span(app, 3, "Shut", 0)}}
+	g := tr.graph()
+	if _, err := planDelete(g, tr.root, langRules, "Box.Shut", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "every member shutter.Shut()'s type asks for") {
+		t.Errorf("delete: %v", err)
+	}
+	p, err := planRename(g, tr.root, langRules, "Box.Shut", "Fini", noneBuilt, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := p.leftoverLine(g, tr.root, p.Candidates); !strings.Contains(line, "a/a.x:2,3 (another declaration, shutter.Shut()"+unjudged) {
+		t.Errorf("left: %s", line)
+	}
+}

@@ -912,6 +912,7 @@ class FileFacts {
       if (tags.length) d.tags = tags;
     }
     this.decls.push(d);
+    this.called(n, d, id);
     if (n.parent && ts.isObjectLiteralExpression(n.parent)) {
       // The properties beside it say which types the literal may be passed as (internal/graph/query,
       // Alike): a member's are its parent's in the graph, a local's nowhere else.
@@ -921,6 +922,18 @@ class FileFacts {
       this.free.set(n, d);
     }
     return id;
+  }
+
+  // called records what the language itself calls on any value, whatever its type says: a class's
+  // or an object's toString and valueOf (a template, an operator), its toJSON (JSON.stringify), its
+  // then (await). No reference shows such a call.
+  called(n, d, id) {
+    const ts = this.ts;
+    const by = CALLED.get(d.name);
+    if (!by || !d.span || id.startsWith('local ') || !n.parent || !(ts.isClassLike(n.parent) || ts.isObjectLiteralExpression(n.parent)) ||
+        hasModifier(ts, n, ts.SyntaxKind.StaticKeyword)) return;
+    const pkg = { manager: 'npm', name: 'typescript', version: this.ids.version };
+    this.refs.push({ to: symbolText(pkg, 'lib/lib.es5', by), rel: 'overrides', file: 0, span: d.span, from: id });
   }
 
   // extent is a declaration's extent: its node's, in a component the component's range its ends
@@ -1031,7 +1044,8 @@ class FileFacts {
       for (const id of this.idsOf(prop)) this.ref(id, 'read', n, this.checked ? undefined : 'inferred');
       return;
     }
-    if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isShorthandPropertyAssignment(p)) && p.parent && ts.isObjectLiteralExpression(p.parent)) {
+    if ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isShorthandPropertyAssignment(p) || ts.isGetAccessorDeclaration(p) || ts.isSetAccessorDeclaration(p)) &&
+        p.parent && ts.isObjectLiteralExpression(p.parent)) {
       const t = checker.getContextualType(p.parent);
       if (!t) return;
       const prop = checker.getPropertyOfType(t, n.text);
@@ -1180,9 +1194,13 @@ class FileFacts {
         }
       }
     }
-    for (const m of n.members) {
+    // A parameter property is a member the constructor declares.
+    const ctors = n.members.filter((m) => ts.isConstructorDeclaration(m));
+    const params = ctors.flatMap((c) => c.parameters.filter((p) => isParameterProperty(ts, p)));
+    for (const m of [...n.members, ...params]) {
       const name = m.name && nameText(ts, m.name);
-      if (!name || ts.isConstructorDeclaration(m)) continue;
+      // A static member is no member of the values its bases' types describe.
+      if (!name || ts.isConstructorDeclaration(m) || hasModifier(ts, m, ts.SyntaxKind.StaticKeyword)) continue;
       const own = checker.getSymbolAtLocation(m.name);
       const from = this.idOf(own);
       if (!from || from.startsWith('local ')) continue;
@@ -1309,6 +1327,16 @@ function isDeclarationNode(ts, n) {
   }
 }
 
+// CALLED are the member names the language calls, by the standard library's declaration it calls
+// them through ([Ids] names it so).
+const CALLED = new Map([
+  ['toString', [['Object', TYPE], ['toString', METHOD]]],
+  ['toLocaleString', [['Object', TYPE], ['toLocaleString', METHOD]]],
+  ['valueOf', [['Object', TYPE], ['valueOf', METHOD]]],
+  ['toJSON', [['JSON', TYPE], ['stringify', METHOD]]],
+  ['then', [['PromiseLike', TYPE], ['then', METHOD]]],
+]);
+
 const DECL = 1;
 const NAMED = 2;
 const IN_LITERAL = 3;
@@ -1351,7 +1379,9 @@ function kindOf(ts, n) {
   if (ts.isEnumMember(n)) return ['constant', 'enum-member'];
   if (ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n)) return ['function', n.asteriskToken ? 'generator' : ''];
   if (ts.isMethodSignature(n) && (n.questionToken || n.postfixToken)) return ['method', 'optional-method'];
-  if (ts.isMethodDeclaration(n) || ts.isMethodSignature(n)) return ['method', ''];
+  // An interface's or a type literal's: any value with the members it asks for is one.
+  if (ts.isMethodSignature(n)) return ['method', 'type-member'];
+  if (ts.isMethodDeclaration(n)) return ['method', ''];
   if (ts.isConstructorDeclaration(n)) return ['constructor', ''];
   if (ts.isGetAccessorDeclaration(n)) return ['property', 'getter'];
   if (ts.isSetAccessorDeclaration(n)) return ['property', 'setter'];
@@ -1359,7 +1389,8 @@ function kindOf(ts, n) {
   // A property a value may lack: a type of only such ones takes any object, checked or not.
   const lacks = n.questionToken || n.postfixToken; // the native compiler's name for it
   if (lacks && ts.isPropertySignature(n)) return ['property', 'optional-property'];
-  if (ts.isPropertyDeclaration(n) || ts.isPropertySignature(n) || ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) return ['property', ''];
+  if (ts.isPropertySignature(n)) return ['property', 'type-member'];
+  if (ts.isPropertyDeclaration(n) || ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) return ['property', ''];
   if (ts.isParameter(n)) return isParameterProperty(ts, n) ? ['property', 'parameter-property'] : ['parameter', ''];
   if (ts.isTypeParameterDeclaration(n)) return ['parameter', 'type-parameter'];
   if (ts.isModuleDeclaration(n)) return ['module', 'namespace'];
@@ -1374,8 +1405,12 @@ function kindOf(ts, n) {
 }
 
 function hasAbstract(ts, n) {
+  return hasModifier(ts, n, ts.SyntaxKind.AbstractKeyword);
+}
+
+function hasModifier(ts, n, kind) {
   const mods = ts.canHaveModifiers(n) ? ts.getModifiers(n) : undefined;
-  return !!(mods && mods.some((m) => m.kind === ts.SyntaxKind.AbstractKeyword));
+  return !!(mods && mods.some((m) => m.kind === kind));
 }
 
 function isParameterProperty(ts, n) {

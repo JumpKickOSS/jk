@@ -110,7 +110,7 @@ type Plan struct {
 	unread              []string
 	moreProse, moreStrs bool
 	// alike are the declarations of the old names on types whose values may be passed as a renamed
-	// member's (query.Alike), which the rename leaves and no check judges.
+	// member's (query.Alike, query.Unjudged), which the rename leaves and no check judges.
 	alike map[string]bool
 	// form is the channel's call form, for the calls the answer names.
 	form callform.Form
@@ -366,9 +366,6 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	// Families: every override up and down, within the workspace.
 	for i := 0; i < len(p.Renames); i++ {
 		rn := p.Renames[i]
-		if rn.Kind != graph.KindMethod {
-			continue
-		}
 		var outside []string
 		for _, e := range append(g.Outgoing(rn.Old, graph.RelOverrides), g.Incoming(rn.Old, graph.RelOverrides)...) {
 			other := e.To
@@ -452,7 +449,7 @@ func (p *Plan) clashes(g *graph.Graph) error {
 		}
 		n, _ := g.Node(rn.Old)
 		owners := []string{n.Parent}
-		if rn.Kind == graph.KindMethod {
+		if rn.Kind == graph.KindMethod || rn.Kind == graph.KindProperty {
 			// Related types: what the owner extends or implements, and what extends it.
 			for _, e := range g.Supertypes(n.Parent) {
 				owners = append(owners, e.To)
@@ -579,6 +576,12 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				s.Start.Col, s.End.Col = s.Start.Col+1, s.End.Col-1
 			}
 			uses = append(uses, graph.Edge{To: rn.Old, Rel: graph.RelWrite, File: a.File, Span: s, Grade: graph.Inferred})
+		}
+		for _, s := range query.Unjudged(g, n) {
+			if p.alike == nil {
+				p.alike = map[string]bool{}
+			}
+			p.alike[s.ID] = true
 		}
 		for _, e := range uses {
 			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {
