@@ -1003,7 +1003,10 @@ final class MemberActions {
             }
             RepoGroup repos = repositories();
             // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
-            boolean ksp = mix.kotlin() && !(part == Part.TESTS ? r.testProcessors() : r.processors()).isEmpty();
+            boolean tests = part == Part.TESTS;
+            boolean ksp = mix.kotlin()
+                    && !((tests ? r.testProcessors() : r.processors()).isEmpty()
+                            && m.processorSiblings(tests).isEmpty());
             Map<String, Langs.Tool> tools = compilers(mix, ksp, repos);
             for (String warning : held(tools, repos)) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";

@@ -421,6 +421,44 @@ func TestJavaKspRound(t *testing.T) {
 	}
 }
 
+// TestJavaKspMemberProcessor: a KSP processor that is a member of the workspace generates for the
+// member that names it, as one from a repository does.
+func TestJavaKspMemberProcessor(t *testing.T) {
+	needsCentral(t, "KSP is in none of this machine's stores")
+	e := langEnv(t)
+	dir := t.TempDir()
+	java := "\n[java]\ngroup = \"com.example\"\nversion = 21\nkotlin = \"2.4.21\"\n"
+	for name, text := range map[string]string{
+		"jk.toml":      "name = \"kspws\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"proc\", \"app\"]\n",
+		"proc/jk.toml": "name = \"proc\"\nversion = \"0.1.0\"\n" + java + "\n[java.dependencies]\nksp-api = \"com.google.devtools.ksp:symbol-processing-api:2.3.12\"\n",
+		"proc/src/main/resources/META-INF/services/com.google.devtools.ksp.processing.SymbolProcessorProvider": "proc.Provider\n",
+		"proc/src/main/kotlin/proc/Provider.kt": `package proc
+
+import com.google.devtools.ksp.processing.*
+import com.google.devtools.ksp.symbol.KSAnnotated
+
+class Provider : SymbolProcessorProvider {
+    override fun create(environment: SymbolProcessorEnvironment) = object : SymbolProcessor {
+        private var done = false
+        override fun process(resolver: Resolver): List<KSAnnotated> {
+            if (!done) environment.codeGenerator.createNewFile(Dependencies(false), "app", "Made")
+                .use { it.write("package app\n\nval made = 1\n".toByteArray()) }
+            done = true
+            return emptyList()
+        }
+    }
+}
+`,
+		"app/jk.toml":                    "name = \"app\"\nversion = \"0.1.0\"\n" + java + "\n[java.processor-dependencies]\nproc.workspace = true\n",
+		"app/src/main/kotlin/app/Use.kt": "package app\n\nval used = made + 1\n",
+	} {
+		writeAll(t, filepath.Join(dir, filepath.FromSlash(name)), text)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("jk build with a KSP processor of the workspace: %s", r)
+	}
+}
+
 // needsCentral skips a test whose tools are in no store this machine holds (so its seeded copy
 // lacks them too) unless the network is allowed (JK_E2E_NETWORK=1): offline, the pack refuses the
 // fetch, as it should, and the test would fail for the seed, not for the code. Before the offline

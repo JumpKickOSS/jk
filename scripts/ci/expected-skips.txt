@@ -31,6 +31,7 @@ batch suites e2e TestJavaImportKeepsLint
 batch suites e2e TestJavaImportLintAsMaven
 batch suites e2e TestJavaIntellij
 batch suites e2e TestJavaJavaFX
+batch suites e2e TestJavaKspMemberProcessor
 batch suites e2e TestJavaKspRound
 batch suites e2e TestJavaLint
 batch suites e2e TestJavaLintBesideTests
@@ -99,6 +100,7 @@ merge suites e2e TestJavaImportKeepsLint
 merge suites e2e TestJavaImportLintAsMaven
 merge suites e2e TestJavaIntellij
 merge suites e2e TestJavaJavaFX
+merge suites e2e TestJavaKspMemberProcessor
 merge suites e2e TestJavaKspRound
 merge suites e2e TestJavaLint
 merge suites e2e TestJavaLintBesideTests

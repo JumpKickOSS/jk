@@ -215,6 +215,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   Included tags, other `Test` tasks, files a `jar { from }` adds and Kotlin's `freeCompilerArgs` are rows
   in the report.
 - **A value in `[java.resources.properties]` may name the project's own**: `version = "${project.version}"`.
+- **A KSP processor that is a member of the workspace runs** (`[java.processor-dependencies]`,
+  `proc.workspace = true`). Kotlin code that used what it generates failed to compile.
 - **`[[java.kotlin-plugins]]` is documented** (`docs/user/java/manifest.md`).
 
 ## 0.75.0
