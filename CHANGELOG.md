@@ -17,6 +17,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   before; `docs/user/workbench.md` ("Secrets") says what is not covered.
 - **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
   Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
+- **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said
+  so. `jk flaky` lists such a test once, and `jk flaky show`, `issue` and `release` find it by either name.
+- **`jk self update` and `jk self rollback` name the daemons they leave on their version**: on Windows, from an
+  administrator's terminal, the one the service runs.
 - **Uploads to a remote cache go on after a failure.** Three in a row that failed ended them for as long as
   the daemon lived. They now pause for a minute, and the next command says so, once.
 - **A failed `jk daemon install-service` leaves nothing behind**: its unit file is removed, or the one that was

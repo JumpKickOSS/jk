@@ -37,10 +37,10 @@ func TestTrackAndRelease(t *testing.T) {
 	_, _ = Add(root, "a", "com.acme.OrdersTest", "", now)
 	_, _ = Add(root, "b", "com.acme.OrdersTest", "", now)
 	_, _ = Add(root, "b", "org.other.OrdersTest", "", now)
-	if _, err := Track(root, "OrdersTest", "88", ""); err == nil || !strings.Contains(err.Error(), "several") {
+	if _, err := Track(root, "OrdersTest", "88", "", nil); err == nil || !strings.Contains(err.Error(), "several") {
 		t.Fatalf("ambiguous short name: %v", err)
 	}
-	got, err := Track(root, "com.acme.OrdersTest", "PROJ-88", "https://example.test/88")
+	got, err := Track(root, "com.acme.OrdersTest", "PROJ-88", "https://example.test/88", nil)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("track: %v %v", got, err)
 	}
@@ -49,14 +49,14 @@ func TestTrackAndRelease(t *testing.T) {
 	if e.Issue != "PROJ-88" || e.IssueURL != "https://example.test/88" {
 		t.Fatalf("issue %q %q", e.Issue, e.IssueURL)
 	}
-	if got, _ := Track(root, "Nothing", "1", ""); len(got) != 0 {
+	if got, _ := Track(root, "Nothing", "1", "", nil); len(got) != 0 {
 		t.Fatal("tracked nothing")
 	}
-	rel, err := Release(root, "com.acme.OrdersTest")
+	rel, err := Release(root, "com.acme.OrdersTest", nil)
 	if err != nil || len(rel) != 2 {
 		t.Fatalf("release %v %v", rel, err)
 	}
-	rel, _ = Release(root, "OrdersTest")
+	rel, _ = Release(root, "OrdersTest", nil)
 	if len(rel) != 1 {
 		t.Fatalf("short name after the other is gone: %v", rel)
 	}
@@ -139,5 +139,22 @@ func TestQuoteRoundTrips(t *testing.T) {
 	got, err := Parse([]byte(q.Render()))
 	if err != nil || len(got.Entries) != 1 || got.Entries[0].Container != odd || got.Entries[0].Reason != odd {
 		t.Fatalf("%+v %v\n%s", got, err, q.Render())
+	}
+}
+
+// Results name a container with the secrets in it masked: an entry is found by that name too.
+func TestAnEntryIsNamedAsResultsShowIt(t *testing.T) {
+	root := t.TempDir()
+	shown := func(name string) string { return strings.ReplaceAll(name, "petshop", "***") }
+	if _, err := Add(root, "app", "com.petshop.FlakyTest", "by hand", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"com.***.FlakyTest", "com.petshop.FlakyTest", "FlakyTest"} {
+		if got, err := Track(root, name, "PROJ-1", "", shown); err != nil || len(got) != 1 || got[0].Container != "com.petshop.FlakyTest" {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	if got, err := Release(root, "com.***.FlakyTest", shown); err != nil || len(got) != 1 {
+		t.Errorf("released %+v %v", got, err)
 	}
 }

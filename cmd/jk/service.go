@@ -230,8 +230,15 @@ func (c *client) restartUnit(ctx context.Context) (bool, error) {
 // handOver ends the daemon of the version a jk self update or rollback (verb) just left, once its
 // jobs finish, and has the installed service run the current version's: its name, or "" when no
 // service ran. Without one the next command starts the daemon. A daemon the person stopped stays
-// stopped.
+// stopped. The home's other daemons (the unelevated one, which the service runs, to an elevated jk) are
+// not this jk's to end: it says that they stay on the version they run.
 func (c *client) handOver(ctx context.Context, con *tui.Console, verb string) string {
+	for i, o := range c.others() {
+		if i == maxOtherHints {
+			break // containers: the point is made
+		}
+		con.Warn(verb, o.String()+" and stays on its version: `jk daemon restart` there")
+	}
 	m, u, unit := c.installedUnit()
 	// Asked to restart, a daemon that drains ends as a failed one does, and its manager starts the
 	// next: no signal cuts its jobs short, and nothing here has to wait for them.

@@ -107,9 +107,24 @@ func maskedHolds(q quarantine.Quarantine, held *secrets.Set) func(member, contai
 	}
 }
 
+// ShownTests is how the runs of the workspace at root spell a test's name: what the workspace declares
+// secret, in jkd's own environment and its .env files, is masked in it.
+func (p *Pipeline) ShownTests(root string) quarantine.Shown {
+	set := p.cfg.Held.Part()
+	if e, _, err := p.workspace(root); err == nil {
+		if w, _ := e.current(); w != nil {
+			set.Add(p.declaredSecrets(w, "", newJobEnv(nil, p.cfg.Env()).lookup))
+		}
+	}
+	return set.String
+}
+
 // quarantineFlaky quarantines each container that passed on a re-run in this run and has now
 // done so as often as the policy says in its window since its last release, and says so.
-func (r *run) quarantineFlaky(w *workspace.Workspace, j *journal.Journal, reruns []pack.TestRerun, today time.Time) {
+//
+// What it says is said at the job's level: the member's own lines are settled by now, and a line of its
+// would reach nobody.
+func (r *run) quarantineFlaky(w *workspace.Workspace, j *journal.Journal, reruns []pack.TestRerun, held *secrets.Set, today time.Time) {
 	if len(reruns) == 0 {
 		return
 	}
@@ -120,6 +135,11 @@ func (r *run) quarantineFlaky(w *workspace.Workspace, j *journal.Journal, reruns
 	if pol.Off() {
 		return
 	}
+	q, err := quarantine.Read(w.Root)
+	if err != nil {
+		q = quarantine.Quarantine{} // said as the job started (quarantineHolds)
+	}
+	holds := maskedHolds(q, held)
 	for _, rr := range reruns {
 		// This run's mark is not in the history yet: the journal appends it as the job settles.
 		marks := j.TestMarks(w.Root, rr.Member, rr.Container) + string(rune(journal.MarkPassedOnRerun))
@@ -129,18 +149,20 @@ func (r *run) quarantineFlaky(w *workspace.Workspace, j *journal.Journal, reruns
 		}
 		reason := fmt.Sprintf("passed on a re-run with nothing changed %d of its last %d runs", passes, counted)
 		if strings.Contains(rr.Container, secrets.Mask) {
-			r.diagnostic(rr.Member, "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnwriteable,
-				Message: fmt.Sprintf("%s not quarantined, though it %s: its name holds the value of a secret; quarantine it by hand", rr.Container, reason)})
+			if holds(rr.Member, rr.Container) {
+				continue // by hand
+			}
+			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnwriteable,
+				Message: fmt.Sprintf("%s not quarantined, though it %s: its name holds the value of a secret; quarantine it by hand, under its own name, in %s", rr.Container, reason, quarantine.File)})
 			continue
 		}
 		added, err := quarantine.Add(w.Root, rr.Member, rr.Container, reason, today)
 		if err != nil {
-			r.diagnostic(rr.Member, "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnwriteable,
+			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantineUnwriteable,
 				Message: fmt.Sprintf("%s not quarantined: %v", rr.Container, err)})
 			continue
 		}
 		if added {
-			// Said at the job's level: the member's own lines are settled by now.
 			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeQuarantined,
 				Message: fmt.Sprintf("quarantined %s: %s (%s; jk flaky release %s once it is fixed)", rr.Container, reason, quarantine.File, rr.Container)})
 		}

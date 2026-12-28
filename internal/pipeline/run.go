@@ -747,7 +747,7 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 	phases.Mark("sched", schedStart)
 	e.noteReportKeys(plan, x.Key)
 	if !sealed { // the quarantine is a file of the tree; the marks are the journal's, and count
-		r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
+		r.quarantineFlaky(w, p.journal, x.Reruns(), held, time.Now())
 	}
 	out = r.outcome(ctx, res)
 	left := callform.SuitesLeft(out.SuitesLeft, callform.CLI, true)

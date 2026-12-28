@@ -210,7 +210,7 @@ func run(args []string, version string, stderr io.Writer) int {
 						r.Updates = "off for this daemon (" + noUpdate + ")"
 					}
 				}, Holds: pl.Holds, Packs: pl.Packs(),
-				History: &daemon.JournalHistory{J: pl.Journal(), Root: pl.Root, Policy: pl.QuarantinePolicy},
+				History: &daemon.JournalHistory{J: pl.Journal(), Root: pl.Root, Policy: pl.QuarantinePolicy, Shown: pl.ShownTests},
 				Maintain: func(ctx context.Context) {
 					rep, err := pl.Maintain(ctx, false)
 					switch {

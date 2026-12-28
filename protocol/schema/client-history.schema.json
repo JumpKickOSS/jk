@@ -884,6 +884,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "Default 50."
+        },
+        "test": {
+          "type": "string",
+          "description": "A test's name, or a part of one, to be answered as the results spell it (the result's test)."
         }
       },
       "required": [
@@ -960,6 +964,10 @@
         "quarantineError": {
           "type": "string",
           "description": "Why the quarantine file could not be read; its failures then fail the run."
+        },
+        "test": {
+          "type": "string",
+          "description": "The params' test with the workspace's secrets masked, as they are in every name here."
         }
       },
       "additionalProperties": false
