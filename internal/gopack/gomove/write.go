@@ -265,7 +265,7 @@ func (j *job) finish(text []byte, pkg string, adds map[string]string, drops []st
 
 // pkgName is the declared name of the package at import path p, as the load read it.
 func (j *job) pkgName(p string) string {
-	switch p {
+	switch j.canon(p) {
 	case j.pPath:
 		return j.pName
 	case j.qPath:
@@ -387,10 +387,10 @@ func (j *job) docLinks() {
 		u := m.primary[fn]
 		f := u.files[fn]
 		tf := m.tf(f)
-		pIn := ""
+		pIn, to := "", j.qPath
 		for _, s := range f.Imports {
-			if p, _ := strconv.Unquote(s.Path.Value); p == j.pPath {
-				pIn = j.pName
+			if p, _ := strconv.Unquote(s.Path.Value); j.isP(u, p) {
+				pIn, to = j.pName, j.newPath(p)
 				if s.Name != nil {
 					pIn = s.Name.Name
 				}
@@ -424,16 +424,16 @@ func (j *job) docLinks() {
 					case l.qual == "" && inP && j.names[l.name]:
 						q, ok := j.adds[fn][j.qPath]
 						s, e, text = l.qs, l.qs, j.linkQual(ok, q, j.qPath)+"."
-					case l.qual != "" && (l.qual == pIn || l.qual == j.pPath) && j.names[l.name] && !inP:
+					case l.qual != "" && (l.qual == pIn || j.isP(u, l.qual)) && j.names[l.name] && !inP:
 						if j.inQ(u, f) {
 							s, e, text = l.qs, l.ns, ""
 							break
 						}
-						q, ok := j.adds[fn][j.qPath]
-						if qq, has := j.qquals[fn]; has && !ok {
+						q, ok := j.adds[fn][to]
+						if qq, has := j.qquals[occImport{fn, to}]; has && !ok {
 							q, ok = qq, true
 						}
-						s, e, text = l.qs, l.qs+len(l.qual), j.linkQual(ok, q, j.qPath)
+						s, e, text = l.qs, l.qs+len(l.qual), j.linkQual(ok, q, to)
 					default:
 						continue
 					}
@@ -459,7 +459,9 @@ func (j *job) cycles(finals map[string][]byte, deleted map[string]bool, dest []b
 	m := j.m
 	local := map[string]bool{j.qPath: true}
 	for _, u := range m.units {
-		local[u.pkg.PkgPath] = true
+		if !u.apart {
+			local[u.pkg.PkgPath] = true
+		}
 	}
 	edges := map[string]map[string]bool{}
 	addAll := func(pkg string, imps []string) {
@@ -482,7 +484,7 @@ func (j *job) cycles(finals map[string][]byte, deleted map[string]bool, dest []b
 	for _, fn := range m.sortedFiles() {
 		u := m.primary[fn]
 		f := u.files[fn]
-		if deleted[fn] || strings.HasSuffix(f.Name.Name, "_test") || fn == j.whole || fn == j.dest {
+		if u.apart || deleted[fn] || strings.HasSuffix(f.Name.Name, "_test") || fn == j.whole || fn == j.dest {
 			continue
 		}
 		if b, ok := finals[fn]; ok {

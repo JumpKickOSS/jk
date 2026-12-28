@@ -1,8 +1,8 @@
 // Package gomove computes the change that moves Go declarations to another package: a file moved
 // to another directory (every declaration in it), or a type moved with its methods and
 // constructors (a rename of the type to another package's qualified name). It reads the module's
-// packages and their tests from source with go/types (golang.org/x/tools/go/packages), as this
-// platform and the member's tags build them, and answers the whole change or a refusal that says
+// packages and their tests from source with go/types (golang.org/x/tools/go/packages), with those
+// of the workspace's other modules that import the old package (apart.go), as this platform and the member's tags build them, and answers the whole change or a refusal that says
 // why and what to do: the declarations' text in their new file with its package clause and
 // imports, every use requalified (a qualifier naming the old package names the new one, an
 // unqualified use in the old package gains one, a use in the new package loses it) with the
@@ -32,6 +32,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
@@ -86,6 +87,10 @@ func IsRefusal(err error) (string, bool) {
 type unit struct {
 	pkg   *packages.Package
 	files map[string]*ast.File // absolute file name → its syntax in this unit
+	// names are the paths its module imports the moved one by; apart says its module is another the
+	// moved one's builds do not hold (loadApart).
+	names []string
+	apart bool
 }
 
 // module is the loaded module: every unit, and each file's primary unit (the plain package for
@@ -97,8 +102,10 @@ type module struct {
 	primary map[string]*unit // absolute file name → unit
 	src     map[string][]byte
 	ignored []string // absolute names of .go files no unit of this platform builds
-	modPath string
-	modDir  string
+	// ignoredNames are, for one of them in a module apart, that module's unit.names.
+	ignoredNames map[string][]string
+	modPath      string
+	modDir       string
 	// mods are the workspace's main modules: path → directory.
 	mods map[string]string
 }
@@ -150,9 +157,24 @@ func (ld Loader) mainModules(ctx context.Context) (map[string]string, error) {
 	return mods, nil
 }
 
-// load reads every package of the workspace's main modules with its tests, from source.
-func (ld Loader) load(ctx context.Context) (*module, error) {
+// load reads every package of the main modules the module of file (a workspace path) is built with,
+// with their tests, from source.
+func (ld Loader) load(ctx context.Context, file string) (*module, error) {
 	ld = ld.respelled()
+	for d := filepath.Dir(filepath.Join(ld.Root, filepath.FromSlash(file))); osfile.Holds(ld.Root, d); d = filepath.Dir(d) {
+		if exists(filepath.Join(d, "go.mod")) {
+			ld.Dir = d
+			break
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	apart, err := gomod.Apart(ld.env(), ld.Dir)
+	if err != nil {
+		return nil, err
+	}
+	ld.Env = append(slices.Clone(ld.Env), apart...)
 	mods, err := ld.mainModules(ctx)
 	if err != nil {
 		return nil, err
@@ -163,45 +185,29 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 	}
 	slices.Sort(patterns)
 	fset := token.NewFileSet()
-	cfg := &packages.Config{Context: ctx, Mode: loadMode, Dir: ld.Dir, Env: ld.env(), BuildFlags: ld.flags(), Tests: true, Fset: fset}
-	pkgs, err := packages.Load(cfg, patterns...)
+	pkgs, err := ld.packages(ctx, fset, patterns)
 	if err != nil {
 		return nil, err
 	}
-	m := &module{ld: ld, fset: fset, primary: map[string]*unit{}, src: map[string][]byte{}, mods: mods}
+	m := &module{ld: ld, fset: fset, primary: map[string]*unit{}, src: map[string][]byte{}, mods: mods, ignoredNames: map[string][]string{}}
 	ign := map[string]bool{}
 	for _, p := range pkgs {
-		if strings.HasSuffix(p.PkgPath, ".test") || p.Name == "" {
-			continue // the generated test main
+		u, err := m.unit(p)
+		if err != nil {
+			return nil, err
 		}
-		for _, e := range p.Errors {
-			if e.Kind != packages.ListError || !strings.Contains(e.Msg, "no Go files") {
-				return nil, refuse("%s does not compile here (%s), so its uses cannot be read.\nTry: jk build, fix what it reports, and ask again.", p.PkgPath, e.Msg)
-			}
+		if u == nil {
+			continue
 		}
-		if p.Module != nil && p.Module.Main && sameDir(p.Module.Dir, ld.Dir) {
+		if p.Module != nil && p.Module.Main && gomod.SameDir(p.Module.Dir, ld.Dir) {
 			m.modPath, m.modDir = p.Module.Path, p.Module.Dir
 		}
-		u := &unit{pkg: p, files: map[string]*ast.File{}}
-		for i, f := range p.Syntax {
-			if i >= len(p.CompiledGoFiles) {
-				break
-			}
-			fn := p.CompiledGoFiles[i]
-			if tf := fset.File(f.Pos()); tf != nil {
-				fn = tf.Name()
-			}
-			u.files[fn] = f
-			if cur, ok := m.primary[fn]; !ok || cur.pkg.ForTest != "" && p.ForTest == "" || strings.Contains(cur.pkg.ID, " [") && !strings.Contains(p.ID, " [") {
-				m.primary[fn] = u
-			}
-		}
+		m.add(u)
 		for _, f := range p.IgnoredFiles {
 			if strings.HasSuffix(f, ".go") {
 				ign[f] = true
 			}
 		}
-		m.units = append(m.units, u)
 	}
 	for f := range ign {
 		if _, built := m.primary[f]; !built {
@@ -211,7 +217,7 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 	slices.Sort(m.ignored)
 	if m.modPath == "" {
 		for p, d := range mods {
-			if sameDir(d, ld.Dir) {
+			if gomod.SameDir(d, ld.Dir) {
 				m.modPath, m.modDir = p, d
 			}
 		}
@@ -220,6 +226,42 @@ func (ld Loader) load(ctx context.Context) (*module, error) {
 		return nil, fmt.Errorf("no module at %s", ld.Dir)
 	}
 	return m, nil
+}
+
+// unit is package p with its files; nil for the generated test main, and a refusal for one that does
+// not compile.
+func (m *module) unit(p *packages.Package) (*unit, error) {
+	if strings.HasSuffix(p.PkgPath, ".test") || p.Name == "" {
+		return nil, nil
+	}
+	for _, e := range p.Errors {
+		if e.Kind != packages.ListError || !strings.Contains(e.Msg, "no Go files") {
+			return nil, refuse("%s does not compile here (%s), so its uses cannot be read.\nTry: jk build, fix what it reports, and ask again.", p.PkgPath, e.Msg)
+		}
+	}
+	u := &unit{pkg: p, files: map[string]*ast.File{}}
+	for i, f := range p.Syntax {
+		if i >= len(p.CompiledGoFiles) {
+			break
+		}
+		fn := p.CompiledGoFiles[i]
+		if tf := m.fset.File(f.Pos()); tf != nil {
+			fn = tf.Name()
+		}
+		u.files[fn] = f
+	}
+	return u, nil
+}
+
+// add takes unit u in, the primary of each of its files no plainer one holds.
+func (m *module) add(u *unit) {
+	p := u.pkg
+	for fn := range u.files {
+		if cur, ok := m.primary[fn]; !ok || cur.pkg.ForTest != "" && p.ForTest == "" || strings.Contains(cur.pkg.ID, " [") && !strings.Contains(p.ID, " [") {
+			m.primary[fn] = u
+		}
+	}
+	m.units = append(m.units, u)
 }
 
 // respelled is ld with Dir spelled under Root when it is the same directory as one under Root
@@ -239,19 +281,6 @@ func (ld Loader) respelled() Loader {
 	r, _ := filepath.Rel(root, dir)
 	ld.Dir = filepath.Join(ld.Root, r)
 	return ld
-}
-
-// sameDir reports whether a and b name one directory, however each is spelled.
-func sameDir(a, b string) bool {
-	if filepath.Clean(a) == filepath.Clean(b) {
-		return true
-	}
-	sa, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	sb, err := os.Stat(b)
-	return err == nil && os.SameFile(sa, sb)
 }
 
 // read is the bytes of file fn, read once.
@@ -305,7 +334,7 @@ func (m *module) importPathOf(dir string) string {
 func (m *module) unitsOf(p string) []*unit {
 	var out []*unit
 	for _, u := range m.units {
-		if u.pkg.PkgPath == p && !strings.HasSuffix(u.pkg.Name, "_test") {
+		if !u.apart && u.pkg.PkgPath == p && !strings.HasSuffix(u.pkg.Name, "_test") {
 			out = append(out, u)
 		}
 	}
@@ -315,7 +344,7 @@ func (m *module) unitsOf(p string) []*unit {
 // plainUnit is import path p's package as built without tests, or nil.
 func (m *module) plainUnit(p string) *unit {
 	for _, u := range m.units {
-		if u.pkg.PkgPath == p && u.pkg.ForTest == "" && !strings.HasSuffix(u.pkg.Name, "_test") {
+		if !u.apart && u.pkg.PkgPath == p && u.pkg.ForTest == "" && !strings.HasSuffix(u.pkg.Name, "_test") {
 			return u
 		}
 	}

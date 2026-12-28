@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -137,7 +138,8 @@ type Rename struct {
 // refusal is a plan's refusal: nothing is written and the answer says why.
 type refusal struct {
 	msg    string
-	undone restored // what undoing its write left; msg says it
+	undone restored   // what undoing its write left; msg says it
+	run    *tools.Run // the build that failed after its write, when one did
 }
 
 func (r *refusal) Error() string { return r.msg }

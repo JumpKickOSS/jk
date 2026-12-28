@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/internal/toolchain"
@@ -80,16 +81,16 @@ func TestRequests(t *testing.T) {
 
 func TestMemberRequest(t *testing.T) {
 	tests := []struct {
-		mod      ModFile
+		mod      gomod.File
 		override string
 		want     string
 		level    string
 	}{
-		{ModFile{Go: "1.25"}, "", ">=1.25", "1.25"},
-		{ModFile{Go: "1.25.0", Toolchain: "1.27.3"}, "", ">=1.27.3", "1.25.0"},
-		{ModFile{Go: "1.27.3", Toolchain: "1.26.0"}, "", ">=1.27.3", "1.27.3"},
-		{ModFile{Go: "1.25"}, "=1.27.3", "=1.27.3", "1.25"},
-		{ModFile{}, "", "", ""},
+		{gomod.File{Go: "1.25"}, "", ">=1.25", "1.25"},
+		{gomod.File{Go: "1.25.0", Toolchain: "1.27.3"}, "", ">=1.27.3", "1.25.0"},
+		{gomod.File{Go: "1.27.3", Toolchain: "1.26.0"}, "", ">=1.27.3", "1.27.3"},
+		{gomod.File{Go: "1.25"}, "=1.27.3", "=1.27.3", "1.25"},
+		{gomod.File{}, "", "", ""},
 	}
 	for _, tt := range tests {
 		r, level, err := MemberRequest(&tt.mod, tt.override)

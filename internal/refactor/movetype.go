@@ -3,7 +3,6 @@ package refactor
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
 	"maps"
@@ -26,8 +25,8 @@ import (
 // it, where it lands and every edit the move needs are the pack's answer, from the compiler state
 // its exact tier reads (the declarations, the files it writes new, moves whole or leaves with
 // nothing to declare, the qualifiers and imports at every use), or a refusal that says why. The
-// change is written with an undo record and proven by a build of every member it touched, as a
-// file move's is, and restored when the build fails.
+// change is written with an undo record and proven as every refactoring is (call.prove), by a build
+// of every member it touched, and restored when it does not prove.
 
 // typeMoveAsked is planRename's answer to a qualified new name for a type whose pack moves types:
 // not a refusal, the rename is a type move.
@@ -98,29 +97,17 @@ func (e *call) moveType(ctx context.Context, r tools.RefactorRequest, v graphsvc
 	}
 	touched := touchedPaths(edits, moves)
 	touched = append(touched, slices.Collect(maps.Keys(creates))...)
-	ms := members(own.Members, touched)
-	var failed *tools.Run
-	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, creates: creates, deletes: deletes, move: true,
-		prove: func(ctx context.Context, written map[string][]Edit, _ []Candidate) (proof, error) {
-			run, err := e.build(ctx, r, ms)
-			if err != nil {
-				return proof{}, err
-			}
-			if !run.Success() {
-				failed = &run
-				return proof{fail: e.buildFailure(ctx, run, "the move")}, nil
-			}
-			failed = nil
-			return proof{ok: true, checked: e.buildPassed(ctx, r, run, " of "+strings.Join(orRootAll(ms), ", "))}, nil
-		}})
+	names := []string{n.Name}
+	for _, c := range v.Graph.Members(n.ID) {
+		names = append(names, c.Name)
+	}
+	c := check{v: v, what: "the move", names: names, scope: buildScope{members: members(own.Members, touched)}}
+	c.built = func(run tools.Run, _ buildScope) string {
+		return e.buildPassed(ctx, r, run, " of "+strings.Join(orRootAll(c.scope.members), ", "))
+	}
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, creates: creates, deletes: deletes, move: true, check: c})
 	if err != nil {
-		var ref *refusal
-		if errors.As(err, &ref) && ref.undone.whole() && failed != nil && !failed.Cancelled() {
-			if run, berr := e.build(ctx, r, ms); berr == nil && !run.Success() {
-				return "", refuse("Nothing was moved: %s does not build without the move either, so every file was restored; fix this first:\n%s", strings.Join(orRootAll(ms), ", "), e.failText(ctx, run))
-			}
-		}
-		return "", err
+		return "", e.brokenBefore(ctx, r, c.scope.members, err)
 	}
 	body := typeMoveSummary(r.Address, r.To, edits, moves, creates, deletes, res.Notes, out.edited)
 	// The pack's spellings of the name left in the tree as written: candidates, applied with also.

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
@@ -133,7 +134,7 @@ type planCtx struct {
 	offline   bool
 	cacheProg string
 	watch     string // the jk gotest program a test action runs go test under ("" for none)
-	mod       *ModFile
+	mod       *gomod.File
 	pkgs      []*golist.Package
 	byID      map[string]*golist.Package
 	hasGoSum  bool
@@ -828,19 +829,19 @@ func (pc *planCtx) goSwitches() bool {
 	if name, _, _ := strings.Cut(setting, "+"); !slices.Contains([]string{"", "auto", "path", "local", "go" + bound}, name) {
 		return true
 	}
-	files := []*ModFile{pc.mod}
+	files := []*gomod.File{pc.mod}
 	if w := pc.goenv.work; w != "" {
 		b, err := os.ReadFile(w)
 		if err != nil {
 			return true
 		}
-		work, err := ParseModFile(w, b)
+		work, err := gomod.Parse(w, b)
 		if err != nil {
 			return true
 		}
 		files = append(files, work)
 	}
-	return slices.ContainsFunc(files, func(f *ModFile) bool {
+	return slices.ContainsFunc(files, func(f *gomod.File) bool {
 		return f.Go != "" && CompareVersions(f.Go, bound) > 0 || f.Toolchain != "" && CompareVersions(f.Toolchain, bound) > 0
 	})
 }

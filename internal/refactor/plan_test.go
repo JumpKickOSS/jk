@@ -466,7 +466,7 @@ func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {
 // refused for its syntax error when it does not, and where it cannot be read again the reason
 // says the parse stopped, never that the compiler reports problems.
 func TestCheckedClean(t *testing.T) {
-	files := []string{"a.x", "b.x", "c.ts", "d.ts"}
+	files := []string{"a.x", "b.x", "c.ts", "d.ts", "was.x", "moved.x"}
 	graphOf := func(partial ...string) *graph.Graph {
 		tr := &tree{t: t, root: t.TempDir()}
 		for _, p := range files {
@@ -494,11 +494,13 @@ func TestCheckedClean(t *testing.T) {
 		{"it had them before", []string{"a.x"}, []string{"a.x"}, nil, []string{"a.x"}, true, ""},
 		{"a file not edited, whose use broke", nil, []string{"b.x"}, nil, []string{"a.x"}, false, "the compiler reports problems in b.x"},
 		{"a file not edited, stopped", nil, []string{"b.x"}, []string{"b.x"}, []string{"a.x"}, true, ""},
+		{"a moved file, whole before and not now", nil, []string{"moved.x"}, nil, []string{"moved.x"}, false, "the compiler reports problems in moved.x"},
+		{"a moved file, not whole before either", []string{"was.x"}, []string{"moved.x"}, nil, []string{"moved.x"}, true, ""},
 		{"stopped, and it parses whole", nil, []string{"c.ts"}, []string{"c.ts"}, []string{"c.ts"}, true, ""},
 		{"stopped, and a syntax error", nil, []string{"d.ts"}, []string{"d.ts"}, []string{"d.ts"}, false, "the parser reports a syntax error in d.ts"},
 		{"stopped, in a language not read again", nil, []string{"a.x"}, []string{"a.x"}, []string{"a.x"}, false, "the graph's parse of a.x stopped at its limit"},
 	} {
-		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched, c.stopped, read)
+		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched, []Move{{From: "was.x", To: "moved.x"}}, c.stopped, read)
 		if ok != c.ok || !strings.Contains(why, c.why) {
 			t.Errorf("%s: %v %q", c.name, ok, why)
 		}

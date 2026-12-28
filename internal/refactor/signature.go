@@ -256,55 +256,21 @@ func (e *call) signature(ctx context.Context, r tools.RefactorRequest) (string, 
 		seeds = append(seeds, n.ID)
 		names = append(names, n.Name)
 	}
+	if len(p.unnamed) > 0 {
+		// What implements a declaration changed without naming it (a lambda) is in no
+		// member the names choose: every member compiles.
+		sc = buildScope{}
+	}
 	out, err := e.attempt(ctx, trial{r: r, root: v.Root, members: v.Members, edits: p.edits, graph: v.Graph, seeds: seeds,
-		prove: func(ctx context.Context, edits map[string][]Edit, _ []Candidate) (proof, error) {
-			touched := touchedPaths(edits, nil)
-			scope := sc
-			if len(p.unnamed) > 0 {
-				// What implements a declaration changed without naming it (a lambda) is in no
-				// member the names choose: every member compiles.
-				scope = buildScope{}
-			}
-			for _, m := range members(v.Members, touched) {
-				if scope.members != nil && !slices.Contains(scope.members, m) {
-					scope = buildScope{}
-				}
-			}
-			// The pack's proof in place of the build, where it gives one.
-			if m, pk, ok := proverOf(v, scope.members, p.primary.ID); ok {
-				if pr, decided := e.packProof(ctx, r.Dir, m, pk, "the edits", edits, nil); decided {
-					if !pr.ok {
-						return pr, nil
-					}
-					proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, p.prove)
-					if err != nil {
-						return proof{}, err
-					}
-					if !proven {
-						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
-					}
-					pr.checked += fmt.Sprintf("; the compiler finds %s used at every site it was%s", p.provenNames(), apart)
-					return pr, nil
-				}
-			}
-			run, err := e.build(ctx, r, scope.members)
-			if err != nil {
-				return proof{}, err
-			}
-			if !run.Success() {
-				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
-			}
-			proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, p.prove)
-			if err != nil {
-				return proof{}, err
-			}
-			if !proven {
-				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
-			}
+		check: check{v: v, what: "the edits", names: names, scope: sc,
+			pack:    func(ms []string) (string, string, bool) { return proverOf(v, ms, p.primary.ID) },
+			planned: func(g *graph.Graph, _ map[string][]Edit, _ []Candidate) (bool, string) { return notPlanned(p.prove(g)) },
 			// Every package the change reaches compiled, tests included, and every call was edited:
 			// that is the proof. Tests run only when asked (trial.tests).
-			return proof{ok: true, checked: fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s; the compiler finds %s used at every site it was%s", run.BuildNumber, scope.describe(), e.checks(ctx, r, run), p.provenNames(), apart)}, nil
-		}})
+			built: func(run tools.Run, scope buildScope) string {
+				return fmt.Sprintf("build #%d%s compiled every package it reaches, tests included%s", run.BuildNumber, scope.describe(), e.checks(ctx, r, run))
+			},
+			found: fmt.Sprintf("; the compiler finds %s used at every site it was", p.provenNames())}})
 	if err != nil {
 		if ref, ok := err.(*refusal); ok {
 			msg := ref.msg + p.unnamedLines()

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
@@ -116,41 +118,29 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 			return "", err
 		}
 	}
+	v, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	if err != nil {
+		return "", err
+	}
 	// A build proves the move where a pack builds the file; a file no pack builds is only moved.
 	build := own.Pack != "" && fm2 != nil
-	var failed *tools.Run
-	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, move: true,
-		prove: func(ctx context.Context, written map[string][]Edit, _ []Candidate) (proof, error) {
-			if !build {
-				return proof{ok: true, checked: "no build: no pack builds " + from}, nil
-			}
-			// The pack's own proof first, where it gives one: exact for a move, and seconds
-			// cheaper than the member's check build.
-			if own.Rules.Proves {
-				if pr, ok := e.packProof(ctx, r.Dir, own.Member, own.Pack, "the move", written, moves); ok {
-					return pr, nil
-				}
-			}
-			run, err := e.build(ctx, r, []string{own.Member})
-			if err != nil {
-				return proof{}, err
-			}
-			if !run.Success() {
-				failed = &run
-				return proof{fail: e.buildFailure(ctx, run, "the move")}, nil
-			}
-			failed = nil
-			return proof{ok: true, checked: e.buildPassed(ctx, r, run, " of "+orRoot(own.Member))}, nil
-		}})
-	if err != nil {
-		var ref *refusal
-		if errors.As(err, &ref) && ref.undone.whole() && failed != nil && !failed.Cancelled() {
-			// Restored: does the member build without the move? If not, the move is not why.
-			if run, berr := e.build(ctx, r, []string{own.Member}); berr == nil && !run.Success() {
-				return "", refuse("Nothing was moved: %s does not build without the move either, so every file was restored; fix this first:\n%s", orRoot(own.Member), e.failText(ctx, run))
-			}
+	c := check{v: v, what: "the move", names: declaredNames(v.Graph, moves)}
+	if build {
+		c.scope.members = members(own.Members, append(touchedPaths(edits, moves), from))
+		// The pack's own proof first, where it gives one: exact for a move, and seconds
+		// cheaper than the member's check build.
+		c.pack = func(ms []string) (string, string, bool) {
+			return own.Member, own.Pack, own.Rules.Proves && slices.Equal(ms, []string{own.Member})
 		}
-		return "", err
+		c.built = func(run tools.Run, _ buildScope) string {
+			return e.buildPassed(ctx, r, run, " of "+strings.Join(orRootAll(c.scope.members), ", "))
+		}
+	} else {
+		c.unbuilt = "no build: no pack builds " + from
+	}
+	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, move: true, check: c})
+	if err != nil {
+		return "", e.brokenBefore(ctx, r, c.scope.members, err)
 	}
 	if isDir {
 		removeEmptyDirs(filepath.Join(root, filepath.FromSlash(from)))
@@ -176,6 +166,35 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	return out.render(body, cands, start,
 		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
+}
+
+// brokenBefore is err, a move undone because the build after it failed: that members do not build
+// without the move either, where they do not.
+func (e *call) brokenBefore(ctx context.Context, r tools.RefactorRequest, members []string, err error) error {
+	var ref *refusal
+	if !errors.As(err, &ref) || !ref.undone.whole() || ref.run == nil || ref.run.Cancelled() {
+		return err
+	}
+	if run, berr := e.build(ctx, r, members); berr == nil && !run.Success() {
+		return refuse("Nothing was moved: %s does not build without the move either, so every file was restored; fix this first:\n%s", strings.Join(orRootAll(members), ", "), e.failText(ctx, run))
+	}
+	return err
+}
+
+// declaredNames are the names the files moves moves declare.
+func declaredNames(g *graph.Graph, moves []Move) []string {
+	from := map[string]bool{}
+	for _, m := range moves {
+		from[m.From] = true
+	}
+	names := map[string]bool{}
+	g.Nodes(func(n graph.Node) bool {
+		if from[n.File] && n.Declared() && !query.IsLocal(n.ID) && n.Kind != graph.KindParameter && n.Name != "" {
+			names[n.Name] = true
+		}
+		return true
+	})
+	return slices.Sorted(maps.Keys(names))
 }
 
 func orRoot(m string) string {

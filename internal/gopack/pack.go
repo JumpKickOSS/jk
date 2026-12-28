@@ -22,6 +22,7 @@ import (
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/gopack/gograph"
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/gopack/gomove"
 	"jumpkick.build/jk/internal/gopack/testjson"
 	"jumpkick.build/jk/internal/graph"
@@ -91,7 +92,7 @@ type Pack struct {
 
 type memberState struct {
 	dir    string
-	mod    *ModFile
+	mod    *gomod.File
 	config Config
 }
 
@@ -447,7 +448,7 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 	if err != nil {
 		return out, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
-	wf, err := ParseModFile("go.work", data)
+	wf, err := gomod.Parse("go.work", data)
 	if err != nil {
 		out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:work"})
 		return out, nil
@@ -475,7 +476,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 		if err != nil {
 			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%s: no go.mod or go.work", dir)
 		}
-		wf, err := ParseModFile("go.work", workData)
+		wf, err := gomod.Parse("go.work", workData)
 		if err != nil {
 			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 		}
@@ -488,7 +489,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 		}
 		res.Section = packsdk.MustJSON(ProjectSection{Go: wf.Go, Toolchain: wf.Toolchain, Work: true, Use: wf.Use})
 	} else {
-		mf, err := ParseModFile("go.mod", modData)
+		mf, err := gomod.Parse("go.mod", modData)
 		if err != nil {
 			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 		}

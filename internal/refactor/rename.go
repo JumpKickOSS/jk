@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -86,48 +87,12 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode, literals: literals,
 		graph: v.Graph, seeds: seeds,
-		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
-			touched := touchedPaths(edits, p.Moves)
-			scope := sc
-			for _, m := range members(v.Members, touched) {
-				if scope.members != nil && !slices.Contains(scope.members, m) {
-					scope = buildScope{} // an edit outside the scope (a candidate's): check everything
-				}
-			}
-			refs := func(g *graph.Graph) (bool, string) { return p.prove(g, edits, append(slices.Clone(chosen), taken...)) }
-			// The pack's proof in place of the build, where it gives one.
-			if m, pk, ok := proverOf(v, scope.members, p.Renames[0].Old); ok {
-				if pr, decided := e.packProof(ctx, r.Dir, m, pk, "the edits", edits, p.Moves); decided {
-					if !pr.ok {
-						return pr, nil
-					}
-					proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, refs)
-					if err != nil {
-						return proof{}, err
-					}
-					if !proven {
-						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
-					}
-					pr.checked += "; the compiler finds the new name at every planned site and the old one nowhere" + apart
-					return pr, nil
-				}
-			}
-			run, err := e.build(ctx, r, scope.members)
-			if err != nil {
-				return proof{}, err
-			}
-			if !run.Success() {
-				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
-			}
-			proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, refs)
-			if err != nil {
-				return proof{}, err
-			}
-			if !proven {
-				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
-			}
-			return proof{ok: true, checked: e.buildPassed(ctx, r, run, scope.describe()) + "; the compiler finds the new name at every planned site and the old one nowhere" + apart}, nil
-		}})
+		check: check{v: v, what: "the edits", names: names, scope: sc,
+			pack: func(ms []string) (string, string, bool) { return proverOf(v, ms, p.Renames[0].Old) },
+			planned: func(g *graph.Graph, edits map[string][]Edit, taken []Candidate) (bool, string) {
+				return notPlanned(p.prove(g, edits, append(slices.Clone(chosen), taken...)))
+			},
+			found: "; the compiler finds the new name at every planned site and the old one nowhere"}})
 	if err != nil {
 		return "", err
 	}
@@ -618,10 +583,14 @@ func (p *Plan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate)
 // again, whole, under no indexing limit (read gives its content); where that cannot be done the
 // reason says the parse stopped, never that the file has problems. A file not edited that a type
 // checker read whole before and does not now is as much a problem of the edit's: what uses it may be
-// in a project the build does not cover.
-func checkedClean(before, after *graph.Graph, touched, stopped []string, read func(p string) ([]byte, error)) (bool, string) {
+// in a project the build does not cover. A file moves moved is compared with itself where it was.
+func checkedClean(before, after *graph.Graph, touched []string, moves []Move, stopped []string, read func(p string) ([]byte, error)) (bool, string) {
+	from := map[string]string{}
+	for _, m := range moves {
+		from[m.To] = m.From
+	}
 	for _, p := range touched {
-		was, ok := before.Node(graph.FileID(p))
+		was, ok := before.Node(graph.FileID(cmp.Or(from[p], p)))
 		now, ok2 := after.Node(graph.FileID(p))
 		if !ok || !ok2 || was.Partial || !now.Partial {
 			continue
@@ -772,41 +741,32 @@ func (e *call) applyAlso(ctx context.Context, r tools.RefactorRequest, v graphsv
 			beside = append(beside, c.ID)
 		}
 	}
-	u, err := e.put(trial{root: v.Root}, edits)
+	if v.Graph == nil {
+		if v, err = e.cfg.Graphs.Settled(ctx, r.Dir); err != nil {
+			return "", err
+		}
+	}
+	c := check{v: v, what: "applying " + strings.Join(applied, ",")}
+	if pend.Anchor {
+		c.unbuilt = "no build: no compiler reads the name"
+	}
+	// A string's text is behaviour the compile does not prove: the edited members' tests say
+	// whether it holds, as after a rename that edited strings. They never undo it.
+	t := trial{r: r, root: v.Root, members: v.Members, edits: edits, literals: literals && !pend.Anchor, check: c}
+	w, err := e.write(ctx, t, nil)
 	if err != nil {
 		return "", err
 	}
-	checked := "no build: no compiler reads the name"
-	tests, lead := "", ""
-	if !pend.Anchor {
-		run, err := e.build(ctx, r, nil)
-		if err != nil || !run.Success() {
-			back := u.undo()
-			if err != nil {
-				return "", undone(err, back)
-			}
-			return "", e.notKept(ctx, run, "applying "+strings.Join(applied, ","), back)
-		}
-		checked = e.buildPassed(ctx, r, run, "")
-		if literals {
-			// A string's text is behaviour the compile does not prove: the edited members' tests
-			// say whether it holds, as after a rename that edited strings. They never undo it.
-			ts, err := e.testEdited(ctx, trial{r: r, root: v.Root, members: v.Members}, touchedPaths(edits, nil))
-			if err != nil {
-				return "", undone(err, u.undo())
-			}
-			tests = stringsTested + e.testsSaid(ctx, ts)
-			lead = ts.lead
-		}
+	if !w.proof.ok {
+		return "", w.proof.fail.refusal()
 	}
-	u.forget()
-	if pend.Anchor {
-		// No build follows, so the graph takes the edits now: the stale record (and a build's
-		// anchors file written from it) stops naming the places just edited before the answer,
-		// not at whatever refresh comes next.
-		if _, err := e.cfg.Graphs.Settled(ctx, r.Dir); err != nil {
-			e.log.Info("refactor: the graph after applying candidates not refreshed", "address", pend.Address, "err", err)
-		}
+	w.u.forget()
+	checked, tests, lead := w.proof.checked, "", ""
+	if t.tests() {
+		tests, lead = e.testsSaid(ctx, w.tests), w.tests.lead
+	}
+	if t.literals {
+		tests = stringsTested + tests
 	}
 	pend.Applied = append(pend.Applied, applied...)
 	pend.Candidates = slices.DeleteFunc(pend.Candidates, func(c Candidate) bool { return slices.Contains(applied, c.ID) })

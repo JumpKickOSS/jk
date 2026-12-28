@@ -296,16 +296,12 @@ func (e *call) renameAnchor(ctx context.Context, r tools.RefactorRequest, id str
 		p.Edits = withTaken(p.Edits, chosen)
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, cands: p.Candidates,
-		prove: func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
-			after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
-			if err != nil {
-				return proof{}, err
-			}
-			if ok, why := p.prove(after.Graph, edits, append(slices.Clone(chosen), taken...)); !ok {
-				return proof{fail: failure{why: fmt.Sprintf("the graph after the edits does not read the new name at every planned site (%s)", why)}}, nil
-			}
-			return proof{ok: true, checked: fmt.Sprintf("the graph after the edits sets or reads %s at every planned site and %s nowhere; no build: no compiler reads the name", p.newID, id)}, nil
-		}})
+		check: check{v: v, what: "the edits", unbuilt: "no build: no compiler reads the name",
+			planned: func(g *graph.Graph, edits map[string][]Edit, taken []Candidate) (bool, string) {
+				ok, why := p.prove(g, edits, append(slices.Clone(chosen), taken...))
+				return ok, "the graph after the edits does not read the new name at every planned site (" + why + ")"
+			},
+			found: fmt.Sprintf("; the graph after the edits sets or reads %s at every planned site and %s nowhere", p.newID, id)}})
 	if err != nil {
 		return "", err
 	}

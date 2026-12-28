@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/treekey"
 )
 
@@ -28,10 +29,10 @@ func moduleFiles(dir string, ge *goEnv) []string {
 			out = append(out, f)
 		}
 	}
-	replaced := func(base string, mf *ModFile) {
+	replaced := func(base string, mf *gomod.File) {
 		for _, r := range mf.Replace {
 			if r.IsLocal() {
-				add(filepath.Join(atBase(base, r.New), "go.mod"))
+				add(filepath.Join(gomod.At(base, r.New), "go.mod"))
 			}
 		}
 	}
@@ -57,7 +58,7 @@ func moduleFiles(dir string, ge *goEnv) []string {
 		mf := readModFile(work)
 		base := filepath.Dir(work)
 		for _, u := range mf.Use {
-			mains = append(mains, atBase(base, u))
+			mains = append(mains, gomod.At(base, u))
 		}
 		replaced(base, mf)
 	}
@@ -75,7 +76,7 @@ func moduleFiles(dir string, ge *goEnv) []string {
 // for none.
 func (e *goEnv) modfile(dir string) string {
 	if f := e.flag("modfile"); f != "" {
-		return atBase(dir, f)
+		return gomod.At(dir, f)
 	}
 	return ""
 }
@@ -87,7 +88,7 @@ func (e *goEnv) overlay(dir string) (file string, replaces map[string]string) {
 	if f == "" {
 		return "", nil
 	}
-	file = atBase(dir, f)
+	file = gomod.At(dir, f)
 	var o struct{ Replace map[string]string }
 	b, err := os.ReadFile(file)
 	if err != nil || json.Unmarshal(b, &o) != nil {
@@ -96,20 +97,11 @@ func (e *goEnv) overlay(dir string) (file string, replaces map[string]string) {
 	replaces = make(map[string]string, len(o.Replace))
 	for at, with := range o.Replace {
 		if with != "" {
-			with = atBase(dir, with)
+			with = gomod.At(dir, with)
 		}
-		replaces[atBase(dir, at)] = with
+		replaces[gomod.At(dir, at)] = with
 	}
 	return file, replaces
-}
-
-// atBase is the directory p, as a module file in base writes it.
-func atBase(base, p string) string {
-	p = filepath.FromSlash(p)
-	if filepath.IsAbs(p) {
-		return filepath.Clean(p)
-	}
-	return filepath.Join(base, p)
 }
 
 // isModuleFile reports whether p is a file moduleFiles names, or the member's own of that kind. A
@@ -132,12 +124,12 @@ var parsedModules struct {
 
 type parsedModule struct {
 	sum string
-	mf  *ModFile
+	mf  *gomod.File
 }
 
 // readModFile is the module or workspace file at p; empty when it cannot be read or parsed (the go
 // command then says why).
-func readModFile(p string) *ModFile {
+func readModFile(p string) *gomod.File {
 	sum := treekey.FileSum(p)
 	parsedModules.Lock()
 	e, ok := parsedModules.m[p]
@@ -145,9 +137,9 @@ func readModFile(p string) *ModFile {
 	if ok && e.sum == sum {
 		return e.mf
 	}
-	mf := &ModFile{}
+	mf := &gomod.File{}
 	if b, err := os.ReadFile(p); err == nil {
-		if got, err := ParseModFile(p, b); err == nil {
+		if got, err := gomod.Parse(p, b); err == nil {
 			mf = got
 		}
 	}

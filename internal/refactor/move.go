@@ -677,10 +677,9 @@ func (p *movePlan) prove(g *graph.Graph) (bool, string) {
 	return true, ""
 }
 
-// planned is prove with its reason as an answer says it.
-func (p *movePlan) planned(g *graph.Graph) (bool, string) {
-	ok, why := p.prove(g)
-	return ok, "the compiler's references are not the planned ones (" + why + ")"
+// planned is prove as a [check] asks it.
+func (p *movePlan) planned(g *graph.Graph, _ map[string][]Edit, _ []Candidate) (bool, string) {
+	return notPlanned(p.prove(g))
 }
 
 // move is the move tool: build, plan from exact facts or refuse, write with an undo record,
@@ -702,7 +701,7 @@ func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error
 		}
 		return "", err
 	}
-	run, apart, err := e.proven(ctx, r, v, p.changes(), "the move", false, []string{p.src.Name, bareNames(p.Address, "")[0]}, p.planned)
+	pr, err := e.proven(ctx, r, p.changes(), false, check{v: v, what: "the move", names: []string{p.src.Name, bareNames(p.Address, "")[0]}, planned: p.planned})
 	if err != nil {
 		return "", err
 	}
@@ -724,7 +723,7 @@ func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
 	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s)%s.%s Strings that name it (reflection, configuration) were not searched.",
-		e.buildPassed(ctx, r, run, ""), p.dest.Name, p.src.Name, since(start), apart, testsNotRun(r.Op, true, callform.Of(ctx)))
+		pr.build(), p.dest.Name, p.src.Name, since(start), pr.apart, testsNotRun(r.Op, true, callform.Of(ctx)))
 	return b.String(), nil
 }
 

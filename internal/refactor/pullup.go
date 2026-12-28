@@ -207,7 +207,7 @@ func (e *call) pullUp(ctx context.Context, r tools.RefactorRequest) (string, err
 	if err != nil {
 		return "", err
 	}
-	run, apart, err := e.proven(ctx, r, v, p.changes(), "the pull up", false, []string{p.src.Name, bareNames(p.Address, "")[0]}, p.planned)
+	pr, err := e.proven(ctx, r, p.changes(), false, check{v: v, what: "the pull up", names: []string{p.src.Name, bareNames(p.Address, "")[0]}, planned: p.planned})
 	if err != nil {
 		return "", err
 	}
@@ -221,6 +221,6 @@ func (e *call) pullUp(ctx context.Context, r tools.RefactorRequest) (string, err
 	for _, f := range slices.Sorted(mapKeys(p.removed)) {
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; every use now binds to %s's member, as many as bound to %s's (%s)%s.", e.buildPassed(ctx, r, run, ""), p.dest.Name, p.src.Name, since(start), apart)
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; every use now binds to %s's member, as many as bound to %s's (%s)%s.", pr.build(), p.dest.Name, p.src.Name, since(start), pr.apart)
 	return b.String(), nil
 }

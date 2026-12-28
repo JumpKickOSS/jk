@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/osfile"
 )
 
@@ -34,12 +35,12 @@ func newSources(root, dir string) *sources {
 	s := &sources{root: root, dir: dir, dirs: []string{dir}}
 	add := func(dir string) {
 		if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
-			if mf, err := ParseModFile("go.mod", b); err == nil && mf.Module != "" {
+			if mf, err := gomod.Parse("go.mod", b); err == nil && mf.Module != "" {
 				s.modules = append(s.modules, module{mf.Module, dir})
 				s.dirs = append(s.dirs, dir)
 				for _, r := range mf.Replace {
 					if r.IsLocal() {
-						s.dirs = append(s.dirs, joined(dir, r.New))
+						s.dirs = append(s.dirs, gomod.At(dir, r.New))
 					}
 				}
 			}
@@ -48,9 +49,9 @@ func newSources(root, dir string) *sources {
 	add(dir)
 	for d := dir; ; d = filepath.Dir(d) {
 		if b, err := os.ReadFile(filepath.Join(d, "go.work")); err == nil {
-			if mf, err := ParseModFile("go.work", b); err == nil {
+			if mf, err := gomod.Parse("go.work", b); err == nil {
 				for _, use := range mf.Use {
-					add(joined(d, use))
+					add(gomod.At(d, use))
 				}
 			}
 			break
@@ -132,14 +133,6 @@ func under(root, dir string, own []string, abs string) (string, bool) {
 	}
 	r, err := filepath.Rel(dir, abs)
 	return filepath.ToSlash(r), err == nil
-}
-
-// joined is path, as a go.mod or go.work in dir writes it.
-func joined(dir, path string) string {
-	if path = filepath.FromSlash(path); filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(dir, path)
 }
 
 // hasLine reports whether file has a line n.
