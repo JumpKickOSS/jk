@@ -63,8 +63,8 @@ public final class StableVersions {
             throw new IOException("interrupted while looking up the current version of " + coord, e);
         }
         if (available == null) {
-            throw new IOException(
-                    "offline: no local repository lists " + coord + "; pass a version as " + coord + ":<version>");
+            throw new IOException(Errors.OFFLINE + "the newest version of " + coord + " is not known: "
+                    + Errors.ONLINE_ONCE + ", or pass a version as " + coord + ":<version>");
         }
         String stable = newestOf(available, true);
         if (stable != null) return stable;

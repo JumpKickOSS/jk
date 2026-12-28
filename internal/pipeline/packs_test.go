@@ -208,7 +208,7 @@ func TestPackageFetcher(t *testing.T) {
 	// no request is made.
 	before := hits.Load()
 	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "f-1.0.jar", Digest: digestOf([]byte("f"))})
-	if want := "maven:x:a 1.0 (f-1.0.jar) is not on this machine and its pack plans offline: build once with the network to fetch it"; err == nil || err.Error() != want {
+	if want := protocol.NotHere("maven:x:a 1.0 (f-1.0.jar)"); err == nil || err.Error() != want {
 		t.Errorf("no URL: %v, want %q", err, want)
 	}
 	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "g-1.0.jar", Digest: digestOf([]byte("g")), Unavailable: "repository `corp` is blocked"})

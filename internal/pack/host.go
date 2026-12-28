@@ -883,7 +883,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				}
 				job := off.jobOf(p.Token)
 				if u.cfg.Offline || off.refuses(p.Token) {
-					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
+					return protocol.FetchResult{}, fmt.Errorf("fetch/get %s: jk is offline and nothing is sent: %s", webreq.Redact(p.URL), protocol.OnlineOnce)
 				}
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					return protocol.FetchResult{}, err
@@ -933,7 +933,7 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				}
 				job := off.jobOf(p.Token)
 				if u.cfg.Offline || off.refuses(p.Token) {
-					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: offline: nothing is sent (the request asked for no network)", webreq.Redact(p.URL))
+					return protocol.PutResult{}, fmt.Errorf("fetch/put %s: jk is offline and nothing is sent: %s", webreq.Redact(p.URL), protocol.OnlineOnce)
 				}
 				r, err := u.cfg.Put(WithJobEnv(WithPack(ctx, pack), job.env), p)
 				return r, refusedByRegistry(err)

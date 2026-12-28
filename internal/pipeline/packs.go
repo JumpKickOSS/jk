@@ -385,7 +385,7 @@ func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage
 		if file.Unavailable != "" {
 			return cas.Digest{}, fmt.Errorf("%s %s (%s) is not on this machine: %s", pkg.Package, pkg.Version, file.Name, file.Unavailable)
 		}
-		return cas.Digest{}, fmt.Errorf("%s %s (%s) is not on this machine and its pack plans offline: build once with the network to fetch it", pkg.Package, pkg.Version, file.Name)
+		return cas.Digest{}, errors.New(protocol.NotHere(fmt.Sprintf("%s %s (%s)", pkg.Package, pkg.Version, file.Name)))
 	}
 	u, err := url.Parse(file.URL)
 	if err != nil {
@@ -400,7 +400,7 @@ func (f *packageFetcher) fetch(ctx context.Context, pkg protocol.ResolvedPackage
 		return f.putVerified(path, want, pkg, file)
 	case "http", "https":
 		if f.offline {
-			return cas.Digest{}, fmt.Errorf("%s: %s is not in jk's store and the build is offline", pkg.Package, file.Name)
+			return cas.Digest{}, errors.New(protocol.NotHere(fmt.Sprintf("%s %s (%s)", pkg.Package, pkg.Version, file.Name)))
 		}
 		// A mirror first (the digest vouches for its bytes; the registry's login does not go
 		// there, only one held for the mirror's own host), then the URL.

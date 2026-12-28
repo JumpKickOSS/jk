@@ -30,6 +30,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/secrets"
+	"jumpkick.build/jk/protocol"
 )
 
 // The logins here are made up.
@@ -449,7 +450,7 @@ func TestBasesHeldAndOffline(t *testing.T) {
 	if len(r.calls) > 0 {
 		t.Errorf("offline asked %v", r.calls)
 	}
-	if _, err := b.Resolve(ctx, r.host+"/other:1", "linux/amd64"); err == nil || !strings.Contains(err.Error(), "not held and this run is offline") {
+	if _, err := b.Resolve(ctx, r.host+"/other:1", "linux/amd64"); err == nil || !strings.Contains(err.Error(), protocol.OnlineOnce) {
 		t.Errorf("one not held: %v", err)
 	}
 	b.Offline = false

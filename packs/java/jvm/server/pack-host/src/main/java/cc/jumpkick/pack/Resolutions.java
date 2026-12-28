@@ -687,7 +687,11 @@ final class Resolutions {
             said.removeIf(line -> FrozenCoverage.repeats(line, gap));
             told.refuse().accept(FrozenCoverage.refusal(m.name(), gap));
         }
-        if (!ask.frozen()) said.addAll(publishedMembers(m, solved.manifest(), solved.lock()));
+        if (!ask.frozen()) {
+            said.addAll(publishedMembers(m, solved.manifest(), solved.lock()));
+            said.addAll(OfflineVersions.chosen(
+                    solved.manifest(), m.dir(), solved.lock(), anew ? null : locked, repositories(m)));
+        }
         said.forEach(told.warn());
         leftOut.forEach(told.leftOut());
         return rows(JkStores.storeCas(), solved.lock(), solved.manifest(), m);

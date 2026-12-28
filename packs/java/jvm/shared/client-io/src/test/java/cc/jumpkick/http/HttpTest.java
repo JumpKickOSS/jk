@@ -110,7 +110,7 @@ class HttpTest {
         try {
             assertThatThrownBy(() -> http().get(base.resolve("/anything")))
                     .isInstanceOf(OfflineException.class)
-                    .hasMessageContaining("offline:");
+                    .hasMessageContaining("jk is offline and did not ask");
         } finally {
             SessionContext.installConfig(prev);
         }

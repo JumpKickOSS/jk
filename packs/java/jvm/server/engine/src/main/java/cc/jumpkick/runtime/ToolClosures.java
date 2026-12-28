@@ -2,7 +2,9 @@
 package cc.jumpkick.runtime;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
@@ -117,6 +119,11 @@ final class ToolClosures {
             }
             if (missing == null) {
                 for (String line : familyNotes(floated)) unserved.accept(line);
+                List<String> local = floated.stream()
+                        .filter(f -> repos.unasked(Coordinate.ofModule(f.module(), f.version())))
+                        .map(f -> f.module() + " " + f.version() + " for `" + f.selector() + "`")
+                        .toList();
+                if (!local.isEmpty()) unserved.accept(ToolPins.localNewest(local));
                 return Objects.requireNonNull(resolved, "resolved");
             }
             Set<String> landed = new LinkedHashSet<>();
@@ -129,6 +136,8 @@ final class ToolClosures {
     }
 
     private static String noneServed(PluginContributions.StepDep dep, String missing) {
+        if (SessionContext.current().config().offlineOr(false))
+            return Errors.notHere("the closure of tool " + dep.coordinateSpec() + " (" + missing + ")");
         return "tool " + dep.coordinateSpec() + ": no release it admits has its whole closure served; no repository"
                 + " serves " + missing;
     }

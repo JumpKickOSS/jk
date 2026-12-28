@@ -5,6 +5,7 @@ import static java.util.Objects.requireNonNull;
 
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.groovy.GroovyResolver;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.kotlin.KotlinResolver;
 import cc.jumpkick.lock.LockNativePin;
@@ -214,7 +215,11 @@ public final class LockPipeline {
             Thread.currentThread().interrupt();
             return null;
         }
-        return pickVersion(VersionSelectors.toVersionSet(selector), available);
+        String picked = pickVersion(VersionSelectors.toVersionSet(selector), available);
+        if (picked == null && repos.unasked(coord))
+            throw new IllegalStateException(
+                    Errors.notHere("a version of " + coord.module() + " that `" + selector.raw() + "` admits"));
+        return picked;
     }
 
     /** Highest stable match in {@code available}; falls back to any matching version. */

@@ -75,16 +75,17 @@ type Options struct {
 type Pack struct {
 	opts Options
 
-	mu       sync.Mutex
-	offline  bool
-	platform protocol.Platform
-	members  map[string]*memberState
-	lists    listCache
-	goenvs   goEnvCache
-	graphs   map[string]*memberGraph // exact extractors by member
-	planBins map[string]string       // the go binary each member's last plan builds with
-	shutdown chan struct{}
-	once     sync.Once
+	mu          sync.Mutex
+	offline     bool
+	platform    protocol.Platform
+	members     map[string]*memberState
+	lists       listCache
+	goenvs      goEnvCache
+	graphs      map[string]*memberGraph // exact extractors by member
+	planBins    map[string]string       // the go binary each member's last plan builds with
+	planOffline map[string]bool         // whether that plan may use no network
+	shutdown    chan struct{}
+	once        sync.Once
 }
 
 type memberState struct {
@@ -629,7 +630,7 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 	}
 	if format == FormatBuildJSON || format == FormatTestJSON {
 		p.mu.Lock()
-		st := p.members[in.Member]
+		st, offline := p.members[in.Member], p.planOffline[in.Member]
 		p.mu.Unlock()
 		dir := filepath.Join(in.Root, filepath.FromSlash(in.Member))
 		var tags []string
@@ -637,6 +638,9 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 			dir, tags = st.dir, st.config.Tags
 		}
 		out.Diagnostics = excludedNames(dir, tags, out.Diagnostics)
+		for i, d := range out.Diagnostics {
+			out.Diagnostics[i].Message = goMessage(d.Message, offline)
+		}
 	}
 	return out, nil
 }

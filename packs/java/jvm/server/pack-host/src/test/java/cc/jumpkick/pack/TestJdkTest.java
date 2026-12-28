@@ -143,7 +143,7 @@ class TestJdkTest {
                         "info: tests run on temurin-17.0.21: a",
                         "info: tests run on temurin-25.0.5: b, c, d, e",
                         "error: e: the tests need JDK 24 (jdk.required), and none is installed or could be downloaded"
-                                + " (offline, toolchain-download refused, or none of that line in the catalog): install"
+                                + " (toolchain-download refused, or none of that line in the catalog): install"
                                 + " one with `jk toolchain install jdk 24`, or lower the jdk table's version",
                         "info: b, c: no JDK 17; they run on temurin-25.0.5, the nearest installed above it"
                                 + " (jdk.required = true runs them on that line, downloaded when absent)",
@@ -187,7 +187,7 @@ class TestJdkTest {
                 .extracting(d ->
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
                 .contains("error: g: the tests need JDK 17 to 21 ([java.test] jdk, required), and none is installed or"
-                        + " could be downloaded (offline, toolchain-download refused, or none of that line in the"
+                        + " could be downloaded (toolchain-download refused, or none of that line in the"
                         + " catalog): install one with `jk toolchain install jdk '>=17 <22'`, or delete the"
                         + " [java.test] jdk requirement");
 
@@ -280,8 +280,8 @@ class TestJdkTest {
                         J.str((Map<String, Object>) d, "severity") + ": " + J.str((Map<String, Object>) d, "message"))
                 .as("nothing at or above the jar's line: an error naming the jar, never a run that cannot load it")
                 .contains("error: ik: the tests need JDK 21 or later (their class path's lucene-core-9.12.1.jar is"
-                        + " built for Java 21), and none is installed or could be downloaded (offline,"
-                        + " toolchain-download refused, or none of that line in the catalog): install one with"
+                        + " built for Java 21), and none is installed or could be downloaded ("
+                        + "toolchain-download refused, or none of that line in the catalog): install one with"
                         + " `jk toolchain install jdk 21`");
     }
 

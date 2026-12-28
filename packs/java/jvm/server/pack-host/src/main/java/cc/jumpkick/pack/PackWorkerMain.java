@@ -11,6 +11,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.format.CodeFormatter;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.ClassPathJar;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.JkDirs;
@@ -972,8 +973,10 @@ public final class PackWorkerMain {
                                     "code",
                                     "java:format-tools",
                                     "message",
-                                    "the formatters' jars are not in the store"
-                                            + (offline ? " and this run is offline" : " and could not be fetched")
+                                    (offline
+                                                    ? Errors.OFFLINE + "the formatters' jars are not on this machine"
+                                                    : "the formatters' jars are not in the store and could not be"
+                                                            + " fetched")
                                             + " (" + why
                                             + "): jk format fetches google-java-format, palantir-java-format,"
                                             + " ktfmt or scalafmt once, as its sources need them; run it once with the"

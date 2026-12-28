@@ -56,10 +56,16 @@ public record Incompatibility(List<Term> terms, Cause cause) {
          * {@code maven-metadata.xml}), and {@code false} when some versions exist but none satisfy the
          * constraint. {@code available} is a sample of advertised versions (highest-first, capped)
          * for near-miss diagnostics (R6a); {@code notes} are the source's reasons the list lacks what
-         * was asked ({@link PackageSource#refusalNotes}).
+         * was asked ({@link PackageSource#refusalNotes}); {@code unasked} is {@code true} when the
+         * list is only what this machine holds ({@link PackageSource#unasked}).
          */
         record NoVersions(
-                String pkg, VersionSet requested, boolean unknownPackage, List<String> available, List<String> notes)
+                String pkg,
+                VersionSet requested,
+                boolean unknownPackage,
+                List<String> available,
+                List<String> notes,
+                boolean unasked)
                 implements Cause {
             public NoVersions {
                 available = available == null ? List.of() : List.copyOf(available);
@@ -67,7 +73,7 @@ public record Incompatibility(List<Term> terms, Cause cause) {
             }
 
             public NoVersions(String pkg, VersionSet requested, boolean unknownPackage, List<String> available) {
-                this(pkg, requested, unknownPackage, available, List.of());
+                this(pkg, requested, unknownPackage, available, List.of(), false);
             }
 
             public NoVersions(String pkg, VersionSet requested) {
@@ -80,10 +86,16 @@ public record Incompatibility(List<Term> terms, Cause cause) {
          * unavailable (its POM 404s in every declared repo — a half-published release). The solver
          * excluded it and retreated to the next candidate.
          *
+         * @param unasked an offline run lacks the POM, which it asked of nobody
          * @param unreadable the version is there and its description does not read; {@code reason} says why
          */
         record Unavailable(
-                String pkg, String version, @Nullable String reason, boolean declaredOnly, boolean unreadable)
+                String pkg,
+                String version,
+                @Nullable String reason,
+                boolean declaredOnly,
+                boolean unreadable,
+                boolean unasked)
                 implements Cause {}
 
         /**

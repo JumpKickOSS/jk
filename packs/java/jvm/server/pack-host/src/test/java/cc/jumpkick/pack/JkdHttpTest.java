@@ -67,7 +67,7 @@ class JkdHttpTest {
         try (DeadEndpoint dead = DeadEndpoint.open()) {
             assertThatThrownBy(() -> new Http().get(dead.uri("/kotlin.zip")))
                     .isInstanceOf(OfflineException.class)
-                    .hasMessageStartingWith("offline: ");
+                    .hasMessageStartingWith("jk is offline and ");
         }
     }
 

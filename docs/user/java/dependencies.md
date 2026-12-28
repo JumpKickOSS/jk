@@ -204,7 +204,9 @@ lock to get past a conflict.
 ## Repositories and logins
 
 The resolver uses jk's repository group: repositories declared in `[java.repositories]` and in
-user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches the resolve.
+user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches the resolve:
+what is not on this machine fails it, named, and a floating version it has to choose is the newest on
+this machine, which a warning says; `jk update` online looks again.
 
 **The workspace root's repositories are every member's.** Whatever is fetched for a member is asked
 of the root's `[java.repositories]`, then the member's own, then the other members', then the user

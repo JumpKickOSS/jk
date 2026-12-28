@@ -437,7 +437,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 			return bt, fmt.Errorf("%s answered toolchain/select with neither a home nor a download", h.Name())
 		}
 		if offline {
-			return bt, fmt.Errorf("%s needs a download (%s) and the build is offline", sel.Toolchain, sel.Download.URL)
+			return bt, errors.New(protocol.NotHere(fmt.Sprintf("%s (%s)", sel.Toolchain, sel.Download.URL)))
 		}
 		kind, identity, err := toolchain.ParseToken(sel.Toolchain)
 		if err != nil {

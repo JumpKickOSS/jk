@@ -66,6 +66,20 @@ public final class Errors {
      * :host}. A refusal should read identically whichever of them produced it.
      */
     public static String offlineRefusal(String target) {
-        return "offline: refusing outbound request to " + target + "; drop --offline or unset JK_OFFLINE";
+        return OFFLINE + "did not ask " + target + ": " + ONLINE_ONCE;
+    }
+
+    /** What every answer that is only an offline run's begins with. */
+    public static final String OFFLINE = "jk is offline and ";
+
+    /** The way out of one. */
+    public static final String ONLINE_ONCE = "run the same command once without --offline (or JK_OFFLINE)";
+
+    /**
+     * The sentence for {@code what}, which an offline run needs and this machine does not hold: it
+     * was asked of nobody, so it is never told as missing from a repository.
+     */
+    public static String notHere(String what) {
+        return OFFLINE + what + " is not on this machine: " + ONLINE_ONCE + " to fetch it";
     }
 }

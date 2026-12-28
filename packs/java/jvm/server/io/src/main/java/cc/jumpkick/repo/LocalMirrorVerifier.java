@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import cc.jumpkick.config.RunNotices;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.MavenRepo.Fetched;
@@ -110,8 +111,7 @@ final class LocalMirrorVerifier {
         }
         Optional<Fetched> local = stored(relativePath, expectedSha256);
         if (local.isPresent()) return local.get();
-        throw new NotAskedException(
-                "offline: " + coord + " (" + relativePath + ") not in local index for " + name, coord);
+        throw new NotAskedException(Errors.notHere(coord + " (" + relativePath + " of " + name + ")"), coord);
     }
 
     /** Said once per run: an offline lock found files in {@code ~/.m2} it cannot use. */
@@ -120,7 +120,7 @@ final class LocalMirrorVerifier {
     }
 
     private static String unverifiedOffline(Coordinate coord) {
-        return "offline: " + coord + " in ~/.m2 is unverified; run jk lock online first";
+        return Errors.OFFLINE + coord + " in ~/.m2 is unverified: " + Errors.ONLINE_ONCE + " to check it";
     }
 
     /** {@code path}'s SHA-256 for a store copy that has no memo to speak for it; blank when unreadable. */

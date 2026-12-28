@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.time.Clock;
@@ -184,8 +185,10 @@ public final class EffectivePomBuilder {
         Built cached = cache.get(localKey);
         if (cached != null) return cached;
         RepoGroup.RepoFetched hit = repos.tryFetchPom(coord)
-                .orElseThrow(() ->
-                        new MavenRepo.ArtifactNotFoundException("POM not found in any declared repo: " + coord, coord));
+                .orElseThrow(() -> repos.unasked(coord)
+                        ? new MavenRepo.NotAskedException(Errors.notHere("the POM of " + coord), coord)
+                        : new MavenRepo.ArtifactNotFoundException(
+                                "POM not found in any declared repo: " + coord, coord));
         String processKey = processKey(hit);
         Built processHit = PROCESS_CACHE.get(processKey);
         if (processHit != null && servesInputsOf(Objects.requireNonNull(processHit.source()))) {

@@ -1793,9 +1793,11 @@ type Exec struct {
 
 // ProblemPattern is a regular expression (RE2) over one output line, whose named groups make a
 // diagnostic: file (absolute, or relative to the exec's directory), line, col and message (the
-// whole line when absent). Severity is the diagnostic's (default error), Code its code.
+// whole line when absent). Severity is the diagnostic's (default error), Code its code. Message is
+// what the diagnostic says instead, where the pack knows better than the line.
 type ProblemPattern struct {
 	Regexp   string   `json:"regexp"`
+	Message  string   `json:"message,omitempty"`
 	Severity Severity `json:"severity,omitempty"`
 	Code     string   `json:"code,omitempty"`
 }

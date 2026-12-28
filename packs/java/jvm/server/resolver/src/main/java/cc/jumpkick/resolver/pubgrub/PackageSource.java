@@ -71,6 +71,14 @@ public interface PackageSource {
     }
 
     /**
+     * Whether what this source knows of {@code pkg} is only what this machine holds, since the run
+     * is offline: a version it lacks may exist. Default: it knows all there is.
+     */
+    default boolean unasked(String pkg) {
+        return false;
+    }
+
+    /**
      * What decided {@code constraint}, the versions an edge onto {@code pkg} allows, when the edge's
      * own version did not: a BOM as {@code group:artifact:version}, a {@code
      * [java.managed-dependencies]} entry as {@code jk.toml:<handle>}, or {@code [java.dependencies]} for a

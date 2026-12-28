@@ -19,6 +19,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/protocol"
 )
 
 // Bases keeps base images: their manifests, configurations and layers in the content store, and by
@@ -94,7 +95,7 @@ func (b *Bases) Resolve(ctx context.Context, ref, platform string) (Base, error)
 		return h.Base, nil
 	}
 	if b.Offline {
-		return Base{}, fmt.Errorf("the base image %s (%s) is not held and this run is offline: run once online, or name a base jk has", ref, platform)
+		return Base{}, errors.New(protocol.NotHere(fmt.Sprintf("the base image %s (%s)", ref, platform)))
 	}
 	why := func(err error) error { return fmt.Errorf("the base image %s: %w", ref, err) }
 	if ok {
@@ -213,7 +214,7 @@ func (b *Bases) Layer(ctx context.Context, base Base, h v1.Hash) (io.ReadCloser,
 		return f, nil
 	}
 	if b.Offline {
-		return nil, fmt.Errorf("the base image %s: its layer %s is not held and this run is offline: run once online", base.Ref, h)
+		return nil, errors.New(protocol.NotHere(fmt.Sprintf("the layer %s of the base image %s", h, base.Ref)))
 	}
 	r, err := name.ParseReference(base.Ref)
 	if err != nil {

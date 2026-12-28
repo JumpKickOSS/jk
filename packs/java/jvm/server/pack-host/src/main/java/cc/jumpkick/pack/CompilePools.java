@@ -74,8 +74,8 @@ final class CompilePools {
         int newest = newest(m);
         if (!above(newest) || Planner.feature(Path.of(jdk.home())) >= newest) return null;
         return m.name() + ": not built: it compiles for Java " + newest + ", and no JDK " + newest
-                + " or later is installed or could be downloaded (offline, toolchain-download refused, or none in"
-                + " the catalog): install one with `jk toolchain install jdk " + newest + "`, or lower "
+                + " or later is installed" + Undownloaded.why("in") + ": install one with `jk toolchain install jdk "
+                + newest + "`, or lower "
                 + (newest == m.release()
                         ? "[java] version"
                         : newest == newestMain(m) ? "the [java.multi-release] entry" : "[java.javac.test] release");

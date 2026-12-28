@@ -231,7 +231,7 @@ tcnative = "org.demo:tcnative:1.0"
 	// Nor does the build there that locks again run without the jar.
 	writeAll(t, filepath.Join(dir, "jk.toml"), strings.Replace(manifest, "\nversion = 25", "\nversion = 23", 1))
 	r = e.jk(dir, "build", "--offline")
-	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "org.demo:tcnative:1.0:"+platformClassifiers[missing]+" is needed and this run is offline") {
+	if out := r.stdout + r.stderr; r.code == 0 || !strings.Contains(out, "jk is offline and org.demo:tcnative:1.0:"+platformClassifiers[missing]+" (") {
 		t.Errorf("a build on %s that locks again offline: want a failure naming the jar, got %s", missing, r)
 	}
 	if got := read(t, lockFile); got != offline {
