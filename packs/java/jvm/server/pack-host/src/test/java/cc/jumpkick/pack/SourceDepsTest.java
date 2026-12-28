@@ -9,6 +9,7 @@ import cc.jumpkick.model.Scope;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -111,7 +112,7 @@ class SourceDepsTest {
         } else {
             assertThat(J.maps(r, "includes")).isEmpty();
             assertThat(J.strs(r, "dependsOn")).containsExactly("@lib");
-            assertThat(m.siblings()).isEqualTo(Map.of(Scope.MAIN, List.of("@lib")));
+            assertThat(ids(m)).isEqualTo(Map.of(Scope.MAIN, List.of("@lib")));
             assertThat(main).singleElement().satisfies(d -> {
                 assertThat(d.isWorkspace()).isTrue();
                 assertThat(d.workspaceName()).isEqualTo("lib");
@@ -163,7 +164,7 @@ class SourceDepsTest {
 
         // One the graph reaches is a sibling in the scopes that reach it.
         SourceDeps.Provider provider = new SourceDeps.Provider("org.lib:other", "@other", "other", "1.0");
-        assertThat(then.reach("app", Map.of(provider, Set.of(Scope.PROVIDED))).siblings())
+        assertThat(ids(then.reach("app", Map.of(provider, Set.of(Scope.PROVIDED)))))
                 .isEqualTo(Map.of(Scope.MAIN, List.of("@lib"), Scope.PROVIDED, List.of("@other")));
         assertThat(then.reach("app", Map.of(provider, Set.of(Scope.MAIN))).siblings(Set.of(Scope.MAIN)))
                 .containsExactly("@lib", "@other");
@@ -319,5 +320,14 @@ class SourceDepsTest {
         assertThat(SourceDeps.ownId("@plat/x/y")).isEqualTo("x/y");
         assertThat(SourceDeps.ownId("app")).isEqualTo("app");
         assertThat(SourceDeps.ownId(".")).isEqualTo(".");
+    }
+
+    /** The siblings of {@code m} by the scope that names them. */
+    private static Map<Scope, List<String>> ids(Members.Member m) {
+        Map<Scope, List<String>> out = new EnumMap<>(Scope.class);
+        m.siblings()
+                .forEach((scope, siblings) -> out.put(
+                        scope, siblings.stream().map(Members.Sibling::id).toList()));
+        return out;
     }
 }

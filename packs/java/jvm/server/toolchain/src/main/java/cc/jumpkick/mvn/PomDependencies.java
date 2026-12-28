@@ -157,6 +157,17 @@ public final class PomDependencies {
     }
 
     /**
+     * What a member that imports {@code bom}, a POM of the reactor no repository serves, takes from
+     * it: the published BOMs it imports as {@link Scope#PLATFORM} rows, and its own entries as
+     * {@link Scope#MANAGED} ones.
+     */
+    static Map<Scope, List<Dependency>> managedBy(EffectiveModel bom) {
+        Map<Scope, List<Dependency>> rows = new EnumMap<>(Scope.class);
+        mapManagement(bom.management(Set.of()), rows, ImportReport.builder(), null, module -> false);
+        return rows;
+    }
+
+    /**
      * BOM imports become {@code [platform]} entries with their versions resolved; a published parent
      * whose chain manages versions is carried as one {@code [platform]} entry of its own, so the
      * inherited table governs transitive versions too. A BOM or parent a plugin table contributes

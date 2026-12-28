@@ -466,6 +466,32 @@ public final class GradleExporter {
             sb.append("    }\n");
         }
         sb.append("}\n");
+        appendLeftOut(sb, jk, report);
+    }
+
+    /**
+     * What is provided and nothing else of the project's own declares, off the runtime class path:
+     * Gradle's {@code compileOnly} leaves there what another dependency brings.
+     */
+    private static void appendLeftOut(StringBuilder sb, JkBuild jk, ImportReport.Builder report) {
+        Set<String> left = new LinkedHashSet<>();
+        for (Dependency d : jk.dependencies().of(Scope.PROVIDED)) {
+            if (!GRADLE.dropped(d, report)) left.add(d.module());
+        }
+        for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
+            for (Dependency d : jk.dependencies().of(scope)) left.remove(d.module());
+        }
+        if (left.isEmpty()) return;
+        sb.append("\n// Where the program runs brings these, so it ships none of them.\n");
+        sb.append("configurations.runtimeClasspath {\n");
+        for (String module : left) {
+            int colon = module.indexOf(':');
+            sb.append("    exclude(group = \"").append(kEsc(module.substring(0, colon)));
+            sb.append("\", module = \"")
+                    .append(kEsc(module.substring(colon + 1)))
+                    .append("\")\n");
+        }
+        sb.append("}\n");
     }
 
     /**

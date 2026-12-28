@@ -190,20 +190,27 @@ public final class ClasspathResolver {
      * The rows of a module's classpath over {@code scopes}, one per module name: its own roots'
      * closure within the rows {@code scopes} select, then its siblings' closure within the rows of
      * the scopes a sibling passes on, and of the test scopes in a test view ({@link
-     * ModuleRoots#inheritedRowScopes}).
+     * ModuleRoots#inheritedRowScopes}). Neither walk takes a row of a package the module declares
+     * {@code provided}, on a class path without that table ({@link ModuleRoots#left}).
      */
     public static List<Lockfile.Artifact> moduleRows(Lockfile lock, Set<Scope> scopes, JkBuild module, Path moduleDir) {
         Map<String, Lockfile.Artifact> rows = new LinkedHashMap<>();
+        Set<String> left = ModuleRoots.left(module, moduleDir, scopes, lock.artifacts());
         for (Lockfile.Artifact row : reachableArtifacts(
-                selected(lock, scopes), ModuleRoots.own(module, moduleDir, scopes, lock.artifacts()))) {
+                without(left, selected(lock, scopes)), ModuleRoots.own(module, moduleDir, scopes, lock.artifacts()))) {
             rows.putIfAbsent(row.name(), row);
         }
         Set<String> inherited = ModuleRoots.inherited(module, moduleDir, scopes, lock.artifacts());
         if (!inherited.isEmpty()) {
-            List<Lockfile.Artifact> passed = selected(lock, ModuleRoots.inheritedRowScopes(scopes));
+            List<Lockfile.Artifact> passed = without(left, selected(lock, ModuleRoots.inheritedRowScopes(scopes)));
             for (Lockfile.Artifact row : reachableArtifacts(passed, inherited)) rows.putIfAbsent(row.name(), row);
         }
         return new ArrayList<>(rows.values());
+    }
+
+    private static List<Lockfile.Artifact> without(Set<String> left, List<Lockfile.Artifact> rows) {
+        if (left.isEmpty()) return rows;
+        return rows.stream().filter(row -> !left.contains(row.packageKey())).toList();
     }
 
     /**

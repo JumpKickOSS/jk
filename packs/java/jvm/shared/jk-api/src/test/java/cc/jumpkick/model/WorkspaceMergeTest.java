@@ -950,7 +950,7 @@ class WorkspaceMergeTest {
     /**
      * A test-only sibling's dependency the member already has on its test classpath is not folded
      * again, and one the member declares only in a processor table still folds into test; a sibling
-     * a processor table names folds into main, as the processor path reads it off the main rows.
+     * a processor table names runs in the compiler, so what it needs is on no class path of the member.
      */
     @Test
     void a_test_only_siblings_dependency_already_on_the_test_classpath_is_not_folded_twice() {
@@ -982,9 +982,7 @@ class WorkspaceMergeTest {
         assertThat(scope.dependencies().of(Scope.TEST))
                 .extracting(Dependency::module)
                 .containsExactly("org.junit.jupiter:junit-jupiter", "org.tukaani:xz");
-        assertThat(scope.dependencies().of(Scope.MAIN))
-                .extracting(Dependency::module)
-                .containsExactly("com.squareup:javapoet");
+        assertThat(scope.dependencies().of(Scope.MAIN)).isEmpty();
     }
 
     /**

@@ -5,20 +5,22 @@ import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.model.RepositorySpec.Permission;
 import cc.jumpkick.model.RepositorySpec.Refusal;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Merges workspace root + modules into a synthetic {@link JkBuild} for single-pass locking.
@@ -37,10 +39,10 @@ public final class WorkspaceMerge {
     }
 
     /**
-     * A member as {@link #applyToModule} folds it, and the {@code group:artifact}s it carries only
-     * because a sibling it depends on declares them. Such a version is the sibling's: in the member's
-     * own graph it is an ordinary transitive version, as a Maven dependency's own pin is to its
-     * consumers.
+     * A member as {@link #applyToModule} folds it, and the {@code group:artifact}s its main graph
+     * carries only because a sibling it depends on declares them, whatever its tests declare. Such a
+     * version is no pin of the member's: in its graph it is an ordinary transitive version, as a Maven
+     * dependency's own pin is to its consumers.
      */
     public record Applied(JkBuild manifest, Set<String> carried) {
         public Applied {
@@ -72,22 +74,19 @@ public final class WorkspaceMerge {
         Map<String, Workspace.WorkspaceDependency> wsDeps =
                 root.workspace() != null ? root.workspace().dependencies() : Map.of();
 
-        // First pass: resolve this module's own deps, strip sibling refs, and track which
-        // siblings are direct dependencies (for export propagation) by their group:name — two
-        // siblings may share a name — by the scope their externals fold into, each with what its edge
-        // excludes.
-        Map<Scope, Map<String, List<String>>> siblings = new EnumMap<>(Scope.class);
+        String self = coordinate(module);
+        JkBuild from = module;
+        MemberPaths.Tables<String> workspace = tables(
+                member -> member.equals(self) ? from : siblingByArtifact.get(member),
+                d -> resolve(d, siblingByArtifact, wsDeps),
+                internal);
+
+        // The module's own packages; what its siblings bring is found by the walk below.
         Map<Scope, List<Dependency>> resolvedByScope = new EnumMap<>(Scope.class);
         for (Scope scope : Scope.values()) {
             List<Dependency> resolved = new ArrayList<>();
-            for (Dependency d : module.dependencies().of(scope)) {
-                Dependency r = resolve(d, siblingByArtifact, wsDeps);
-                if (internal.contains(r.module())) {
-                    siblings.computeIfAbsent(FOLDED.contains(scope) ? scope : Scope.MAIN, k -> new LinkedHashMap<>())
-                            .putIfAbsent(r.module(), r.exclusions());
-                    continue;
-                }
-                resolved.add(r);
+            for (MemberPaths.Edge<String> e : workspace.of(self, scope)) {
+                if (e.member() == null) resolved.add(e.declared());
             }
             if (!resolved.isEmpty()) resolvedByScope.put(scope, resolved);
         }
@@ -98,74 +97,19 @@ public final class WorkspaceMerge {
         List<Dependency> platform = new ArrayList<>();
         addTable(platform, root.dependencies().of(Scope.PLATFORM), siblingByArtifact, wsDeps, internal);
         for (Dependency d : resolvedByScope.getOrDefault(Scope.PLATFORM, List.of())) addPlatform(platform, d);
-        // The managed table folds the same way: the root's entries first, then the member's own.
+        // The managed table: the member's own entries, then the root's, then its siblings'.
         List<Dependency> managed = new ArrayList<>();
-        addTable(managed, root.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
         for (Dependency d : resolvedByScope.getOrDefault(Scope.MANAGED, List.of())) addPlatform(managed, d);
+        addTable(managed, root.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
 
-        Set<String> own = new HashSet<>();
-        for (List<Dependency> deps : resolvedByScope.values()) for (Dependency d : deps) own.add(d.module());
-        Set<String> carried = new LinkedHashSet<>();
-        // Each scope's packages, so what a sibling brings is not compared with every row held.
-        Map<Scope, Set<String>> held = new EnumMap<>(Scope.class);
-        resolvedByScope.forEach((scope, deps) -> {
-            Set<String> packages = new HashSet<>();
-            for (Dependency d : deps) packages.add(d.packageKey());
-            held.put(scope, packages);
-        });
-
-        // The non-optional externals of every sibling the member reaches, transitively over the
-        // siblings' own edges, by scope as Maven folds a dependency's scopes: a sibling's main and
-        // export externals into the member's main scope, its runtime externals into the member's
-        // runtime scope; everything of a sibling another table names into that table's scope. A
-        // sibling's provided, optional, test and dev dependencies are its own. Main's walk runs
-        // first, and a sibling it reaches is no other walk's; the others each make their own, since
-        // no class path of one of them holds all of another's. A sibling a processor table names is
-        // main's too: a processor path reads a sibling's closure off the main rows.
-        // What an edge onto a sibling excludes is left out of all that comes through it, as under
-        // Maven; a sibling itself is not, and one reached twice is read as the nearest edge has it.
-        Set<String> inMain = new LinkedHashSet<>();
-        for (Scope into : FOLDED) {
-            Set<String> visited = into == Scope.MAIN ? inMain : new HashSet<>(inMain);
-            ArrayDeque<Map.Entry<String, List<String>>> queue = new ArrayDeque<>();
-            for (Map.Entry<String, List<String>> start :
-                    siblings.getOrDefault(into, Map.of()).entrySet()) {
-                if (visited.add(start.getKey())) queue.add(start);
-            }
-            while (!queue.isEmpty()) {
-                Map.Entry<String, List<String>> next = queue.remove();
-                JkBuild sibling = siblingByArtifact.get(next.getKey());
-                if (sibling == null) continue;
-                addTable(platform, sibling.dependencies().of(Scope.PLATFORM), siblingByArtifact, wsDeps, internal);
-                addTable(managed, sibling.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
-                for (Scope scope : List.of(Scope.MAIN, Scope.EXPORT, Scope.RUNTIME)) {
-                    // A main sibling's runtime edges reach the member's runtime, never its compile.
-                    Scope target = into == Scope.MAIN && scope == Scope.RUNTIME ? Scope.RUNTIME : into;
-                    for (Dependency d : sibling.dependencies().of(scope)) {
-                        // A sibling's optional dependency is its own, as a POM's optional edge is.
-                        if (d.optional()) continue;
-                        Dependency r = resolve(d, siblingByArtifact, wsDeps);
-                        List<String> below = union(r.exclusions(), next.getValue());
-                        if (internal.contains(r.module())) {
-                            if (target == Scope.RUNTIME && into == Scope.MAIN) {
-                                siblings.computeIfAbsent(Scope.RUNTIME, k -> new LinkedHashMap<>())
-                                        .putIfAbsent(r.module(), below);
-                            } else if (visited.add(r.module())) {
-                                queue.add(Map.entry(r.module(), below));
-                            }
-                            continue;
-                        }
-                        if (excluded(r, next.getValue())) continue;
-                        String key = r.packageKey();
-                        if (holds(held, scopesHolding(target), key)) continue;
-                        held.computeIfAbsent(target, k -> new HashSet<>()).add(key);
-                        resolvedByScope
-                                .computeIfAbsent(target, k -> new ArrayList<>())
-                                .add(r.withExclusions(below));
-                        if (!own.contains(r.module())) carried.add(r.module());
-                    }
-                }
-            }
+        // The packages of every sibling on one of its class paths, in the table that puts them there.
+        // A sibling a processor table names is on none: it runs in the compiler, with its own lock's.
+        SiblingPackages siblings = new SiblingPackages(self, workspace, managed, resolvedByScope);
+        for (String member : siblings.members()) {
+            JkBuild sibling = siblingByArtifact.get(member);
+            if (sibling == null) continue;
+            addTable(platform, sibling.dependencies().of(Scope.PLATFORM), siblingByArtifact, wsDeps, internal);
+            addTable(managed, sibling.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
         }
         if (platform.isEmpty()) {
             resolvedByScope.remove(Scope.PLATFORM);
@@ -178,71 +122,28 @@ public final class WorkspaceMerge {
             resolvedByScope.put(Scope.MANAGED, managed);
         }
 
-        return new Applied(module.withDependencyScopes(resolvedByScope), carried);
+        return new Applied(module.withDependencyScopes(resolvedByScope), siblings.carried());
     }
 
     /**
-     * The scopes a sibling's externals fold into, in the order they do: those that name a sibling
-     * for a class path. The siblings of any other table are main's.
+     * The tables of a workspace's members by {@code group:name}, {@code resolve} reading an entry as
+     * its coordinate: what one of {@code members} declares is that member. Each is read once.
      */
-    private static final List<Scope> FOLDED =
-            List.of(Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED, Scope.DEV, Scope.TEST_DEV, Scope.TEST);
-
-    private static final Set<Scope> MAIN_ONLY = Set.of(Scope.MAIN);
-
-    /** The member's scopes whose entries its runtime classpath already carries. */
-    private static final Set<Scope> RUNTIME_CLASSPATH = Set.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME);
-
-    /** The member's scopes whose entries its compile classpath already carries. */
-    private static final Set<Scope> COMPILE_CLASSPATH = Set.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED);
-
-    /** The scopes whose entries what {@code jk run} starts already carries. */
-    private static final Set<Scope> RUN_CLASSPATH =
-            Set.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME, Scope.DEV, Scope.TEST_DEV);
-
-    /** The scopes whose entries both that and the test compile already carry. */
-    private static final Set<Scope> RUN_AND_TESTS = Set.of(Scope.EXPORT, Scope.MAIN, Scope.TEST_DEV);
-
-    /** Where an entry carried into {@code target} is already held. */
-    private static Set<Scope> scopesHolding(Scope target) {
-        return switch (target) {
-            case MAIN -> MAIN_ONLY;
-            case RUNTIME -> RUNTIME_CLASSPATH;
-            case PROVIDED -> COMPILE_CLASSPATH;
-            case DEV -> RUN_CLASSPATH;
-            case TEST_DEV -> RUN_AND_TESTS;
-            default -> TEST_CLASSPATH;
-        };
-    }
-
-    /** The member's scopes whose entries the compile of its tests, and their run, already carry. */
-    private static final Set<Scope> TEST_CLASSPATH =
-            Set.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED, Scope.TEST, Scope.TEST_DEV);
-
-    /** {@code first}, then what only {@code second} names. */
-    private static List<String> union(List<String> first, List<String> second) {
-        if (second.isEmpty()) return first;
-        Set<String> out = new LinkedHashSet<>(first);
-        out.addAll(second);
-        return List.copyOf(out);
-    }
-
-    /** Whether {@code d} is a package one of {@code patterns} ({@link Dependency#exclusion}) names. */
-    private static boolean excluded(Dependency d, List<String> patterns) {
-        for (String pattern : patterns) {
-            int colon = pattern.indexOf(':');
-            String group = pattern.substring(0, colon);
-            String artifact = pattern.substring(colon + 1);
-            if ((group.equals("*") || group.equals(d.group())) && (artifact.equals("*") || artifact.equals(d.name())))
-                return true;
-        }
-        return false;
-    }
-
-    /** True when one of {@code scopes} of {@code held} already holds the package {@code key}. */
-    private static boolean holds(Map<Scope, Set<String>> held, Set<Scope> scopes, String key) {
-        for (Scope scope : scopes) if (held.getOrDefault(scope, Set.of()).contains(key)) return true;
-        return false;
+    private static MemberPaths.Tables<String> tables(
+            Function<String, @Nullable JkBuild> manifest, UnaryOperator<Dependency> resolve, Set<String> members) {
+        Map<String, Map<Scope, List<MemberPaths.Edge<String>>>> read = new HashMap<>();
+        return (member, scope) -> read.computeIfAbsent(member, k -> new EnumMap<>(Scope.class))
+                .computeIfAbsent(scope, k -> {
+                    JkBuild build = manifest.apply(member);
+                    if (build == null) return List.of();
+                    List<MemberPaths.Edge<String>> out = new ArrayList<>();
+                    for (Dependency d : build.dependencies().of(scope)) {
+                        Dependency r = resolve.apply(d);
+                        String module = r.module();
+                        out.add(new MemberPaths.Edge<>(members.contains(module) ? module : null, module, r));
+                    }
+                    return out;
+                });
     }
 
     /** Add a BOM or managed entry to a member's table unless an earlier entry already manages that module. */
@@ -711,7 +612,7 @@ public final class WorkspaceMerge {
         Workspace.WorkspaceDependency ws = wsDeps.get(name);
         if (ws != null) {
             // The shared entry's own exclusions, then the edge's: both prune the resolved subtree.
-            List<String> exclusions = union(ws.exclusions(), d.exclusions());
+            List<String> exclusions = MemberPaths.union(ws.exclusions(), d.exclusions());
             if (ws.gitSource() != null) {
                 return Dependency.git(d.library(), ws.module(), ws.gitSource())
                         .withKind(d.kind())
