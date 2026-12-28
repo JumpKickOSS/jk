@@ -68,7 +68,7 @@ func sigAgainRun(t *testing.T, invSrc, shopSrc, testSrc string, params []string,
 		return was
 	}
 	return pick("inv/inv.go", invSrc), pick("shop/shop.go", shopSrc), pick("shop/shop_test.go", testSrc),
-		strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(), nil
+		strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil), nil
 }
 
 // chShopNoClash is chShopSrc with Run's parameter not named reason: Run is kept only because

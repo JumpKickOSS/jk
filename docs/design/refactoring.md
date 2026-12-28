@@ -328,7 +328,9 @@ from the design below:
   parameter passes it in place of the placeholder only where the placeholder is, whole, the
   argument of a call of a function this change changes, found by its syntax node: a string's
   text, another function's argument and a function literal's calls are left as they are.
-  The proof is the check build (every dependent package compiled, tests included, none run);
+  The proof is the check build (every dependent package compiled, no test run) and the graph after
+  it: every file the compiler read whole before, tests too, it reads whole again, with the uses it
+  had;
   `check` also runs the edited members' tests within 90 s, cancelled past it with what proves
   nothing said. A change of parameters may change behaviour, but no sound selection of the tests
   it reaches exists yet (the graph's impact knows no resource or name a test reads at run time), so

@@ -495,6 +495,62 @@ func asmFiles(p *packages.Package) []string {
 	return out
 }
 
+// linkTarget is the other name a go:linkname line gives a function or a variable: a package's path,
+// and its declaration there, a type's method perhaps.
+var linkTarget = regexp.MustCompile(`^(//go:linkname\s+(\S+)\s+(\S*?[^/.]*)\.(?:\(?\*?([\pL_][\pL\pN_]*)\)?\.)?)([\pL_][\pL\pN_]*)\s*$`)
+
+// linknames makes each go:linkname line of f that names a declaration of another package a use of
+// it: no compiler checks the name, and a program that links without it is refused only then.
+func (e *emitter) linknames(file int, f *ast.File) {
+	if e.cp.types == nil {
+		return
+	}
+	for _, g := range f.Comments {
+		for _, c := range g.List {
+			m := linkTarget.FindStringSubmatch(c.Text)
+			if m == nil {
+				continue
+			}
+			to, ok := e.rs.packageAt(m[3])
+			local := e.cp.types.Scope().Lookup(m[2])
+			if !ok || local == nil || m[3] == e.cp.types.Path() {
+				continue
+			}
+			kind := graph.Method
+			if _, isVar := local.(*types.Var); isVar {
+				kind = graph.Term
+			}
+			if m[4] != "" {
+				to = to.Child(graph.Descriptor{Kind: graph.Type, Name: m[4]})
+			}
+			from := ""
+			if s, ok := e.rs.symbolOf(local); ok {
+				from = s.String()
+			}
+			at := c.Pos() + token.Pos(len(m[1]))
+			e.frag.Refs = append(e.frag.Refs, graph.Ref{From: from, To: to.Child(graph.Descriptor{Kind: kind, Name: m[5]}).String(),
+				Rel: graph.RelReference, File: file, Span: e.span(at, at+token.Pos(len(m[5])))})
+		}
+	}
+}
+
+// packageAt is the symbol of the package at an import path, one the checked package does not import
+// among them: then of the nearest listed module whose path begins it. False where none does.
+func (rs *runState) packageAt(path string) (graph.Symbol, bool) {
+	if rs.byPath[path] != nil || isStd(path) {
+		return rs.modulePrefix(types.NewPackage(path, "")), true
+	}
+	best := ""
+	var of graph.Symbol
+	for p, pkg := range rs.byPath {
+		if m := pkg.Module; m != nil && len(m.Path) > len(best) && strings.HasPrefix(path, m.Path+"/") {
+			best, of = m.Path, rs.modulePrefix(types.NewPackage(p, ""))
+		}
+	}
+	of.Descriptors = []graph.Descriptor{{Kind: graph.Namespace, Name: path}}
+	return of, best != ""
+}
+
 // entered records a function something outside the program's code calls: the runtime (main, init),
 // go test, or, by a directive above it, the linker or C.
 func (e *emitter) entered(file int, d *ast.FuncDecl, test bool) {

@@ -284,7 +284,7 @@ func Top() { Plain(2) }
 					t.Errorf("lacks %q:\n%s", w, got)
 				}
 			}
-			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+			out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil)
 			for _, l := range tc.lines {
 				if !strings.Contains(out, l) {
 					t.Errorf("answer lacks %q:\n%s", l, out)
@@ -393,7 +393,7 @@ func C() { B(1) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out := p.done(); !strings.HasPrefix(out, "Nothing is left in the workspace") {
+	if out := p.done(nil); !strings.HasPrefix(out, "Nothing is left in the workspace") {
 		t.Errorf("past the levels asked is not left: %s", out)
 	}
 	if out := strings.Join(p.summaryLines(nil), "\n"); !strings.Contains(out, `as asked: the calls in 1 more function that could take it pass what was stated: shop.B; a higher propagate reaches it.`) || strings.Contains(out, `signature(address="shop.B"`) {
@@ -484,7 +484,7 @@ func TestSignatureDropSaysWhoStillPassesIt(t *testing.T) {
 	if got := sigApplied(t, tr.root, p)["shop/shop.go"]; !strings.Contains(got, "func A(n int, reason string) { I.Reserve(n) }") {
 		t.Errorf("the call did not drop it:\n%s", got)
 	}
-	out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done()
+	out := strings.Join(p.summaryLines(nil), "\n") + "\n" + p.done(nil)
 	for _, w := range []string{"1 function still declares reason and its callers still pass it, though the calls of inv.Inv.Reserve no longer take it: shop.A.",
 		"Left: the 1 function above that still declares reason."} {
 		if !strings.Contains(out, w) {

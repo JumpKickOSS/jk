@@ -5,10 +5,13 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 
@@ -224,43 +227,141 @@ func (e *emitter) literals(file int, f *ast.File) {
 
 // litSymbol is the symbol of an interface declared below its package's scope, or of a method of
 // one. Another package's object names no declaration: it is found by where it is written, in the
-// workspace's own sources.
+// workspace's own sources ([runState.written]).
 func (rs *runState) litSymbol(o types.Object) (graph.Symbol, bool) {
 	if s, ok := rs.lits[o]; ok {
 		return s, true
 	}
-	if rs.rd == nil || !o.Pos().IsValid() || !rs.workspace(o.Pkg().Path()) {
+	return rs.written(o)
+}
+
+// written is the symbol of the declaration at the place of o, an object export data gave: a member
+// of a type keeps the place it is written at, whatever type the reader says it is of.
+func (rs *runState) written(o types.Object) (graph.Symbol, bool) {
+	if rs.rd == nil || !o.Pos().IsValid() || o.Pkg() == nil || !rs.workspace(o.Pkg().Path()) {
 		return graph.Symbol{}, false
 	}
 	p := rs.fset.Position(o.Pos())
-	at, ok := rs.litAt[p.Filename]
-	if !ok {
-		at = map[string]graph.Symbol{}
-		if f, _, _ := rs.rd.parse(p.Filename, true); f != nil {
-			note := func(id *ast.Ident, s graph.Symbol) {
-				// Export data tells a line, no column: the first of a line's stands for them.
-				k := fmt.Sprintf("%d:%s", rs.fset.Position(id.Pos()).Line, id.Name)
-				if _, ok := at[k]; !ok {
-					at[k] = s
-				}
-			}
-			for _, l := range literalsOf(f, filepath.Base(p.Filename)) {
-				s := under(rs.modulePrefix(o.Pkg()), l.below)
-				if l.name != nil {
-					note(l.name, s)
-				}
-				for _, id := range l.methodNames() {
-					note(id, s.Child(graph.Descriptor{Kind: graph.Method, Name: id.Name}))
-				}
-			}
-		}
-		if rs.litAt == nil {
-			rs.litAt = map[string]map[string]graph.Symbol{}
-		}
-		rs.litAt[p.Filename] = at
+	below, ok := rs.rd.members(p.Filename)[fmt.Sprintf("%d:%s", p.Line, o.Name())]
+	return under(rs.modulePrefix(o.Pkg()), below), ok
+}
+
+// members are the members the file at path declares in its types and interfaces, those below the
+// package's scope and their names too, by "<line>:<name>": their descriptors after the package's.
+// Export data tells a line, no column: the first of a line's stands for them.
+func (r *reads) members(path string) map[string][]graph.Descriptor {
+	r.mu.Lock()
+	m := r.written[path]
+	if m == nil {
+		m = &writtenMembers{}
+		r.written[path] = m
 	}
-	s, ok := at[fmt.Sprintf("%d:%s", p.Line, o.Name())]
-	return s, ok
+	r.mu.Unlock()
+	m.once.Do(func() {
+		m.at = map[string][]graph.Descriptor{}
+		f, _, _ := r.parse(path, true)
+		if f == nil {
+			return
+		}
+		note := func(id *ast.Ident, ds []graph.Descriptor) {
+			k := fmt.Sprintf("%d:%s", r.fset.Position(id.Pos()).Line, id.Name)
+			if _, ok := m.at[k]; !ok {
+				m.at[k] = ds
+			}
+		}
+		below := func(owner []graph.Descriptor, kind graph.DescriptorKind, id *ast.Ident) {
+			note(id, append(slices.Clone(owner), graph.Descriptor{Kind: kind, Name: id.Name}))
+		}
+		for _, d := range f.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				owner := []graph.Descriptor{{Kind: graph.Type, Name: ts.Name.Name}}
+				switch t := ts.Type.(type) {
+				case *ast.InterfaceType:
+					for _, id := range (ifaceLit{lit: t}).methodNames() {
+						below(owner, graph.Method, id)
+					}
+				case *ast.StructType:
+					for _, fld := range t.Fields.List {
+						for _, id := range fld.Names {
+							below(owner, graph.Term, id)
+						}
+						if id := embeddedIdent(fld.Type); len(fld.Names) == 0 && id != nil {
+							below(owner, graph.Term, id)
+						}
+					}
+				}
+			}
+		}
+		for _, l := range literalsOf(f, filepath.Base(path)) {
+			if l.name != nil {
+				note(l.name, l.below)
+			}
+			for _, id := range l.methodNames() {
+				below(l.below, graph.Method, id)
+			}
+		}
+	})
+	return m.at
+}
+
+// writtenMembers are a file's ([reads.members]), found once.
+type writtenMembers struct {
+	once sync.Once
+	at   map[string][]graph.Descriptor
+}
+
+// defined reports whether tn, a named struct or interface, may be defined from another type (type
+// Cache a.Store) and so share the members that one declares: its own declaration writes neither
+// struct nor interface after its name. Read from the source, as export data gives such a type the
+// members as if its own; false where the source is not the workspace's.
+func (rs *runState) defined(tn *types.TypeName) bool {
+	if d, ok := rs.derived[tn]; ok {
+		return d
+	}
+	d := false
+	if rs.rd != nil && tn.Pos().IsValid() && tn.Pkg() != nil && rs.workspace(tn.Pkg().Path()) {
+		p := rs.fset.Position(tn.Pos())
+		if l, ok := rs.rd.line(p.Filename, p.Line); ok {
+			_, after, _ := strings.Cut(l, tn.Name())
+			d = !ownMembers.MatchString(after)
+		}
+	}
+	if rs.derived == nil {
+		rs.derived = map[*types.TypeName]bool{}
+	}
+	rs.derived[tn] = d
+	return d
+}
+
+// ownMembers matches the start of a struct or an interface written in place.
+var ownMembers = regexp.MustCompile(`\b(struct|interface)\s*\{`)
+
+// line is line n (from 1) of the file at path.
+func (r *reads) line(path string, n int) (string, bool) {
+	r.mu.Lock()
+	ls, ok := r.lines[path]
+	r.mu.Unlock()
+	if !ok {
+		b, err := os.ReadFile(path)
+		if err == nil {
+			ls = strings.Split(string(b), "\n")
+		}
+		r.mu.Lock()
+		r.lines[path] = ls
+		r.mu.Unlock()
+	}
+	if n < 1 || n > len(ls) {
+		return "", false
+	}
+	return ls[n-1], true
 }
 
 // workspace reports whether the package at path is one whose source is worked on: the main

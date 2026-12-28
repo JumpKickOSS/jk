@@ -441,6 +441,11 @@ type GraphSupport struct {
 	// (vendored dependencies, say): the graph does not walk them there. The core skips no
 	// directory by name besides hidden ones and its own output directory.
 	SkipDirs []string `json:"skipDirs,omitempty"`
+	// AsideDirs are directory names the pack's builds pass over but for the sources something
+	// they compile imports (the go command's testdata). The graph does not walk them either: the
+	// exact tier covers, unasked, the files there that a build compiles (ExtractParams.Files),
+	// and answers name the others where they write the name asked about.
+	AsideDirs []string `json:"asideDirs,omitempty"`
 	// Installed are files that say which tools the exact pass reads a member with, where the graph
 	// does not walk: paths relative to the member's directory or one above it, up to the
 	// workspace's root (the nearest there is counts). When the content of one changes, as a package
@@ -1947,9 +1952,10 @@ type ExtractParams struct {
 	Token  string `json:"token,omitempty"`
 	Tier   string `json:"tier"` // syntactic, exact
 	Member string `json:"member,omitempty"`
-	// Files are the files to answer for. An exact answer may also cover, with a fragment of no
-	// facts, files its compile reads that are not among them: jkd does not track those (the
-	// project's ignore files name them) and counts them as unread.
+	// Files are the files to answer for. An exact answer may also cover files its compile reads
+	// that are not among them (the project's ignore files name them, or they are in a directory
+	// jkd does not walk). With facts, jkd holds the file from then on, and asks about it, for as
+	// long as the answers give it facts; with a fragment of no facts, it counts it as unread.
 	Files []string `json:"files"`
 	// Env is the asker's environment (the client that asked, or the build after which the
 	// graph refreshes) as far as the descriptor's GraphSupport.Env (else PlanEnv) asks for it:

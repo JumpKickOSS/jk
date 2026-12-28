@@ -301,12 +301,13 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		PlanEnv:   []string{"*"},
 		StepKinds: StepKinds,
 		Methods:   []string{"toolchain/discover", "toolchain/inspect", "toolchain/select", "deps/resolve", "test/collect", "graph/extract", "workspace/members"},
-		// The go command reads no vendor or testdata directory as a member's own source. The
+		// The go command reads no vendor directory as a member's own source, and a package below
+		// testdata only where another imports it: the exact pass answers for those. The
 		// exact pass runs go list and the type checker in the asker's environment, as far as it
 		// changes the facts or where the go command finds modules: not "*" (planEnv's), since
 		// the core keys the facts on what it hands over and every shell differs in TERM or PWD.
 		Graph: &protocol.GraphSupport{Exact: true, Languages: []string{"go"}, Suffixes: []string{".go"},
-			SkipDirs: []string{"testdata", "vendor"}, Env: GraphEnv, EnvIdentity: true, Refactor: RefactorRules},
+			SkipDirs: []string{"vendor"}, AsideDirs: []string{"testdata"}, Env: GraphEnv, EnvIdentity: true, Refactor: RefactorRules},
 	}
 }
 

@@ -24,7 +24,7 @@ type entry struct {
 // which could hold facts.
 type skipped struct {
 	path   string // workspace-relative, slash-separated
-	reason string
+	reason string // "" for a directory of walkOpts.aside
 }
 
 const reasonTooBig = "over the size bound"
@@ -37,22 +37,25 @@ type walkOpts struct {
 	// packSkip reports whether a directory (workspace-relative, its base name) is one a pack
 	// building it says holds no member sources (vendored dependencies, say). Nil skips none.
 	packSkip func(rel, name string) bool
+	// aside reports whether a directory is one a pack's builds pass over (Workspace.AsideDirs):
+	// left out too, and returned with what was left out. Nil: none is.
+	aside func(rel, name string) bool
 }
 
 // walk lists the regular files under root (workspace-relative slash paths) that are the
 // project's sources: no hidden directory (but a forge's, srctree.Hidden), not the root's srctree.OutputDir, no
 // directory a pack names (o.packSkip), no path the project's ignore files name, no symbolic link,
 // nothing over MaxFileBytes, nothing under o.state. It also returns the files over MaxFileBytes
-// (answers count those as unread rather than pretend they are not there) and the ignore rules it
-// read.
+// (answers count those as unread rather than pretend they are not there), the directories of
+// o.aside, and the ignore rules it read.
 //
 // The ignore files are the project's .gitignore files (the root's, .git/info/exclude, and every
 // nested one, each relative to its directory, deeper files and later lines deciding, negations
 // included), read as git reads them, whether or not the workspace is a git repository. A path
 // they name is not a source: not walked, not read, and no answer counts it as a file that could
 // hold a use, as no search that honours them (git grep, ripgrep, an agent's Grep) looks in it. A
-// file a build compiles though the project ignores it is counted again on the build's word
-// (compiledUnwalked).
+// file a build compiles though the project ignores it is read or counted on the pack's word
+// (outside.go, compiledIgnored).
 //
 // The directories of one depth are read at once, on every core: a graph question walks the
 // workspace before it is answered, and the stat of every file is most of that. The rules that
@@ -92,6 +95,10 @@ func walk(root string, o walkOpts) (map[string]entry, []skipped, srctree.Ignores
 				}
 				if d.IsDir() {
 					if srctree.Hidden(name) || p == o.state || rel == srctree.OutputDir || o.packSkip != nil && o.packSkip(rel, name) || ign.Match(rel, true) {
+						continue
+					}
+					if o.aside != nil && o.aside(rel, name) {
+						l.left = append(l.left, skipped{path: rel})
 						continue
 					}
 					l.dirs = append(l.dirs, sub{rel, readText(filepath.Join(p, srctree.IgnoreFile))})
@@ -150,6 +157,7 @@ func unreadOf(root string, left []skipped, claimed func(string) bool) []graph.Un
 	var out []graph.UnreadFile
 	for _, sk := range left {
 		switch {
+		case sk.reason == "": // a directory
 		case claimed(sk.path):
 			out = append(out, graph.UnreadFile{Path: sk.path, Reason: sk.reason})
 		case !binaryFile(filepath.Join(root, filepath.FromSlash(sk.path))):
