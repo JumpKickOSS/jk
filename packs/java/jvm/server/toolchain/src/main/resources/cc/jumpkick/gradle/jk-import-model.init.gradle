@@ -119,6 +119,7 @@ gradle.allprojects { Project p ->
         t.doLast {
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
+            managedOnClasspaths(p, m)
             m.shipped = shipped(p)
             m.leftOut = leftOut(p)
             m.unread = UNREAD[p.path] ?: []
@@ -317,6 +318,14 @@ def privateField(Object target, String name) {
     if (f == null) throw new NoSuchFieldException(target?.class?.simpleName + '.' + name)
     f.accessible = true
     return f.get(target)
+}
+
+// Adds to `managedVersions` what the dependency-management plugin manages of the libraries the class paths hold.
+def managedOnClasspaths(Project p, Map m) {
+    def dm = p.extensions.findByName('dependencyManagement')
+    if (dm == null || m.managedVersions == null) return
+    def held = m.resolved.collect { it.substring(0, it.lastIndexOf('@')) } as Set
+    dm.managedVersions.each { k, v -> if (held.contains(k.toString())) m.managedVersions[k.toString()] = v.toString() }
 }
 
 // Every module version the project's classpaths resolve, as `group:artifact@version`; what an

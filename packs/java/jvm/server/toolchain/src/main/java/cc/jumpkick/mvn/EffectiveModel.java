@@ -450,22 +450,35 @@ final class EffectiveModel {
      * uses and no platform entry carries, plus every entry with exclusions, which {@code
      * [java.managed-dependencies]} carries so they govern transitive versions and prune transitive edges
      * as they do under Maven. A pin of a parent read off the disk is inline too: no repository
-     * serves that parent, so no platform entry can carry it.
+     * serves that parent, so no platform entry can carry it. {@code parentBoms} are the BOMs the
+     * published chain imports, at the versions this project gives them, and {@code own} the modules
+     * whose version is this POM's or an unpublished parent's to say, not a platform's.
      */
-    record Management(List<Pom.Dep> platform, @Nullable Ancestor parentPlatform, List<InlinePin> inline) {}
+    record Management(
+            List<Pom.Dep> platform,
+            @Nullable Ancestor parentPlatform,
+            List<InlinePin> inline,
+            List<Pom.Dep> parentBoms,
+            Set<String> own) {}
 
     Management management(Set<String> usedKeys) {
         boolean parentCarries = externalChainManages();
         Set<String> ownKeys = keys(ownManaged());
         List<Pom.Dep> platform = new ArrayList<>();
         List<InlinePin> inline = new ArrayList<>();
+        List<Pom.Dep> parentBoms = new ArrayList<>();
+        Set<String> ownModules = new HashSet<>();
         for (Dependency m : assembledManagement) {
             String key = m.getManagementKey();
             boolean own = ownKeys.contains(key);
             Optional<Ancestor> owner = own ? Optional.empty() : (isImport(m) ? importsBom() : managedBy(key));
             boolean carriedByParent =
                     parentCarries && owner.isPresent() && owner.get().published();
-            if (carriedByParent) continue;
+            if (carriedByParent) {
+                if (isImport(m)) parentBoms.add(toDep(m));
+                continue;
+            }
+            if (!isImport(m)) ownModules.add(m.getGroupId() + ":" + m.getArtifactId());
             if (isImport(m)) {
                 platform.add(toDep(m));
             } else if (!usedKeys.contains(key) || !m.getExclusions().isEmpty()) {
@@ -474,7 +487,8 @@ final class EffectiveModel {
                 inline.add(new InlinePin(toDep(m), label, reactorParent));
             }
         }
-        return new Management(platform, parentCarries ? nearestExternal().orElse(null) : null, inline);
+        return new Management(
+                platform, parentCarries ? nearestExternal().orElse(null) : null, inline, parentBoms, ownModules);
     }
 
     /**

@@ -6,6 +6,7 @@ import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.JavacOptions;
+import cc.jumpkick.compat.ManagedOverride;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
@@ -69,7 +70,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PomImporter {
 
-    public record Result(JkBuild jkBuild, ImportReport report) {}
+    /** {@code overrides} are the rows of {@code jkBuild} that a version of the POM's own made ({@link ManagedOverrides}). */
+    public record Result(JkBuild jkBuild, ImportReport report, List<ManagedOverride> overrides) {}
 
     /**
      * Outcome of importing a multi-module POM tree: the root's {@link JkBuild} (carrying the
@@ -83,7 +85,9 @@ public final class PomImporter {
             ImportReport report,
             Set<Path> pomFiles,
             /** The {@code ~/.jk/config.toml} tables naming the variables the build's credentials come from. */
-            List<UserConfigEditor.CredentialTable> machineCredentials) {}
+            List<UserConfigEditor.CredentialTable> machineCredentials,
+            /** As {@link Result#overrides}, of every module. */
+            List<ManagedOverride> overrides) {}
 
     /** Fetches a file the POM names by URL (a generator's remote spec); an {@link IOException} is the row's reason. */
     @FunctionalInterface
@@ -96,6 +100,8 @@ public final class PomImporter {
 
     /** The credential tables the POMs' plugins read from the environment, once per id. */
     private final List<UserConfigEditor.CredentialTable> machineCredentials = new ArrayList<>();
+
+    private final ManagedOverrides managedOverrides = new ManagedOverrides();
 
     final RepoModelResolver resolver;
     private final RemoteFile remote;
@@ -197,6 +203,22 @@ public final class PomImporter {
         });
     }
 
+    /**
+     * {@code member} with a managed row for each of {@code versions}, which its Gradle build manages,
+     * that the BOMs {@code boms} do not say and it does not write itself; each is added to {@code overrides}.
+     */
+    public JkBuild managed(
+            JkBuild member,
+            List<RepositorySpec> repositories,
+            List<String> boms,
+            Map<String, String> versions,
+            List<ManagedOverride> overrides,
+            ImportReport.Builder report)
+            throws IOException {
+        return watched(
+                () -> managedOverrides.beside(member, boms, versions, resolver.with(repositories), overrides, report));
+    }
+
     /** A POM with no file behind it (an archive's embedded pom.xml): no {@code relativePath} lookup. */
     public Result importFromBytes(byte[] xml) {
         try {
@@ -273,7 +295,8 @@ public final class PomImporter {
             ImportReport report,
             Set<String> platformSupplied,
             Set<String> bomSupplied,
-            Set<String> reactorSupplied) {
+            Set<String> reactorSupplied,
+            List<ManagedOverride> overrides) {
 
         /** The result with every platform-supplied dependency written without a version. */
         Result platformManaged() {
@@ -282,7 +305,7 @@ public final class PomImporter {
 
         /** The result with each dependency on a module of {@code supplied} written without a version. */
         Result platformManaged(Set<String> supplied) {
-            return new Result(PlatformManaged.apply(jkBuild, supplied), report);
+            return new Result(PlatformManaged.apply(jkBuild, supplied), report, overrides);
         }
     }
 
@@ -323,6 +346,7 @@ public final class PomImporter {
         Set<String> platformSupplied = new HashSet<>();
         Set<String> bomSupplied = new HashSet<>();
         Set<String> reactorSupplied = new HashSet<>();
+        List<ManagedOverride> overrides = new ArrayList<>();
         PomAggregators aggregators = new PomAggregators(resolver, reactor, report);
         Map<Scope, List<Dependency>> byScope = PomDependencies.map(
                 em,
@@ -333,7 +357,15 @@ public final class PomImporter {
                 aggregators,
                 platformSupplied,
                 bomSupplied,
-                reactorSupplied);
+                reactorSupplied,
+                (mgmt, rows) -> overrides.addAll(managedOverrides.add(
+                        em,
+                        mgmt,
+                        resolver.with(withSettingsRepositories(
+                                mapRepositories(em.model().getRepositories(), ImportReport.builder()), settings)),
+                        gav -> reactor != null && reactor.contains(gav),
+                        rows,
+                        report)));
         PomDependencies.processorPaths(processorPaths, byScope, report);
         ImportedJUnit.tooOld(byScope, Map.of(), report);
         ImportedLombok.tooOld(byScope, Map.of(), project.jdk() == null ? 0 : ImportJdk.feature(project.jdk()), report);
@@ -418,7 +450,7 @@ public final class PomImporter {
                     jkBuild,
                     NodeImportMapping.quinoa(em.model().getProjectDirectory().toPath(), report));
         }
-        return new Imported(jkBuild, report.build(), platformSupplied, bomSupplied, reactorSupplied);
+        return new Imported(jkBuild, report.build(), platformSupplied, bomSupplied, reactorSupplied, overrides);
     }
 
     /**
@@ -580,7 +612,12 @@ public final class PomImporter {
                             judged.model())
                     .platformManaged();
             return new WorkspaceImportResult(
-                    single.jkBuild(), Map.of(), single.report(), Set.of(rootFile), List.copyOf(machineCredentials));
+                    single.jkBuild(),
+                    Map.of(),
+                    single.report(),
+                    Set.of(rootFile),
+                    List.copyOf(machineCredentials),
+                    single.overrides());
         }
 
         ImportReport.Builder report = ImportReport.builder();
@@ -699,7 +736,15 @@ public final class PomImporter {
         FrontendImport.Relocated placed = frontends.place(
                 rootModel.model(), Objects.requireNonNull(rootFile.getParent()), rootJkBuild, rewritten, report);
         return new WorkspaceImportResult(
-                placed.root(), placed.members(), report.build(), found.pomFiles(), List.copyOf(machineCredentials));
+                placed.root(),
+                placed.members(),
+                report.build(),
+                found.pomFiles(),
+                List.copyOf(machineCredentials),
+                imported.values().stream()
+                        .flatMap(i -> i.overrides().stream())
+                        .distinct()
+                        .toList());
     }
 
     /**
@@ -787,7 +832,8 @@ public final class PomImporter {
                 report.build(),
                 imported.platformSupplied(),
                 imported.bomSupplied(),
-                imported.reactorSupplied());
+                imported.reactorSupplied(),
+                imported.overrides());
     }
 
     /**
