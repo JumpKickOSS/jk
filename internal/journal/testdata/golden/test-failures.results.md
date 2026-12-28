@@ -8,7 +8,7 @@ tokens ≈ <n>
 
 Tests: **1 failed** · 6 passed, 1 skipped (8 total; 3 passed before on identical inputs) · 1 passed on a rerun · _took 1.5s_
 
-Next: Rerun only the failed tests: `jk test -S example.com/calc`; once they pass, run the same call again.
+Next: Rerun the failed tests (the other cases of the same container or template run too): `jk test -S example.com/calc`; once they pass, run the same call again.
 
 ## Files
 

@@ -34,9 +34,6 @@ import cc.jumpkick.task.ClasspathAbi;
 import cc.jumpkick.task.ProducerAnalyses;
 import cc.jumpkick.tool.ToolResolver;
 import java.io.ByteArrayOutputStream;
-import java.io.FileDescriptor;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.management.ManagementFactory;
@@ -61,7 +58,7 @@ import org.jspecify.annotations.Nullable;
  * A worker of the Java pack (the worker contract, protocol/README.md in the jkd repository):
  * {@code javac} compiles in process with jk's compiler ({@link ZincJavaCompiler}) and packages jars
  * ({@link JarPackager}); {@code junit} runs a module's tests in a JVM of its own through jk's test
- * runner ({@link CaseRun}). stdout carries only protocol lines.
+ * runner ({@link CaseRun}). It speaks on the channel jkd gave it ({@link ProtocolChannel}).
  */
 public final class PackWorkerMain {
 
@@ -102,15 +99,10 @@ public final class PackWorkerMain {
         Rpc.homeFromEnvironment();
         // The pack's own plugin folder, by real path, as it is now: what may run in this JVM.
         InHostPlugins.origin();
-        PrintStream protocolOut =
-                new PrintStream(new FileOutputStream(FileDescriptor.out), false, StandardCharsets.UTF_8);
-        PrintStream err = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
-        System.setOut(err);
+        Rpc rpc = ProtocolChannel.open();
         String pool = args.length > 0 ? args[0] : POOL_JAVAC;
-        Rpc rpc = new Rpc(new FileInputStream(FileDescriptor.in), protocolOut, err);
         serveOn(rpc, pool, false);
         rpc.serve();
-        protocolOut.flush();
         System.exit(Exit.SUCCESS);
     }
 

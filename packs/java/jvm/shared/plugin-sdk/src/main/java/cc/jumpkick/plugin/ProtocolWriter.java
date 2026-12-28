@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.plugin;
 
+import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Plugin-side emitter for the host&lt;-&gt;plugin protocol: writes one JSON object per line, each
- * prefixed with the plugin's marker so the host can tell structured protocol lines apart from
- * passthrough chatter (anything the underlying tool writes to stdout). Lines are UTF-8, whatever
+ * Plugin-side emitter for the host&lt;-&gt;plugin protocol: writes one JSON object per line. Where
+ * the plugin's own output goes to the same stream, each is prefixed with the plugin's marker, so the
+ * host can tell the two apart; a stream of the protocol's own has none ({@code ""}). Lines are UTF-8, whatever
  * the stream's own charset. Pair with {@link
  * cc.jumpkick.jsonl.Jsonl#quote} to encode string values.
  *
@@ -26,9 +28,7 @@ import java.nio.charset.StandardCharsets;
  *
  * <p>What the buffer underneath <em>does</em> buy: one {@code write(2)} per line instead of however
  * many the encoder emits, since the flush below now has something to flush; a line longer than the
- * buffer goes past it in one write as well. This is a pipe, not the
- * filesystem — nowhere near the 160–305&nbsp;µs NTFS costs that motivate the rest of — which
- * is the other half of why batching it is not worth a deadlock.
+ * buffer goes past it in one write as well.
  */
 public final class ProtocolWriter {
 
@@ -54,8 +54,10 @@ public final class ProtocolWriter {
         // One array per line: a buffered stream hands an array at least its own size to the file
         // whole, so a line past the buffer is still one write(2), never cut at the buffer's edge
         // where whatever else the worker prints to the same descriptor could land inside it.
-        byte[] line = (prefix + json + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+        byte[] line = (prefix + json + "\n").getBytes(StandardCharsets.UTF_8);
         out.write(line, 0, line.length);
         out.flush();
+        // A PrintStream says nothing of a write that failed: a reply lost to a full disk is a failure.
+        if (out.checkError()) throw new UncheckedIOException(new IOException("a reply could not be written"));
     }
 }

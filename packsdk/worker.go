@@ -314,8 +314,10 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, w Worker) error {
 	return nil
 }
 
-// RunWorker serves w on stdio and exits.
-func RunWorker(w Worker) { exit(ServeWorker(context.Background(), Stdio(), w)) }
+// RunWorker serves w on the process's channel and exits.
+func RunWorker(w Worker) {
+	serveChannel(func(c io.ReadWriteCloser) error { return ServeWorker(context.Background(), c, w) })
+}
 
 // ReportWriter writes a report in the neutral jk:jsonl format (protocol.ReportJSONL), which jkd
 // reads itself (and, for an exec action, while it runs): one line per test case, container or

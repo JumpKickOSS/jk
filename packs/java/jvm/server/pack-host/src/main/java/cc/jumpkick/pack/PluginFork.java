@@ -48,7 +48,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * One fork of a jk plugin worker on a spec file, as jk's engine forks it:
  * {@code java -cp <the plugin's jars> <its Main-Class> <spec>}, the plugin named by its protocol
- * prefix. Its protocol lines (the prefix, then a JSON object) are its replies; every other line is
+ * prefix. Its replies are the lines of a file this host makes for it ({@link
+ * PluginProtocol#REPLIES}), read as they come; what it, a library or a process of its own prints is
  * the plugin's own output, kept as a tail for a failure's message. And the {@code plugin-step}
  * op of the {@code javac} worker, which runs one declared step ({@link Plugins}).
  */
@@ -233,7 +234,6 @@ final class PluginFork {
         // The tools it forks share the step's lease with it: theirs is what its own JVM leaves.
         long tools = forkedToolMemory(peak == null ? 0 : peak.leased());
         if (tools > 0) cmd.add("-D" + ChildEnv.TOOL_MEMORY_PROPERTY + "=" + tools);
-        // JVM warnings go to stderr, never into the protocol stream.
         cmd.add("-Xlog:disable");
         cmd.add("-Xlog:all=warning:stderr");
         // The worker's user.home (HOME, Rpc.homeFromEnvironment): a JVM would read the account's
@@ -247,7 +247,33 @@ final class PluginFork {
         cmd.add(Classpaths.join(cp));
         cmd.add(mainClass(cp.getFirst()));
         cmd.add(spec.toAbsolutePath().toString());
-        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        Path replies = HostTemp.file("plugin-replies", ".jsonl");
+        cmd.add(1, "-D" + PluginProtocol.REPLIES + "=" + replies);
+        try {
+            return forked(
+                    new ProcessBuilder(cmd),
+                    replies,
+                    declared,
+                    new Lines(prefix, onLabel, onDiagnostic),
+                    cancelled,
+                    peak,
+                    logins);
+        } finally {
+            Files.deleteIfExists(replies);
+        }
+    }
+
+    /** The fork itself: {@code pb}'s command, its replies read from {@code replies}. */
+    private static Result forked(
+            ProcessBuilder pb,
+            Path replies,
+            boolean declared,
+            Lines lines,
+            BooleanSupplier cancelled,
+            @Nullable ChildPeak peak,
+            Map<String, String[]> logins)
+            throws IOException, InterruptedException {
+        pb.redirectErrorStream(true);
         pb.redirectInput(logins.isEmpty() ? ProcessBuilder.Redirect.from(nullFile()) : ProcessBuilder.Redirect.PIPE);
         if (declared) {
             Map<String, String> kept = ChildEnv.map();
@@ -267,22 +293,28 @@ final class PluginFork {
         }
         if (peak != null) peak.watch(p);
         Future<?> watch = killWhenCancelled(p, cancelled);
-        Lines lines = new Lines(prefix, onLabel, onDiagnostic);
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = r.readLine()) != null) lines.accept(line);
-        } finally {
-            if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) killTree(p);
-            watch.cancel(true);
+        try (ResultsTail said = new ResultsTail(replies)) {
+            said.startLines(lines::reply);
+            try (BufferedReader r =
+                    new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) lines.printed(line);
+            } finally {
+                if (p.isAlive() && !p.waitFor(30, TimeUnit.SECONDS)) killTree(p);
+                watch.cancel(true);
+            }
+            int exit = p.waitFor();
+            said.end();
+            String unread = said.unread();
+            if (unread == null) return lines.result(exit, null);
+            return lines.result(exit == 0 ? 1 : exit, "the plugin's replies: " + unread);
         }
-        int exit = p.waitFor();
-        return lines.result(exit, null);
     }
 
     /**
-     * A plugin worker's output, line by line: its protocol lines (the prefix, then a JSON object)
-     * are its replies, labels and diagnostics going to their sinks as they come; every other line
-     * is the plugin's own output, kept as a tail for a failure's message.
+     * What a plugin's run says: its replies, labels and diagnostics going to their sinks as they
+     * come, and the lines it prints, kept as a tail for a failure's message. A plugin run in this
+     * JVM writes both to one stream of its own ({@link #accept}), a reply behind the prefix.
      */
     static final class Lines {
         private final String prefix;
@@ -298,14 +330,20 @@ final class PluginFork {
             this.onDiagnostic = onDiagnostic;
         }
 
-        synchronized void accept(String line) {
+        void accept(String line) {
             int at = prefix.isEmpty() ? -1 : line.indexOf(prefix);
-            if (at < 0) {
-                if (tail.size() >= TAIL) tail.removeFirst();
-                tail.addLast(line);
-                return;
-            }
-            String json = line.substring(at + prefix.length());
+            if (at < 0) printed(line);
+            else reply(line.substring(at + prefix.length()));
+        }
+
+        /** A line of the plugin's own output. */
+        synchronized void printed(String line) {
+            if (tail.size() >= TAIL) tail.removeFirst();
+            tail.addLast(line);
+        }
+
+        /** A protocol reply, one JSON object. */
+        synchronized void reply(String json) {
             String t = String.valueOf(Jsonl.str(json, "t"));
             switch (t) {
                 case "label" -> {
@@ -318,11 +356,6 @@ final class PluginFork {
                 }
                 default -> replies.add(json);
             }
-        }
-
-        /** A protocol reply that did not come as a line ({@code json}: one object), taken as if it had. */
-        void reply(String json) {
-            accept(prefix + json);
         }
 
         /** How the run ended: {@code exit}, and {@code thrown} when the plugin threw rather than said. */

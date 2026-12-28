@@ -54,8 +54,8 @@ func AsyncAPI() ([]byte, error) {
 	channels := map[string]*channel{}
 	for c, d := range map[Contract][2]string{
 		ContractClient: {"Client contract", "jk, jkx, editors and the web UI ↔ jkd: newline-delimited JSON-RPC 2.0 over a Unix socket (loopback TCP with a token on Windows); the same messages over HTTP + SSE."},
-		ContractPack:   {"Pack contract", "jkd ↔ a language pack host: newline-delimited JSON-RPC 2.0 over the host's stdio."},
-		ContractWorker: {"Worker contract", "jkd ↔ a worker process: newline-delimited JSON-RPC 2.0 over the worker's stdio."},
+		ContractPack:   {"Pack contract", "jkd ↔ a language pack host: newline-delimited JSON-RPC 2.0 over the two files JK_PROTOCOL_IN and JK_PROTOCOL_OUT name in the host's environment."},
+		ContractWorker: {"Worker contract", "jkd ↔ a worker process: newline-delimited JSON-RPC 2.0 over the two files JK_PROTOCOL_IN and JK_PROTOCOL_OUT name in the worker's environment."},
 	} {
 		channels[string(c)] = &channel{Title: d[0], Description: d[1], Messages: map[string]ref{}}
 	}

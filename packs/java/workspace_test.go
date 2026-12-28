@@ -100,6 +100,69 @@ public class EchoProcessor extends AbstractProcessor {
 }
 `
 
+// noisyProcessor generates <Name>Words for each class annotated with proc.Echo, and before it does:
+// writes half a line to descriptor 1 and goes on after it is done, starts a process on its own
+// standard streams, and reads its standard input to the end.
+const noisyProcessor = `package proc;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.*;
+import javax.annotation.processing.*;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.*;
+
+@SupportedAnnotationTypes("proc.Echo")
+public class EchoProcessor extends AbstractProcessor {
+    @Override public SourceVersion getSupportedSourceVersion() { return SourceVersion.latest(); }
+
+    @Override public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+        for (Element e : round.getElementsAnnotatedWith(Echo.class)) {
+            try {
+                FileOutputStream raw = new FileOutputStream(FileDescriptor.out);
+                raw.write("half a line from the processor".getBytes(StandardCharsets.UTF_8));
+                String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+                new ProcessBuilder(java, "--version").inheritIO().start().waitFor();
+                Thread.ofVirtual().start(() -> { // until the answer to the compile has been written
+                    try {
+                        for (int i = 0; i < 2000; i++) {
+                            raw.write("and more ".getBytes(StandardCharsets.UTF_8));
+                            Thread.sleep(1);
+                        }
+                    } catch (IOException | InterruptedException x) {
+                    }
+                });
+                int in = new FileInputStream(FileDescriptor.in).read();
+                try (Writer w = processingEnv.getFiler().createSourceFile("app." + e.getSimpleName() + "Words", e).openWriter()) {
+                    w.write("package app; public class " + e.getSimpleName() + "Words { public static final int IN = " + in + "; }");
+                }
+            } catch (IOException | InterruptedException x) {
+                throw new IllegalStateException(x);
+            }
+        }
+        return true;
+    }
+}
+`
+
+// TestJavaAProcessorsPrintsNeverTouchTheProtocol: an annotation processor runs in the pack's own
+// process. What it writes to descriptor 1, or a process it starts writes there, is that process's
+// log and no part of a message to jkd, and descriptor 0 holds nothing of jkd's for it to read.
+func TestJavaAProcessorsPrintsNeverTouchTheProtocol(t *testing.T) {
+	b, _ := workspaceBuilder(t, []string{"app", "echo", "proc"}, map[string]string{
+		"echo/jk.toml":                               "",
+		"echo/src/main/java/proc/Echo.java":          "package proc;\n\npublic @interface Echo {}\n",
+		"proc/jk.toml":                               "[java.javac]\nargs = [\"-proc:none\"]\n\n[java.dependencies]\necho.workspace = true\n",
+		"proc/src/main/java/proc/EchoProcessor.java": noisyProcessor,
+		"proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor": "proc.EchoProcessor\n",
+		"app/jk.toml":                     "[java.dependencies]\necho.workspace = true\n\n[java.processor-dependencies]\nproc.workspace = true\n",
+		"app/src/main/java/app/Main.java": "package app;\n\n@proc.Echo\npublic class Main {\n    // Compiles only when the processor's read met the end of input.\n    static final byte ENDED = MainWords.IN == -1 ? 1 : 1000;\n}\n",
+	}, func(c *pack.Config) {})
+	did, _ := b.build()
+	passed(t, b, "build", did)
+}
+
 // TestJavaWorkspaceProcessor: a workspace member named in [java.processor-dependencies] runs as an
 // annotation processor in its dependent's main, test and fixtures compiles, and is in none of its
 // jars; and a processor reads the module's own resources from the class output, as under Maven:

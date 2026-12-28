@@ -45,6 +45,8 @@ func runHelper(name string, args []string) int {
 		return consoleHelper(name)
 	}
 	switch name {
+	case "channel":
+		return channelHelper(args)
 	case "echo":
 		// args: lines for stdout, then "--", lines for stderr; exit code in HELPER_EXIT.
 		out := os.Stdout

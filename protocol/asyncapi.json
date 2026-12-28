@@ -329,7 +329,7 @@
     "pack": {
       "address": null,
       "title": "Pack contract",
-      "description": "jkd ↔ a language pack host: newline-delimited JSON-RPC 2.0 over the host's stdio.",
+      "description": "jkd ↔ a language pack host: newline-delimited JSON-RPC 2.0 over the two files JK_PROTOCOL_IN and JK_PROTOCOL_OUT name in the host's environment.",
       "messages": {
         "error": {
           "$ref": "#/components/messages/error"
@@ -525,7 +525,7 @@
     "worker": {
       "address": null,
       "title": "Worker contract",
-      "description": "jkd ↔ a worker process: newline-delimited JSON-RPC 2.0 over the worker's stdio.",
+      "description": "jkd ↔ a worker process: newline-delimited JSON-RPC 2.0 over the two files JK_PROTOCOL_IN and JK_PROTOCOL_OUT name in the worker's environment.",
       "messages": {
         "error": {
           "$ref": "#/components/messages/error"

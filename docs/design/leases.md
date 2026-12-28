@@ -221,7 +221,7 @@ machine does not have is the kernel's to kill, and one started under it dies of 
 **Out of memory, recognised.** The pack says how its runtime dies of memory:
 `memory.outOfMemory {exitCodes, signals, lines}` on a worker launch and on an exec action. A death
 matches when its exit code or signal is listed, or one of its last lines contains a listed text
-(its stderr, and for a host or worker the stdout lines that are not protocol: HotSpot's
+(its stderr, and for a host or worker its stdout, which is no part of the protocol: HotSpot's
 ExitOnOutOfMemoryError prints "Terminating due to java.lang.OutOfMemoryError: …" there). Java:
 `lines: ["java.lang.OutOfMemoryError"]`, `exitCodes: [3]` (ExitOnOutOfMemoryError),
 `signals: ["killed"]` (exit 137: the kernel's or a cgroup's OOM kill). Node: `lines: ["JavaScript
@@ -562,8 +562,8 @@ did not need, or a JVM sized for a life it does not have.
   steps held 166 MiB of waiting JVMs on commons-io. The old jk did the same. These two plugins now
   run in the pack host (`PH/InHostPlugins`): their jars in a class loader of their own over the
   platform loader, loaded once and kept warm, the protocol stream read line by line as the fork's
-  was, a download report routed to the step whose thread made it (the host's stdout is jkd's
-  channel). `ChildEnv`, shared with the loader, tells the run of every process the plugin's code
+  was, a download report routed to the step whose thread made it (the host has a channel of
+  its own to jkd). `ChildEnv`, shared with the loader, tells the run of every process the plugin's code
   starts, on its thread or on any thread started from it (branch `exactness`, below), so a
   cancelled step still kills its tool (the `testmem` guarantee) and the step's
   memory is read. Once cancelled, a tool the plugin starts later is killed as it starts and the

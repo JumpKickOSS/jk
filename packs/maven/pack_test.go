@@ -476,3 +476,24 @@ func TestSelectTestsUnreadable(t *testing.T) {
 		t.Errorf("selected %+v, said %+v", s, d)
 	}
 }
+
+// Two rows of a parameterised test with one name are two cases, so a row that failed before one
+// that passed is not taken for a test that passed when run again.
+func TestCollectSurefireKeepsEqualNamesApart(t *testing.T) {
+	root := reactorTree(t, "")
+	write(t, root, map[string]string{"core/target/surefire-reports/TEST-com.acme.core.RowsTest.xml": `<testsuite name="com.acme.core.RowsTest">
+  <testcase name="same" classname="com.acme.core.RowsTest"><failure message="no"/></testcase>
+  <testcase name="same" classname="com.acme.core.RowsTest"/>
+</testsuite>`})
+	r, err := readReactor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := collectSurefire(r, []string{filepath.Join(root, "core", "target", "surefire-reports")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Cases) != 2 || res.Cases[0].Test.Case != "same" || res.Cases[1].Test.Case != "same (2)" {
+		t.Errorf("cases %+v", res.Cases)
+	}
+}

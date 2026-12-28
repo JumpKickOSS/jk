@@ -7,10 +7,10 @@ directory is the definition.
 | Contract | Between | Transport | Methods |
 |---|---|---|---|
 | client | `jk`, `jkx`, editors, web UI ↔ `jkd` | Unix socket (loopback TCP + token on Windows); the same messages over HTTP + SSE | 24 and `$/cancel` |
-| pack | `jkd` ↔ pack host | the host's stdio | 12 and `$/cancel` |
-| worker | `jkd` ↔ worker | the worker's stdio | 6 and `$/cancel` |
+| pack | `jkd` ↔ pack host | two files of its own, named by `JK_PROTOCOL_IN` and `JK_PROTOCOL_OUT` | 12 and `$/cancel` |
+| worker | `jkd` ↔ worker | the same | 6 and `$/cancel` |
 
-The pack and worker contracts carry a version, `pack/3` (`protocol.ContractVersion`), in both
+The pack and worker contracts carry a version, `pack/4` (`protocol.ContractVersion`), in both
 handshakes (`DescribeParams.contract`, `Descriptor.contract`, `WorkerHelloParams.contract`,
 `WorkerHelloResult.contract`), and jkd refuses a host or worker that answers another version, or
 none, naming both. Before 1.0 jkd and the packs it ships change together: a change that is more

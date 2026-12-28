@@ -82,10 +82,12 @@ func main() {
 }
 ```
 
-In another language, speak newline-delimited JSON-RPC 2.0 on stdio (one object per line, no
-batches; logs to stderr), follow the omit-don't-null rule, and generate types from
+In another language, speak newline-delimited JSON-RPC 2.0 (one object per line, no batches) on the
+two files the environment names: read jkd's messages from `JK_PROTOCOL_IN`, write yours to
+`JK_PROTOCOL_OUT`. Open both before anything else runs, and hand neither variable to a process you
+start. Standard output and error are the log, whoever prints there; standard input is empty. Follow the omit-don't-null rule, and generate types from
 `protocol/schema` (the schemas are closed, so a writer cannot drift). Answer `pack/describe`
-with `"contract": "pack/3"`: jkd refuses another version, or none. An added optional field,
+with `"contract": "pack/4"`: jkd refuses another version, or none. An added optional field,
 method or event type keeps the version; ignore what you do not know.
 
 **One host, many workspaces.** jkd keeps one host process per pack, toolchain home, pack

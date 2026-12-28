@@ -669,6 +669,44 @@ func TestAnAbortedTestIsNotFlaky(t *testing.T) {
 	}
 }
 
+// Two cases reported under one name in one run, neither said to be a later attempt, are no test
+// that failed and passed: the failure stands, in either order, and the test is not flaky. A pass
+// at a later attempt is one.
+func TestASecondReportTakesNoFailureBack(t *testing.T) {
+	t.Parallel()
+	failed, passed := tc("pkg", "Same", protocol.TestFailed, 10), tc("pkg", "Same", protocol.TestPassed, 10)
+	later := passed
+	later.Attempt = 2
+	for _, c := range []struct {
+		name  string
+		cases []protocol.TestResult
+		want  protocol.TestOutcome
+		flaky int
+	}{
+		{"fails first", []protocol.TestResult{failed, passed}, protocol.TestFailed, 0},
+		{"fails last", []protocol.TestResult{passed, failed}, protocol.TestFailed, 0},
+		{"fails between", []protocol.TestResult{passed, failed, passed}, protocol.TestFailed, 0},
+		{"a later attempt", []protocol.TestResult{failed, later}, protocol.TestPassed, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			j, _, tmp := openTest(t, Options{})
+			meta := testMeta(tmp)
+			runJob(t, j, nil, meta, streamSpec{job: 1, member: ".", order: []string{"test"}, cases: c.cases, status: protocol.JobFailed})
+			tr, err := j.Tests(meta.Workspace, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tr.Cases) != 1 || tr.Cases[0].Result.Outcome != c.want || tr.Cases[0].Rerun != (c.flaky > 0) {
+				t.Errorf("cases %+v, want one %s", tr.Cases, c.want)
+			}
+			fl, err := j.Flaky(meta.Workspace, FlakyQuery{})
+			if err != nil || len(fl) != c.flaky {
+				t.Errorf("flaky: %+v, %v", fl, err)
+			}
+		})
+	}
+}
+
 func TestStepRunsForTheEtaModel(t *testing.T) {
 	t.Parallel()
 	j, clk, tmp := openTest(t, Options{StepHistoryRuns: 3})

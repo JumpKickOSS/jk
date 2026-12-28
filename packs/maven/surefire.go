@@ -37,6 +37,7 @@ func collectSurefire(r *Reactor, dirs []string) (protocol.CollectResult, error) 
 			}
 		}
 	}
+	junit.Number(&out)
 	return out, nil
 }
 

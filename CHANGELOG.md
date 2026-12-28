@@ -89,6 +89,15 @@ under `## Unreleased`, which the commit that sets the version renames.
   names the processor, its jar and the way out: move to a version that supports the JDK.
 - **On a machine that offers the Java pack's worker one slot, a test run's output and diagnostics reach
   its report again** when another step ran beside it.
+- **Invocations that share a display name are tests of their own.** With
+  `@ParameterizedTest(name = "same")` an invocation that failed before one that passed read as passed on a
+  rerun, and as flaky, and the others were not counted (the run did fail). They are now `same`, `same (2)`
+  and so on, for every JVM test engine and in the reports of Maven and Gradle. When the call a red run
+  suggests runs more than what failed, it says so.
+- **A build no longer hangs when an annotation processor, or a program a plugin starts, prints to standard
+  output.** jkd read the Java pack's answers there, and a print without a line end took the answer after it;
+  a processor that read standard input took jkd's request. Packs now speak on a channel of their own
+  (`JK_PROTOCOL_IN`, `JK_PROTOCOL_OUT`; contract `pack/4`), and a pack of your own has to be rebuilt.
 
 ## 0.75.0
 

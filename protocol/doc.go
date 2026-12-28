@@ -6,8 +6,8 @@
 //
 //   - client: jk, editors and the web UI ↔ jkd, over a local socket (and the same messages over
 //     HTTP + SSE);
-//   - pack: jkd ↔ a language's pack host, over its stdio;
-//   - worker: jkd ↔ a worker process, over its stdio.
+//   - pack: jkd ↔ a language's pack host, over a channel of its own (ChannelInEnv);
+//   - worker: jkd ↔ a worker process, over a channel of its own.
 //
 // Conventions every message follows:
 //

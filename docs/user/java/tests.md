@@ -29,6 +29,11 @@ A selection looks only in the suites the run is of: the default one, or those `-
 choose. The call a red run gives to rerun its failed tests names that run's suites
 (`jk test -s integration -S …`).
 
+Each invocation of a parameterised, repeated or dynamic test is a case of its own, named by its display
+name. Invocations with one name are numbered in their order: `same`, `same (2)`, `same (3)` (jk numbers
+equal titles so in every report it reads). A selection reaches the method, never one invocation:
+`-S C#m` runs them all, and the call a red run gives for a failed invocation says so.
+
 Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
 `publish`. With `-S` on those verbs the test sources are not compiled, so a change that breaks
 test code shows at the next `jk test` or plain `jk build`.

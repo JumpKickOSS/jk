@@ -3,12 +3,15 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.testrunner.EventType;
+import cc.jumpkick.testrunner.JsonEventWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,32 @@ class ResultsTailTest {
             append("{\"n\":1}\n{\"n\"");
             tail.end();
             assertThat(tail.missing(0)).isEqualTo("the last one is cut short");
+        }
+    }
+
+    /** A long run's results come in pieces: each event once and in order, and what is read is gone. */
+    @Test
+    void the_pieces_of_a_long_run_are_read_and_deleted() throws Exception {
+        Path results = dir.resolve("r");
+        String wide = "w".repeat(1 << 20);
+        int events = 100;
+        List<Object> texts = Collections.synchronizedList(new ArrayList<>());
+        try (ResultsTail tail = new ResultsTail(results)) {
+            tail.start(e -> {
+                seen.add(e.get("n"));
+                texts.add(e.get("text"));
+            });
+            try (JsonEventWriter w = new JsonEventWriter(results)) {
+                for (long i = 0; i < events; i++) w.write(EventType.STARTED, Map.of("n", i, "text", wide));
+                w.write(EventType.RETURNED, Map.of("n", (long) events));
+            }
+            tail.end();
+            assertThat(tail.missing(events)).isNull();
+        }
+        assertThat(seen).hasSize(events + 1).isSorted();
+        assertThat(texts.subList(0, events)).containsOnly(wide);
+        try (var left = Files.list(dir)) {
+            assertThat(left.toList()).as("only the piece it ended in").hasSize(1);
         }
     }
 

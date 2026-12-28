@@ -35,6 +35,30 @@ class CaseRunTest {
         assertThat(id.get("case")).isEqualTo(leaf); // a container on its own has no case
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            nullValues = "-",
+            value = {
+                "[engine:junit-jupiter]/[class:a.P]/[test-template:p(int)]/[test-template-invocation:#2]|a.P|p",
+                "[engine:junit-jupiter]/[class:a.P]/[nested-class:In]/[test-factory:d()]/[dynamic-container:#1]/[dynamic-test:#2]|a.P|d",
+                "[engine:junit-jupiter]/[class:a.P]/[test-template:a, b(int)]/[test-template-invocation:#2]|a.P|-",
+            })
+    void anInvocationIsSelectedByItsMethod(String uniqueId, String container, String method) {
+        Map<String, Object> selector = CaseIds.selector(uniqueId);
+        assertThat(selector).isNotNull();
+        assertThat(selector.get("container")).isEqualTo(container);
+        assertThat(selector.get("case")).isEqualTo(method);
+    }
+
+    @Test
+    void aPlainTestIsSelectedByItsContainer() {
+        assertThat(CaseIds.selector("[engine:junit-jupiter]/[class:a.FooTest]/[method:adds()]"))
+                .isNull();
+        assertThat(CaseIds.selector("[engine:spock]/[spec:a.S]/[feature:$spock_feature_0_0]/[iteration:0]"))
+                .isNull();
+    }
+
     private static final Map<String, String> CALLER = Map.of(
             "PATH",
             "/usr/bin",

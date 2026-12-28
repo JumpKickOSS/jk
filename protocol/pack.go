@@ -11,7 +11,7 @@ import (
 // "pack/<n>". jkd sends it in pack/describe and worker/hello; a host or worker answers the one it
 // speaks, and jkd refuses one that answers another, or none. Before 1.0 jkd and the packs it ships
 // change together: a change that is not an added optional field, method or event type moves n.
-const ContractVersion = "pack/3"
+const ContractVersion = "pack/4"
 
 // DescribeParams: pack/describe (jkd → pack), first on the pipe.
 type DescribeParams struct {
