@@ -97,8 +97,11 @@ func TestAnOwnerFromElsewhereIsJudgedByItsLock(t *testing.T) {
 		t.Error("the file of a daemon that runs was swept for its age")
 	}
 	f.Close()
-	if theirs.AliveIn(dir) {
-		t.Error("alive after its lock went")
+	// A process another test starts has a copy of the lock's descriptor from its fork to its exec.
+	for end := time.Now().Add(5 * time.Second); theirs.AliveIn(dir); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("alive after its lock went")
+		}
 	}
 	sweepLives(dir, time.Now().Add(-2*lifeKept))
 	if !fileThere(path) {
