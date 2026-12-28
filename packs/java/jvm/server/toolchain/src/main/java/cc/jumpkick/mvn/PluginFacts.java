@@ -190,7 +190,7 @@ final class PluginFacts {
         }
         Optional<Plugin> compiler = lifecycleBoundPlugin(model, COMPILER);
         if (compiler.isEmpty()) return Optional.empty();
-        for (Xpp3Dom config : configurations(compiler.get())) {
+        for (Xpp3Dom config : lifecycleCompiles(compiler.get())) {
             for (String key : COMPILER_CONFIG) {
                 Optional<Integer> level = javaLevel(text(config.getChild(key)));
                 if (level.isPresent()) return Optional.of(new CompilerLevel(level.get(), "<" + key + ">"));
@@ -281,9 +281,8 @@ final class PluginFacts {
         }
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
-            // A multi-release execution is its own compile ([java.multi-release], MultiReleasePlugins):
-            // its arguments (guava's -sourcepath <its root>, --add-reads) are not the main one's.
-            if (multiReleaseOutput(config)) continue;
+            // Its arguments (guava's -sourcepath <its root>, --add-reads) are not the main compile's.
+            if (compilesApart(execution)) continue;
             CompileStep step = compileStep(execution);
             if (step != CompileStep.TEST) {
                 collectCompilerArgs(config, main);
@@ -316,7 +315,7 @@ final class PluginFacts {
         for (PluginExecution execution : compiler.get().getExecutions()) {
             CompileStep step = compileStep(execution);
             if (step == (test ? CompileStep.MAIN : CompileStep.TEST)) continue;
-            if (execution.getConfiguration() instanceof Xpp3Dom config && !multiReleaseOutput(config))
+            if (execution.getConfiguration() instanceof Xpp3Dom config && !compilesApart(execution))
                 configs.add(config);
         }
         for (Xpp3Dom config : configs) {
@@ -334,6 +333,42 @@ final class PluginFacts {
     static boolean multiReleaseOutput(Xpp3Dom config) {
         return EnvValues.parseBool(usable(text(config.getChild("multiReleaseOutput"))))
                 .orElse(false);
+    }
+
+    /**
+     * Whether a compiler-plugin execution is a compile of its own beside the lifecycle's, whose
+     * settings are not the main compile's: a multi-release one ({@code [java.multi-release]}, {@link
+     * MultiReleasePlugins}), or one of the module descriptor alone.
+     */
+    static boolean compilesApart(PluginExecution execution) {
+        return execution.getConfiguration() instanceof Xpp3Dom config
+                && (multiReleaseOutput(config) || descriptorAlone(execution, config));
+    }
+
+    /** Whether a further {@code compile} execution's {@code <includes>} name {@code module-info.java} and no other source. */
+    static boolean descriptorAlone(PluginExecution execution, Xpp3Dom config) {
+        Xpp3Dom includes = config.getChild("includes");
+        if (includes == null || includes.getChildCount() == 0) return false;
+        if ("default-compile".equals(execution.getId()) || compileStep(execution) != CompileStep.MAIN) return false;
+        for (Xpp3Dom include : includes.getChildren()) {
+            String glob = usable(text(include));
+            if (glob == null || !namesDescriptor(glob.trim())) return false;
+        }
+        return true;
+    }
+
+    static boolean namesDescriptor(String glob) {
+        return glob.equals("module-info.java") || glob.endsWith("/module-info.java");
+    }
+
+    /** The compiler plugin's configurations that reach the lifecycle's two compiles, its own first. */
+    private static List<Xpp3Dom> lifecycleCompiles(Plugin compiler) {
+        List<Xpp3Dom> out = new ArrayList<>();
+        if (compiler.getConfiguration() instanceof Xpp3Dom dom) out.add(dom);
+        for (PluginExecution execution : compiler.getExecutions()) {
+            if (execution.getConfiguration() instanceof Xpp3Dom dom && !compilesApart(execution)) out.add(dom);
+        }
+        return out;
     }
 
     /**
@@ -487,6 +522,7 @@ final class PluginFacts {
             if (!testDefault) collectProcessorPaths(model, pluginConfig, test);
         }
         for (PluginExecution execution : executions) {
+            if (compilesApart(execution)) continue;
             Xpp3Dom own =
                     execution.getConfiguration() instanceof Xpp3Dom c ? new Xpp3Dom(c) : new Xpp3Dom("configuration");
             Xpp3Dom config = pluginConfig == null ? own : Xpp3Dom.mergeXpp3Dom(own, pluginConfig);

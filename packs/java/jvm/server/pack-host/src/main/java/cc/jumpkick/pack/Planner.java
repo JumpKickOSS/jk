@@ -662,6 +662,9 @@ final class Planner {
          */
         final Set<String> readFiles = new TreeSet<>();
 
+        /** What {@link BuildInfoFiles} read of each checkout, by its top directory. */
+        final Map<Path, BuildInfoFiles.Checkout> checkouts = new TreeMap<>();
+
         /** The content ("sha256:<hex>") the plan read of some of {@link #readFiles}, by path. */
         final Map<String, String> readDigests = new TreeMap<>();
 

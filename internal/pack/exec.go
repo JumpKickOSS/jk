@@ -859,12 +859,11 @@ type prepared struct {
 	spec    action.Spec
 	stable  action.Spec // spec as prepare made it: the key every read set of the action hangs off
 	inputs  []protocol.MaterialInput
-	env     map[string]string   // env inputs: name to value
-	fresh   bool                // its tests run whatever a tool's own cache holds (TestReporting.FreshEnv)
-	envIn   []string            // every env input's name, set or unset
-	unset   []string            // env inputs keyed as unset
-	byName  map[string][]string // input name or role to paths, for ${input:...}
-	pkgs    []pkgInput
+	env     map[string]string // env inputs: name to value
+	fresh   bool              // its tests run whatever a tool's own cache holds (TestReporting.FreshEnv)
+	envIn   []string          // every env input's name, set or unset
+	unset   []string          // env inputs keyed as unset
+	pkgs    []pkgInput        // the package inputs, until materializePackages puts them among inputs
 	tcToken string
 	// checks are the path inputs as keyed (absolute path to digest, or a glob match's token) and
 	// globs the glob inputs' matches, re-checked after a run before its outputs are stored.
@@ -971,6 +970,7 @@ func (p *prepared) inputsMoved(pa *PlannedAction) string {
 
 type pkgInput struct {
 	role, name string
+	at         int // how many of prepared.inputs the plan names before it
 	pkg        protocol.ResolvedPackage
 	file       protocol.PackageFile
 }
@@ -1007,7 +1007,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p := &prepared{env: map[string]string{}, byName: map[string][]string{}, tcToken: pa.Toolchain,
+	p := &prepared{env: map[string]string{}, tcToken: pa.Toolchain,
 		checks: map[string]inputCheck{}}
 	kb := action.NewKey(pa.Kind).Task(pa.ID).Producer(pa.Key.Version)
 	env := x.envKeys()
@@ -1070,12 +1070,6 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			mi.Digest = pdigest(digest)
 		}
 		p.inputs = append(p.inputs, mi)
-		if in.Name != "" {
-			p.byName[in.Name] = append(p.byName[in.Name], path)
-		}
-		if in.Name != in.Role {
-			p.byName["\x00"+in.Role] = append(p.byName["\x00"+in.Role], path)
-		}
 	}
 	for _, in := range pa.Inputs {
 		if in.Base == protocol.BaseWorkspace && pa.Root == "" {
@@ -1184,7 +1178,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 				if err := add(in.Role, name, f.Digest); err != nil {
 					return nil, err
 				}
-				p.pkgs = append(p.pkgs, pkgInput{role: in.Role, name: in.Name, pkg: pkg, file: f})
+				p.pkgs = append(p.pkgs, pkgInput{role: in.Role, name: in.Name, at: len(p.inputs), pkg: pkg, file: f})
 			}
 		case in.Env != "":
 			p.envIn = append(p.envIn, in.Env)
@@ -1233,6 +1227,8 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 	return p, nil
 }
 
+// materializePackages fetches the action's packages and puts each where the plan names it among the
+// inputs: of a role's paths the order decides (a processor path, a class path).
 func (x *Executor) materializePackages(ctx context.Context, pa *PlannedAction, p *prepared) error {
 	if len(p.pkgs) == 0 {
 		return nil
@@ -1242,22 +1238,17 @@ func (x *Executor) materializePackages(ctx context.Context, pa *PlannedAction, p
 	}
 	// A login the fetch needs and jkd's store lacks is the planning pack's to look up.
 	ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+	inputs, rest := make([]protocol.MaterialInput, 0, len(p.inputs)+len(p.pkgs)), 0
 	for _, pi := range p.pkgs {
 		path, err := x.opts.Packages.Fetch(ctx, pi.pkg, pi.file)
 		if err != nil {
 			return fmt.Errorf("%s: package %s: %w", pa.ID, pi.pkg.Package, err)
 		}
-		mi := protocol.MaterialInput{Role: pi.role, Path: path, Name: pi.name, Digest: pi.file.Digest}
-		x.mu.Lock()
-		p.inputs = append(p.inputs, mi)
-		if pi.name != "" {
-			p.byName[pi.name] = append(p.byName[pi.name], path)
-		}
-		p.byName["\x00"+pi.role] = append(p.byName["\x00"+pi.role], path)
-		x.mu.Unlock()
+		inputs = append(inputs, p.inputs[rest:pi.at]...)
+		inputs, rest = append(inputs, protocol.MaterialInput{Role: pi.role, Path: path, Name: pi.name, Digest: pi.file.Digest}), pi.at
 	}
 	x.mu.Lock()
-	p.pkgs = nil
+	p.inputs, p.pkgs = append(inputs, p.inputs[rest:]...), nil
 	x.mu.Unlock()
 	return nil
 }
@@ -2408,11 +2399,22 @@ func stateName(id string) string {
 	return string(b) + "-" + hex.EncodeToString(sum[:4])
 }
 
+// inputPaths are the paths of the inputs called name, or, when none is, of the role name
+// (${input:...}), in the plan's order.
 func (p *prepared) inputPaths(name string) []string {
-	if ps, ok := p.byName[name]; ok {
-		return ps
+	var named, ofRole []string
+	for _, in := range p.inputs {
+		if in.Name == name {
+			named = append(named, in.Path)
+		}
+		if in.Role == name {
+			ofRole = append(ofRole, in.Path)
+		}
 	}
-	return p.byName["\x00"+name]
+	if named != nil {
+		return named
+	}
+	return ofRole
 }
 
 // collectReports hands an action's declared reports to its pack (test/collect, once per format)

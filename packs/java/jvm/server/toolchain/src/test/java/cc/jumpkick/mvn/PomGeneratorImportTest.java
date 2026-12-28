@@ -324,14 +324,13 @@ class PomGeneratorImportTest {
         assertThat(rows)
                 .anySatisfy(m -> assertThat(m)
                         .startsWith("graphqlcodegen-maven-plugin: not imported")
-                        .contains("[java.generate.<name>] entry")
-                        .contains("docs/user/generate.md"));
+                        .contains("[java.generate.<name>] entry"));
         assertThat(rows)
                 .anySatisfy(m -> assertThat(m)
                         .startsWith("graphql-codegen-maven-plugin: not imported")
                         .contains("no CLI")
                         .contains("jk mvn"));
-        assertThat(rows).noneMatch(m -> m.contains("docs/user/migration.md"));
+        assertThat(rows).noneMatch(m -> m.contains("docs/user/"));
     }
 
     /** A wire plugin over protos in the tree, at generate-sources, with no wire-runtime dependency. */

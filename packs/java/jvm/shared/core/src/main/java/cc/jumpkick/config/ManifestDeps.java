@@ -227,7 +227,7 @@ public final class ManifestDeps {
 
         // Version spec or reserved keyword → catalog lookup.
         // A reserved keyword (latest/stable/lts/…) or a string that starts with a
-        // version-spec character (digit, ^, ~, =, >, <) is always a catalog dep.
+        // version-spec character (digit, ^, ~, =, >, <, [, () is always a catalog dep.
         if (isVersionSpecOrKeyword(value)) {
             // `version = "2.0"` typed below a table header is a project identity key that fell into
             // the table, not a library called `version`; say so instead of hunting the catalog.
@@ -314,7 +314,7 @@ public final class ManifestDeps {
      * <li>Reserved keywords: {@code latest}, {@code stable}, {@code lts}, {@code preview},
      * {@code nightly}, and {@code managed} for a version a platform supplies.
      * <li>Version spec operators: leading {@code ^} (caret), {@code ~} (tilde), {@code =}
-     * (exact), {@code >}, {@code <}.
+     * (exact), {@code >}, {@code <}, and {@code [} or {@code (} of an interval.
      * <li>Bare version numbers: leading digit (e.g. {@code 1.2.3}, {@code 2.0}).
      * </ul>
      */
@@ -329,7 +329,9 @@ public final class ManifestDeps {
                         || first == '~'
                         || first == '='
                         || first == '>'
-                        || first == '<';
+                        || first == '<'
+                        || first == '['
+                        || first == '(';
             }
         };
     }

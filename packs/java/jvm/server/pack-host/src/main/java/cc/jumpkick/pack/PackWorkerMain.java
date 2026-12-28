@@ -615,6 +615,7 @@ public final class PackWorkerMain {
         }
         if (!resourcesLaid) copyResources(x, spec, classes);
         copyClassResources(spec, classes);
+        writeFiles(spec, classes);
         for (Path dir : x.inputs(Plugins.ROLE_GENERATED_RESOURCES)) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
@@ -766,6 +767,18 @@ public final class PackWorkerMain {
             } else {
                 PathUtil.copyFile(file, to);
             }
+        }
+    }
+
+    /** The files the plan spells itself ({@code writtenFiles}), over a resource of the same name. */
+    static void writeFiles(Map<String, Object> spec, Path classes) throws IOException {
+        for (Map.Entry<String, Object> e : J.map(spec, "writtenFiles").entrySet()) {
+            Path to = classes.resolve(e.getKey()).normalize();
+            if (!to.startsWith(classes)) throw new IOException(e.getKey() + " leaves the classes");
+            Files.createDirectories(to.getParent());
+            // A copied resource may be a link to its source.
+            Files.deleteIfExists(to);
+            Files.writeString(to, String.valueOf(e.getValue()));
         }
     }
 

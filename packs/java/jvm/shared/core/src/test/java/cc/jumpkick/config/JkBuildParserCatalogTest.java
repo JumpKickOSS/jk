@@ -18,6 +18,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class JkBuildParserCatalogTest {
 
@@ -189,6 +191,21 @@ class JkBuildParserCatalogTest {
         var dep = parsed.dependencies().of(Scope.MAIN).getFirst();
         assertThat(dep.isGit()).isFalse();
         assertThat(dep.version()).isInstanceOf(VersionSelector.Caret.class);
+    }
+
+    /** An interval, as {@code jk import} writes Gradle's {@code 1.7.+}, is a version of a catalog name too. */
+    @ParameterizedTest
+    @ValueSource(strings = {"[1.7,1.8)", "(,3.0]", "[2.18.0]"})
+    void shorthand_interval_string_is_a_catalog_dependency(String interval) {
+        var dep = JkBuildParser.parse(PROJECT + """
+                [java.dependencies]
+                jackson-databind = "%s"
+                """.formatted(interval), TEST_CATALOG)
+                .dependencies()
+                .of(Scope.MAIN)
+                .getFirst();
+        assertThat(dep.module()).isEqualTo("tools.jackson.core:jackson-databind");
+        assertThat(dep.version()).isEqualTo(VersionSelector.parse(interval));
     }
 
     /** {@code name = "managed"} is the catalog spelling of a version a platform supplies. */

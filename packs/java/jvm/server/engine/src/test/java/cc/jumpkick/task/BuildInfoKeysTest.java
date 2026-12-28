@@ -11,12 +11,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@code [java.build-info]}'s files key a suite or a test compile by their stable entries: the commit,
- * branch, dirty state and times move without the project moving, the name and version do
+ * branch and times move without the project moving, the name and version do
  * not.
  */
 class BuildInfoKeysTest {
 
-    static String git(String version, String sha, boolean dirty, String time) {
+    static String git(String version, String sha, String time) {
         return """
                 git.branch=main
                 git.build.time=%3$s
@@ -24,8 +24,7 @@ class BuildInfoKeysTest {
                 git.commit.id=%2$s
                 git.commit.id.abbrev=%4$s
                 git.commit.time=%3$s
-                git.dirty=%5$s
-                """.formatted(version, sha, time, sha.substring(0, 7), dirty);
+                """.formatted(version, sha, time, sha.substring(0, 7));
     }
 
     static String boot(String version, String time) {
@@ -44,29 +43,23 @@ class BuildInfoKeysTest {
     }
 
     @Test
-    void the_commit_the_dirty_state_and_the_times_key_nothing() {
-        String clean =
-                digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", false, "2026-11-15T22\\:54\\:41+0000"));
-        assertThat(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", true, "2026-11-15T22\\:54\\:41+0000")))
-                .as("the first edit after a clean tree")
-                .isEqualTo(clean);
-        assertThat(digest(
-                        git("1.0", "0123456789abcdef0123456789abcdef01234567", false, "2026-11-16T09\\:00\\:00+0000")))
+    void the_commit_and_the_times_key_nothing() {
+        String first = digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", "2026-11-15T22\\:54\\:41+0000"));
+        assertThat(digest(git("1.0", "0123456789abcdef0123456789abcdef01234567", "2026-11-16T09\\:00\\:00+0000")))
                 .as("a new commit")
-                .isEqualTo(clean);
+                .isEqualTo(first);
         assertThat(digest(boot("1.0", "2026-11-15T22\\:54\\:41+0000")))
                 .isEqualTo(digest(boot("1.0", "2026-11-16T09\\:00\\:00+0000")));
     }
 
     @Test
     void a_stable_value_still_keys() {
-        assertThat(digest(git("1.1", "8e647d84db6becc16dadd8729a78cf525bc3a925", false, "t")))
-                .isNotEqualTo(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", false, "t")));
+        assertThat(digest(git("1.1", "8e647d84db6becc16dadd8729a78cf525bc3a925", "t")))
+                .isNotEqualTo(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", "t")));
         assertThat(digest(boot("1.1", "t"))).isNotEqualTo(digest(boot("1.0", "t")));
-        assertThat(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", false, "t")
-                        + "git.closest.tag.name=v1\n"))
+        assertThat(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", "t") + "git.closest.tag.name=v1\n"))
                 .as("a tag is not volatile")
-                .isNotEqualTo(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", false, "t")));
+                .isNotEqualTo(digest(git("1.0", "8e647d84db6becc16dadd8729a78cf525bc3a925", "t")));
     }
 
     @Test

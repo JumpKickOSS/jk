@@ -39,17 +39,15 @@ class ManifestBuildInfoTest {
                 Objects.requireNonNull(parse("[java.build-info]\n").build().buildInfo());
         assertThat(info).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
         assertThat(info.file()).isEqualTo("git.properties");
-        assertThat(info.buildTime()).isFalse();
     }
 
     @Test
-    void file_and_time_are_read() throws Exception {
+    void the_file_is_read() throws Exception {
         BuildBlock.BuildInfo info =
-                Objects.requireNonNull(parse("[java.build-info]\nfile = \"apollo-git.properties\"\ntime = \"build\"\n")
+                Objects.requireNonNull(parse("[java.build-info]\nfile = \"apollo-git.properties\"\n")
                         .build()
                         .buildInfo());
         assertThat(info.file()).isEqualTo("apollo-git.properties");
-        assertThat(info.buildTime()).isTrue();
     }
 
     @Test
@@ -57,14 +55,15 @@ class ManifestBuildInfoTest {
         assertThatThrownBy(() -> parse("[java.build-info]\nfilename = \"x\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("[java.build-info] unknown key `filename`")
-                .hasMessageContaining("file, time");
+                .hasMessageContaining("file");
     }
 
+    /** No key reads the clock: the build that wrote it could not be answered from the cache. */
     @Test
-    void time_accepts_only_commit_or_build() {
-        assertThatThrownBy(() -> parse("[java.build-info]\ntime = \"now\"\n"))
+    void time_is_no_key() {
+        assertThatThrownBy(() -> parse("[java.build-info]\ntime = \"build\"\n"))
                 .isInstanceOf(JkBuildParseException.class)
-                .hasMessageContaining("time must be \"commit\"");
+                .hasMessageContaining("unknown key `time`");
     }
 
     @Test

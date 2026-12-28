@@ -35,7 +35,38 @@ public final class JdkEnsure {
     public static InstalledJdk install(String spec, Consumer<String> warn, JdkInstallListener progress)
             throws IOException, InterruptedException {
         // The shared instance, so the install refreshes the memo every later ensure resolves against.
-        return install(spec, sharedRegistry(null, null), warn, progress);
+        return install(
+                spec,
+                sharedRegistry(null, null),
+                new JdkCatalogClient().onWarning(warn).fetch(),
+                progress);
+    }
+
+    /**
+     * Where jk keeps the JDKs below {@link SupportedJdk#MIN_MAJOR} it fetched to run a tool on: among
+     * its tools, a root no probe of a project's JDK reads.
+     */
+    private static JdkRegistry toolJdks() {
+        return new JdkRegistry(JkDirs.tools().resolve("jdks"));
+    }
+
+    /** Every JDK on this machine a tool may run on, of any release: the ones jk keeps for tools last. */
+    public static List<JdkHit> toolHits() {
+        List<JdkHit> hits = new ArrayList<>(sharedRegistry(null, null).listEveryHit());
+        hits.addAll(toolJdks().listEveryHit());
+        return hits;
+    }
+
+    /**
+     * Installs JDK {@code major} for a tool that runs on nothing else here. One jk builds on is
+     * installed as any is ({@link #install}); an older one is kept with jk's tools, where no
+     * project is offered it.
+     */
+    public static InstalledJdk installForTool(int major, Consumer<String> warn, JdkInstallListener progress)
+            throws IOException, InterruptedException {
+        String spec = String.valueOf(major);
+        if (SupportedJdk.isSupported(major)) return install(spec, warn, progress);
+        return install(spec, toolJdks(), new JdkCatalogClient().onWarning(warn).fetchEvery(), progress);
     }
 
     /**
@@ -145,7 +176,7 @@ public final class JdkEnsure {
     }
 
     private static InstalledJdk install(
-            String spec, JdkRegistry registry, Consumer<String> warn, JdkInstallListener progress)
+            String spec, JdkRegistry registry, JdkCatalog catalog, JdkInstallListener progress)
             throws IOException, InterruptedException {
         if (!HostPlatform.supported()) {
             throw new IOException("host "
@@ -154,14 +185,13 @@ public final class JdkEnsure {
                     + System.getProperty("os.arch")
                     + " is not covered by the JetBrains JDK feed (set JAVA_HOME explicitly)");
         }
-        JdkCatalog catalog = new JdkCatalogClient().onWarning(warn).fetch();
         // selectPreferred biases a vendor-unqualified spec to jk's vendor order
         // and resolves range specs (">=26") to the lowest available major.
         Optional<JdkCatalog.Entry> entry =
                 JdkSelector.selectPreferred(catalog, spec, HostPlatform.currentOs(), HostPlatform.currentArch());
         if (entry.isEmpty()) {
-            throw new IOException(
-                    "no JDK matches " + spec + " on " + HostPlatform.currentOs() + "/" + HostPlatform.currentArch());
+            throw new IOException("the JetBrains JDK feed has no JDK " + spec + " for " + HostPlatform.currentOs() + "/"
+                    + HostPlatform.currentArch());
         }
         JdkCatalog.Entry chosen = entry.get();
         String name = JdkProgressLabel.compactName(chosen);

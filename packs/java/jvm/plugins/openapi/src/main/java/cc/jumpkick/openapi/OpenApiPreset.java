@@ -43,8 +43,7 @@ public final class OpenApiPreset implements Plugin, BuildExtension {
             "useJakartaEe=true",
             "documentationProvider=none",
             "annotationLibrary=none",
-            "openApiNullable=false",
-            "useTags=true");
+            "openApiNullable=false");
 
     @Override
     public PluginManifest manifest() {

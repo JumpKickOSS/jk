@@ -157,7 +157,6 @@ public final class JkBuildRenderer {
         if (!info.file().equals(BuildBlock.BuildInfo.DEFAULT_FILE)) {
             sb.append("file = ").append(quote(info.file())).append('\n');
         }
-        if (info.buildTime()) sb.append("time = \"build\"\n");
     }
 
     /** {@code [java.war]}, its keys only when off their defaults. */
@@ -709,12 +708,12 @@ public final class JkBuildRenderer {
 
     /**
      * The rows of one scope table. {@code [java.platform-dependencies]} is ordered — the first BOM
-     * that manages a module wins — so it keeps declaration order and the first row of a key, as a
-     * BOM declared twice (once per Gradle configuration) is one BOM; every other table sorts by the
-     * manifest key.
+     * that manages a module wins — and so are the processor tables, whose processors run in that
+     * order; each keeps declaration order and the first row of a key, as a BOM declared twice (once
+     * per Gradle configuration) is one BOM. Every other table sorts by the manifest key.
      */
     private static Collection<Dependency> ordered(Scope scope, List<Dependency> deps) {
-        if (scope == Scope.PLATFORM) {
+        if (scope == Scope.PLATFORM || scope == Scope.PROCESSOR || scope == Scope.TEST_PROCESSOR) {
             Map<String, Dependency> first = new LinkedHashMap<>();
             for (Dependency d : deps) first.putIfAbsent(d.library(), d);
             return first.values();

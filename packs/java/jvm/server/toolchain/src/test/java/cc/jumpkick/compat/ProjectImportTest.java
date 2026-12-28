@@ -7,6 +7,7 @@ import cc.jumpkick.gradle.GradleBuildImport;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.mvn.TestImporters;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -75,6 +76,33 @@ class ProjectImportTest {
         PathUtil.forEachChild(
                 root.resolve("core"), (p, attrs) -> left.add(p.getFileName().toString()));
         assertThat(left).as("no staged sibling is left either").containsExactly("pom.xml");
+    }
+
+    /** A build Gradle cannot read fails the import and leaves nothing a later {@code jk build} would find green. */
+    @Test
+    void a_gradle_build_that_cannot_be_read_fails_and_writes_nothing(@TempDir Path root) throws Exception {
+        Files.writeString(root.resolve("settings.gradle"), "");
+        Files.writeString(root.resolve("build.gradle"), "apply plugin: 'java'\n");
+
+        ProjectImport.Outcome outcome = ProjectImport.run(
+                TestImporters.offline(root.resolve("importer")),
+                GradleBuildImport.withModel((dir, ids, progress) -> {
+                    throw new IOException("Gradle 6.9.2 needs JDK 8 to 15 and none is installed");
+                }),
+                root.resolve("build.gradle"),
+                root.resolve("jk.toml"),
+                root,
+                null,
+                false,
+                false,
+                null,
+                ImportProgress.NONE,
+                ProjectImport.PinRaise.NONE);
+
+        assertThat(outcome.exit()).isEqualTo(1);
+        assertThat(outcome.error()).contains("nothing was imported").contains("needs JDK 8 to 15");
+        assertThat(root.resolve("jk.toml")).doesNotExist();
+        assertThat(root.resolve("jk-lock.toml")).doesNotExist();
     }
 
     /** {@code -t other.toml}: the pin check still runs, on a {@code jk.toml}, and its raises land in the file. */

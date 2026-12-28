@@ -54,14 +54,18 @@ class PomBuildInfoImportTest {
         JkBuild build = result.jkBuild();
         List<String> messages = TestImporters.messages(result);
 
-        assertThat(build.build().buildInfo()).isEqualTo(new BuildBlock.BuildInfo("apollo-git.properties", false));
+        assertThat(build.build().buildInfo()).isEqualTo(new BuildBlock.BuildInfo("apollo-git.properties"));
         assertThat(messages).noneMatch(m -> m.matches("[\\w.-]+ not imported(; declared by .*)?"));
-        assertThat(messages).noneMatch(m -> m.contains("git-commit-id"));
+        assertThat(messages)
+                .filteredOn(m -> m.contains("git-commit-id"))
+                .singleElement()
+                .asString()
+                .contains("git.dirty and the other keys are not written");
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[java.build-info]\nfile = \"apollo-git.properties\"\n");
         assertThat(JkBuildParser.parse(rendered).build().buildInfo())
-                .isEqualTo(new BuildBlock.BuildInfo("apollo-git.properties", false));
+                .isEqualTo(new BuildBlock.BuildInfo("apollo-git.properties"));
     }
 
     @Test
@@ -78,7 +82,11 @@ class PomBuildInfoImportTest {
         JkBuild build = result.jkBuild();
 
         assertThat(build.build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
-        assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("git-commit-id"));
+        assertThat(TestImporters.messages(result))
+                .filteredOn(m -> m.contains("git-commit-id"))
+                .singleElement()
+                .asString()
+                .contains("git.dirty and the other keys are not written");
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("\n[java.build-info]\n");
         assertThat(rendered).doesNotContain("file = ");
@@ -99,7 +107,29 @@ class PomBuildInfoImportTest {
 
         assertThat(build.pluginConfig("spring-boot")).isPresent();
         assertThat(build.build().buildInfo()).isEqualTo(BuildBlock.BuildInfo.DEFAULT);
-        assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("build-info"));
+        assertThat(TestImporters.messages(result))
+                .filteredOn(m -> m.contains("build-info"))
+                .singleElement()
+                .asString()
+                .contains("build.time is the commit's");
+    }
+
+    @Test
+    void boots_own_extra_properties_are_a_row(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, HEAD + """
+                <plugin>
+                  <groupId>org.springframework.boot</groupId>
+                  <artifactId>spring-boot-maven-plugin</artifactId>
+                  <version>3.5.5</version>
+                  <executions><execution>
+                    <goals><goal>build-info</goal></goals>
+                    <configuration><additionalProperties><java.version>21</java.version></additionalProperties></configuration>
+                  </execution></executions>
+                </plugin>
+                """ + TAIL);
+
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.contains("build-info <additionalProperties>: not imported"));
     }
 
     @Test
@@ -135,7 +165,7 @@ class PomBuildInfoImportTest {
 
         assertThat(result.jkBuild().build().buildInfo())
                 .as("the file keeps its name inside the jar; the directory outside classes does not travel")
-                .isEqualTo(new BuildBlock.BuildInfo("git.json", false));
+                .isEqualTo(new BuildBlock.BuildInfo("git.json"));
         assertThat(messages).anyMatch(m -> m.contains("<format> json: not imported"));
         assertThat(messages).anyMatch(m -> m.contains("<dateFormat>"));
         assertThat(messages).anyMatch(m -> m.contains("<generateGitPropertiesFilename>"));

@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
  * directory keeps its name inside the jar; what jk does not reproduce — JSON output, another date
  * format, a file written outside the output directory — is a row.
  */
-final class BuildInfoPlugins {
+public final class BuildInfoPlugins {
 
     static final String GIT_COMMIT_ID = "git-commit-id-maven-plugin";
     static final String GIT_COMMIT_ID_LEGACY = "git-commit-id-plugin";
@@ -65,11 +65,33 @@ final class BuildInfoPlugins {
         Optional<Plugin> git = PluginFacts.plugin(em.model(), GIT_COMMIT_ID)
                 .or(() -> PluginFacts.plugin(em.model(), GIT_COMMIT_ID_LEGACY));
         if (git.isPresent()) return Optional.of(mapGitCommitId(git.get(), outputDirectory(em.model()), report));
-        boolean bootGoal = PluginFacts.plugin(em.model(), SPRING_BOOT).stream()
-                .flatMap(boot -> boot.getExecutions().stream())
-                .map(PluginExecution::getGoals)
-                .anyMatch(goals -> goals.contains(BOOT_GOAL));
-        return bootGoal ? Optional.of(BuildBlock.BuildInfo.DEFAULT) : Optional.empty();
+        Optional<Plugin> boot = PluginFacts.plugin(em.model(), SPRING_BOOT);
+        List<PluginExecution> bound = boot.stream()
+                .flatMap(plugin -> plugin.getExecutions().stream())
+                .filter(e -> e.getGoals().contains(BOOT_GOAL))
+                .toList();
+        if (bound.isEmpty()) return Optional.empty();
+        reportBoot(report);
+        List<Object> configs = new ArrayList<>();
+        configs.add(boot.get().getConfiguration());
+        for (PluginExecution execution : bound) configs.add(execution.getConfiguration());
+        for (String key : List.of("additionalProperties", "excludeInfoProperties")) {
+            if (configs.stream().anyMatch(c -> c instanceof Xpp3Dom dom && dom.getChild(key) != null))
+                report.warning(SPRING_BOOT + " build-info <" + key + ">: not imported; [java.build-info] has no key");
+        }
+        return Optional.of(BuildBlock.BuildInfo.DEFAULT);
+    }
+
+    /** What {@code [java.build-info]} writes otherwise than Boot's {@code build-info}. */
+    public static void reportBoot(ImportReport.Builder report) {
+        report.warning("Spring Boot build-info: build.time is the commit's, not the clock's, so one commit's builds"
+                + " are the same; git.properties is written too");
+    }
+
+    /** What {@code [java.build-info]} leaves out of the {@code git.properties} plugin {@code id} writes. */
+    public static void reportGit(String id, ImportReport.Builder report) {
+        report.warning(id + ": [java.build-info] writes the branch, commit, version and nearest tag, and"
+                + " the commit's time as the build's; git.dirty and the other keys are not written");
     }
 
     /** The effective model's output directory: interpolated to an absolute path when the POM had a file. */
@@ -82,6 +104,7 @@ final class BuildInfoPlugins {
     private static BuildBlock.BuildInfo mapGitCommitId(
             Plugin plugin, @Nullable String outputDirectory, ImportReport.Builder report) {
         String id = plugin.getArtifactId();
+        reportGit(id, report);
         String file = null;
         for (Xpp3Dom config : PluginFacts.configurations(plugin)) {
             String format = PluginFacts.usable(PluginFacts.child(config, "format"));
@@ -96,7 +119,7 @@ final class BuildInfoPlugins {
             String filename = PluginFacts.usable(PluginFacts.child(config, "generateGitPropertiesFilename"));
             if (filename != null) file = fileInsideJar(filename, outputDirectory, id, report);
         }
-        return file == null ? BuildBlock.BuildInfo.DEFAULT : new BuildBlock.BuildInfo(file, false);
+        return file == null ? BuildBlock.BuildInfo.DEFAULT : new BuildBlock.BuildInfo(file);
     }
 
     /**

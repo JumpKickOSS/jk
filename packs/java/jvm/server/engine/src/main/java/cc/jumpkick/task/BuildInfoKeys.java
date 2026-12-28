@@ -10,10 +10,9 @@ import java.util.Set;
 /**
  * What a test or a test compile is keyed on of the files {@code [java.build-info]} writes: their stable
  * values, never the volatile ones. {@code git.properties} and Boot's {@code
- * META-INF/build-info.properties} carry the checkout's commit, branch, dirty state and times beside
- * the project's name and version. The volatile values move with every commit, and {@code git.dirty}
- * with the first edit anywhere in the checkout, so a stamp that hashed the files whole re-ran the
- * module's suite for an edit it cannot observe.
+ * META-INF/build-info.properties} carry the checkout's commit, branch and times beside the
+ * project's name and version. The volatile values move with every commit, so a stamp that hashed the
+ * files whole re-ran the module's suite for a commit it cannot observe.
  *
  * <p>The rule is the one Bazel applies to its volatile status keys, and what Gradle's runtime classpath normalization
  * ({@code properties("**}{@code /build-info.properties") { ignoreProperty("build.time") }}) is
@@ -30,13 +29,7 @@ public final class BuildInfoKeys {
 
     /** The keys that move with the checkout or the clock rather than with the project. */
     static final Set<String> VOLATILE = Set.of(
-            "git.branch",
-            "git.build.time",
-            "git.commit.id",
-            "git.commit.id.abbrev",
-            "git.commit.time",
-            "git.dirty",
-            "build.time");
+            "git.branch", "git.build.time", "git.commit.id", "git.commit.id.abbrev", "git.commit.time", "build.time");
 
     /**
      * The digest of {@code content}, a properties file, less its volatile entries: the stable

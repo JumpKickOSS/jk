@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ImportReport;
-import cc.jumpkick.model.Scope;
 import cc.jumpkick.mvn.PomImporter;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -15,10 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * A build with a settings file is read through Gradle's model; when Gradle cannot evaluate it the
- * scanner reads the root script and the report says so; a lone build script is scanned.
+ * A build with a settings file or a wrapper is read through Gradle's model; when Gradle cannot evaluate it
+ * nothing is imported; a lone build script is scanned.
  */
 class GradleBuildImportTest {
 
@@ -58,32 +59,34 @@ class GradleBuildImportTest {
         assertThat(result.modules()).containsOnlyKeys("core");
     }
 
-    @Test
-    void when_gradle_cannot_evaluate_the_build_the_scanner_reads_the_root_script_and_a_row_says_so(@TempDir Path root)
-            throws Exception {
-        Files.writeString(root.resolve("settings.gradle.kts"), "rootProject.name = \"shop\"\ninclude(\"core\")\n");
-        Files.writeString(root.resolve("build.gradle.kts"), """
-                plugins { java }
-                group = "com.acme"
-                dependencies { implementation("com.google.guava:guava:33.4.8-jre") }
-                subprojects { apply(plugin = "java") }
-                """);
+    /** A manifest made of the root script alone would build green with the modules missing. */
+    @ParameterizedTest
+    @ValueSource(strings = {"settings.gradle.kts", "gradle/wrapper/gradle-wrapper.properties"})
+    void a_build_gradle_cannot_evaluate_is_not_imported(String own, @TempDir Path root) throws Exception {
+        Files.createDirectories(root.resolve(own).getParent());
+        Files.writeString(root.resolve(own), "");
+        Files.writeString(root.resolve("build.gradle.kts"), "plugins { java }\ngroup = \"com.acme\"\n");
         GradleBuildImport gradle = GradleBuildImport.withModel((dir, ids, progress) -> {
-            throw new IOException(
-                    "Gradle exited 1 evaluating " + dir + ": Plugin [id: 'com.acme.house'] was not found");
+            throw new IOException("Gradle exited 1: Plugin [id: 'com.acme.house'] was not found");
         });
 
-        GradleBuildImport.Result result = gradle.importBuild(root.resolve("build.gradle.kts"), ImportProgress.NONE);
+        assertThatThrownBy(() -> gradle.importBuild(root.resolve("build.gradle.kts"), ImportProgress.NONE))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("nothing was imported")
+                .hasMessageContaining("com.acme.house");
+    }
 
-        assertThat(result.modules()).isEmpty();
-        assertThat(result.root().project().name()).isEqualTo("shop");
-        assertThat(result.root().dependencies().of(Scope.MAIN)).hasSize(1);
-        assertThat(messages(result.report()))
-                .anySatisfy(m -> assertThat(m)
-                        .startsWith("Gradle failed (")
-                        .contains("com.acme.house")
-                        .contains("read build.gradle.kts only"));
-        assertThat(result.report().hasErrors()).isTrue();
+    /** JSON-java, java-jwt: a build of one project has a wrapper and may have no settings file. */
+    @Test
+    void a_build_with_a_wrapper_alone_is_read_through_the_model(@TempDir Path root) throws Exception {
+        Files.createDirectories(root.resolve("gradle/wrapper"));
+        Files.writeString(root.resolve("gradle/wrapper/gradle-wrapper.properties"), "");
+        Files.writeString(root.resolve("build.gradle"), "apply plugin: 'java'\n");
+        GradleBuildImport gradle = GradleBuildImport.withModel((dir, ids, progress) -> MODEL);
+
+        assertThat(gradle.importBuild(root.resolve("build.gradle"), ImportProgress.NONE)
+                        .modules())
+                .containsOnlyKeys("core");
     }
 
     @Test
@@ -108,7 +111,7 @@ class GradleBuildImportTest {
 
         assertThatThrownBy(() -> gradle.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("settings.gradle has no build script beside it")
+                .hasMessageContaining("nothing was imported")
                 .hasMessageContaining("none is installed");
     }
 

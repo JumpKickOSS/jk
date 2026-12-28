@@ -7,7 +7,7 @@ import org.apache.maven.model.Model;
 /**
  * The database migration plugins, {@code flyway-maven-plugin} and {@code liquibase-maven-plugin},
  * are rows pointing at the tool recipe: a migration is a command against a database, not a build
- * step, so jk runs each tool through {@code jk tool install} ({@code docs/user/database.md}).
+ * step, so jk runs each tool through {@code jk tool install}.
  */
 final class MigrationPlugins {
 
@@ -18,12 +18,10 @@ final class MigrationPlugins {
 
     static void report(Model model, ImportReport.Builder report) {
         if (PluginFacts.plugin(model, FLYWAY).isPresent()) {
-            report.warning(FLYWAY + ": not imported; install the Flyway CLI with jk tool install"
-                    + " (docs/user/database.md)");
+            report.warning(FLYWAY + ": not imported; install the Flyway CLI with jk tool install");
         }
         if (PluginFacts.plugin(model, LIQUIBASE).isPresent()) {
-            report.warning(LIQUIBASE + ": not imported; install the Liquibase CLI with jk tool install"
-                    + " (docs/user/database.md)");
+            report.warning(LIQUIBASE + ": not imported; install the Liquibase CLI with jk tool install");
         }
     }
 }

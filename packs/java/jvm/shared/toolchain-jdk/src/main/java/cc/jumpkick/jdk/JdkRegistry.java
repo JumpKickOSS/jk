@@ -48,7 +48,8 @@ public final class JdkRegistry {
 
     private static final long MEMO_TTL_NANOS = TimeUnit.SECONDS.toNanos(30);
 
-    private record Memo(List<JdkHit> hits, long rootMtime, long scannedNanos) {
+    /** {@code every}: what the probes found; {@code hits}: those of it at or above jk's floor. */
+    private record Memo(List<JdkHit> every, List<JdkHit> hits, long rootMtime, long scannedNanos) {
         boolean fresh(long rootMtimeNow, long now) {
             return rootMtime == rootMtimeNow && now - scannedNanos < MEMO_TTL_NANOS;
         }
@@ -102,9 +103,21 @@ public final class JdkRegistry {
      * deterministic regardless of timing.
      */
     public List<JdkHit> listHits() {
+        return probed().hits();
+    }
+
+    /**
+     * {@link #listHits()} with the JDKs below {@link SupportedJdk#MIN_MAJOR}, which jk builds nothing
+     * on: for a tool that runs on nothing newer (Gradle 6), never for a project's JDK.
+     */
+    public List<JdkHit> listEveryHit() {
+        return probed().every();
+    }
+
+    private Memo probed() {
         Memo memo = hitsMemo;
         long rootMtime = rootMtime();
-        if (memo != null && memo.fresh(rootMtime, Clock.SYSTEM.nanos())) return memo.hits();
+        if (memo != null && memo.fresh(rootMtime, Clock.SYSTEM.nanos())) return memo;
         // Dispatch all probes at once.
         List<CompletableFuture<List<JdkHit>>> futures = new ArrayList<>(probes.size());
         for (LocalToolProbe probe : probes) {
@@ -131,7 +144,6 @@ public final class JdkRegistry {
         Map<Path, JdkHit> hits = new LinkedHashMap<>();
         for (CompletableFuture<List<JdkHit>> f : futures) {
             for (JdkHit hit : f.join()) {
-                if (!isSupportedHit(hit)) continue;
                 JdkHit existing = hits.get(hit.home());
                 if (existing == null) {
                     hits.put(hit.home(), hit);
@@ -146,9 +158,13 @@ public final class JdkRegistry {
         for (JdkHit hit : hits.values()) {
             result.add(relabel(hit));
         }
-        List<JdkHit> frozen = List.copyOf(result);
-        hitsMemo = new Memo(frozen, rootMtime, Clock.SYSTEM.nanos());
-        return frozen;
+        Memo probed = new Memo(
+                List.copyOf(result),
+                result.stream().filter(JdkRegistry::isSupportedHit).toList(),
+                rootMtime,
+                Clock.SYSTEM.nanos());
+        hitsMemo = probed;
+        return probed;
     }
 
     /** The jdks root's mtime, or {@code -1} when it does not exist yet; either way a value to compare. */
@@ -212,16 +228,17 @@ public final class JdkRegistry {
      * letting the user see an unknown row in {@code jk jdk list}.
      */
     private static boolean isSupportedHit(JdkHit hit) {
-        Integer m = majorOfVersion(hit.version());
+        Integer m = majorOf(hit);
         if (m == null) return true;
         return SupportedJdk.isSupported(m);
     }
 
-    private static @Nullable Integer majorOfVersion(String version) {
+    /** The feature release of {@code hit}, 8 for a {@code 1.8.0_492}; null when its version says none. */
+    public static @Nullable Integer majorOf(JdkHit hit) {
+        String version = hit.version();
         Integer n = JdkKeywords.leadingMajor(version);
         if (n == null || n != 1 || version.length() < 3) return n;
-        // Legacy "1.x" → x is the real major (only matters for inputs we'd
-        // reject anyway, but classify them honestly).
+        // Legacy "1.x" → x is the real major.
         Integer legacy = JdkKeywords.leadingMajor(version.substring(2));
         return legacy == null ? n : legacy;
     }

@@ -62,6 +62,33 @@ class JkBuildRendererTest {
                 """);
     }
 
+    /** Processors run in the order they are declared (Lombok before its MapStruct binding), so they are written in it. */
+    @Test
+    void processors_keep_the_order_they_are_declared_in() {
+        JkBuild model = JkBuildParser.parse("""
+                name = "widget"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+
+                [java.processor-dependencies]
+                zeta = "org.x:zeta:1.0"
+                alpha = "org.x:alpha:1.0"
+
+                [java.dependencies]
+                zeta = "org.x:zeta:1.0"
+                alpha = "org.x:alpha:1.0"
+                """);
+
+        String out = JkBuildRenderer.render(model);
+
+        String processors = out.substring(out.indexOf("[java.processor-dependencies]"));
+        assertThat(processors.indexOf("zeta")).isLessThan(processors.indexOf("alpha"));
+        String main = out.substring(out.indexOf("[java.dependencies]"));
+        assertThat(main.indexOf("alpha")).isLessThan(main.indexOf("zeta"));
+    }
+
     @Test
     void a_required_patch_floor_survives_a_rewrite() {
         JkBuild parsed = JkBuildParser.parse("""

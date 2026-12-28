@@ -118,6 +118,10 @@ class JdkCatalogClientTest {
                 .extracting(JdkCatalog.Entry::majorVersion)
                 .containsExactlyInAnyOrder(19, 21, 26) // 11 still dropped (below 17)
                 .doesNotContain(11);
+        assertThat(client.fetchEvery().entries())
+                .as("a tool that runs on nothing newer is offered the older ones")
+                .extracting(JdkCatalog.Entry::majorVersion)
+                .containsExactlyInAnyOrder(11, 19, 21, 26);
     }
 
     @Test

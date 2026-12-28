@@ -11,6 +11,7 @@ import cc.jumpkick.groovy.GroovyResolver;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.Languages;
+import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -20,6 +21,7 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
+import cc.jumpkick.mvn.BuildInfoPlugins;
 import cc.jumpkick.mvn.ModuleRows;
 import cc.jumpkick.mvn.PomDependencies;
 import cc.jumpkick.version.Versions;
@@ -41,6 +43,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -256,6 +260,10 @@ final class GradleModelImporter {
         if (!skipped.isEmpty()) {
             report.warning(String.join(", ", skipped) + ": no JVM plugin, nothing declared; not imported as modules");
         }
+        for (GradleModel.IncludedBuild b : model.includedBuilds()) {
+            report.warning("includeBuild " + b.dir() + ": not imported; run jk import in it for the modules it holds."
+                    + " Plugins it gives this build have no jk form");
+        }
         for (GradleModel.Repository r : model.settingsRepositories()) repository(r);
         if (members.isEmpty()) {
             for (GradleModel.Repository r : root.repositories()) repository(r);
@@ -434,6 +442,8 @@ final class GradleModelImporter {
         if (applied.contains("war")) build = build.withWar(new BuildBlock.War(null, BuildBlock.War.DEFAULT_WEBAPP));
         if (p.bootBuildInfo() || applied.contains(GradleImporter.GIT_PROPERTIES_PLUGIN)) {
             build = build.withBuildInfo(BuildBlock.BuildInfo.DEFAULT);
+            if (p.bootBuildInfo()) BuildInfoPlugins.reportBoot(report);
+            else BuildInfoPlugins.reportGit(GradleImporter.GIT_PROPERTIES_PLUGIN, report);
         }
         String dokka = p.pluginVersions().get(GradleImporter.DOKKA_PLUGIN);
         if (applied.contains(GradleImporter.DOKKA_PLUGIN) && dokka != null) {
@@ -460,10 +470,10 @@ final class GradleModelImporter {
         for (PluginConfig config : plugins) builder.pluginConfig(config);
         JkBuild jkBuild = builder.build();
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
-        jkBuild = GradleModuleSettings.compilerArgs(p, jkBuild, local);
+        PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
+        jkBuild = GradleModuleSettings.compilerArgs(p, jkBuild, paths, local);
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
-        jkBuild = GradleModuleSettings.testJvm(
-                p, jkBuild, new PortablePaths(buildRoot.resolve(p.dir()), buildRoot), local);
+        jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, jkBuild, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
@@ -623,7 +633,7 @@ final class GradleModelImporter {
             Map<Scope, List<Dependency>> deps,
             ImportReport.Builder local,
             boolean platformed) {
-        Scope scope = GradleDependencies.mapConfiguration(c.name());
+        Scope scope = scopeOf(p, c, local);
         if (scope == null) {
             if (!isToolConfiguration(c.name()) && !c.dependencies().isEmpty()) {
                 List<String> coords = c.dependencies().stream()
@@ -658,6 +668,56 @@ final class GradleModelImporter {
                     + " went to [java.test-dependencies], so also on the test runtime");
         }
     }
+
+    /**
+     * The scope of {@code c}: its name's, else what a configuration of the build's own feeds, else the
+     * tests' for one of a source set jk compiles with them ({@link #suiteRoot}).
+     */
+    private @Nullable Scope scopeOf(GradleModel.Project p, GradleModel.Configuration c, ImportReport.Builder local) {
+        Scope named = GradleDependencies.mapConfiguration(c.name());
+        if (named != null || isToolConfiguration(c.name())) return named;
+        if (c.feeds() != null) {
+            return switch (c.feeds()) {
+                case "main" -> Scope.MAIN;
+                case "runtime" -> Scope.RUNTIME;
+                case "test" -> Scope.TEST;
+                default -> {
+                    if (!c.dependencies().isEmpty())
+                        local.warning("configuration " + c.name() + " is not published with the library; written to"
+                                + " [java.provided-dependencies]");
+                    yield Scope.PROVIDED;
+                }
+            };
+        }
+        for (GradleModel.SourceSet s : p.sourceSets()) {
+            if (suiteRoot(p, s) == null) continue;
+            for (String use : List.of("Implementation", "Api", "CompileOnly", "RuntimeOnly")) {
+                if (c.name().equals(s.name() + use)) return Scope.TEST;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The {@code src/<name>} jk reads source set {@code s} from as a test suite of its own, which
+     * compiles with the tests; null for {@code main}, {@code test} and sources in no such place.
+     */
+    private @Nullable String suiteRoot(GradleModel.Project p, GradleModel.SourceSet s) {
+        if (Set.of("main", "test", "testFixtures").contains(s.name())) return null;
+        Path dir = buildRoot.resolve(p.dir());
+        List<String> suites = TestSuites.discover(dir, false);
+        for (List<String> roots : List.of(s.java(), s.kotlin())) {
+            for (String root : roots) {
+                Matcher suite = SUITE_ROOT.matcher(root);
+                if (suite.matches()
+                        && suites.contains(suite.group(1))
+                        && !suite.group(1).equals(TestSuites.DEFAULT)) return suite.group(1);
+            }
+        }
+        return null;
+    }
+
+    private static final Pattern SUITE_ROOT = Pattern.compile("src/([^/]+)/(?:java|kotlin)");
 
     /** Whether {@code p} declares a dependency on a configuration jk maps — tool configurations do not count. */
     private static boolean declaresDependencies(GradleModel.Project p) {
@@ -706,13 +766,23 @@ final class GradleModelImporter {
                 if (fixtures) fixturesApi(p, d.projectPath(), deps, local, platformed);
             }
             case "module" -> mapModule(p, scope, d, deps, local, platformed);
-            case "files" ->
+            case "files" -> {
+                // The module's own classes (sourceSets.main.output), which the tests have.
+                if (scope == Scope.TEST
+                        && !d.files().isEmpty()
+                        && d.files().stream().allMatch(f -> f.startsWith(ownOutput(p)))) return;
                 local.warning("file dependency " + String.join(", ", d.files()) + " (" + configuration
                         + ") has no coordinate; dropped");
+            }
             default ->
                 local.warning((d.text() == null ? d.kind() : d.text()) + " (" + configuration
                         + ") is not a coordinate or project; dropped");
         }
+    }
+
+    /** The root-relative directory {@code p} builds into, with a trailing {@code /}. */
+    private static String ownOutput(GradleModel.Project p) {
+        return (p.dir().isEmpty() ? "" : p.dir() + "/") + p.buildDir() + "/";
     }
 
     /**
@@ -756,6 +826,22 @@ final class GradleModelImporter {
         }
     }
 
+    /**
+     * The version Gradle resolves {@code d} to when no BOM or constraint of the build gives it one,
+     * and a plugin does: the Kotlin plugin gives its own to every {@code org.jetbrains.kotlin}
+     * library declared without one. Null when a BOM may manage it.
+     */
+    private static @Nullable String versionOfNoBom(GradleModel.Project p, GradleModel.Dependency d) {
+        String resolved = p.resolved().get(d.module());
+        if (resolved == null || p.kotlinVersion() != null && d.group().equals("org.jetbrains.kotlin")) return resolved;
+        if (p.applies("org.springframework.boot")) return null;
+        for (GradleModel.Configuration c : p.configurations()) {
+            if (c.dependencies().stream().anyMatch(GradleModel.Dependency::isPlatform)) return null;
+            if (c.constraints().stream().anyMatch(k -> k.module().equals(d.module()))) return null;
+        }
+        return resolved;
+    }
+
     private void mapModule(
             GradleModel.Project p,
             Scope scope,
@@ -775,6 +861,12 @@ final class GradleModelImporter {
                         .anyMatch(e -> e.module().equals(module))) return;
         String shortName = shortNames.of(module).orElse(d.artifact());
         String version = d.effectiveVersion();
+        if (p.fromIncluded().contains(module)) {
+            local.warning(module + " is built by an included build, which is not imported; "
+                    + (version.isBlank()
+                            ? "written as managed: give it a version"
+                            : "written as the published " + version));
+        }
         Dependency dep;
         if (version.isBlank()) {
             // A BOM written as a platform row manages the version; without one, the version the
@@ -783,6 +875,9 @@ final class GradleModelImporter {
             if (managed != null && !managed.isBlank()) {
                 dep = Dependency.of(shortName, module, VersionSelector.parse(managed));
                 local.warning(module + " " + managed + " from dependencyManagement { }; pinned exactly");
+            } else if (!platformed && versionOfNoBom(p, d) != null) {
+                String resolved = Objects.requireNonNull(versionOfNoBom(p, d));
+                dep = Dependency.of(shortName, module, VersionSelector.parse(resolved));
             } else {
                 dep = Dependency.platformManaged(shortName, module);
             }
@@ -812,7 +907,9 @@ final class GradleModelImporter {
         }
         List<String> exclusions = exclusions(d);
         if (!exclusions.isEmpty()) dep = dep.withExclusions(exclusions);
-        deps.computeIfAbsent(target, s -> new ArrayList<>()).add(dep);
+        // Two configurations of one scope may declare the same library (a suite's and the tests').
+        List<Dependency> declared = deps.computeIfAbsent(target, s -> new ArrayList<>());
+        if (!declared.contains(dep)) declared.add(dep);
     }
 
     /** Whether the dependency-management plugin manages {@code module} at a version above {@code version}. */
@@ -878,7 +975,13 @@ final class GradleModelImporter {
                 continue;
             }
             if (!s.name().equals("main") && !s.name().equals("test")) {
-                local.warning("source set " + s.name() + " has no jk equivalent; sources not imported");
+                String suite = suiteRoot(p, s);
+                local.warning(
+                        suite == null
+                                ? "source set " + s.name() + " has no jk equivalent; sources not imported"
+                                : "source set " + s.name() + ": src/" + suite
+                                        + " is a test suite, compiled with the tests;" + " jk test -s " + suite
+                                        + " runs it");
                 continue;
             }
             List<String> odd = new ArrayList<>();

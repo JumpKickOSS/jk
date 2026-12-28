@@ -24,12 +24,12 @@ import org.jspecify.annotations.Nullable;
  * distribution ({@link MavenResolver}: the project's Maven wrapper version, else jk's default;
  * {@link GradleResolver}: its Gradle wrapper's) and installs it under jk's tools directory, the
  * archive fetched through jkd ({@link ToolDownloads}) and verified as a download is; the client
- * runs its launcher in the user's directory with the user's arguments and terminal, on this
- * host's JDK ({@code JAVA_HOME}).
+ * runs its launcher in the user's directory with the user's arguments and terminal, on the
+ * caller's {@code JAVA_HOME}, or this host's JDK where the caller has none.
  *
  * <p>Not done, said here so nothing claims it: the Java jk's Maven event spy (the reactor journaled
  * into {@code jk results}) and its {@code --tools-dir} and {@code --no-discover}
- * options; and the run is on the pack's JDK, not the project's pinned one.
+ * options; and without a {@code JAVA_HOME} the run is on the pack's JDK, not the project's pinned one.
  */
 final class ToolPrograms {
 
@@ -54,10 +54,15 @@ final class ToolPrograms {
      * under a private {@code HOME} would still write the account's {@code ~/.gradle} and {@code
      * ~/.m2}. With an ordinary {@code HOME} the values are the tools' own defaults. A caller's own
      * {@code GRADLE_USER_HOME} or {@code MAVEN_OPTS} is kept as it is (with {@code MAVEN_OPTS} set,
-     * the caller names {@code user.home} there or Maven takes the account's).
+     * the caller names {@code user.home} there or Maven takes the account's), and so is its {@code
+     * JAVA_HOME}: a wrapper of Gradle 6 runs on no JDK this pack does; {@code jdk} is for a caller
+     * without one.
      */
-    static Map<String, String> envDefault(boolean gradle) {
-        return gradle ? Map.of("GRADLE_USER_HOME", "${HOME}/.gradle") : Map.of("MAVEN_OPTS", "-Duser.home=${HOME}");
+    static Map<String, String> envDefault(boolean gradle, Path jdk) {
+        String java = jdk.toString();
+        return gradle
+                ? Map.of("GRADLE_USER_HOME", "${HOME}/.gradle", "JAVA_HOME", java)
+                : Map.of("MAVEN_OPTS", "-Duser.home=${HOME}", "JAVA_HOME", java);
     }
 
     /**
@@ -104,7 +109,6 @@ final class ToolPrograms {
                     ToolProvisioning.Policy.DEFAULT,
                     ToolProgress.NONE,
                     new ToolDownloads(through, downloads));
-            Path javaHome = Path.of(System.getProperty("java.home"));
             return J.obj(
                     "name",
                     spec,
@@ -112,10 +116,8 @@ final class ToolPrograms {
                     (gradle ? "gradle-" : "apache-maven-") + r.tool().version(),
                     "argv",
                     List.of(r.tool().binary().toAbsolutePath().toString()),
-                    "env",
-                    Map.of("JAVA_HOME", javaHome.toString()),
                     "envDefault",
-                    envDefault(gradle),
+                    envDefault(gradle, Path.of(System.getProperty("java.home"))),
                     "argvDefault",
                     argvDefault(gradle));
         } catch (IOException | RuntimeException e) {

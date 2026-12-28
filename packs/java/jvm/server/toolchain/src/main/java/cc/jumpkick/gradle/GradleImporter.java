@@ -18,6 +18,7 @@ import cc.jumpkick.model.Project;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.mvn.BuildInfoPlugins;
 import cc.jumpkick.mvn.PomDependencies;
 import java.io.IOException;
 import java.net.URI;
@@ -182,7 +183,11 @@ public final class GradleImporter {
         VersionSelector kotlin = ImportedKotlin.floored(declaredKotlin, report);
         // git.properties from the git-properties plugin, build-info.properties from Boot's
         // `springBoot { buildInfo() }`: both are the [java.build-info] table.
-        BuildBlock.BuildInfo buildInfo = BOOT_BUILD_INFO.matcher(stripped).find() ? BuildBlock.BuildInfo.DEFAULT : null;
+        BuildBlock.BuildInfo buildInfo = null;
+        if (BOOT_BUILD_INFO.matcher(stripped).find()) {
+            buildInfo = BuildBlock.BuildInfo.DEFAULT;
+            BuildInfoPlugins.reportBoot(report);
+        }
         BuildBlock.Dokka dokkaTable = BuildBlock.Dokka.DEFAULT;
         Map<String, PluginRules.Rule> importRules = PluginRules.installed();
         for (Matcher m = PLUGIN_ID.matcher(pluginsBody); m.find(); ) {
@@ -193,7 +198,10 @@ public final class GradleImporter {
                 case "java", "java-library", "application" -> {
                     // implicit in jk — nothing to say.
                 }
-                case GIT_PROPERTIES_PLUGIN -> buildInfo = BuildBlock.BuildInfo.DEFAULT;
+                case GIT_PROPERTIES_PLUGIN -> {
+                    buildInfo = BuildBlock.BuildInfo.DEFAULT;
+                    BuildInfoPlugins.reportGit(pluginId, report);
+                }
                 case "com.gradleup.shadow", "com.github.johnrengelman.shadow", "io.github.goooler.shadow" -> {
                     // the fat jar and its relocations: read below with the main class
                 }

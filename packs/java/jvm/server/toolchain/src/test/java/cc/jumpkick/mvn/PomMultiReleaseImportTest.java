@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ReleaseSources;
 import java.nio.file.Files;
@@ -12,6 +13,8 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A compiler execution with {@code <multiReleaseOutput>} is a {@code [java.multi-release]} entry: its
@@ -136,6 +139,70 @@ class PomMultiReleaseImportTest {
     }
 
     /** guava: the main root's module-info.java alone, at Java 9, beside a Java 8 main compile. */
+    /**
+     * guava: classes at 8 without the descriptor, and a further execution of module-info.java alone at
+     * 9 with arguments of its own. None of that execution's settings are the main compile's.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<compileSourceRoots><compileSourceRoot>${project.basedir}/src/main/java</compileSourceRoot></compileSourceRoots>",
+                ""
+            })
+    void an_execution_of_the_descriptor_alone_is_not_the_main_compile(String roots, @TempDir Path tempDir)
+            throws Exception {
+        Path sources = Files.createDirectories(tempDir.resolve("src/main/java"));
+        Files.writeString(sources.resolve("module-info.java"), "module com.ex.lib {}\n");
+        PomImporter.Result result = TestImporters.importXml(
+                tempDir,
+                HEAD.replace("<maven.compiler.release>17</maven.compiler.release>", "") + """
+                  <build><plugins>
+                    <plugin>
+                      <groupId>org.apache.maven.plugins</groupId>
+                      <artifactId>maven-compiler-plugin</artifactId>
+                      <configuration><source>1.8</source><target>1.8</target></configuration>
+                      <executions>
+                        <execution>
+                          <id>default-compile</id>
+                          <configuration>
+                            <excludes><exclude>module-info.java</exclude></excludes>
+                            <compilerArgs><arg>-sourcepath</arg><arg>doesnotexist</arg></compilerArgs>
+                          </configuration>
+                        </execution>
+                        <execution>
+                          <id>compile-java9</id>
+                          <phase>compile</phase>
+                          <goals><goal>compile</goal></goals>
+                          <configuration>
+                            <release>9</release>
+                            %s
+                            <includes><include>module-info.java</include></includes>
+                            <compilerArgs>
+                              <arg>-sourcepath</arg>
+                              <arg>${project.basedir}/src</arg>
+                              <arg>--add-reads=com.ex.lib=ALL-UNNAMED</arg>
+                            </compilerArgs>
+                          </configuration>
+                        </execution>
+                      </executions>
+                    </plugin>
+                  </plugins></build>
+                </project>
+                """.formatted(roots));
+        JkBuild build = result.jkBuild();
+
+        assertThat(build.project().java()).isEqualTo(8);
+        assertThat(build.build().sourceGlobs())
+                .isEqualTo(new BuildBlock.SourceGlobs(List.of(), List.of("module-info.java"), List.of()));
+        assertThat(JkBuildRenderer.render(build))
+                .contains("\"-sourcepath\", \"doesnotexist\"")
+                .doesNotContain("--add-reads");
+        assertThat(build.build().multiRelease())
+                .containsExactly(new ReleaseSources(9, List.of("src/main/java"), List.of("module-info.java")));
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.contains("compile-java9: module-info.java compiles at 9 into META-INF/versions/9"));
+    }
+
     @Test
     void an_execution_s_includes_narrow_its_roots(@TempDir Path tempDir) throws Exception {
         Files.createDirectories(tempDir.resolve("project/src"));

@@ -24,7 +24,7 @@ $endif$
 # together.
 [java.nullness]
 
-# `git.properties` in the jar: the commit, branch and dirty flag the library was built from.
+# `git.properties` in the jar: the commit, branch and version the library was built from.
 [java.build-info]
 
 # Test tiers: `jk test` runs what no suite claims; `@Tag("integration")` tests are the built-in

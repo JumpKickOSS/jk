@@ -21,7 +21,14 @@ import org.jspecify.annotations.Nullable;
  * JSON the fork leaves behind.
  */
 record GradleModel(
-        String gradleVersion, String rootName, List<Repository> settingsRepositories, List<Project> projects) {
+        String gradleVersion,
+        String rootName,
+        List<Repository> settingsRepositories,
+        List<IncludedBuild> includedBuilds,
+        List<Project> projects) {
+
+    /** A build the settings include ({@code includeBuild}); {@code dir} is root-relative. None of its projects is here. */
+    record IncludedBuild(String name, String dir) {}
 
     /**
      * A Maven repository a project or the settings declare: {@code groups} are the groups its
@@ -102,7 +109,11 @@ record GradleModel(
             /** The AsyncAPI spec files sngular's scs-multiapi plugin generates from; empty without it. */
             List<AsyncApiSpec> asyncApiSpecs,
             /** The {@code jar} task's exclude patterns (entry paths, Ant style); empty without any. */
-            List<String> jarExcludes) {
+            List<String> jarExcludes,
+            /** The project-relative directory Gradle builds into, {@code build} unless the build moves it. */
+            String buildDir,
+            /** The {@code group:artifact} of each library an included build's project stands in for. */
+            List<String> fromIncluded) {
 
         boolean isRoot() {
             return dir.isEmpty();
@@ -250,7 +261,12 @@ record GradleModel(
         }
     }
 
-    record Configuration(String name, List<Dependency> dependencies, List<Constraint> constraints) {}
+    record Configuration(
+            String name,
+            /** The class path its dependencies reach: {@code main}, {@code provided}, {@code runtime} or {@code test}. */
+            @Nullable String feeds,
+            List<Dependency> dependencies,
+            List<Constraint> constraints) {}
 
     /**
      * One declared dependency. {@code kind} is {@code module} (Maven coordinates), {@code project}
@@ -309,6 +325,7 @@ record GradleModel(
     static final String DESCRIPTION = "description";
     static final String EXCLUDES = "excludes";
     static final String FILES = "files";
+    static final String FEEDS = "feeds";
     static final String FIXTURES = "fixtures";
     static final String GRADLE = "gradle";
     static final String IMPORTED_BOMS = "importedBoms";
@@ -338,6 +355,10 @@ record GradleModel(
     static final String COMPILE_TEST_JAVA = "compileTestJava";
     static final String COMPILER_ARGS = "compilerArgs";
     static final String GROUP_ID = "groupId";
+    static final String INCLUDED_BUILDS = "includedBuilds";
+    static final String FROM_INCLUDED = "fromIncluded";
+    static final String BUILD_DIR = "buildDir";
+    static final String FILTERS = "filters";
     static final String JVM_ARGS = "jvmArgs";
     static final String FORK_EVERY = "forkEvery";
     static final String READS_JAR = "readsJar";
@@ -391,7 +412,6 @@ record GradleModel(
     static final String XJC = "xjc";
     static final String AVRO = "avro";
     static final String AVRO_SOURCES = "sources";
-    static final String AVRO_BUILD_DIR = "buildDir";
     static final String RULED = "ruled";
     static final String PRODUCERS = "producers";
     static final String SCHEMA_REGISTRY = "schemaRegistry";
@@ -411,6 +431,8 @@ record GradleModel(
             List<String> includes,
             /** The task's {@code exclude} patterns over class files. */
             List<String> excludes,
+            /** The task's {@code filter { }} patterns over class and method names, an excluded one after {@code !}. */
+            List<String> filters,
             /**
              * Whether the task's classpath holds the project's own jar and not its main classes
              * (the {@code java-test-fixtures} plugin's test runtime classpath).
@@ -430,10 +452,14 @@ record GradleModel(
     static GradleModel parse(String json) {
         List<Project> projects = new ArrayList<>();
         for (String p : Jsonl.objectArray(json, PROJECTS)) projects.add(parseProject(p));
+        List<IncludedBuild> included = new ArrayList<>();
+        for (String b : Jsonl.objectArray(json, INCLUDED_BUILDS))
+            included.add(new IncludedBuild(str(b, NAME), str(b, DIR)));
         return new GradleModel(
                 Jsonl.str(json, GRADLE) == null ? "" : Jsonl.requiredStr(json, GRADLE),
                 Jsonl.str(json, ROOT_NAME) == null ? "" : Jsonl.requiredStr(json, ROOT_NAME),
                 repositories(json, SETTINGS_REPOSITORIES),
+                included,
                 projects);
     }
 
@@ -494,7 +520,7 @@ record GradleModel(
             for (String k : Jsonl.objectArray(c, CONSTRAINTS)) {
                 constraints.add(new Constraint(str(k, "module"), str(k, "version")));
             }
-            configurations.add(new Configuration(str(c, "name"), deps, constraints));
+            configurations.add(new Configuration(str(c, "name"), Jsonl.str(c, FEEDS), deps, constraints));
         }
         List<Task> tasks = new ArrayList<>();
         for (String t : Jsonl.objectArray(p, TASKS))
@@ -571,7 +597,9 @@ record GradleModel(
                 producers(Jsonl.nested(p, PRODUCERS)),
                 schemaRegistry(Jsonl.nested(p, SCHEMA_REGISTRY)),
                 asyncApiSpecs(p),
-                Jsonl.has(p, JAR_EXCLUDES) ? Jsonl.strArray(p, JAR_EXCLUDES) : List.of());
+                Jsonl.has(p, JAR_EXCLUDES) ? Jsonl.strArray(p, JAR_EXCLUDES) : List.of(),
+                Jsonl.str(p, BUILD_DIR) == null ? "build" : str(p, BUILD_DIR),
+                Jsonl.has(p, FROM_INCLUDED) ? Jsonl.strArray(p, FROM_INCLUDED) : List.of());
     }
 
     /** The {@code test} task's settings; null without the task. */
@@ -584,6 +612,7 @@ record GradleModel(
                 Jsonl.has(testJson, MACHINE_JVM_ARGS) ? Jsonl.strArray(testJson, MACHINE_JVM_ARGS) : List.of(),
                 Jsonl.has(testJson, INCLUDES) ? Jsonl.strArray(testJson, INCLUDES) : List.of(),
                 Jsonl.has(testJson, EXCLUDES) ? Jsonl.strArray(testJson, EXCLUDES) : List.of(),
+                Jsonl.has(testJson, FILTERS) ? Jsonl.strArray(testJson, FILTERS) : List.of(),
                 Jsonl.bool(testJson, READS_JAR, false));
     }
 
@@ -650,7 +679,7 @@ record GradleModel(
 
     private static @Nullable Avro avro(@Nullable String json) {
         if (json == null) return null;
-        return new Avro(Jsonl.strArray(json, AVRO_SOURCES), Jsonl.str(json, AVRO_BUILD_DIR));
+        return new Avro(Jsonl.strArray(json, AVRO_SOURCES), Jsonl.str(json, BUILD_DIR));
     }
 
     /** Per plugin id, each read property's value as the init script wrote it. */
