@@ -380,7 +380,7 @@ func runVersion(exe string, env map[string]string) string {
 	}
 	defer os.RemoveAll(dir)
 	cmd := proc.CommandContext(ctx, exe, "--version")
-	cmd.Dir = dir
+	proc.In(cmd, dir)
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

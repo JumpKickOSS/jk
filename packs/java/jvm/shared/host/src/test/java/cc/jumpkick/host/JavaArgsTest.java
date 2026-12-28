@@ -9,6 +9,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +48,38 @@ class JavaArgsTest {
         assertThat(JavaArgs.write(file, program, List.of("-cp", INSIDE))).containsExactly("@" + file.toAbsolutePath());
 
         assertThat(Files.readString(file, ANSI)).isEqualTo("\"-cp\"\n\"C:\\\\J\u00f6rg app\\\\a.jar\"\n");
+    }
+
+    /** No JDK's launcher asks Windows for paths past its limit; the prefix opens them all the same. */
+    @Test
+    void a_file_past_windows_path_limit_is_named_with_the_prefix_that_lifts_it() {
+        String within = "C:\\" + "a".repeat(256);
+        String past = within + "b";
+        String share = "\\\\host\\" + "a".repeat(256);
+
+        assertThat(JavaArgs.openable(within, true)).isEqualTo(within);
+        assertThat(JavaArgs.openable(past, true)).isEqualTo("\\\\?\\" + past);
+        assertThat(JavaArgs.openable("\\\\?\\" + past, true)).isEqualTo("\\\\?\\" + past);
+        assertThat(JavaArgs.openable(share, true)).isEqualTo("\\\\?\\UNC\\host\\" + "a".repeat(256));
+        assertThat(JavaArgs.openable("/" + past, false)).isEqualTo("/" + past);
+    }
+
+    /** On Windows the launcher itself says so: its file is past the limit there. */
+    @Test
+    void java_reads_a_file_in_a_deep_folder() throws Exception {
+        restore();
+        Path deep = tmp;
+        while (deep.toString().length() < 280) deep = deep.resolve("d".repeat(40));
+        Files.createDirectories(deep);
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        List<String> command = new ArrayList<>(List.of(java));
+        command.addAll(JavaArgs.write(deep.resolve("java.args"), java, List.of("-version")));
+
+        Process p = ChildEnv.start(new ProcessBuilder(command).redirectErrorStream(true));
+
+        assertThat(new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
+                .contains("version");
+        assertThat(p.waitFor()).isZero();
     }
 
     /** Before JDK 18 their default charset is the system's, so they are told which one the file is in. */
