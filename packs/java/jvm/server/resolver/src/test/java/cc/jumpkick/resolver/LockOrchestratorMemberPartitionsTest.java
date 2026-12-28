@@ -855,27 +855,36 @@ class LockOrchestratorMemberPartitionsTest {
     }
 
     /**
-     * jk adds Jupiter to a module that declares no test dependencies. The merged manifest folds every
-     * member's, so once a sibling declares one the workspace's solve adds none; the member with none
-     * reads a Jupiter row of its own, and the sibling's test graph gains none.
+     * jk adds Jupiter to a module that brings no test framework of its own. The merged manifest folds
+     * every member's, so once a sibling brings one the workspace's solve adds none; the members with
+     * none read a Jupiter row of their own, and the sibling's test graph gains none.
      */
     @Test
-    void a_member_with_no_test_dependencies_keeps_its_jupiter_when_a_sibling_declares_some(@TempDir Path tempDir)
+    void a_member_with_no_test_framework_keeps_its_jupiter_when_a_sibling_brings_one(@TempDir Path tempDir)
             throws Exception {
+        upstream.leaf("org.junit.platform", "junit-platform-engine", "6.1.0");
         upstream.leaf("com.foo", "assertions", "1.0");
         JkBuild plain = manifest("plain", Map.of());
         JkBuild tested = manifest(
                 "tested",
+                Map.of(
+                        Scope.TEST,
+                        List.of(new Dependency(
+                                "org.junit.platform:junit-platform-engine", VersionSelector.parse("=6.1.0")))));
+        JkBuild helped = manifest(
+                "helped",
                 Map.of(Scope.TEST, List.of(new Dependency("com.foo:assertions", VersionSelector.parse("=1.0")))));
 
-        Lockfile lock = lockWorkspace(tempDir, Map.of(), List.of(plain, tested));
+        Lockfile lock = lockWorkspace(tempDir, Map.of(), List.of(plain, helped, tested));
 
-        assertThat(rows(lock.forMember("plain"), "org.junit.jupiter:junit-jupiter:jar:"))
-                .as("the member with no test dependencies still gets jk's Jupiter")
-                .extracting(Lockfile.Artifact::version)
-                .containsExactly("6.1.0");
+        for (String member : List.of("plain", "helped")) {
+            assertThat(rows(lock.forMember(member), "org.junit.jupiter:junit-jupiter:jar:"))
+                    .as("%s still gets jk's Jupiter", member)
+                    .extracting(Lockfile.Artifact::version)
+                    .containsExactly("6.1.0");
+        }
         assertThat(rows(lock.forMember("tested"), "org.junit.jupiter:junit-jupiter:jar:"))
-                .as("a member that declares its own test dependencies is given none")
+                .as("a member with an engine of its own is given none")
                 .isEmpty();
     }
 

@@ -142,6 +142,30 @@ class GenerateOpsTest {
     }
 
     @Test
+    void the_junit_jk_adds_beside_a_test_library_is_a_dependency_of_the_export() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.test-dependencies]
+                mockito-core = { group = "org.mockito", version = "5.20.0" }
+                """);
+        Lockfile held = new Lockfile(List.of(
+                row("org.mockito:mockito-core", "5.20.0", Scope.TEST),
+                row("org.junit.jupiter:junit-jupiter", "6.1.3", Scope.TEST),
+                row("org.junit.platform:junit-platform-launcher", "6.1.3", Scope.TEST)));
+
+        GeneratedFiles pom = GenerateOps.generate(dir, "export-maven", Map.of(), d -> held);
+
+        assertThat(pom.contents().getFirst())
+                .contains("<artifactId>junit-jupiter</artifactId>\n      <version>6.1.3</version>");
+    }
+
+    @Test
     void what_an_export_leaves_out_is_named_with_its_member() throws IOException {
         write("jk.toml", """
                 name  = "root"

@@ -151,7 +151,7 @@ final class TestWatch {
                 * HostLoad.factor(HostLoad.loadAverage(), Runtime.getRuntime().availableProcessors());
     }
 
-    /** The window of the JVM that lists the classes: {@code [java.test] idle-timeout}, else a short one. */
+    /** The window of the JVM that lists the classes: {@code [test] idle-timeout}, else a short one. */
     static long listingMs(long setting) {
         long ms = budgetMs(setting, true);
         if (setting > 0) return ms;
@@ -185,7 +185,7 @@ final class TestWatch {
     /** Why a JVM that printed nothing for its window was killed. */
     String silence() {
         return "printed nothing for " + words(budgetMs)
-                + ": taken for hung and killed (raise [java.test] idle-timeout if it is only slow)";
+                + ": taken for hung and killed (raise [test] idle-timeout if it is only slow)";
     }
 
     /** The JVM printed a line, or its runner wrote an event. */

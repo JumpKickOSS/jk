@@ -621,6 +621,12 @@ class LauncherPathTest {
             assertThat(s.namesClass("a.BC")).isFalse();
             assertThat(s.methodPattern().matcher("c").matches()).isTrue();
         });
+        assertThat(MethodSelection.parse(List.of("^(a\\.B)$#sum of #x")))
+                .as("a title may hold a #")
+                .singleElement()
+                .satisfies(
+                        s -> assertThat(s.methodPattern().matcher("sum of #x").matches())
+                                .isTrue());
         assertThatThrownBy(() -> MethodSelection.parse(List.of("a.B")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("#");

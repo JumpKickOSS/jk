@@ -71,7 +71,7 @@ class CaseSpoolTest {
             assertThat(held)
                     .as("objects of %d reported cases the spool still reaches", n)
                     .isZero();
-            spool.writeTo(tmp.resolve("cases.jsonl"));
+            spool.writeTo(tmp.resolve("cases.jsonl"), List.of());
             assertThat(stillReachable(reported))
                     .as("after the results are written")
                     .isZero();
@@ -142,10 +142,11 @@ class CaseSpoolTest {
             spool.published("a.AgainTest");
             spool.settleRetry(mark, Set.of(), Set.of());
             assertThat(spool.failed()).isEqualTo(1);
-            spool.writeTo(report);
+            spool.writeTo(report, List.of(Map.of("code", "java:tag-excluded")));
         }
         List<String> rest = Files.readAllLines(report, StandardCharsets.UTF_8);
         assertThat(rest).noneMatch(l -> l.contains("a.GreenTest"));
+        assertThat(rest).endsWith("{\"type\":\"diagnostic\",\"diagnostic\":{\"code\":\"java:tag-excluded\"}}");
         assertThat(rest).filteredOn(l -> l.contains("test-case")).hasSize(4);
         assertThat(rest).anyMatch(l -> l.contains("test-container") && l.contains("a.RunningTest"));
         assertThat(Files.readAllLines(live, StandardCharsets.UTF_8)).hasSize(3);
@@ -159,7 +160,7 @@ class CaseSpoolTest {
             spool.liveTo(live, false);
             spool.add(c("a.GreenTest", "adds", "passed", 3));
             spool.published("a.GreenTest");
-            spool.writeTo(tmp.resolve("cases.jsonl"));
+            spool.writeTo(tmp.resolve("cases.jsonl"), List.of());
         }
         assertThat(live).isEmptyFile();
         assertThat(Files.readString(tmp.resolve("cases.jsonl"))).contains("a.GreenTest");
@@ -174,7 +175,7 @@ class CaseSpoolTest {
             spool.add(c("a.FooTest", "fails", "failed", 4));
             spool.add(c("a.BarTest", "skips", "skipped", 0));
             assertThat(spool.failed()).isEqualTo(1);
-            spool.writeTo(report);
+            spool.writeTo(report, List.of());
         }
         assertThat(spoolFile).doesNotExist();
         List<String> lines = Files.readAllLines(report, StandardCharsets.UTF_8);
@@ -198,12 +199,12 @@ class CaseSpoolTest {
             spool.dropClasses(Set.of("a.BigTest"));
             assertThat(spool.failed()).isZero();
             spool.add(c("a.BigTest", "big", "passed", 2));
-            spool.writeTo(report);
+            spool.writeTo(report, List.of());
             String text = Files.readString(report, StandardCharsets.UTF_8);
             assertThat(text).doesNotContain("\"outcome\":\"failed\"").contains("\"failed\":0");
             spool.clear();
             assertThat(spool.isEmpty()).isTrue();
-            spool.writeTo(report);
+            spool.writeTo(report, List.of());
             assertThat(Files.readString(report, StandardCharsets.UTF_8)).isEmpty();
         }
     }
@@ -229,7 +230,7 @@ class CaseSpoolTest {
             assertThat(spool.failedClassesFrom(mark)).containsExactly("a.BrokenTest");
             spool.settleRetry(mark, Set.of("a.RaceTest"), Set.of("a.BrokenTest"));
             assertThat(spool.failed()).isEqualTo(1);
-            spool.writeTo(report);
+            spool.writeTo(report, List.of());
         }
         List<String> lines = Files.readAllLines(report, StandardCharsets.UTF_8);
         List<String> cases = lines.stream().filter(l -> l.contains("test-case")).toList();
@@ -257,7 +258,7 @@ class CaseSpoolTest {
             assertThat(spool.failedClasses()).containsExactly("a.LostTest");
             spool.retryFrom();
             spool.add(c("a.LostTest", "m()", "passed", 1));
-            spool.writeTo(tmp.resolve("cases.jsonl"));
+            spool.writeTo(tmp.resolve("cases.jsonl"), List.of());
             assertThat(Files.readString(tmp.resolve("cases.jsonl")))
                     .contains("\"outcome\":\"aborted\"", "\"failed\":1")
                     .doesNotContain("attempt");

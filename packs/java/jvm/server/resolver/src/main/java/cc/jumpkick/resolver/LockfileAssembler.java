@@ -179,6 +179,7 @@ final class LockfileAssembler {
                 project,
                 TestEngines.declaredTestKeys(project),
                 TestEngines.declaredClasspathKeys(project),
+                Set::of,
                 keys -> reachableFrom(keys, solved.main(), solved.test()));
         Map<String, EnumSet<Scope>> mainTags = tagScopes(project, solved.main(), LockRoots.MAIN_SCOPES, List.of());
         Map<String, EnumSet<Scope>> testTags = tagScopes(project, solved.test(), LockRoots.TEST_SCOPES, injected);

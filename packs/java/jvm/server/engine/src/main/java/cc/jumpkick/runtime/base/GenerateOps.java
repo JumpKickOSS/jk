@@ -2,6 +2,7 @@
 package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.config.WorkspaceModules;
@@ -170,11 +171,21 @@ public final class GenerateOps {
         Map<Path, JkBuild> views = new LinkedHashMap<>();
         for (Map.Entry<Path, JkBuild> e : modules.entrySet()) {
             Map<String, String> own = lockedVersions(e.getKey(), locks);
-            views.put(
+            JkBuild view = ExportView.of(
                     e.getKey(),
-                    ExportView.of(e.getKey(), root, e.getValue(), modules.values(), own.isEmpty() ? all : own));
+                    root,
+                    e.getValue(),
+                    modules.values(),
+                    own.isEmpty() ? all : own,
+                    addsJupiter(e.getKey(), e.getValue(), locks));
+            views.put(e.getKey(), view);
         }
-        return new Loaded(ExportView.of(dir, root, root, modules.values(), all), views);
+        return new Loaded(ExportView.of(dir, root, root, modules.values(), all, addsJupiter(dir, root, locks)), views);
+    }
+
+    private static boolean addsJupiter(Path dir, JkBuild build, Locks locks) {
+        Lockfile lock = locks.of(dir);
+        return lock != null && ClasspathResolver.addsJupiter(lock, build, dir);
     }
 
     private static Map<String, String> lockedVersions(Path dir, Locks locks) {

@@ -13,7 +13,9 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
  * One {@code --method=<class regex>#<method glob>} argument: within the classes the regex names,
  * only the methods the glob matches run. Applied as a JUnit Platform post-discovery filter, so it
  * holds for every engine that reports a {@link MethodSource} — Jupiter, Vintage, TestNG, Spock —
- * and a class whose every method the filter drops is pruned from the plan with its container.
+ * by the method's name, or by its title where the name is generated (Spock compiles a feature
+ * into {@code $spock_feature_0_1}); and a class whose every method the filter drops is pruned from
+ * the plan with its container.
  *
  * <p>A test whose declaring class no selection names is left alone: {@code --class Foo#bar
  * --class Baz} runs one method of Foo and all of Baz. A nested class is judged by its outermost
@@ -21,11 +23,12 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
  */
 record MethodSelection(Pattern classPattern, Pattern methodPattern) {
 
-    /** Parses every raw argument value; the class regex ends at the last {@code #}. */
+    /** Parses every raw argument value; the class regex ends at its anchor, before a {@code #}. */
     static List<MethodSelection> parse(List<String> raw) {
         List<MethodSelection> out = new ArrayList<>();
         for (String value : raw) {
-            int hash = value.lastIndexOf('#');
+            int hash = value.indexOf("$#") + 1;
+            if (hash == 0) hash = value.indexOf('#');
             if (hash < 0) {
                 throw new IllegalArgumentException("--method needs <class regex>#<method>: " + value);
             }
@@ -49,7 +52,12 @@ record MethodSelection(Pattern classPattern, Pattern methodPattern) {
             for (MethodSelection s : selections) {
                 if (!s.namesClass(source.getClassName())) continue;
                 named = true;
-                if (s.methodPattern().matcher(source.getMethodName()).matches()) {
+                String method = source.getMethodName();
+                if (s.methodPattern().matcher(method).matches()
+                        || generated(method)
+                                && s.methodPattern()
+                                        .matcher(descriptor.getDisplayName())
+                                        .matches()) {
                     return FilterResult.included("selected method");
                 }
             }
@@ -57,6 +65,21 @@ record MethodSelection(Pattern classPattern, Pattern methodPattern) {
                     ? FilterResult.excluded("not a selected method of " + source.getClassName())
                     : FilterResult.included("class not under a method selection");
         };
+    }
+
+    /** Whether {@code method} is a compiler's name, not one a person wrote. */
+    static boolean generated(String method) {
+        return method.indexOf('$') >= 0;
+    }
+
+    /** Whether a selection can say {@code name} after its {@code #}: nothing in it reads as the selection's own. */
+    static boolean spells(String name) {
+        return !name.isBlank() && name.chars().noneMatch(c -> ",#%*(".indexOf(c) >= 0);
+    }
+
+    /** Whether this names some of the methods of {@code className}, not all of them. */
+    boolean narrows(String className) {
+        return namesClass(className) && !methodPattern.pattern().equals(".*");
     }
 
     /** True when the regex names {@code className}, or the outermost class of a nested one. */

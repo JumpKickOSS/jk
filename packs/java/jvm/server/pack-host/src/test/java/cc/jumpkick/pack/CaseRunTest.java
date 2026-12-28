@@ -27,6 +27,7 @@ class CaseRunTest {
                 "[engine:junit-jupiter]/[class:a.FooTest]/[nested-class:Inner]/[method:x()]|-|a.FooTest,Inner|x()",
                 "[engine:junit-jupiter]/[class:a.P]/[test-template:p(int)]/[test-template-invocation:#2]|[2] 7|a.P,p(int)|[2] 7",
                 "[engine:junit-jupiter]/[class:a.FooTest]|-|a.FooTest|-",
+                "[engine:junit-vintage]/[runner:a.P]/[test:%5Bp%5D%5B1%5D]/[test:odd%5Bp%5D(a.P)]|odd[p]|a.P,[p][1]|odd[p]",
             })
     void uniqueIdIsAContainerPathAndACase(String uniqueId, String display, String container, String leaf) {
         Map<String, Object> id = CaseRun.testId(uniqueId, display);
@@ -45,7 +46,7 @@ class CaseRunTest {
                 "[engine:junit-jupiter]/[class:a.P]/[test-template:a, b(int)]/[test-template-invocation:#2]|a.P|-",
             })
     void anInvocationIsSelectedByItsMethod(String uniqueId, String container, String method) {
-        Map<String, Object> selector = CaseIds.selector(uniqueId);
+        Map<String, Object> selector = CaseIds.selector(uniqueId, null);
         assertThat(selector).isNotNull();
         assertThat(selector.get("container")).isEqualTo(container);
         assertThat(selector.get("case")).isEqualTo(method);
@@ -53,10 +54,36 @@ class CaseRunTest {
 
     @Test
     void aPlainTestIsSelectedByItsContainer() {
-        assertThat(CaseIds.selector("[engine:junit-jupiter]/[class:a.FooTest]/[method:adds()]"))
+        assertThat(CaseIds.selector("[engine:junit-jupiter]/[class:a.FooTest]/[method:adds()]", null))
                 .isNull();
-        assertThat(CaseIds.selector("[engine:spock]/[spec:a.S]/[feature:$spock_feature_0_0]/[iteration:0]"))
+        assertThat(CaseIds.selector("[engine:spock]/[spec:a.S]/[feature:$spock_feature_0_0]/[iteration:0]", null))
                 .isNull();
+    }
+
+    @Test
+    void anotherEnginesTestIsSelectedAsItsRunnerSays() {
+        String iteration = "[engine:spock]/[spec:a.S]/[feature:$spock_feature_0_0]/[iteration:0]";
+        assertThat(CaseIds.selector(iteration, "sums"))
+                .containsEntry("container", "a.S")
+                .containsEntry("case", "sums");
+        assertThat(CaseIds.selector("[engine:kotest]/[spec:a.K]/[test:adds]", ""))
+                .containsEntry("container", "a.K")
+                .doesNotContainEntry("case", "");
+    }
+
+    @Test
+    void anIterationIsReportedUnderItsFeaturesTitle() {
+        String feature = "[engine:spock]/[spec:a.S]/[feature:$spock_feature_0_0]";
+        String iteration = feature + "/[iteration:0]";
+        CaseIds.Titles titles = new CaseIds.Titles();
+        titles.started("[engine:junit-jupiter]/[class:a.F]/[method:x()]", "x()");
+        titles.started(feature, "sum of #a [and] #b");
+
+        assertThat(CaseRun.testId(titles.titled(iteration), "sum of 1 and 2"))
+                .containsEntry("container", List.of("a.S", "sum of #a [and] #b"))
+                .containsEntry("case", "sum of 1 and 2");
+        titles.ended(feature);
+        assertThat(titles.titled(iteration)).isEqualTo(iteration);
     }
 
     private static final Map<String, String> CALLER = Map.of(

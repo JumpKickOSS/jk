@@ -47,10 +47,19 @@ final class CaseIds {
     /**
      * How a selection runs an invocation of a Jupiter template or factory again: its outermost class
      * and the method, whose every invocation runs (a selection reaches a method, never one of its
-     * invocations). Null for any other node, which the journal selects by its container.
+     * invocations). For another engine, the method the runner says it {@code selects} the case by,
+     * the whole class when that is empty. Null for any other node, which the journal selects by its
+     * container.
      */
-    static @Nullable Map<String, Object> selector(String uniqueId) {
+    static @Nullable Map<String, Object> selector(String uniqueId, @Nullable String selects) {
         List<String> found = segments(uniqueId);
+        if (selects != null) {
+            for (int i = 0; i < found.size(); i += 2) {
+                if (found.get(i).equals("engine")) continue;
+                return J.obj("container", found.get(i + 1), "case", selects.isEmpty() ? null : selects);
+            }
+            return null;
+        }
         String top = null;
         String method = null;
         for (int i = 0; i < found.size(); i += 2) {
@@ -66,6 +75,36 @@ final class CaseIds {
         // What a selection reads as its own (a list's comma, a method's #) names no method: the class whole.
         boolean spelled = name.chars().noneMatch(c -> c == ',' || c == '#' || c == '%' || c == '*');
         return J.obj("container", top, "case", spelled ? name : null);
+    }
+
+    /**
+     * The titles of the running containers whose id holds a compiler's name: a Spock feature is
+     * {@code [feature:$spock_feature_0_1]}, and its iterations are reported under the name its
+     * author wrote.
+     */
+    static final class Titles {
+        private static final String GENERATED = "]/[feature:$";
+
+        private final Map<String, String> open = new ConcurrentHashMap<>();
+
+        void started(String uniqueId, @Nullable String display) {
+            int at = uniqueId.lastIndexOf('/');
+            if (display != null && at > 0 && uniqueId.startsWith(GENERATED, at - 1)) open.put(uniqueId, display);
+        }
+
+        void ended(String uniqueId) {
+            if (!open.isEmpty()) open.remove(uniqueId);
+        }
+
+        /** {@code uniqueId} with such a segment above its last holding the title. */
+        String titled(String uniqueId) {
+            int at = open.isEmpty() ? -1 : uniqueId.indexOf(GENERATED);
+            int end = at < 0 ? -1 : uniqueId.indexOf(']', at + 1);
+            String title = end < 0 ? null : open.get(uniqueId.substring(0, end + 1));
+            if (title == null) return uniqueId;
+            String value = title.replace("%", "%25").replace("[", "%5B").replace("]", "%5D");
+            return uniqueId.substring(0, at + GENERATED.length() - 1) + value + uniqueId.substring(end);
+        }
     }
 
     /**

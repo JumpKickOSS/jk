@@ -325,9 +325,9 @@ final class CaseSpool implements Closeable {
 
     /**
      * Write the counted cases not published, then a container for every parent path of theirs
-     * with its counts, as JSON lines to {@code results} (the order the report has always had).
+     * with its counts, then the {@code diagnostics} of the run, as JSON lines to {@code results}.
      */
-    synchronized void writeTo(Path results) throws IOException {
+    synchronized void writeTo(Path results, List<Map<String, Object>> diagnostics) throws IOException {
         out.flush();
         if (liveReport != null) liveReport.flush();
         List<Row> kept = new ArrayList<>();
@@ -343,6 +343,10 @@ final class CaseSpool implements Closeable {
             }
             for (String c : containerLines(kept, true)) {
                 w.write(c);
+                w.write('\n');
+            }
+            for (Map<String, Object> d : diagnostics) {
+                w.write(MiniJson.write(J.obj("type", "diagnostic", "diagnostic", d)));
                 w.write('\n');
             }
         }

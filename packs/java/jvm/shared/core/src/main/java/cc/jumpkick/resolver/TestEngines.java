@@ -8,6 +8,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -46,11 +48,24 @@ public final class TestEngines {
     public static final Dependency LAUNCHER = new Dependency(JupiterLine.LAUNCHER, VersionSelector.parse("latest"));
 
     /**
-     * JUnit Jupiter, on the test graph of a module that declares no {@code [java.test-dependencies]} at
-     * all. {@code latest} is pinned by {@code jk lock} and advanced by {@code jk update}.
+     * JUnit Jupiter, on the test graph of a module that brings no test framework of its own ({@link
+     * #addsJupiter}). {@code latest} is pinned by {@code jk lock} and advanced by {@code jk update}.
      */
     public static final Dependency JUPITER =
             new Dependency("org.junit.jupiter:junit-jupiter", VersionSelector.parse("latest"));
+
+    /**
+     * What a test graph holds when something the module declares brings a test framework: a Jupiter,
+     * the Platform's engine API, which every engine is written against (Spock, Kotest, Cucumber,
+     * jqwik, a declared Vintage), or TestNG. A reached {@code junit:junit} is none: test libraries
+     * (Testcontainers, MockWebServer) bring it for a rule of theirs, and no engine follows it.
+     */
+    private static final Set<String> FRAMEWORKS = Set.of(
+            "org.junit.jupiter:junit-jupiter",
+            JupiterLine.API,
+            JupiterLine.ENGINE,
+            JupiterLine.PLATFORM_ENGINE,
+            "org.testng:testng");
 
     /**
      * What {@code jk lock} first solves a module's test graph with beyond its declarations: the
@@ -58,13 +73,15 @@ public final class TestEngines {
      * Jupiter's line when the module declares no test dependencies, and the engine of every
      * declared framework that has none of its own. The solved graph then decides what is added for
      * good ({@link #injectedRoots(JkBuild, Function, Function)}); these seeds only spare the second
-     * solve when they already say the same.
+     * solve when they already say the same. Whether declared test dependencies bring a framework only
+     * their graph says, and a Jupiter seeded beside one could raise its version: a module whose
+     * test dependencies bring none has its Jupiter from the second solve.
      */
     public static List<Dependency> seedRoots(JkBuild project) {
         List<Dependency> roots = new ArrayList<>();
         roots.add(new Dependency(LAUNCHER.module(), JupiterLine.launcherSelector(project)));
         VersionSelector line = JupiterLine.engineSelector(project);
-        roots.addAll(frameworkRoots(project, line, line));
+        roots.addAll(frameworkRoots(project, declaresNoTests(project), line, line));
         return roots;
     }
 
@@ -74,8 +91,8 @@ public final class TestEngines {
      * provided dependencies as well as its test ones. A Jupiter API reached without an engine gets
      * the Jupiter engine at the API's version; the launcher rides the Platform line of the resolved
      * Jupiter (engine, else API), else of the resolved {@code junit-platform-engine} a Vintage or
-     * TestNG engine carries, else {@code latest}; Jupiter joins when the module declares no test
-     * dependencies, on the line of a Jupiter its main or provided dependencies reach, else at
+     * TestNG engine carries, else {@code latest}; Jupiter joins when the module brings no test
+     * framework of its own ({@link #addsJupiter}), on the line of a Jupiter its main or provided dependencies reach, else at
      * {@code latest}; a declared framework's engine joins on the resolved Jupiter's line. Anything
      * the module declares itself, in any scope on its test classpath, is its own and is not added.
      *
@@ -86,7 +103,8 @@ public final class TestEngines {
             JkBuild project, Function<Set<String>, Set<String>> reach, Function<String, @Nullable String> resolved) {
         Set<String> declared = declaredTestKeys(project);
         Set<String> classpath = declaredClasspathKeys(project);
-        Set<String> start = walkStart(project, declared);
+        boolean adds = addsJupiter(project, union(declared, classpath), reach);
+        Set<String> start = walkStart(project, declared, adds);
         start.addAll(classpath);
         Set<String> reached = gas(reach.apply(start));
         String api = reached.contains(JupiterLine.API) ? resolved.apply(JupiterLine.API) : null;
@@ -99,7 +117,10 @@ public final class TestEngines {
         VersionSelector seeded = JupiterLine.engineSelector(project);
         String inherited = jupiterThrough(classpath, reach, resolved);
         roots.addAll(frameworkRoots(
-                project, inherited == null ? seeded : exact(inherited), jupiter == null ? seeded : exact(jupiter)));
+                project,
+                adds,
+                inherited == null ? seeded : exact(inherited),
+                jupiter == null ? seeded : exact(jupiter)));
         if (api != null) roots.add(new Dependency(JupiterLine.ENGINE, exact(engine != null ? engine : api)));
         roots.removeIf(root -> declared.contains(root.packageKey()) || classpath.contains(root.packageKey()));
         return roots;
@@ -107,7 +128,7 @@ public final class TestEngines {
 
     /**
      * The version of the Jupiter the module's main and provided declarations reach (engine, else
-     * API), or null: the line the Jupiter jk adds for a module with no test dependencies rides.
+     * API), or null: the line the Jupiter jk adds rides.
      */
     private static @Nullable String jupiterThrough(
             Set<String> classpath,
@@ -123,7 +144,7 @@ public final class TestEngines {
     /**
      * The package keys of the roots jk adds to a module's test graph ({@link #injectedRoots(JkBuild,
      * Function, Function)}), for a reader that walks the lock's rows rather than a solve: the
-     * launcher, Jupiter when the module declares no test dependencies, each declared framework's
+     * launcher, Jupiter when the module brings no framework of its own, each declared framework's
      * engine, and the Jupiter engine when the walk from the rest and from the module's main and
      * provided declarations reaches a Jupiter API. A key the module declares itself is not added.
      *
@@ -131,11 +152,20 @@ public final class TestEngines {
      *     [java.test-dev-dependencies]} stand for in the graph walked
      * @param classpath the package keys the module's other declarations on its test classpath
      *     ({@link #CLASSPATH_SCOPES}) stand for in the graph walked
+     * @param siblings the package keys the workspace siblings the module depends on pass on to its
+     *     test classpath, asked only when it may decide; empty where {@code project} has them
+     *     folded in, as the lock's solves do
      * @param reach the package keys the graph reaches from the given package keys
      */
     public static List<String> injectedKeys(
-            JkBuild project, Set<String> declared, Set<String> classpath, Function<Set<String>, Set<String>> reach) {
-        Set<String> start = walkStart(project, declared);
+            JkBuild project,
+            Set<String> declared,
+            Set<String> classpath,
+            Supplier<Set<String>> siblings,
+            Function<Set<String>, Set<String>> reach) {
+        boolean adds =
+                addsJupiter(project, union(declared, classpath), reach) && addsJupiter(project, siblings.get(), reach);
+        Set<String> start = walkStart(project, declared, adds);
         List<String> keys = new ArrayList<>(start);
         keys.removeAll(declared);
         keys.removeAll(classpath);
@@ -173,28 +203,53 @@ public final class TestEngines {
      * Where the walk that asks whether the module reaches a Jupiter API starts: its declared test
      * roots plus every root jk adds whatever the graph holds (launcher, Jupiter, framework engines).
      */
-    private static Set<String> walkStart(JkBuild project, Set<String> declared) {
+    private static Set<String> walkStart(JkBuild project, Set<String> declared, boolean addsJupiter) {
         Set<String> start = new LinkedHashSet<>(declared);
         start.add(LAUNCHER.packageKey());
-        for (Dependency d : frameworkRoots(project, LAUNCHER.version(), LAUNCHER.version())) {
+        for (Dependency d : frameworkRoots(project, addsJupiter, LAUNCHER.version(), LAUNCHER.version())) {
             start.add(d.packageKey());
         }
         return start;
     }
 
     /**
-     * Jupiter at {@code jupiter} when the module declares no test dependencies, then the engine of
-     * each declared framework that has none of its own: a Platform-line engine at {@code line},
-     * another at its own selector. Refuses a declared exact framework pin below its engine's floor.
+     * Whether jk adds {@link #JUPITER} to {@code project}'s test graph: it declares no test
+     * dependencies, or nothing it declares is or reaches a test framework ({@link #FRAMEWORKS}). So
+     * the first {@code jk add mockito-core --test} leaves a new module's tests as they were, and a
+     * module that brings its own JUnit never meets a second one. A launcher the module declares runs
+     * tests and is no framework.
+     *
+     * @param own the package keys the declarations on the module's test classpath stand for in the
+     *     graph walked
+     * @param reach the package keys the graph reaches from the given package keys
      */
-    /** Whether jk adds {@link #JUPITER} to {@code project}'s test graph: it declares no test dependencies. */
-    public static boolean addsJupiter(JkBuild project) {
+    public static boolean addsJupiter(JkBuild project, Set<String> own, Function<Set<String>, Set<String>> reach) {
+        if (declaresNoTests(project)) return true;
+        if (ROWS.stream().anyMatch(row -> row.declaredIn(project) != null)) return false;
+        Set<String> start = new LinkedHashSet<>(own);
+        start.remove(LAUNCHER.packageKey());
+        return Collections.disjoint(gas(reach.apply(start)), FRAMEWORKS);
+    }
+
+    private static boolean declaresNoTests(JkBuild project) {
         return project.dependencies().of(Scope.TEST).isEmpty();
     }
 
-    private static List<Dependency> frameworkRoots(JkBuild project, VersionSelector jupiter, VersionSelector line) {
+    private static Set<String> union(Set<String> a, Set<String> b) {
+        Set<String> out = new LinkedHashSet<>(a);
+        out.addAll(b);
+        return out;
+    }
+
+    /**
+     * Jupiter at {@code jupiter} when {@code addsJupiter}, then the engine of each declared
+     * framework that has none of its own: a Platform-line engine at {@code line}, another at its own
+     * selector. Refuses a declared exact framework pin below its engine's floor.
+     */
+    private static List<Dependency> frameworkRoots(
+            JkBuild project, boolean addsJupiter, VersionSelector jupiter, VersionSelector line) {
         List<Dependency> roots = new ArrayList<>();
-        if (addsJupiter(project)) roots.add(new Dependency(JUPITER.module(), jupiter));
+        if (addsJupiter) roots.add(new Dependency(JUPITER.module(), jupiter));
         roots.addAll(injected(project, line));
         return roots;
     }
