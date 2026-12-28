@@ -435,7 +435,11 @@ func TestARunnerThatEndsBeforeItsTestsIsNoPass(t *testing.T) {
 	if err := p.writeTestRun(); err != nil {
 		t.Fatal(err)
 	}
-	proj := t.TempDir()
+	// By its real path, as jkd names a workspace and node its files (macOS's /var is a link).
+	proj, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	write(t, proj, map[string]string{"package.json": `{"name":"app"}`, "test/helper.js": "module.exports = 1;\n",
 		"test/a.test.js": "const {test} = require('node:test');\ntest('adds', () => process.exit(0));\ntest('red', () => { throw 1 });\n"})
 	reports := t.TempDir()
