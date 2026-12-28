@@ -72,6 +72,7 @@ class Session {
     this.mods = null;
     this.api = null;
     this.projects = new Map(); // config path -> {own: Map(path -> stamp), around, epoch}
+    this.opened = 0; // how many API processes there were: what one said holds for no other
     this.watch = new Float64Array(new SharedArrayBuffer(5 * 8));
     this.watch[BOUND] = boundMs;
     this.watchdog = null;
@@ -80,6 +81,7 @@ class Session {
   // open starts the compiler's API process, noting its pid for the watchdog: the API spawns it in
   // its constructor (both 7.0's and 7.1's), through the spawn this wraps for that call alone.
   open(cwd) {
+    this.opened++;
     const spawn = cp.spawn;
     let child;
     cp.spawn = function (...args) {
@@ -156,13 +158,12 @@ class Session {
       // A changed configuration or tree, or a declaration an import found none of (awaits) that is
       // there now, which 7.0.2 does not look for again: a new process reads the project afresh (7.0.2, told to
       // invalidate everything, kept the compiler options it had read).
-      const epoch = st ? st.epoch + 1 : 0;
       if (st) {
         this.close();
         this.open(cwd);
         fresh = true;
       }
-      st = { own: new Map(), around, epoch };
+      st = { own: new Map(), around, epoch: this.opened };
       this.projects.set(configPath, st);
     } else {
       const changed = [];
@@ -182,10 +183,9 @@ class Session {
       // (7.0.2: a created script never entered the program; a deleted file stayed in it, even after
       // invalidateAll), so a new process reads the project afresh, a new epoch.
       if (process.platform === 'win32' && created.length + deleted.length > 0) {
-        const epoch = st.epoch + 1;
         this.close();
         this.open(cwd);
-        st = { own: new Map(), around, epoch };
+        st = { own: new Map(), around, epoch: this.opened };
         this.projects.set(configPath, st);
         changes = undefined;
         fresh = true;

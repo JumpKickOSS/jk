@@ -224,6 +224,17 @@ func TestTSHostFactsLinkedSources(t *testing.T) {
 // are there, or once they changed, names their sources, on the same program.
 func TestTSHostFactsAwaitABuild(t *testing.T) { forEachCompiler(t, testTSHostFactsAwaitABuild) }
 
+// The same in a project opened through a link: the compiler names the sibling by its real path.
+func TestTSHostFactsThroughALink(t *testing.T) {
+	forEachCompiler(t, func(t *testing.T, dir, version string) {
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skip(err)
+		}
+		testTSHostFactsAwaitABuild(t, link, version)
+	})
+}
+
 func testTSHostFactsAwaitABuild(t *testing.T, dir, _ string) {
 	builtProject(t, dir, map[string]string{"packages/core/package.json": `{"name": "@x/core", "type": "module", "main": "dist/index.js", "types": "dist/index.d.ts"}`})
 	h := startTSHost(t, 512)

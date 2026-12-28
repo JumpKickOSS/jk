@@ -446,6 +446,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   is not complete, and `delete` refuses.
 - **A package whose script is `tsc -b`, or is composite or incremental, builds whole after an edit.** Its `dist` lost
   the files that had not changed, and packages using it failed with "Could not find a declaration file".
+- **On Windows, `npm ci` can replace TypeScript 7 while jk runs.** jk kept the compiler in `node_modules` running, and
+  Windows deletes no program that runs. jk now ends it when it has been idle for two seconds.
 - **A malformed `package.json` is named with its line and column**, not `rpc error -32000 (request-failed)`.
 - **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
 

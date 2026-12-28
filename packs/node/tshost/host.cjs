@@ -245,6 +245,9 @@ function idleLater() {
     if (inflight > 0 || busy) return;
     const before = process.memoryUsage.rss();
     const began = Date.now();
+    // Windows deletes no program that runs: npm ci and npm install failed on the native compiler in
+    // node_modules for as long as a session of it was kept. The next pass starts another.
+    if (process.platform === 'win32') for (const c of compilers.values()) if (c instanceof NativeCompiler) c.drop();
     collect();
     log(`idle: collected, resident ${mib(before)} -> ${mib(process.memoryUsage.rss())} MiB, ${Date.now() - began} ms`);
   }, idleCollectMs);

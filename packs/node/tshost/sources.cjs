@@ -112,17 +112,40 @@ function sourcesFor(p) {
   return [...exts.map((e) => stem + e), stem]; // Name.vue.d.ts is made of Name.vue
 }
 
+// realpath is where p lies, its links followed and a short name of Windows spelled out, as the
+// compiler does it; p itself when it is not there.
+function realpath(p, follow = fs.realpathSync.native) {
+  try {
+    return follow(p);
+  } catch {
+    return p;
+  }
+}
+
 // Links say where a file that a program read under node_modules lies. A compiler told to preserve
-// symbolic links names a workspace package's files by the link its package manager made to it.
+// symbolic links names a workspace package's files by the link its package manager made to it; one that
+// follows them names them by the real path, which is not the root's when the workspace itself was
+// opened through a link, or on Windows by a short name.
 class Links {
-  constructor() {
+  // root is the workspace's, as jkd names it: what lies in it is named under it.
+  constructor(root) {
+    this.root = root;
+    // An older compiler (3.9) follows links and leaves a short name as it is.
+    this.real = root ? [realpath(root), realpath(root, fs.realpathSync)].filter((r) => r !== root) : [];
     this.dirs = new Map(); // a package's directory in node_modules -> where it lies
+  }
+
+  // named is p, a real path, as the workspace names it.
+  named(p) {
+    if (this.real.length === 0 || inside(this.root, p) !== null) return p;
+    const rel = this.real.map((r) => inside(r, p)).find((x) => x !== null);
+    return rel === undefined ? p : path.join(this.root, rel);
   }
 
   // place is the absolute path of file, its package's own where the package is a link out of
   // node_modules.
   place(file) {
-    const p = path.resolve(file);
+    const p = this.named(path.resolve(file));
     const parts = p.split(path.sep);
     const at = parts.lastIndexOf('node_modules');
     if (at < 0) return p;
@@ -130,11 +153,7 @@ class Links {
     const dir = parts.slice(0, n).join(path.sep);
     let real = this.dirs.get(dir);
     if (real === undefined) {
-      try {
-        real = fs.realpathSync(dir);
-      } catch {
-        real = dir;
-      }
+      real = this.named(realpath(dir));
       this.dirs.set(dir, real);
     }
     return installed(real) ? p : path.join(real, ...parts.slice(n));
@@ -145,7 +164,7 @@ class Sources {
   // root is the workspace's; what is asked is answered from the files as they are now.
   constructor(root) {
     this.root = root;
-    this.links = new Links();
+    this.links = new Links(root);
     this.outputs = new Map(); // file name in a program -> whether it is one
     this.packages = new Map(); // directory -> its package's directory, or null
     this.configs = new Map(); // package directory -> its configurations
@@ -344,7 +363,7 @@ class Sources {
     for (let d = dir; ; d = path.dirname(d)) {
       let real;
       try {
-        real = fs.realpathSync(path.join(d, 'node_modules', name));
+        real = this.links.named(fs.realpathSync.native(path.join(d, 'node_modules', name)));
       } catch {
         if (d === this.root || path.dirname(d) === d) return [];
         continue;

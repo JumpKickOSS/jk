@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -21,8 +22,15 @@ func TestTSHostTakesAnotherTypeScript(t *testing.T) {
 	then := time.Date(1985, 10, 26, 8, 15, 0, 0, time.UTC) // npm's, for every file of every package
 	install := func(fixture string) {
 		t.Helper()
-		if err := os.RemoveAll(filepath.Join(dir, "node_modules")); err != nil {
-			t.Fatal(err)
+		// On Windows a program that runs cannot be deleted: the idle host lets the compiler go.
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			err := os.RemoveAll(filepath.Join(dir, "node_modules"))
+			if err == nil {
+				break
+			}
+			if runtime.GOOS != "windows" || time.Now().After(end) {
+				t.Fatal(err)
+			}
 		}
 		if err := mirror(filepath.Join(seededProject(t, fixture, 1, false), "node_modules"), filepath.Join(dir, "node_modules"), false); err != nil {
 			t.Fatal(err)
