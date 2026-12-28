@@ -674,6 +674,19 @@ func TestGoTestHasTheUsersEnvironment(t *testing.T) {
 			}
 		})
 	}
+	// An env input's value is the job's and goes over the step's own: what jk sets, and the bound
+	// toolchain's GOROOT, are none.
+	job := map[string]string{"GOROOT": "/another/go", "CGO_ENABLED": "1", "GOTOOLCHAIN": "go1.22.1", "GOPROXY": "https://proxy.invalid", "A_TEST_READS": "x"}
+	set, _ := planFixtureEnv(t, "test", nil, `{"go":{"cgo":false}}`, job, nil)
+	var from []string
+	for _, in := range actionByID(set, "planmod:go:test").Inputs {
+		if _, ok := job[in.Env]; ok {
+			from = append(from, in.Env)
+		}
+	}
+	if want := []string{"A_TEST_READS", "GOPROXY"}; !slices.Equal(from, want) {
+		t.Errorf("the job's own values given to go test: %v, want %v", from, want)
+	}
 	res, _ := planFixtureEnv(t, "test", nil, "", nil, map[string]string{"GOFLAGS": "-count=3"})
 	if fresh := actionByID(res, "planmod:go:test").Tests.FreshEnv; len(fresh) != 0 {
 		t.Errorf("the caller's -count in GOFLAGS is overridden: %v", fresh)

@@ -258,6 +258,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   set. jk always set it, so a new snapshot failed.
 - **Go tests see your environment, as under `go test`,** without the `CGO_ENABLED`, `GOARCH`, `CC` and other
   values jk worked out for its own builds.
+- **A `GOROOT` that names another Go no longer breaks `jk test`,** which failed with "compile: version … does
+  not match go tool version". Go tests run with the toolchain jk chose, and with `--offline`, `[go] cgo` and
+  that choice they have jk's `GOPROXY`, `CGO_ENABLED` and `GOTOOLCHAIN` over your shell's.
 - **An ordinary value in a `.env` file is not masked any more.** `COMPOSE_PROJECT_NAME=backend` made `***`
   of paths and test names. Masked are the values of names that say so (`API_KEY`, `DB_PASSWORD`), and
   what looks like a secret under any other name: a URL's password, a private key, a token, a random string.
