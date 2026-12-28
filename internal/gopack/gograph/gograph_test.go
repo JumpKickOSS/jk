@@ -365,19 +365,6 @@ func TestLocation(t *testing.T) {
 	}
 }
 
-func TestGoBinDir(t *testing.T) {
-	tests := []struct{ in, want string }{
-		{"", ""},
-		{"go", ""},
-		{filepath.FromSlash("/opt/go/bin/go"), filepath.FromSlash("/opt/go/bin")},
-	}
-	for _, tt := range tests {
-		if got := goBinDir(tt.in); got != tt.want {
-			t.Errorf("goBinDir(%q) = %q, want %q", tt.in, got, tt.want)
-		}
-	}
-}
-
 // An explicit GoBin works when no go is on this process's PATH: go/packages starts "go" by name.
 func TestGoBinNotOnPath(t *testing.T) {
 	goBin := needGo(t)

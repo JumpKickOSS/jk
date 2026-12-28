@@ -10,9 +10,8 @@
 // export data (it does not compile) is type-checked from source instead.
 //
 // go/packages starts the go command by name. When Member.GoBin is not the go found on this
-// process's PATH, its directory is put first on PATH for the duration of the load (os/exec
-// resolves a bare name against the process's PATH, not the child's environment), under a lock
-// that serializes such loads. GoBin's file must be named go (go.exe on Windows).
+// process's PATH, its directory is put first on PATH for the duration of the load ([golist.OnPath]).
+// GoBin's file must be named go (go.exe on Windows).
 //
 // Files of a package that use cgo are not emitted: go/packages type-checks the files cgo
 // generates instead of them. The syntactic tier still covers them.
@@ -74,13 +73,10 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -102,49 +98,6 @@ type Result struct {
 	Diagnostics []protocol.Diagnostic
 	// Partial: files were left for passes this call did not run ([Member.ExtractHost]).
 	Partial bool
-}
-
-// goBinDir is the directory of an explicit go binary, "" for none or a bare name.
-func goBinDir(goBin string) string {
-	if goBin == "" || filepath.Base(goBin) == goBin {
-		return ""
-	}
-	return filepath.Dir(goBin)
-}
-
-// pathMu serializes loads that change this process's PATH.
-var pathMu sync.Mutex
-
-// onPath runs load with go on this process's PATH resolving to goBin. go/packages starts "go"
-// by name and os/exec looks a bare name up in the process's own PATH, so when that finds another
-// go, goBin's directory goes first on PATH until load returns. Only prepending: every other name
-// still resolves as before.
-func onPath(goBin string, load func() error) error {
-	dir := goBinDir(goBin)
-	if dir == "" {
-		return load()
-	}
-	if found, err := exec.LookPath("go"); err == nil && sameFile(found, goBin) {
-		return load()
-	}
-	pathMu.Lock()
-	defer pathMu.Unlock()
-	old, had := os.LookupEnv("PATH")
-	os.Setenv("PATH", dir+string(os.PathListSeparator)+old)
-	defer func() {
-		if had {
-			os.Setenv("PATH", old)
-		} else {
-			os.Unsetenv("PATH")
-		}
-	}()
-	return load()
-}
-
-func sameFile(a, b string) bool {
-	sa, err1 := os.Stat(a)
-	sb, err2 := os.Stat(b)
-	return err1 == nil && err2 == nil && os.SameFile(sa, sb)
 }
 
 // target is one package to check.

@@ -9,7 +9,6 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/release"
-	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -22,8 +21,7 @@ func TestLocalPackOutlivesUpdates(t *testing.T) {
 		t.Skip("the fixture makes symbolic links")
 	}
 	h := newUpdateHome(t, "2.0.0")
-	// By its real path, as jk names it (macOS's /var is a link).
-	local := filepath.Join(transport.Paths(h.e.home).Home, pack.LocalDir)
+	local := filepath.Join(h.e.home, pack.LocalDir)
 	tcs := delegatePack(t, filepath.Join(local, "deleg"))
 	h.vars = append(h.vars, "JK_AUTO_UPDATE=0", "JK_DELEG_TOOLCHAINS="+tcs)
 	files := func() map[string]string {
@@ -81,6 +79,7 @@ func TestLocalPackOutlivesUpdates(t *testing.T) {
 				continue
 			}
 			said := strings.Join(strings.Fields(r.stdout+r.stderr), " ")
+			said = strings.ReplaceAll(said, "/private/var/", "/var/") // macOS's link, which jkd resolves and the client does not
 			for _, w := range want {
 				if !strings.Contains(said, w) {
 					t.Errorf("%s: jk %v lacks %q: %s", what, args, w, r)
