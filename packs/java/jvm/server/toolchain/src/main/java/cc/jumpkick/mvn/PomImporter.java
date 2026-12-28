@@ -683,9 +683,11 @@ public final class PomImporter {
                             bomByGa,
                             found.unbuilt(),
                             importedBoms,
+                            reactorManaged,
                             e.getKey(),
                             moduleRows));
         }
+        rootJkBuild = SiblingEdges.hoistManaged(rootJkBuild, rewritten);
         moduleRows.flush(report);
         for (String bom : bomByGa.values()) {
             if (importedBoms.contains(bom)) continue;
