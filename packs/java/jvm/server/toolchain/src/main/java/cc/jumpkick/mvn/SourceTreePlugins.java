@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -206,7 +207,12 @@ final class SourceTreePlugins {
             List<String> testExtraSrc,
             ImportReport.Builder report) {
         for (PluginExecution execution : helper.getExecutions()) {
-            Xpp3Dom config = execution.getConfiguration() instanceof Xpp3Dom dom ? dom : null;
+            // An execution without its own <sources> has the plugin's.
+            Xpp3Dom config = Stream.of(execution.getConfiguration(), helper.getConfiguration())
+                    .filter(c -> c instanceof Xpp3Dom dom && dom.getChild("sources") != null)
+                    .map(Xpp3Dom.class::cast)
+                    .findFirst()
+                    .orElse(null);
             for (String goal : execution.getGoals()) {
                 switch (goal) {
                     case "add-source" ->

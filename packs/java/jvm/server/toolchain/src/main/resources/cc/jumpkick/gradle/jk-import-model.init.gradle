@@ -327,6 +327,7 @@ def resolvedVersions(Project p, Map m) {
     // The dependency-management plugin gives its versions by a rule: managedVersions has those.
     def byRule = p.extensions.findByName('dependencyManagement') == null
     def included = [] as Set
+    def stdlib = [] as Set
     for (String name : RESOLVED_CLASSPATHS) {
         def c = p.configurations.findByName(name)
         if (c == null || !c.canBeResolved) continue
@@ -345,14 +346,24 @@ def resolvedVersions(Project p, Map m) {
             result.allDependencies.each { d ->
                 def stood = stoodInFor(d)
                 if (stood != null) substituted << stood
+                if (asksForStdlib(d)) stdlib << d.requested.version
             }
         }
     }
+    if (stdlib) m.kotlinStdlibAsked = stdlib.sort()
     if (included) m.fromIncluded = included.sort()
     if (supplied) m.supplied = supplied.sort()
     if (ruled) m.ruledVersions = ruled.sort()
     if (substituted) m.substituted = substituted.sort { it.module }
     return resolved.sort()
+}
+
+// Whether `d` is a library's own dependency on kotlin-stdlib, whose version an enforced platform may
+// hold below what the library was compiled against.
+def asksForStdlib(d) {
+    if (answers(d, 'isConstraint') && d.constraint) return false
+    def asked = d.requested
+    return asked instanceof ModuleComponentSelector && asked.group == 'org.jetbrains.kotlin' && asked.module == 'kotlin-stdlib' && asked.version ==~ /\d.*/
 }
 
 // What the platforms `root` declares, and those they import, give a version: `group:artifact@version`. A
@@ -583,7 +594,13 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         def values = read(p, "plugin $r.id's settings".toString()) { ruleValues(p, r) }
         if (values != null) ruled[r.id] = values
     }
+    // Those of the plugins the import maps itself, where a rule's properties do not reach.
+    pluginSettings(p).each { id, settings ->
+        def values = m.plugins.contains(id) ? read(p, "plugin $id's settings".toString(), settings) : null
+        if (values != null) ruled[id] = values
+    }
     if (ruled) m.ruled = ruled
+    processorArguments(p, m.plugins)
 
     def application = extension(p, 'application')
     // Gradle 6.4 and Boot 2.4 brought the property; before them the name is a string.
@@ -717,7 +734,8 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             r
         }
     }
-    m.configurations = p.configurations
+    // A copy: Quarkus 3 adds a configuration when the dependencies of one of its own are asked for.
+    m.configurations = p.configurations.toList()
             .findAll { !it.dependencies.isEmpty() || !constraintsOf(p, it).isEmpty() }
             .collect { c ->
                 [name: c.name,
@@ -744,7 +762,67 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         def producers = producers(p, m)
         if (producers) m.producers = producers
     }
+    if (m.plugins.contains('io.quarkus')) withoutQuarkusOwn(p, m)
     return m
+}
+
+// By plugin id, what reads its settings from its extension.
+def pluginSettings(Project p) {
+    return [
+        'io.quarkus': { quarkusSettings(p, p.extensions.getByName('quarkus')) },
+        // Without an enhancement block there is no enhancement.
+        'org.hibernate.orm': {
+            def on = plain(p.extensions.getByName('hibernate').enhancement)
+            on == null ? null : ['enableLazyInitialization', 'enableDirtyTracking', 'enableAssociationManagement', 'enableExtendedEnhancement']
+                    .collectEntries { [it, plain(on."$it")] }
+        },
+        'org.openjfx.javafxplugin': {
+            def fx = p.extensions.getByName('javafx')
+            [version: plain(fx.version)?.toString(), modules: (plain(fx.modules) ?: []).collect { it.toString() }]
+        },
+    ]
+}
+
+// What the build tells Quarkus: the `quarkus.` properties of its extension and of gradle.properties,
+// and the directories beside the sources it generates code from.
+def quarkusSettings(Project p, Object quarkus) {
+    def properties = [:]
+    // Gradle 7.5 brought the prefixed read.
+    if (answers(p.providers, 'gradlePropertiesPrefixedBy')) properties.putAll(p.providers.gradlePropertiesPrefixedBy('quarkus.').get())
+    else properties.putAll(p.properties.findAll { k, v -> k.startsWith('quarkus.') && v instanceof CharSequence })
+    if (answers(quarkus, 'getQuarkusBuildProperties')) properties.putAll(plain(quarkus.quarkusBuildProperties) ?: [:])
+    // The plugin's own word for its finalName.
+    def name = properties.remove('quarkus.build.base-name')
+    if (name != null && name.toString() != "${p.name}-${p.version}") notCarried(p, "quarkus.finalName = $name")
+    if (answers(quarkus, 'getManifest') && quarkus.manifest.attributes) notCarried(p, "the manifest attributes of quarkus { manifest { … } }")
+    def inputs = answers(quarkus, 'getCodeGenerationInputs') ? plain(quarkus.codeGenerationInputs) : null
+    return [properties: properties.collectEntries { k, v -> [k.toString(), v.toString()] },
+            codegen: (inputs ?: ['avro', 'proto']).collect { it.toString() }]
+}
+
+// The source sets, test tasks and task the Quarkus plugin gives every project: the build's own once
+// a file of the build is in them, and said then.
+def withoutQuarkusOwn(Project p, Map m) {
+    def empty = (sourceSetsOf(p) ?: []).findAll {
+        it.name in ['quarkus-generated-sources', 'quarkus-test-generated-sources', 'integrationTest', 'native-test'] && it.allSource.isEmpty()
+    }.collect { it.name }
+    m.sourceSets?.removeAll { empty.contains(it.name) }
+    m.testTasks?.removeAll { empty.contains(it.sourceSet) }
+    m.tasks?.removeAll { it.name == 'buildNative' }
+    // Kotlin's plugin puts its library in the api of each.
+    m.configurations?.removeAll { c -> empty.any { c.name ==~ /\Q$it\E[A-Z].*/ } }
+}
+
+// The arguments the build gives its Kotlin annotation processors, which jk.toml has no key for.
+def processorArguments(Project p, List plugins) {
+    if (plugins.contains('com.google.devtools.ksp')) read(p, "ksp's arguments") {
+        def given = plain(p.extensions.getByName('ksp').arguments)
+        if (given) notCarried(p, "ksp's arguments " + given.keySet().sort().join(', '))
+    }
+    if (plugins.contains('org.jetbrains.kotlin.kapt')) read(p, "kapt's arguments") {
+        def kapt = p.extensions.getByName('kapt')
+        if (hasField(kapt, 'apOptionsActions') && privateField(kapt, 'apOptionsActions')) notCarried(p, "kapt's arguments { … }")
+    }
 }
 
 // A property of a relocator, which the Kotlin one keeps to itself.

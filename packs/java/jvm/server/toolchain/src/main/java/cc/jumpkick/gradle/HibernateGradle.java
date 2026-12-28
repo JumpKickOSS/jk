@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -33,18 +34,30 @@ final class HibernateGradle {
 
     private HibernateGradle() {}
 
+    /** The table for a project Gradle evaluated, from its {@code hibernate { enhancement { } }} as read. */
+    static @Nullable PluginConfig map(GradleModel.Project p, ImportReport.Builder report) {
+        if (!p.applies(PLUGIN)) return null;
+        Map<String, Object> read = p.ruled().get(PLUGIN);
+        return read == null ? unenhanced(report) : table(s -> read.get(s) instanceof Boolean on ? on : null);
+    }
+
     static @Nullable PluginConfig map(Set<String> applied, String script, ImportReport.Builder report) {
         if (!applied.contains(PLUGIN)) return null;
         Optional<String> enhancement = GradleScriptText.extractBlock(script, "hibernate")
                 .flatMap(body -> GradleScriptText.extractBlock(body, "enhancement"));
-        if (enhancement.isEmpty()) {
-            report.warning(PLUGIN + " has no enhancement block; no [java.hibernate] table written");
-            return null;
-        }
+        return enhancement.isEmpty() ? unenhanced(report) : table(name -> switchValue(enhancement.get(), name));
+    }
+
+    private static @Nullable PluginConfig unenhanced(ImportReport.Builder report) {
+        report.warning(PLUGIN + " has no enhancement block; no [java.hibernate] table written");
+        return null;
+    }
+
+    private static PluginConfig table(Function<String, @Nullable Boolean> switches) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("enhance", true);
         for (Switch s : SWITCHES) {
-            Boolean declared = switchValue(enhancement.get(), s.gradle());
+            Boolean declared = switches.apply(s.gradle());
             if (declared != null && declared != s.byDefault()) values.put(s.key(), declared);
         }
         return new PluginConfig("hibernate", values);
