@@ -506,8 +506,7 @@ class PomPackagingImportTest {
         BuildBlock.War war = result.jkBuild().build().war();
         assertThat(war).isEqualTo(new BuildBlock.War("ROOT", "web"));
         assertThat(TestImporters.messages(result))
-                .anyMatch(m -> m.equals(
-                        "maven-war-plugin <filteringDeploymentDescriptors>: not carried into [java.war]; skipped"));
+                .anyMatch(m -> m.startsWith("maven-war-plugin <filteringDeploymentDescriptors>: not imported"));
         String rendered = JkBuildRenderer.render(result.jkBuild());
         assertThat(rendered).contains("\n[java.war]\nname = \"ROOT\"\nwebapp = \"web\"\n");
         assertThat(JkBuildParser.parse(rendered).build().war()).isEqualTo(war);

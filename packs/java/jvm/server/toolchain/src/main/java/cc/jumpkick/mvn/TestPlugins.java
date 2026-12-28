@@ -233,6 +233,7 @@ final class TestPlugins {
             declaredIncludes.addAll(patterns(config.getChild("includes")));
             declaredExcludes.addAll(patterns(config.getChild("excludes")));
             reportExcludesFile(config, report);
+            reportWorkingDirectory(config, model, report);
             reportUnread(config, SUREFIRE, report);
             excludeDependencies.addAll(classpathDependencyExcludes(config, report));
         }
@@ -363,11 +364,11 @@ final class TestPlugins {
         List<String> pluginIncludes = List.of();
         if (surefire.getConfiguration() instanceof Xpp3Dom dom) {
             out.add(dom);
-            pluginIncludes = children(dom.getChild("includes"));
+            pluginIncludes = selected(dom);
         }
         for (PluginExecution execution : surefire.getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom dom)) continue;
-            List<String> includes = children(dom.getChild("includes"));
+            List<String> includes = selected(dom);
             // The effective model merges the plugin's configuration into each execution's, so
             // includes it shares with the plugin are the plugin's, not the execution's own.
             boolean dedicated = !"default-test".equals(execution.getId())
@@ -382,6 +383,12 @@ final class TestPlugins {
             out.add(dom);
         }
         return out;
+    }
+
+    /** The classes a configuration names: its {@code <includes>}, or the {@code <test>} that takes their place. */
+    private static List<String> selected(Xpp3Dom config) {
+        String test = PluginFacts.child(config, "test");
+        return test == null ? children(config.getChild("includes")) : List.of(test);
     }
 
     /**
@@ -413,7 +420,14 @@ final class TestPlugins {
             }
             String portable =
                     TestJvmSettings.portablePath("environment variable " + name, value, paths, SUREFIRE, report);
-            if (portable != null) out.put(name, portable);
+            if (portable == null) continue;
+            out.put(name, portable);
+            // What a test starts elsewhere inherits the variable, and reads it from where it runs.
+            if (PortablePaths.isAbsolute(value) && !PortablePaths.isAbsolute(portable)) {
+                report.warning(SUREFIRE + " environment variable " + name + " is written as " + portable
+                        + ", from the module's directory where the tests start; under Maven it was an absolute path, so"
+                        + " a program the tests start in another directory does not find it");
+            }
         }
         return out;
     }
@@ -485,6 +499,18 @@ final class TestPlugins {
         return configs.stream()
                 .flatMap(c -> children(c.getChild("additionalClasspathElements")).stream())
                 .anyMatch(TestPlugins::versionsDirectory);
+    }
+
+    /** {@code <workingDirectory>} is a row unless it is the module's own, where jk starts the tests. */
+    private static void reportWorkingDirectory(Xpp3Dom config, Model model, ImportReport.Builder report) {
+        String declared = PluginFacts.text(config.getChild("workingDirectory"));
+        if (declared == null || declared.isBlank()) return;
+        File module = model.getProjectDirectory();
+        String dir = SourceTreePlugins.moduleRelative(declared.strip(), module == null ? null : module.toPath());
+        if (dir.isEmpty() || dir.equals(".")) return;
+        report.warning(SUREFIRE + " <workingDirectory> " + dir
+                + ": not imported; JumpKick starts the tests in the module's directory, so a relative path in them"
+                + " names another file");
     }
 
     /** {@code <excludesFile>} is a row: its classes are not read. */

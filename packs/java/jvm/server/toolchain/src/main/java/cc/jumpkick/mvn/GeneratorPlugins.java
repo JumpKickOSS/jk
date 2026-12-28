@@ -102,23 +102,6 @@ final class GeneratorPlugins {
     /** What an {@code add-source} root inside the OpenAPI output is, for the build-helper row. */
     private static final String OPENAPI_ADD_SOURCE_ROW = "the [java.openapi] output; no extra-src needed";
 
-    /** The {@code <configuration>} children the preset's keys cover; anything else is a row. */
-    private static final Set<String> COVERED = Set.of(
-            "inputSpec",
-            "generatorName",
-            "output",
-            "apiPackage",
-            "modelPackage",
-            "invokerPackage",
-            "packageName",
-            "configOptions",
-            "additionalProperties",
-            "library",
-            "modelNamePrefix",
-            "modelNameSuffix",
-            "importMappings",
-            "typeMappings");
-
     private static final String DEFAULT_OUTPUT = "target/generated-sources/openapi";
 
     private GeneratorPlugins() {}
@@ -265,7 +248,7 @@ final class GeneratorPlugins {
         if (!imports.isEmpty()) values.put("import-mappings", imports);
         Map<String, String> types = mappings(configs, "typeMappings");
         if (!types.isEmpty()) values.put("type-mappings", types);
-        reportUncovered(configs, report);
+        PluginElements.report(OPENAPI, configs, report);
         if ("spring".equals(generator)) {
             report.warning(
                     "[java.openapi] spring generator: JumpKick's defaults write interfaces only, without springdoc, swagger"
@@ -381,19 +364,6 @@ final class GeneratorPlugins {
             }
         }
         return out;
-    }
-
-    /** Every configuration element the preset has no key for, as one row. */
-    private static void reportUncovered(List<Xpp3Dom> configs, ImportReport.Builder report) {
-        Set<String> names = new LinkedHashSet<>();
-        for (Xpp3Dom config : configs) {
-            for (Xpp3Dom child : config.getChildren()) {
-                if (!COVERED.contains(child.getName())) names.add("<" + child.getName() + ">");
-            }
-        }
-        if (names.isEmpty()) return;
-        report.warning(OPENAPI + " " + String.join(", ", names)
-                + ": not imported; use a [java.generate.<name>] entry for other arguments");
     }
 
     /** The last usable value of {@code name} across {@code configs}, so an execution's wins over the plugin's. */

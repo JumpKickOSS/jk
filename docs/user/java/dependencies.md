@@ -396,5 +396,6 @@ resolution, and its id would land in every lock row's `source`.
   (`jk import` it first). Git submodules are not fetched (a warning names
   each when the commit is pinned), signatures not verified (`verify-signed = true` is refused).
 - `jk repo login <id>` needs `--url` unless the id is a host. No `repo search` or `repo refresh`.
-- An import's pins are not raised against a solve.
+- An import's pins are not raised against a solve. Where a dependency the POM declares needs another of
+  them newer, the import's report names both and the version to write.
 - Library and `dep:` addresses are not graph addresses yet.

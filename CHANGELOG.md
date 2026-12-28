@@ -298,6 +298,19 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **An imported Gradle build runs the static nested test classes Gradle runs**: the import writes
   `[java.test] nested-classes = true` in modules with tests. Those of a class under JUnit 4's `Enclosed`
   run once.
+- **What `jk import` reads and does not carry is always in its report.** A setting of a Maven plugin that
+  has no key in `jk.toml` (`<parallel>`, `<classifier>`, `<webResources>`), and anything in a Gradle build
+  that could not be read, was dropped without a word. Each is a row now, and one Gradle task that cannot be
+  configured no longer stops the import.
+- **`jk import` leaves the Groovy or Scala of the tests out of the module.** A Java library with Spock tests
+  shipped Groovy as its own dependency. Import such a project again. Spock and ScalaTest move with the
+  language when the import raises it.
+- **`jk import` reads Shadow 9's relocations, manifest values that a Gradle provider gives,
+  `kotlin("test")` as the variant for the test framework in use, JMH benchmarks as tests, the `war`
+  task's name and web application, and `-Xlint:-options`.** For Maven it reads the default folders of the
+  protobuf plugin by ascopes, JUnit's configuration parameters, and quoted arguments of `argLine`.
+- **`jk import` names a pin that another dependency of the POM needs newer**, with the version to write.
+  Maven runs on the older one and `jk lock` refuses it. So does it a Lombok too old for JDK 25.
 - **`jk import` no longer says that a JUnit version a BOM manages is too old.** It judges the version the
   build resolves, and says nothing where it knows none.
 - **`jk import` of a Gradle build carries more, and names the rest.** Excluded tags and TestNG groups become

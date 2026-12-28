@@ -12,8 +12,12 @@
 // extension and task properties installed import rules read, per plugin id.
 //
 // It runs in every Gradle a wrapper names, 4.0 on. A type or property a later one brought is reached
-// so that its absence is an answer: by name (`isA`, `extension`), or inside a `try`; an import of one
-// would stop the script from compiling.
+// by name (`isA`, `answers`, `extension`), so that its absence is an answer; an import of one would
+// stop the script from compiling.
+//
+// Nothing the build holds is passed over in silence. What cannot be read is a row of the report
+// (`read`, `either`), and so is what is read and has no place in the model (`notCarried`). The
+// script's one `catch` is in `attempt`, which takes what to do with the failure.
 import groovy.json.JsonOutput
 import java.util.Locale
 import groovy.json.JsonSlurper
@@ -38,6 +42,70 @@ if (rulesPath) RULE_READS = new JsonSlurper().parse(new File(rulesPath)) as List
 gradle.projectsLoaded { g -> println("jk-import: projects " + g.rootProject.allprojects.size()) }
 gradle.afterProject { Project p -> println("jk-import: evaluated " + p.path) }
 
+// By project path, '' for the settings: what could not be read, each [what, why], and what was
+// read and has no place in the model, in words.
+@Field final Map<String, List> UNREAD = new java.util.concurrent.ConcurrentHashMap()
+@Field final Map<String, List> NOT_CARRIED = new java.util.concurrent.ConcurrentHashMap()
+
+// `body`'s value, or `failed`'s for what it threw.
+def attempt(Closure body, Closure failed) {
+    try {
+        return body()
+    } catch (Throwable e) {
+        return failed(e)
+    }
+}
+
+// `body`'s value, or `otherwise` and a row saying that `what` of `p` (null: of the settings) could not be read.
+def read(Project p, String what, Object otherwise = null, Closure body) {
+    return attempt(body) { e -> unread(p, what, why(p, e)); otherwise }
+}
+
+// The first of `ways` that reads `what`; when none does, `otherwise` and a row.
+def either(Project p, String what, Object otherwise, List<Closure> ways) {
+    def first = null
+    for (Closure way : ways) {
+        def failure = null
+        def v = attempt(way) { e -> failure = e; null }
+        if (failure == null) return v
+        first = first ?: failure
+    }
+    unread(p, what, why(p, first))
+    return otherwise
+}
+
+def unread(Project p, String what, String why) {
+    def rows = UNREAD.computeIfAbsent(p == null ? '' : p.path) { Collections.synchronizedList([]) }
+    def row = [what: what, why: why]
+    if (!rows.contains(row)) rows << row
+}
+
+def notCarried(Project p, Object what) {
+    def rows = NOT_CARRIED.computeIfAbsent(p.path) { Collections.synchronizedList([]) }
+    if (!rows.contains(what.toString())) rows << what.toString()
+}
+
+// A failure in one line, without the directories of this machine.
+def why(Project p, Throwable e) {
+    // Gradle wraps what went wrong; the innermost message says it.
+    def first = e
+    while (first.cause != null && first.cause.message) first = first.cause
+    def said = (first.message ?: '').readLines().find { it.trim() } ?: ''
+    if (p != null) said = said.replace(p.rootProject.projectDir.path + File.separator, '')
+    said = said.replace(System.getProperty('user.home'), '~').trim()
+    return first.class.simpleName + (said ? ': ' + (said.length() > 160 ? said.substring(0, 160) + '…' : said) : '')
+}
+
+// Whether `o` has the method: a property a later Gradle or plugin brought is asked for by its getter.
+def answers(Object o, String method) {
+    return o != null && !o.metaClass.respondsTo(o, method).isEmpty()
+}
+
+// A Provider's value, any other value itself.
+def plain(Object v) {
+    return v instanceof org.gradle.api.provider.Provider ? plain(v.orNull) : v
+}
+
 // The classpaths whose resolved versions the import compares declared versions against.
 @Field final List<String> RESOLVED_CLASSPATHS = ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath']
 
@@ -50,6 +118,8 @@ gradle.allprojects { Project p ->
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
             m.shipped = shipped(p)
+            m.unread = UNREAD[p.path] ?: []
+            m.notCarried = NOT_CARRIED[p.path] ?: []
             projectFile(p).text = JsonOutput.toJson(m)
             println("jk-import: described " + p.path)
         }
@@ -63,20 +133,21 @@ gradle.rootProject { Project root ->
         }
         t.dependsOn(root.allprojects.collect { (it.path == ':' ? '' : it.path) + ':jkImportProject' })
         t.doLast {
-            def settingsRepos = []
-            try {
-                settingsRepos = gradle.settings.dependencyResolutionManagement.repositories
+            def settings = gradle.settings
+            def settingsRepos = !answers(settings, 'getDependencyResolutionManagement') ? []
+                    : read(null, "the settings' repositories", []) {
+                settings.dependencyResolutionManagement.repositories
                         .findAll { it instanceof MavenArtifactRepository }
-                        .collect { repositoryModel(it) }
-            } catch (Throwable ignored) {
+                        .collect { repositoryModel(null, it) }
             }
             def model = [
                 gradle: gradle.gradleVersion,
                 rootName: root.name,
                 settingsRepositories: settingsRepos,
-                includedBuilds: includedBuilds(root),
+                includedBuilds: read(null, 'the included builds', []) { includedBuilds(root) },
                 projects: root.allprojects.sort { it.path }.collect { new JsonSlurper().parse(projectFile(it)) },
             ]
+            model.unread = UNREAD[''] ?: []
             new File(outPath).text = JsonOutput.toJson(model)
         }
     }
@@ -85,10 +156,16 @@ gradle.rootProject { Project root ->
 // The builds the settings include (includeBuild), none of whose projects is described: name and
 // directory. What the projects take from them is each project's `fromIncluded`.
 def includedBuilds(Project root) {
-    try {
-        return gradle.includedBuilds.collect { b -> [name: b.name, dir: relDirs(root, [b.projectDir])[0]] }
-    } catch (Throwable ignored) {
-        return []
+    return gradle.includedBuilds.collect { b -> [name: b.name, dir: relDirs(root, [b.projectDir])[0]] }
+}
+
+@Field final Map<String, List> TASKS = new java.util.concurrent.ConcurrentHashMap()
+
+// Every task of the project, one by one: one whose configuration fails (a publish task that reads a
+// credential this machine has not) is a row and stops no other.
+def tasksOf(Project p) {
+    return TASKS.computeIfAbsent(p.path) {
+        p.tasks.names.collect { String name -> read(p, "task $name".toString()) { p.tasks.findByName(name) } }.findAll { it != null }
     }
 }
 
@@ -108,17 +185,33 @@ def named(Class i, String type) {
 def extension(Project p, String name) {
     def found = p.extensions.findByName(name)
     if (found != null) return found
-    try { return p.convention.plugins[name] } catch (Throwable ignored) { return null }
+    return conventionOf(p, p)?.get(name)
+}
+
+// The convention objects of `o` by plugin; null in a Gradle that has none.
+def conventionOf(Project p, Object o) {
+    return answers(o, 'getConvention') ? read(p, "the conventions of $o".toString()) { o.convention.plugins } : null
 }
 
 def sourceSetsOf(Project p) {
-    def found = p.extensions.findByName('sourceSets')
-    if (found != null) return found
-    try { return p.convention.plugins['java']?.sourceSets } catch (Throwable ignored) { return null }
+    return p.extensions.findByName('sourceSets') ?: conventionOf(p, p)?.get('java')?.sourceSets
 }
 
 def buildDirOf(Project p) {
-    try { return p.layout.buildDirectory.get().asFile } catch (Throwable ignored) { return p.buildDir }
+    if (!answers(p, 'getLayout')) return p.buildDir
+    return read(p, 'the build directory', new File(p.projectDir, 'build')) { p.layout.buildDirectory.get().asFile }
+}
+
+// The source directories of a language that adds a directory set of its own to `s`.
+def languageDirs(Project p, Object s, String language) {
+    return read(p, "source set $s.name's $language directories".toString(), []) {
+        def dirs = answers(s, 'getExtensions') ? s.extensions.findByName(language) : null
+        if (dirs == null) {
+            def held = conventionOf(p, s)?.get(language)
+            dirs = held == null || !answers(held, 'get' + language.capitalize()) ? null : held."$language"
+        }
+        dirs == null ? [] : relDirs(p, dirs.srcDirs)
+    }
 }
 
 // Names Gradle and its core plugins give the tasks they register with an ad-hoc type, so a
@@ -153,34 +246,37 @@ def projectFile(Project p) {
 // A Maven repository: its URL and name, the groups its `content { }` filter includes, and for a
 // credential the environment variables whose value it is. Never the credential itself: only the
 // names of the variables that hold it.
-def repositoryModel(MavenArtifactRepository repo) {
+def repositoryModel(Project p, MavenArtifactRepository repo) {
     def r = [url: repo.url.toString(), name: repo.name]
-    try {
+    // Content filters came with Gradle 5.1.
+    if (answers(repo, 'content')) read(p, "the content filter of repository $repo.name".toString()) {
         def descriptor = privateField(repo, 'repositoryContentDescriptor')
         def groups = []
         def unmapped = []
+        def said = { spec -> [privateField(spec, 'group'), privateField(spec, 'module'), privateField(spec, 'version')].findAll { it != null }.join(':') }
         for (def spec : (privateField(descriptor, 'includeSpecs') ?: [])) {
-            def kind = privateField(spec, 'matcherKind')?.toString()
+            def kind = hasField(spec, 'matcherKind') ? privateField(spec, 'matcherKind').toString()
+                    : privateField(spec, 'regex') ? 'REGEX' : 'SIMPLE'
             def group = privateField(spec, 'group')
-            if (group != null && privateField(spec, 'module') == null && privateField(spec, 'version') == null
-                    && kind == 'SIMPLE') {
+            if (privateField(spec, 'module') == null && privateField(spec, 'version') == null && kind == 'SIMPLE') {
                 groups << group
-            } else if (group != null && kind == 'GROUP_AND_SUBGROUPS') {
+            } else if (kind == 'GROUP_AND_SUBGROUPS') {
                 groups << group
                 groups << group + '.*'
             } else {
-                unmapped << [group, privateField(spec, 'module'), privateField(spec, 'version')].findAll { it != null }.join(':')
+                unmapped << said(spec)
             }
         }
         if (groups) r.groups = groups.unique()
+        for (def spec : (privateField(descriptor, 'excludeSpecs') ?: [])) unmapped << 'not ' + said(spec)
         // mavenContent { releasesOnly() } / snapshotsOnly(): the kinds of version the repository is asked for.
         if (privateField(descriptor, 'releases') == false) r.releases = false
         if (privateField(descriptor, 'snapshots') == false) r.snapshots = false
         if (unmapped) r.unmappedContent = unmapped
-    } catch (Throwable ignored) {
     }
-    try {
-        def credentials = repo.configuredCredentials.orNull
+    // What a credential fails with is never repeated: it may say the credential.
+    if (answers(repo, 'getConfiguredCredentials')) attempt({
+        def credentials = plain(repo.configuredCredentials)
         if (isA(credentials, 'org.gradle.api.credentials.HttpHeaderCredentials')) {
             r.credential = [kind: 'header', secretEnv: envHolding(credentials.value)]
         } else if (isA(credentials, 'org.gradle.api.credentials.PasswordCredentials')) {
@@ -190,8 +286,7 @@ def repositoryModel(MavenArtifactRepository repo) {
         } else if (credentials != null) {
             r.credential = [kind: credentials.class.simpleName.replace('_Decorated', '')]
         }
-    } catch (Throwable ignored) {
-    }
+    }) { e -> unread(p, "the credentials of repository $repo.name".toString(), e.class.simpleName) }
     return r
 }
 
@@ -202,16 +297,23 @@ def envHolding(String value) {
     return System.getenv().findAll { k, v -> v == value }.keySet().sort().find { true }
 }
 
-def privateField(Object target, String name) {
-    if (target == null) return null
-    for (def c = target.class; c != null; c = c.superclass) {
+def fieldOf(Object target, String name) {
+    for (def c = target?.class; c != null; c = c.superclass) {
         def f = c.declaredFields.find { it.name == name }
-        if (f != null) {
-            f.accessible = true
-            return f.get(target)
-        }
+        if (f != null) return f
     }
     return null
+}
+
+def hasField(Object target, String name) {
+    return fieldOf(target, name) != null
+}
+
+def privateField(Object target, String name) {
+    def f = fieldOf(target, name)
+    if (f == null) throw new NoSuchFieldException(target?.class?.simpleName + '.' + name)
+    f.accessible = true
+    return f.get(target)
 }
 
 // Every module version the project's classpaths resolve, as `group:artifact@version`; what an
@@ -222,13 +324,12 @@ def resolvedVersions(Project p, Map m) {
     for (String name : RESOLVED_CLASSPATHS) {
         def c = p.configurations.findByName(name)
         if (c == null || !c.canBeResolved) continue
-        try {
+        read(p, "what $name resolves".toString()) {
             c.incoming.resolutionResult.allComponents.each { component ->
                 def id = component.id
                 if (id instanceof ModuleComponentIdentifier) resolved << (id.group + ':' + id.module + '@' + id.version)
                 else if (ofAnotherBuild(id)) included << (component.moduleVersion.group + ':' + component.moduleVersion.name)
             }
-        } catch (Throwable ignored) {
         }
     }
     if (included) m.fromIncluded = included.sort()
@@ -239,16 +340,15 @@ def resolvedVersions(Project p, Map m) {
 // a module, the path for a project of this build.
 def shipped(Project p) {
     def named = { String name ->
-        def out = [] as Set
-        try {
+        read(p, "what $name resolves".toString(), [] as Set) {
+            def out = [] as Set
             p.configurations.findByName(name)?.incoming?.resolutionResult?.allComponents?.each { component ->
                 def id = component.id
                 if (id instanceof ModuleComponentIdentifier) out << (id.group + ':' + id.module)
                 else if (!ofAnotherBuild(id)) out << id.projectPath
             }
-        } catch (Throwable ignored) {
+            return out
         }
-        return out
     }
     def out = named('runtimeClasspath') - p.path
     if (out) out -= named('providedRuntime')
@@ -257,8 +357,9 @@ def shipped(Project p) {
 
 // Whether a resolved component is a project of an included build.
 def ofAnotherBuild(id) {
-    try { return id.build.buildPath != ':' } catch (Throwable before82) { }
-    try { return gradle.includedBuilds.any { it.name == id.build.name } } catch (Throwable ignored) { return false }
+    if (!answers(id, 'getBuild')) return false
+    // Gradle 8.2 brought buildPath.
+    return answers(id.build, 'getBuildPath') ? id.build.buildPath != ':' : gradle.includedBuilds.any { it.name == id.build.name }
 }
 
 def describeProject(Project p, Project root, List<String> probeIds) {
@@ -271,45 +372,51 @@ def describeProject(Project p, Project root, List<String> probeIds) {
     if (p.description) m.description = p.description
     m.plugins = probeIds.findAll { p.pluginManager.hasPlugin(it) }
     // The other plugins by class: a probed id's plugin is the import's to report or map.
-    def probedClasses = m.plugins.collect { id -> try { taskType(p.plugins.findPlugin(id)) } catch (Throwable ignored) { null } } as Set
+    def probed = m.plugins.collectEntries { id -> [id, read(p, "plugin $id".toString()) { p.plugins.findPlugin(id) }] }.findAll { it.value != null }
+    def probedClasses = probed.values().collect { taskType(it) } as Set
     m.pluginClasses = p.plugins.collect { taskType(it) }.findAll { !it.startsWith('org.gradle.') && !probedClasses.contains(it) }
     def versions = [:]
-    for (String id : m.plugins) {
-        try {
-            def plugin = p.plugins.findPlugin(id)
-            if (plugin == null || plugin.class.name.startsWith('org.gradle.')) continue
-            def v = plugin.class.package?.implementationVersion
-            if (v) versions[id] = v
-        } catch (Throwable ignored) {
-        }
+    probed.each { id, plugin ->
+        if (plugin.class.name.startsWith('org.gradle.')) return
+        def v = plugin.class.package?.implementationVersion
+        if (v) versions[id] = v
     }
     m.pluginVersions = versions
     m.buildDir = relDirs(p, [buildDirOf(p)])[0]
     def javaExt = extension(p, 'java')
     if (javaExt != null) {
         def j = [:]
-        try { def lv = javaExt.toolchain.languageVersion.orNull; if (lv != null) j.toolchain = lv.asInt() } catch (Throwable ignored) { }
-        try {
-            def vendor = javaExt.toolchain.vendor.orNull?.toString()
+        // Toolchains came with Gradle 6.7, options.release with 6.6.
+        if (answers(javaExt, 'getToolchain')) read(p, 'the Java toolchain') {
+            def toolchain = javaExt.toolchain
+            def lv = toolchain.languageVersion.orNull
+            if (lv != null) j.toolchain = lv.asInt()
+            def vendor = toolchain.vendor.orNull?.toString()
             // The convention when the build names none prints `any vendor` (`any` on older Gradle).
             if (vendor && !vendor.toLowerCase(Locale.ROOT).startsWith('any')) j.vendor = vendor
-        } catch (Throwable ignored) { }
-        try { j.sourceCompatibility = javaExt.sourceCompatibility.majorVersion } catch (Throwable ignored) { }
-        try { j.targetCompatibility = javaExt.targetCompatibility.majorVersion } catch (Throwable ignored) { }
-        try { def r = p.tasks.findByName('compileJava')?.options?.release?.orNull; if (r != null) j.release = r } catch (Throwable ignored) { }
+        }
+        read(p, 'sourceCompatibility') { j.sourceCompatibility = javaExt.sourceCompatibility.majorVersion }
+        read(p, 'targetCompatibility') { j.targetCompatibility = javaExt.targetCompatibility.majorVersion }
+        read(p, "compileJava's release") {
+            def options = p.tasks.findByName('compileJava')?.options
+            def level = answers(options, 'getRelease') ? options.release.orNull : null
+            if (level != null) j.release = level
+        }
         m.java = j
     }
     def kotlinExt = p.extensions.findByName('kotlin')
     if (kotlinExt != null) {
-        try { m.kotlinVersion = kotlinExt.coreLibrariesVersion } catch (Throwable ignored) { }
-        try {
-            def target = p.tasks.findByName('compileKotlin')?.compilerOptions?.jvmTarget?.orNull?.target
+        if (answers(kotlinExt, 'getCoreLibrariesVersion')) read(p, "the Kotlin version") { m.kotlinVersion = kotlinExt.coreLibrariesVersion }
+        read(p, "Kotlin's jvmTarget") {
+            def compile = p.tasks.findByName('compileKotlin')
+            def options = answers(compile, 'getCompilerOptions') ? compile.compilerOptions : null
+            def target = answers(options, 'getJvmTarget') ? options.jvmTarget.orNull?.target : null
             if (target) m.kotlinJvmTarget = target
-        } catch (Throwable ignored) { }
-        try { m.kotlinArgs = kotlinArgs(p) } catch (Throwable ignored) { }
-        try { m.kotlinPlugins = kotlinPlugins(p) } catch (Throwable ignored) { }
+        }
+        read(p, "the Kotlin compiler's arguments") { m.kotlinArgs = kotlinArgs(p) }
+        read(p, "the Kotlin compiler plugins' options") { m.kotlinPlugins = kotlinPlugins(p) }
     }
-    try {
+    read(p, "the xjc plugin's settings") {
         // The xjc plugin (com.github.bjornvester.xjc): the schemas it compiles and how.
         def xjc = p.extensions.findByName('xjc')
         if (xjc != null) {
@@ -322,9 +429,9 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             x.options = (xjc.options.orNull ?: []).collect { it.toString() }
             m.xjc = x
         }
-    } catch (Throwable ignored) { }
+    }
 
-    try {
+    read(p, "the Avro plugin's settings") {
         // The Avro plugin (com.github.davidmc24.gradle.plugin.avro): the schema directories
         // generateAvroJava reads, and the build directory to tell generated ones apart.
         def avro = p.extensions.findByName('avro')
@@ -333,7 +440,7 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             def a = [:]
             def roots = [] as LinkedHashSet
             // The tree's roots, read off its structure so an empty or not yet downloaded directory counts.
-            try {
+            either(p, "the Avro plugin's schema directories", null, [{
                 def loader = gen.source.class.classLoader
                 def visitorType = loader.loadClass('org.gradle.api.internal.file.FileCollectionStructureVisitor')
                 def visit = loader.loadClass('org.gradle.api.internal.file.FileCollectionStructureVisitor$VisitType').Visit
@@ -344,42 +451,41 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                         visitFileTree: { treeRoot, patterns, tree -> roots << treeRoot },
                         visitFileTreeBackedByFile: { file, tree, st -> roots << file.parentFile },
                 ].asType(visitorType))
-            } catch (Throwable ignored) {
+            }, {
                 gen.source.visit { d ->
                     if (!d.directory) {
                         String path = d.file.path
                         roots << new File(path.substring(0, path.length() - d.relativePath.pathString.length() - 1))
                     }
                 }
-            }
+            }])
             a.sources = relDirs(p, roots)
             a.buildDir = m.buildDir
             m.avro = a
         }
-    } catch (Throwable ignored) { }
+    }
 
     // Each import rule's properties, read off the extension or task it names, per plugin id.
     // The Confluent schema-registry plugin (com.github.imflog.kafka-schema-registry-gradle-plugin):
     // the registry URL, the subjects its download block names, the variables holding the basic-auth
     // key and secret (2.x clientConfig, 1.x credentials), and whether it registers or checks.
-    try {
+    read(p, "the schema-registry plugin's settings") {
         def sr = p.extensions.findByName('schemaRegistry')
         if (sr != null && p.plugins.hasPlugin('com.github.imflog.kafka-schema-registry-gradle-plugin')) {
             def r = [url: sr.url.orNull, auth: false, usernameEnv: null, passwordEnv: null, registers: false]
-            def info = null
-            try { info = (sr.clientConfig.orNull ?: [:])['basic.auth.user.info'] } catch (Throwable ignored) { }
+            def info = answers(sr, 'getClientConfig') ? (sr.clientConfig.orNull ?: [:])['basic.auth.user.info'] : null
             if (info instanceof String && info.contains(':')) {
                 r.auth = true
                 def colon = info.indexOf(':')
                 r.usernameEnv = envHolding(info.substring(0, colon))
                 r.passwordEnv = envHolding(info.substring(colon + 1))
             }
-            try {
+            if (answers(sr, 'getCredentials')) {
                 def c = sr.credentials
                 if (c.username.orNull) r.auth = true
                 if (!r.usernameEnv) r.usernameEnv = envHolding(c.username.orNull)
                 if (!r.passwordEnv) r.passwordEnv = envHolding(c.password.orNull)
-            } catch (Throwable ignored) { }
+            }
             def download = sr.extensions.findByName('download')
             r.subjects = (download?.subjects?.orNull ?: []).collect { s ->
                 def d = [subject: s.subject, regex: s.regex, output: relDirs(p, [p.file(s.outputPath)])[0]]
@@ -387,16 +493,16 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 d
             }
             r.registers = ['register', 'compatibility'].any { name ->
-                try { !(sr.extensions.findByName(name)?.subjects?.orNull ?: []).isEmpty() } catch (Throwable ignored) { false }
+                !(sr.extensions.findByName(name)?.subjects?.orNull ?: []).isEmpty()
             }
             m.schemaRegistry = r
         }
-    } catch (Throwable ignored) { }
+    }
 
     // sngular's scs-multiapi plugin: each AsyncAPI spec file, the model packages its consumer,
     // supplier and streamBridge blocks name, whether any of them generates code, and a spec read
     // from a published artifact instead of the tree.
-    try {
+    read(p, "the AsyncAPI plugin's settings") {
         def am = p.extensions.findByName('asyncapimodel')
         if (am != null) {
             m.asyncApiSpecs = (am.specFiles ?: []).collect { s ->
@@ -408,181 +514,118 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 spec
             }
         }
-    } catch (Throwable ignored) { }
+    }
 
     def ruled = [:]
-    for (def r : RULE_READS) {
-        try {
-            if (!p.plugins.hasPlugin(r.id as String)) continue
-            def target = r.extension ? p.extensions.findByName(r.extension as String) : p.tasks.findByName(r.task as String)
-            if (target == null) continue
-            def values = [:]
-            for (def k : r.properties) {
-                def v = ruleValue(p, target, k as String)
-                if (v != null) values[k] = v
-            }
-            // A secret is reported as the variable holding it, never as its value.
-            for (def k : (r.secrets ?: [])) {
-                def v = ruleValue(p, target, k as String)
-                values[k] = [env: v instanceof String ? envHolding(v) : null]
-            }
-            ruled[r.id] = values
-        } catch (Throwable ignored) { }
+    RULE_READS.each { r ->
+        if (!p.plugins.hasPlugin(r.id as String)) return
+        def values = read(p, "plugin $r.id's settings".toString()) { ruleValues(p, r) }
+        if (values != null) ruled[r.id] = values
     }
     if (ruled) m.ruled = ruled
 
     def application = extension(p, 'application')
-    try { m.mainClass = application?.mainClass?.orNull } catch (Throwable beforeGradle64) {
-        try { m.mainClass = application.mainClassName } catch (Throwable ignored) { }
-    }
-    if (!m.mainClass) {
-        try { m.mainClass = p.extensions.findByName('springBoot')?.mainClass?.orNull } catch (Throwable ignored) { }
+    // Gradle 6.4 and Boot 2.4 brought the property; before them the name is a string.
+    for (def ext : [application, p.extensions.findByName('springBoot')]) {
+        if (m.mainClass || ext == null) continue
+        m.mainClass = read(p, 'the main class') {
+            answers(ext, 'getMainClass') ? plain(ext.mainClass) : answers(ext, 'getMainClassName') ? ext.mainClassName : null
+        }
     }
     if (!m.mainClass) m.remove('mainClass')
     m.bootBuildInfo = p.tasks.findByName('bootBuildInfo') != null
-    try {
+    def shadow = read(p, 'the shadowJar task') { p.tasks.findByName('shadowJar') }
+    if (shadow != null) {
         // Shadow's relocators: pattern, shadedPattern, includes, excludes, rawString — the same
-        // properties on the Groovy and the Kotlin SimpleRelocator.
-        def shadow = p.tasks.findByName('shadowJar')
-        if (shadow != null) {
-            m.relocations = shadow.relocators.collect { r -> [
-                pattern: r.pattern?.toString(),
-                shadedPattern: r.shadedPattern?.toString(),
-                rawString: (r.rawString ?: false) as boolean,
-                includes: (r.includes ?: []).collect { it.toString() },
-                excludes: (r.excludes ?: []).collect { it.toString() },
+        // properties on the Groovy and the Kotlin SimpleRelocator, behind a Provider since Shadow 9.
+        m.relocations = read(p, "the shadowJar task's relocations", []) {
+            plain(shadow.relocators).collect { r -> [
+                pattern: field(r, 'pattern')?.toString(),
+                shadedPattern: field(r, 'shadedPattern')?.toString(),
+                rawString: (field(r, 'rawString') ?: false) as boolean,
+                includes: (field(r, 'includes') ?: []).collect { it.toString() },
+                excludes: (field(r, 'excludes') ?: []).collect { it.toString() },
             ] }
         }
-    } catch (Throwable ignored) {
+        read(p, "the shadowJar task's other settings") { shadowSettings(p, shadow).each { notCarried(p, 'shadowJar: ' + it) } }
     }
-    try {
+    read(p, "the jar's manifest") {
         def jar = p.tasks.findByName('jar')
-        if (jar != null) m.manifest = jar.manifest.attributes.collectEntries { k, v -> [k.toString(), v.toString()] }
-    } catch (Throwable ignored) {
+        if (jar != null) {
+            m.manifest = manifestValues(jar.manifest.attributes)
+            jar.manifest.sections.each { name, attributes -> notCarried(p, "the jar's manifest section $name") }
+            if (hasField(jar.manifest, 'manifestMergeSpecs') && privateField(jar.manifest, 'manifestMergeSpecs')) notCarried(p, "what from(…) merges into the jar's manifest")
+        }
     }
     // The jar task's exclude patterns (mockito-core's dispatcher class, which its tests assert the
     // jar leaves out).
-    try {
+    read(p, "the jar task's excludes") {
         def jar = p.tasks.findByName('jar')
         if (jar != null && !jar.excludes.isEmpty()) m.jarExcludes = jar.excludes.collect { it.toString() }
-    } catch (Throwable ignored) {
     }
     // The arguments each compile hands javac, argument providers (the errorprone plugin's) included.
     def compilerArgs = [:]
     for (String task : ['compileJava', 'compileTestJava']) {
-        try {
+        read(p, task + "'s arguments") {
             def t = p.tasks.findByName(task)
-            if (t != null) compilerArgs[task] = t.options.allCompilerArgs.collect { it.toString() }
-        } catch (Throwable ignored) {
+            // Gradle 4.5 brought argument providers.
+            if (t == null) return
+            if (t.options.encoding && !t.options.encoding.equalsIgnoreCase('UTF-8')) notCarried(p, "$task's encoding $t.options.encoding; JumpKick reads sources as UTF-8")
+            compilerArgs[task] = (answers(t.options, 'getAllCompilerArgs') ? t.options.allCompilerArgs : t.options.compilerArgs).collect { it.toString() }
         }
     }
     if (compilerArgs) m.compilerArgs = compilerArgs
-    // The test task's own system properties (string values) and JVM arguments.
-    try {
+    read(p, 'the test task') {
         def test = p.tasks.findByName('test')
-        if (test != null && test.hasProperty('systemProperties')) {
-            m.test = [
-                systemProperties: test.systemProperties.findAll { k, v -> v instanceof CharSequence || v instanceof Number || v instanceof Boolean }
-                        .collectEntries { k, v -> [(k.toString()): v.toString()] },
-                jvmArgs: (test.jvmArgs ?: []).collect { it.toString() },
-            ]
-            // Gradle takes an -Xmx out of jvmArgs.
-            if (test.maxHeapSize) m.test.jvmArgs << '-Xmx' + test.maxHeapSize
-            // The arguments the task's jvmArgumentProviders give (mockito-errorprone's --add-exports):
-            // Gradle passes them as it does jvmArgs. One naming an absolute path (a Gradle cache's
-            // jar, an agent) is this machine's, not the build's: listed apart, never written. An
-            // -Xbootclasspath/a: with nothing to append (errorprone's javac on JDK 16+) is none.
-            try {
-                def machine = []
-                test.jvmArgumentProviders.each { prov ->
-                    prov.asArguments().each { a ->
-                        def arg = a.toString()
-                        if (arg == '-Xbootclasspath/a:') return
-                        if (arg =~ /(^|[=:,])(\/|[A-Za-z]:[\\\/])/) machine << arg
-                        else if (!m.test.jvmArgs.contains(arg)) m.test.jvmArgs << arg
-                    }
-                }
-                if (!machine.isEmpty()) m.test.machineJvmArgs = machine
-            } catch (Throwable ignored) {
-            }
-            // The task's class-file include and exclude patterns (mockito's **/*Test.class).
-            try {
-                if (!test.includes.isEmpty()) m.test.includes = test.includes.collect { it.toString() }
-                if (!test.excludes.isEmpty()) m.test.excludes = test.excludes.collect { it.toString() }
-            } catch (Throwable ignored) {
-            }
-            try { m.test.putAll(testSelection(test)) } catch (Throwable ignored) { }
-            try { m.test.putAll(testEnvironment(test)) } catch (Throwable ignored) { }
-            try { if (test.ignoreFailures) m.test.ignoreFailures = true } catch (Throwable ignored) { }
-            // The task's filter { includeTestsMatching … }, over class and method names.
-            try {
-                def filters = test.filter.includePatterns.collect { it.toString() }
-                try { filters += test.filter.excludePatterns.collect { '!' + it } } catch (Throwable ignored) { }
-                if (filters) m.test.filters = filters
-            } catch (Throwable ignored) {
-            }
-            // The tests read the project's own jar: the test source set's runtime classpath holds no
-            // main output (java-test-fixtures sets it to the test output and testRuntimeClasspath),
-            // and testRuntimeClasspath resolves this project's main variant, which is its jar.
-            try {
-                def ss = sourceSetsOf(p)
-                def testSs = ss?.findByName('test')
-                def mainSs = ss?.findByName('main')
-                def rc = testSs?.runtimeClasspath
-                if (mainSs != null && rc instanceof org.gradle.api.file.ConfigurableFileCollection
-                        && !rc.from.any { it.is(mainSs.output) || it.is(mainSs.output.classesDirs) }) {
-                    def trc = p.configurations.findByName('testRuntimeClasspath')
-                    def own = trc?.incoming?.resolutionResult?.allComponents?.find {
-                        it.id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier && it.id.projectPath == p.path
-                    }
-                    if (own != null && own.variants.any { !it.displayName.toLowerCase(Locale.ROOT).contains('testfixtures') }) {
-                        m.test.readsJar = true
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-            // forkEvery: a long before Gradle 9, a Property<Long> since; 0 is no limit.
-            def every = test.hasProperty('forkEvery') ? test.forkEvery : null
-            if (every instanceof org.gradle.api.provider.Provider) every = every.getOrNull()
-            if (every instanceof Number && every.longValue() > 0) m.test.forkEvery = every.longValue()
-        }
-    } catch (Throwable ignored) {
+        if (test instanceof org.gradle.api.tasks.testing.Test) m.test = testTask(p, test)
     }
-    try { m.testTasks = otherTestTasks(p) } catch (Throwable ignored) { }
-    try {
-        m.copies = [['processResources', 'main'], ['processTestResources', 'test'], ['jar', 'main']]
-                .collect { contentsOf(p, it[0], it[1]) }.findAll { it != null }
-    } catch (Throwable ignored) { }
-    try {
+    m.testTasks = read(p, 'the test tasks beside test', []) { otherTestTasks(p) }
+    m.copies = [['processResources', 'main'], ['processTestResources', 'test'], ['jar', 'main'], ['war', 'main']]
+            .collect { pair -> read(p, "what $pair.0 copies".toString()) { contentsOf(p, pair[0], pair[1]) } }.findAll { it != null }
+    def war = read(p, 'the war task') { p.tasks.findByName('war') }
+    if (war != null) m.war = read(p, "the war task's settings") { warModel(p, war) }
+    m.archivesName = read(p, "the archives' name") {
         def base = extension(p, 'base')
-        if (base != null) m.archivesName = base.archivesName.orNull
-    } catch (Throwable beforeGradle71) {
-        try { m.archivesName = p.archivesBaseName } catch (Throwable ignored) { }
+        // Gradle 7.1 brought archivesName.
+        answers(base, 'getArchivesName') ? base.archivesName.orNull : answers(base, 'getArchivesBaseName') ? base.archivesBaseName : null
     }
-    try {
-        def publishing = p.extensions.findByName('publishing')
-        if (publishing != null) {
-            m.publications = publishing.publications.findAll { it.hasProperty('artifactId') }.collect { pub ->
-                def r = [name: pub.name, groupId: pub.groupId, artifactId: pub.artifactId]
-                try { if (pub.pom.name.orNull) r.pomName = pub.pom.name.orNull } catch (Throwable ignored) { }
-                try { if (pub.pom.description.orNull) r.pomDescription = pub.pom.description.orNull } catch (Throwable ignored) { }
-                try { if (pub.pom.url.orNull) r.pomUrl = pub.pom.url.orNull } catch (Throwable ignored) { }
-                r
-            }
+    read(p, "the jar's file name") {
+        def jar = p.tasks.findByName('jar')
+        def named = { String now, String before -> answers(jar, 'get' + now.capitalize()) ? jar."$now".orNull : jar."$before" }
+        if (jar != null) {
+            def base = named('archiveBaseName', 'baseName')
+            if (base && base != (m.archivesName ?: p.name)) notCarried(p, "the jar's name $base")
+            def classifier = named('archiveClassifier', 'classifier')
+            // Boot's plugin gives the jar beside its own this one.
+            if (classifier && classifier != 'plain') notCarried(p, "the jar's classifier $classifier")
         }
-    } catch (Throwable ignored) {
     }
-    m.repositories = p.repositories.findAll { it instanceof MavenArtifactRepository }.collect { repositoryModel(it) }
+    def publishing = p.extensions.findByName('publishing')
+    if (publishing != null) m.publications = read(p, 'the publications', []) {
+        publishing.publications.findAll { it.hasProperty('artifactId') }.collect { pub ->
+            def r = [name: pub.name, groupId: pub.groupId, artifactId: pub.artifactId]
+            read(p, "publication $pub.name's POM".toString()) {
+                if (plain(pub.pom.name)) r.pomName = plain(pub.pom.name)
+                if (plain(pub.pom.description)) r.pomDescription = plain(pub.pom.description)
+                if (plain(pub.pom.url)) r.pomUrl = plain(pub.pom.url)
+            }
+            r
+        }
+    }
+    m.repositories = p.repositories.findAll { it instanceof MavenArtifactRepository }.collect { repositoryModel(p, it) }
     def sourceSets = sourceSetsOf(p)
     if (sourceSets != null) {
         m.sourceSets = sourceSets.collect { s ->
-            def kotlinDirs = []
-            try { kotlinDirs = s.extensions.findByName('kotlin')?.srcDirs ?: [] } catch (Throwable ignored) { }
-            def r = [name: s.name, java: relDirs(p, s.java.srcDirs), resources: relDirs(p, s.resources.srcDirs), kotlin: relDirs(p, kotlinDirs)]
-            try { r.classes = relDirs(p, s.output.classesDirs.files) } catch (Throwable ignored) { }
+            def r = [name: s.name, java: relDirs(p, s.java.srcDirs), resources: relDirs(p, s.resources.srcDirs)]
+            for (String language : ['kotlin', 'groovy', 'scala']) r[language] = languageDirs(p, s, language)
+            read(p, "source set $s.name's classes".toString()) {
+                def out = s.output
+                // Gradle 4.0 brought a directory for each language.
+                r.classes = relDirs(p, answers(out, 'getClassesDirs') ? out.classesDirs.files : [out.classesDir])
+            }
             // The Java sources' own patterns (sourceSets { main { java { exclude '**/Foo*' } } }), and
             // its compile task's (compileJava { exclude 'module-info.java' }).
-            try {
+            read(p, "source set $s.name's include and exclude patterns".toString()) {
                 def compile = p.tasks.findByName(s.compileJavaTaskName)
                 def inc = s.java.includes.collect { it.toString() }
                 def exc = s.java.excludes.collect { it.toString() }
@@ -592,56 +635,169 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 }
                 if (inc) r.javaIncludes = inc
                 if (exc) r.javaExcludes = exc
-            } catch (Throwable ignored) { }
-            try {
+            }
+            read(p, "source set $s.name's output directories".toString()) {
                 def outs = outputDirs(p, s)
                 if (outs) r.outputs = outs
-            } catch (Throwable ignored) { }
+            }
             r
         }
     }
     m.configurations = p.configurations
-            .findAll { !it.dependencies.isEmpty() || !constraintsOf(it).isEmpty() }
+            .findAll { !it.dependencies.isEmpty() || !constraintsOf(p, it).isEmpty() }
             .collect { c ->
                 [name: c.name,
                  feeds: feeds(p, c),
-                 dependencies: c.dependencies.collect { describeDependency(it, root) },
-                 constraints: constraintsOf(c).collect { [module: it.group + ':' + it.name, version: constraintVersion(it)] }]
+                 dependencies: c.dependencies.collect { describeDependency(p, it, root) },
+                 constraints: constraintsOf(p, c).collect { [module: it.group + ':' + it.name, version: constraintVersion(p, it)] }]
             }
     def dm = p.extensions.findByName('dependencyManagement')
     if (dm != null) {
-        try {
+        read(p, "the versions dependencyManagement gives") {
             // Only the versions the plugin manages for this project's own declared dependencies.
             def declared = [] as Set
             m.configurations.each { c -> c.dependencies.each { d -> if (d.kind == 'module') declared << (d.group + ':' + d.artifact) } }
             m.managedVersions = dm.managedVersions.findAll { k, v -> declared.contains(k.toString()) }.collectEntries { k, v -> [k.toString(), v.toString()] }
-        } catch (Throwable ignored) {
         }
-        try {
-            m.springBootBom = p.buildscript.classLoader.loadClass('org.springframework.boot.gradle.plugin.SpringBootPlugin')
-                    .getField('BOM_COORDINATES').get(null).toString()
-        } catch (Throwable ignored) {
-        }
+        def boot = bootBom(p)
+        if (boot != null) m.springBootBom = boot
         m.importedBoms = importedBoms(p)
     }
     // A compile no source set has is the script's own (a module-info compiled apart).
-    def compiles = []
-    try { compiles = sourceSetsOf(p)?.collect { it.compileJavaTaskName } ?: [] } catch (Throwable ignored) { }
-    m.tasks = p.tasks.findAll { isScriptTask(it) || taskType(it) == 'org.gradle.api.tasks.compile.JavaCompile' && !compiles.contains(it.name) }.collect { [name: it.name, type: taskType(it), group: it.group ?: ''] }
-    try {
+    def compiles = sourceSetsOf(p)?.collect { it.compileJavaTaskName } ?: []
+    m.tasks = tasksOf(p).findAll { isScriptTask(it) || taskType(it) == 'org.gradle.api.tasks.compile.JavaCompile' && !compiles.contains(it.name) }.collect { [name: it.name, type: taskType(it), group: it.group ?: ''] }
+    read(p, 'which tasks write the generated sources') {
         def producers = producers(p, m)
         if (producers) m.producers = producers
-    } catch (Throwable ignored) { }
+    }
     return m
+}
+
+// A property of a relocator, which the Kotlin one keeps to itself.
+def field(Object target, String name) {
+    return answers(target, 'get' + name.capitalize()) ? target."$name" : privateField(target, name)
+}
+
+// Attribute values as the jar holds them: a Provider's value, nothing for an empty one.
+def manifestValues(Map attributes) {
+    return attributes.collectEntries { k, v -> [k.toString(), plain(v)] }.findAll { it.value != null }.collectEntries { k, v -> [k, v.toString()] }
+}
+
+// Boot's BOM as the Boot plugin on the build's class path names it; null without the plugin.
+def bootBom(Project p) {
+    def type = attempt({ p.buildscript.classLoader.loadClass('org.springframework.boot.gradle.plugin.SpringBootPlugin') }) { e ->
+        if (!(e instanceof ClassNotFoundException)) throw e
+        null
+    }
+    return type == null ? null : read(p, "the Boot plugin's BOM") { type.getField('BOM_COORDINATES').get(null).toString() }
+}
+
+// What shadowJar does to the fat jar beyond its relocations and the merge of META-INF/services.
+def shadowSettings(Project p, Task shadow) {
+    def out = []
+    def transformers = answers(shadow, 'getTransformers') ? (plain(shadow.transformers) ?: []).collect { taskType(it).replaceAll(/.*\./, '') } : []
+    transformers.findAll { it != 'ServiceFileTransformer' }.unique().each { out << 'the transformer ' + it }
+    def minimize = answers(shadow, 'getMinimizeJar') ? plain(shadow.minimizeJar) : hasField(shadow, 'minimizeJar') ? plain(privateField(shadow, 'minimizeJar')) : false
+    if (minimize) out << 'minimize()'
+    def filter = plain(shadow.dependencyFilter)
+    def specs = ['includeSpecs', 'excludeSpecs'].collectMany { hasField(filter, it) ? (plain(privateField(filter, it)) ?: []) : [] }
+    if (specs) out << 'dependencies { } that leaves some out'
+    // What Shadow leaves out of every fat jar: signatures and module descriptors.
+    def excludes = shadow.excludes.collect { it.toString() }.findAll { !(it ==~ /META-INF\/([^\/]*\.(SF|DSA|RSA|EC)|INDEX\.LIST)|(META-INF\/versions\/\*\*\/)?module-info\.class/) }
+    if (excludes) out << 'exclude ' + excludes.join(', ')
+    def jar = p.tasks.findByName('jar')
+    def own = jar == null ? [:] : manifestValues(jar.manifest.attributes)
+    manifestValues(shadow.manifest.attributes).each { k, v ->
+        if (!(k in ['Manifest-Version', 'Main-Class', 'Class-Path', 'Multi-Release']) && own[k] != v) out << 'the manifest attribute ' + k
+    }
+    return out
+}
+
+// The war's file name and the directory its web application is read from.
+def warModel(Project p, Task war) {
+    def name = answers(war, 'getArchiveFileName') ? war.archiveFileName.orNull : war.archiveName
+    def dir = answers(war, 'getWebAppDirectory') ? war.webAppDirectory.asFile.orNull : conventionOf(p, p)?.get('war')?.webAppDir
+    return [name: name, webapp: dir == null ? null : relDirs(p, [dir])[0]]
+}
+
+// The test task: its system properties and JVM arguments, which classes and tests it runs, and where.
+def testTask(Project p, Task test) {
+    def r = [systemProperties: [:], jvmArgs: (test.jvmArgs ?: []).collect { it.toString() }]
+    test.systemProperties.each { k, v ->
+        def value = read(p, "the test task's system property $k".toString()) { plain(v) }
+        if (isA(value, 'org.gradle.api.file.FileSystemLocation')) value = value.asFile
+        if (value instanceof File) value = value.path
+        if (value instanceof CharSequence || value instanceof Number || value instanceof Boolean || value instanceof Enum) r.systemProperties[k.toString()] = value.toString()
+        else notCarried(p, "the test task's system property " + k + (value == null ? ', which has no value' : ', which is no plain value'))
+    }
+    // Gradle takes an -Xmx and an -Xms out of jvmArgs.
+    if (test.minHeapSize) r.jvmArgs << '-Xms' + test.minHeapSize
+    if (test.maxHeapSize) r.jvmArgs << '-Xmx' + test.maxHeapSize
+    // The arguments the task's jvmArgumentProviders give (mockito-errorprone's --add-exports):
+    // Gradle passes them as it does jvmArgs. One naming an absolute path (a Gradle cache's
+    // jar, an agent) is this machine's, not the build's: listed apart, never written. An
+    // -Xbootclasspath/a: with nothing to append (errorprone's javac on JDK 16+) is none.
+    if (answers(test, 'getJvmArgumentProviders')) read(p, "the test task's JVM argument providers") {
+        def machine = []
+        test.jvmArgumentProviders.each { prov ->
+            prov.asArguments().each { a ->
+                def arg = a.toString()
+                if (arg == '-Xbootclasspath/a:') return
+                if (arg =~ /(^|[=:,])(\/|[A-Za-z]:[\\\/])/) machine << arg
+                else if (!r.jvmArgs.contains(arg)) r.jvmArgs << arg
+            }
+        }
+        if (!machine.isEmpty()) r.machineJvmArgs = machine
+    }
+    // The task's class-file include and exclude patterns (mockito's **/*Test.class).
+    if (!test.includes.isEmpty()) r.includes = test.includes.collect { it.toString() }
+    if (!test.excludes.isEmpty()) r.excludes = test.excludes.collect { it.toString() }
+    read(p, 'which tests the test task selects') { r.putAll(testSelection(p, test)) }
+    read(p, "the test task's environment") { r.putAll(testEnvironment(test)) }
+    if (test.ignoreFailures) r.ignoreFailures = true
+    // The task's filter { includeTestsMatching … }, over class and method names.
+    read(p, "the test task's filter") {
+        def filters = test.filter.includePatterns.collect { it.toString() }
+        // Gradle 5.0 brought excludeTestsMatching.
+        if (answers(test.filter, 'getExcludePatterns')) filters += test.filter.excludePatterns.collect { '!' + it }
+        if (filters) r.filters = filters
+    }
+    // The tests read the project's own jar: the test source set's runtime classpath holds no
+    // main output (java-test-fixtures sets it to the test output and testRuntimeClasspath),
+    // and testRuntimeClasspath resolves this project's main variant, which is its jar.
+    read(p, "whether the tests run on the project's jar") {
+        def ss = sourceSetsOf(p)
+        def testSs = ss?.findByName('test')
+        def mainSs = ss?.findByName('main')
+        def rc = testSs?.runtimeClasspath
+        if (mainSs != null && isA(rc, 'org.gradle.api.file.ConfigurableFileCollection')
+                && !rc.from.any { it.is(mainSs.output) || it.is(mainSs.output.classesDirs) }) {
+            def trc = p.configurations.findByName('testRuntimeClasspath')
+            def own = trc?.incoming?.resolutionResult?.allComponents?.find {
+                it.id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier && it.id.projectPath == p.path
+            }
+            // Gradle 6.0 brought a component's variants.
+            if (own != null && (answers(own, 'getVariants') ? own.variants : [own.variant]).any { !it.displayName.toLowerCase(Locale.ROOT).contains('testfixtures') }) {
+                r.readsJar = true
+            }
+        }
+    }
+    // forkEvery: a long before Gradle 9, a Property<Long> since; 0 is no limit.
+    def every = plain(test.forkEvery)
+    if (every instanceof Number && every.longValue() > 0) r.forkEvery = every.longValue()
+    if (!test.enabled) notCarried(p, "the test task's enabled = false; jk test runs its tests")
+    if (test.workingDir != p.projectDir) notCarried(p, "the test task's workingDir ${relPath(p, test.workingDir)}; jk runs tests in the project's directory")
+    if (!test.enableAssertions) notCarried(p, "the test task's enableAssertions = false")
+    return r
 }
 
 // What the test task's framework is told to run: JUnit Platform tags or TestNG groups as
 // includeTags/excludeTags, and whatever else narrows it (engines, JUnit 4 categories, TestNG
 // suite files) in the build's own words.
-def testSelection(test) {
+def testSelection(Project p, test) {
     def r = [:]
     def options = test.options
-    def said = { String name -> try { (options."$name" ?: []).collect { it.toString() } } catch (Throwable ignored) { [] } }
+    def said = { String name -> answers(options, 'get' + name.capitalize()) ? (options."$name" ?: []).collect { it.toString() } : [] }
     def inc = said('includeTags') + said('includeGroups')
     def exc = said('excludeTags') + said('excludeGroups')
     if (inc) r.includeTags = inc
@@ -654,10 +810,10 @@ def testSelection(test) {
     def suites = said('suiteXmlFiles').collect { new File(it).name }
     if (suites) others << 'suites ' + suites.join(', ')
     if (test.name == 'test') {
-        try {
-            sourceSetsOf(test.project).findAll { it.name != 'test' && !it.output.classesDirs.files.disjoint(test.testClassesDirs.files) }
+        read(p, 'which source sets the test task runs') {
+            sourceSetsOf(p).findAll { it.name != 'test' && !it.output.classesDirs.files.disjoint(test.testClassesDirs.files) }
                 .each { others << "over source set $it.name too".toString() }
-        } catch (Throwable ignored) { }
+        }
     }
     if (others) r.selectors = others
     return r
@@ -688,15 +844,15 @@ def testEnvironment(test) {
 def otherTestTasks(Project p) {
     def sets = sourceSetsOf(p)
     if (sets == null) return []
-    return p.tasks.findAll { it instanceof org.gradle.api.tasks.testing.Test && it.name != 'test' }.collect { t ->
+    return tasksOf(p).findAll { it instanceof org.gradle.api.tasks.testing.Test && it.name != 'test' }.collect { t ->
         def dirs = [] as Set
-        try { dirs.addAll(t.testClassesDirs.files) } catch (Throwable ignored) { }
+        read(p, "the classes of test task $t.name".toString()) { dirs.addAll(t.testClassesDirs.files) }
         // Gradle 9 gives a task none of its own, and it runs nothing.
         if (dirs.isEmpty()) return null
         def set = sets.find { s -> !s.output.classesDirs.files.disjoint(dirs) }
         if (set == null && p.plugins.hasPlugin('org.jetbrains.kotlin.multiplatform')) return null
         def r = [name: t.name, sourceSet: set?.name ?: dirs.collect { relPath(p, it) }.join(', ')]
-        try { r.putAll(testSelection(t)) } catch (Throwable ignored) { }
+        read(p, "which tests $t.name selects".toString()) { r.putAll(testSelection(p, t)) }
         return r
     }.findAll { it != null }
 }
@@ -711,6 +867,7 @@ def contentsOf(Project p, String name, String setName) {
     if (set == null) return null
     def own = [] as Set
     if (name == 'jar') own.addAll(set.output.files)
+    else if (name == 'war') own.addAll(set.output.files + task.classpath.files + [p.file(warModel(p, task).webapp)])
     else own.addAll(set.resources.srcDirs)
     def r = [task: name, sourceSet: setName, expand: [:], expanded: [], adds: [], other: []]
     def seen = []
@@ -719,20 +876,19 @@ def contentsOf(Project p, String name, String setName) {
         // The root's spec is a wrapper that knows the destination directory alone.
         def spec = isA(outer, 'org.gradle.api.internal.file.copy.DestinationRootCopySpec') ? privateField(outer, 'delegate') : outer
         def dest = into
-        try { def d = privateField(spec, 'destDir'); if (d != null) dest = plainDest(into, d) } catch (Throwable ignored) { }
+        def d = hasField(spec, 'destDir') ? privateField(spec, 'destDir') : null
+        if (d != null) dest = plainDest(into, d)
         spec.sourcePaths.each { sp ->
-            try {
-                addedFiles(p, sp, own).each { r.adds << (dest ? it + ' as ' + dest + '/' : it) }
-            } catch (Throwable e) {
+            attempt({ addedFiles(p, sp, own).each { r.adds << (dest ? it + ' as ' + dest + '/' : it) } }) { e ->
                 r.adds << 'files the import cannot read (' + e.class.simpleName + ')'
             }
         }
-        spec.copyActions.each { a -> copyAction(p, task, a, r) }
+        // War gives the file its webXml names the name web.xml.
+        def named = name == 'war' && dest == 'WEB-INF' && spec.sourcePaths.size() == 1
+        spec.copyActions.each { a -> if (!named || a.class.simpleName != 'RenamingCopyAction') copyAction(p, task, a, r) }
         spec.children.each { walk(it, dest) }
     }
-    try {
-        walk(task.rootSpec, '')
-    } catch (Throwable e) {
+    attempt({ walk(task.rootSpec, '') }) { e ->
         // Said, never dropped: what is not read may be what the jar holds.
         r.other << 'has a copy spec the import cannot read (' + e.class.simpleName + ')'
     }
@@ -744,7 +900,7 @@ def contentsOf(Project p, String name, String setName) {
 
 def plainDest(String into, Object d) {
     def at = d instanceof Closure ? d.call() : d instanceof org.gradle.api.provider.Provider ? d.orNull : d
-    if (!(at instanceof CharSequence)) return into
+    if (!(at instanceof CharSequence) || !at.toString()) return into
     return (into ? into + '/' : '') + at.toString()
 }
 
@@ -772,30 +928,24 @@ def copyAction(Project p, Task task, Object a, Map r) {
     def type = a.class.simpleName
     // The jar task's own: the manifest is written apart.
     if (type == 'ExcludeManifestAction') return
-    try {
-        if (type == 'MapBackedExpandAction') {
-            eachFile(task) { expands(p, it, privateField(a, 'properties'), r) }
-            return
+    if (type == 'MapBackedExpandAction') {
+        def properties = privateField(a, 'properties')
+        eachFile(task) { expands(p, it, properties, r) }
+        return
+    }
+    if (type == 'MatchingCopyAction') {
+        // Run on each file as the task would, with details that only record an expand: whatever
+        // else the action asks of them is refused, and said.
+        eachFile(task) { d ->
+            def recorder = [
+                getRelativeSourcePath: { -> d.relativePath }, getRelativePath: { -> d.relativePath },
+                getSourcePath: { -> d.path }, getPath: { -> d.path },
+                getSourceName: { -> d.name }, getName: { -> d.name }, getFile: { -> d.file },
+                expand: { Object[] args -> expands(p, d, args[0], r); null }
+            ] as org.gradle.api.file.FileCopyDetails
+            attempt({ a.execute(recorder) }) { e -> r.other << 'changes ' + relPath(p, d.file) }
         }
-        if (type == 'MatchingCopyAction') {
-            // Run on each file as the task would, with details that only record an expand: whatever
-            // else the action asks of them is refused, and said.
-            eachFile(task) { d ->
-                def recorder = [
-                    getRelativeSourcePath: { -> d.relativePath }, getRelativePath: { -> d.relativePath },
-                    getSourcePath: { -> d.path }, getPath: { -> d.path },
-                    getSourceName: { -> d.name }, getName: { -> d.name }, getFile: { -> d.file },
-                    expand: { Object[] args -> expands(p, d, args[0], r); null }
-                ] as org.gradle.api.file.FileCopyDetails
-                try {
-                    a.execute(recorder)
-                } catch (Throwable e) {
-                    r.other << 'changes ' + relPath(p, d.file)
-                }
-            }
-            return
-        }
-    } catch (Throwable ignored) {
+        return
     }
     r.other << (type == 'RenamingCopyAction' ? 'renames files' : type.contains('Filter') ? 'filters files' : 'changes files (' + type.replaceAll(/[$\/].*/, '') + ')')
 }
@@ -830,24 +980,19 @@ def kotlinArgs(Project p) {
     for (String name : ['compileKotlin', 'compileTestKotlin']) {
         def t = p.tasks.findByName(name)
         if (t == null) continue
-        def o = null
-        try { o = t.compilerOptions } catch (Throwable ignored) { }
-        def old = null
-        if (o == null) try { old = t.kotlinOptions } catch (Throwable ignored) { }
-        def read = { String k ->
-            try {
-                def v = (o ?: old)."$k"
-                return v instanceof org.gradle.api.provider.Provider ? v.orNull : v
-            } catch (Throwable ignored) { return null }
+        def o = answers(t, 'getCompilerOptions') ? t.compilerOptions : t.kotlinOptions
+        def given = { String k ->
+            def is = 'is' + k.capitalize()
+            answers(o, 'get' + k.capitalize()) ? plain(o."$k") : answers(o, is) ? plain(o."$is"()) : null
         }
-        (read('freeCompilerArgs') ?: []).each { out << it.toString() }
-        if (read('javaParameters') == true) out << '-java-parameters'
-        if (read('allWarningsAsErrors') == true) out << '-Werror'
-        if (read('progressiveMode') == true) out << '-progressive'
-        (read('optIn') ?: []).each { out << '-opt-in=' + it }
-        def dotted = { v -> try { v.version } catch (Throwable ignored) { v.toString() } }
-        if (read('languageVersion')) out << '-language-version ' + dotted(read('languageVersion'))
-        if (read('apiVersion')) out << '-api-version ' + dotted(read('apiVersion'))
+        (given('freeCompilerArgs') ?: []).each { out << it.toString() }
+        if (given('javaParameters') == true) out << '-java-parameters'
+        if (given('allWarningsAsErrors') == true) out << '-Werror'
+        if (given('progressiveMode') == true) out << '-progressive'
+        (given('optIn') ?: []).each { out << '-opt-in=' + it }
+        def dotted = { v -> answers(v, 'getVersion') ? v.version : v.toString() }
+        if (given('languageVersion')) out << '-language-version ' + dotted(given('languageVersion'))
+        if (given('apiVersion')) out << '-api-version ' + dotted(given('apiVersion'))
     }
     return out as List
 }
@@ -858,15 +1003,13 @@ def kotlinArgs(Project p) {
 def kotlinPlugins(Project p) {
     def out = [:]
     def add = { String id, String option -> def l = out.computeIfAbsent(id) { [] }; if (!l.contains(option)) l << option }
-    try {
-        def given = p.tasks.findByName('compileKotlin').pluginOptions
-        if (given instanceof org.gradle.api.provider.Provider) given = given.get()
-        given.each { config ->
+    def compile = p.tasks.findByName('compileKotlin')
+    if (answers(compile, 'getPluginOptions')) {
+        plain(compile.pluginOptions).each { config ->
             config.allOptions().each { id, options -> options.each { o ->
                 if (id.toString() ==~ /org\.jetbrains\.kotlin\.(allopen|noarg|samWithReceiver|powerassert)/) add(id.toString(), o.key + '=' + o.value)
             } }
         }
-    } catch (Throwable ignored) {
     }
     [allOpen: 'allopen', noArg: 'noarg', samWithReceiver: 'samWithReceiver'].each { name, id ->
         if (out['org.jetbrains.kotlin.' + id]) return
@@ -887,10 +1030,8 @@ def outputDirs(Project p, s) {
     for (def d : s.output.dirs.files) {
         def at = d.toPath().normalize()
         def row = [dir: relPath(p, d), copies: [], tasks: []]
-        p.tasks.each { task ->
-            def written
-            try { written = task.outputs.files.files.collect { it.toPath().normalize() } } catch (Throwable ignored) { return }
-            if (!written.any { it.startsWith(at) }) return
+        tasksOf(p).each { task ->
+            if (!writtenBy(p, task).any { it.startsWith(at) }) return
             if (task instanceof org.gradle.api.tasks.Copy) row.copies << copyModel(p, task)
             else row.tasks << [task: task.name, type: taskType(task)]
         }
@@ -899,11 +1040,16 @@ def outputDirs(Project p, s) {
     return out
 }
 
+// The files and directories a task says it writes.
+def writtenBy(Project p, Task task) {
+    return read(p, "what task $task.name writes".toString(), []) { task.outputs.files.files.collect { it.toPath().normalize() } }
+}
+
 // A Copy task's spec: [task, into, from: [paths], renames: [[pattern, replacement]]], or with
 // unreadable saying what the import cannot follow (child specs, filters, other copy actions).
 def copyModel(Project p, task) {
     def r = [task: task.name]
-    try {
+    return attempt({
         def main = task.mainSpec
         def rootKids = []
         task.rootSpec.children.each { rootKids << it }
@@ -927,22 +1073,19 @@ def copyModel(Project p, task) {
         r.into = dest ? into + '/' + dest : into
         r.from = from
         r.renames = renames
-    } catch (Throwable e) {
+        r
+    }) { e ->
         def at = e.stackTrace.find { it.fileName?.endsWith('.gradle') }
         r.unreadable = 'its copy spec could not be read (' + e.class.simpleName + (at ? ' at line ' + at.lineNumber : '') + ')'
+        r
     }
-    return r
 }
 
 // The files a copy's from path names. A path mapped from a task's output (mockito's
 // classesDirectory.map { it.file(...) }) is refused before the task ran: its upstream (the
 // directory, known at configuration) is read and the map applied to it, as the task would.
 def sourceFiles(Project p, Object sp) {
-    try {
-        return p.files(sp).files
-    } catch (Throwable unreadyOutput) {
-        return p.files(beforeTheTask(sp)).files
-    }
+    return attempt({ p.files(sp).files }) { unreadyOutput -> p.files(beforeTheTask(sp)).files }
 }
 
 def beforeTheTask(Object sp) {
@@ -963,15 +1106,14 @@ def producers(Project p, Map m) {
     def build = buildDirOf(p).toPath()
     def dirs = [] as LinkedHashSet
     (m.avro?.sources ?: []).each { dirs << it }
-    (m.sourceSets ?: []).each { s -> (s.java + s.resources + s.kotlin).each { dirs << it } }
+    (m.sourceSets ?: []).each { s -> (s.java + s.resources + s.kotlin + s.groovy + s.scala).each { dirs << it } }
     def wanted = dirs.findAll { p.projectDir.toPath().resolve(it).normalize().startsWith(build) }
     if (!wanted) return [:]
     // A task writing the directory or inside it; one writing a parent of it only when none does.
     def inside = [:]
     def above = [:]
-    p.tasks.each { task ->
-        def outputs
-        try { outputs = task.outputs.files.files.collect { it.toPath().normalize() } } catch (Throwable ignored) { return }
+    tasksOf(p).each { task ->
+        def outputs = writtenBy(p, task)
         for (def dir : wanted) {
             def at = p.projectDir.toPath().resolve(dir).normalize()
             def row = null
@@ -994,7 +1136,7 @@ def producers(Project p, Map m) {
 
 // The id of the applied plugin loaded from the same jar as the task's class, or null.
 def pluginIdOf(Project p, Object task) {
-    try {
+    return read(p, "the plugin of task $task.name".toString()) {
         def type = task.class
         if (type.name.endsWith('_Decorated') && type.superclass != null) type = type.superclass
         def jar = type.protectionDomain?.codeSource?.location
@@ -1004,8 +1146,8 @@ def pluginIdOf(Project p, Object task) {
             def id = p.pluginManager.findPluginIdForClass(plugin.class)
             if (id != null && id.isPresent()) return id.get().id
         }
-    } catch (Throwable ignored) { }
-    return null
+        return null
+    }
 }
 
 // The BOMs a `dependencyManagement { imports { mavenBom … } }` block names for this project. The
@@ -1029,11 +1171,8 @@ def importedBoms(Project p) {
             if (hit.literal != null) {
                 boms << interpolate(p, hit.literal)
             } else {
-                try {
-                    boms << p.buildscript.classLoader.loadClass('org.springframework.boot.gradle.plugin.SpringBootPlugin')
-                            .getField('BOM_COORDINATES').get(null).toString()
-                } catch (Throwable ignored) {
-                }
+                // Left as written, the import reports a BOM without coordinates.
+                boms << (bootBom(p) ?: 'SpringBootPlugin.BOM_COORDINATES')
             }
         }
     }
@@ -1153,7 +1292,7 @@ def interpolate(Project p, String literal) {
 def propertyValue(Project p, String expression) {
     def lookup = expression =~ /^(?:(?:project|rootProject)\.)?(?:property|findProperty|properties|extra|ext)\s*[(\[]\s*["']([^"']*)["']\s*[)\]]$/
     def catalog = expression =~ /^([A-Za-z_][A-Za-z0-9_]*)\.versions\.([A-Za-z0-9_.]+)\.get\(\)$/
-    try {
+    return read(p, "the property $expression".toString()) {
         if (lookup.matches()) return p.findProperty(lookup.group(1))?.toString()
         if (catalog.matches()) {
             def found = p.extensions.findByName('versionCatalogs')
@@ -1166,22 +1305,34 @@ def propertyValue(Project p, String expression) {
             if (name.startsWith(prefix)) name = name.substring(prefix.length())
         }
         return name ==~ /[A-Za-z_][A-Za-z0-9_]*/ ? p.findProperty(name)?.toString() : null
-    } catch (Throwable ignored) {
-        return null
     }
 }
 
-// One property of an extension or task as JSON can carry it: a Provider's value, a file as a
-// project-relative path, a collection or map of strings. A Property<Boolean> behind an isX()
-// getter is read through the getter, which Groovy property syntax cannot reach.
-def ruleValue(Project p, Object target, String k) {
-    def v
-    try {
-        v = target."$k"
-    } catch (Throwable missing) {
-        try { v = target."is${k.capitalize()}"() } catch (Throwable ignored) { return null }
+// The properties an import rule reads off the extension or the task it names; null without that one.
+def ruleValues(Project p, Map r) {
+    def target = r.extension ? p.extensions.findByName(r.extension as String) : p.tasks.findByName(r.task as String)
+    if (target == null) return null
+    def values = [:]
+    for (def k : r.properties) {
+        def v = ruleValue(p, target, k as String)
+        if (v != null) values[k] = v
     }
-    return plainValue(p, v)
+    // A secret is reported as the variable holding it, never as its value.
+    for (def k : (r.secrets ?: [])) {
+        def v = ruleValue(p, target, k as String)
+        values[k] = [env: v instanceof String ? envHolding(v) : null]
+    }
+    return values
+}
+
+// One property of an extension or task as JSON can carry it: a Provider's value, a file as a
+// project-relative path, a collection or map of strings; null for one this version of the plugin
+// does not have. A Property<Boolean> behind an isX() getter is read through the getter, which
+// Groovy property syntax cannot reach.
+def ruleValue(Project p, Object target, String k) {
+    def is = 'is' + k.capitalize()
+    if (answers(target, 'get' + k.capitalize()) || target.hasProperty(k)) return plainValue(p, target."$k")
+    return answers(target, is) ? plainValue(p, target."$is"()) : null
 }
 
 def plainValue(Project p, Object v) {
@@ -1210,41 +1361,37 @@ def feeds(Project p, configuration) {
     return on('testCompileClasspath') || on('testRuntimeClasspath') ? 'test' : null
 }
 
-def constraintsOf(configuration) {
-    try { return configuration.dependencyConstraints } catch (Throwable ignored) { return [] }
+// Gradle 4.6 brought dependency constraints.
+def constraintsOf(Project p, configuration) {
+    if (!answers(configuration, 'getDependencyConstraints')) return []
+    return read(p, "the constraints of configuration $configuration.name".toString(), []) { configuration.dependencyConstraints }
 }
 
-def constraintVersion(constraint) {
-    try {
-        def vc = constraint.versionConstraint
-        if (vc.strictVersion) return vc.strictVersion
-        if (vc.requiredVersion) return vc.requiredVersion
-        if (vc.preferredVersion) return vc.preferredVersion
-    } catch (Throwable ignored) {
-    }
-    return constraint.version ?: ''
+def constraintVersion(Project p, constraint) {
+    def vc = constraint.versionConstraint
+    // Gradle 5.0 brought strictVersion and requiredVersion.
+    if (answers(vc, 'getStrictVersion') && vc.strictVersion) return vc.strictVersion
+    if (answers(vc, 'getRequiredVersion') && vc.requiredVersion) return vc.requiredVersion
+    return vc.preferredVersion ?: constraint.version ?: ''
 }
 
-def describeDependency(Dependency d, Project root) {
+def describeDependency(Project p, Dependency d, Project root) {
+    def category = read(p, "the category of $d.name".toString()) { categoryOf(d) }
     if (d instanceof ProjectDependency) {
-        def path
-        try { path = d.path } catch (Throwable ignored) { path = d.dependencyProject.path }
-        def r = [kind: 'project', projectPath: path]
-        if (requestsTestFixtures(d)) r.fixtures = true
-        def category = categoryOf(d)
+        // Gradle 8.11 brought path, and Gradle 9 has no dependencyProject.
+        def r = [kind: 'project', projectPath: answers(d, 'getPath') ? d.path : d.dependencyProject.path]
+        if (read(p, "whether $d.name is a testFixtures(…)".toString(), false) { requestsTestFixtures(d) }) r.fixtures = true
         if (category) r.category = category
+        otherCapabilities(d).each { notCarried(p, "the capability $it asked of $r.projectPath") }
         return r
     }
     if (d instanceof ExternalModuleDependency) {
         def r = [kind: 'module', group: d.group ?: '', artifact: d.name, version: d.version ?: '']
-        try {
-            def vc = d.versionConstraint
-            if (vc.strictVersion) r.strict = vc.strictVersion
-            if (vc.requiredVersion) r.required = vc.requiredVersion
-            if (vc.preferredVersion) r.prefer = vc.preferredVersion
-        } catch (Throwable ignored) {
-        }
-        def category = categoryOf(d)
+        // Gradle 4.4 brought the version constraint, 5.0 its strictVersion and requiredVersion.
+        def vc = answers(d, 'getVersionConstraint') ? d.versionConstraint : null
+        if (answers(vc, 'getStrictVersion') && vc.strictVersion) r.strict = vc.strictVersion
+        if (answers(vc, 'getRequiredVersion') && vc.requiredVersion) r.required = vc.requiredVersion
+        if (vc?.preferredVersion) r.prefer = vc.preferredVersion
         if (category) r.category = category
         if (!d.transitive) r.intransitive = true
         r.excludes = d.excludeRules.collect { (it.group ?: '*') + ':' + (it.module ?: '*') }
@@ -1252,43 +1399,46 @@ def describeDependency(Dependency d, Project root) {
             def a = d.artifacts.first()
             if (a.classifier) r.classifier = a.classifier
             if (a.type && a.type != 'jar') r.type = a.type
+            d.artifacts.drop(1).each { a2 -> notCarried(p, "the further artifact ${[a2.classifier, a2.type].findAll { it }.join('.')} of $d.group:$d.name") }
         }
+        if (requestsTestFixtures(d)) notCarried(p, "the test fixtures asked of $d.group:$d.name")
+        // The Kotlin plugin asks for the framework's variant of kotlin-test, which the resolved versions name.
+        otherCapabilities(d).findAll { !it.startsWith('kotlin-test-framework') }.each { notCarried(p, "the capability $it asked of $d.group:$d.name") }
         return r
     }
     if (d instanceof FileCollectionDependency) {
-        return [kind: 'files', files: d.files.collect { root.projectDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }]
+        def files = read(p, 'the files of a file dependency', []) { d.files.collect { root.projectDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') } }
+        return [kind: 'files', files: files]
     }
     return [kind: 'other', text: d.toString()]
 }
 
 // `platform` or `enforced-platform` for a BOM, else what the edge's category attribute says, or null.
 def categoryOf(Dependency d) {
-    try {
-        // `org.gradle.component.category` in Gradle 5.0 to 5.2.
-        def category = d.attributes.keySet().find { it.name in ['org.gradle.category', 'org.gradle.component.category'] }
-        return category == null ? null : d.attributes.getAttribute(category).toString()
-    } catch (Throwable ignored) {
-        return null
-    }
+    if (!answers(d, 'getAttributes')) return null
+    // `org.gradle.component.category` in Gradle 5.0 to 5.2.
+    def category = d.attributes.keySet().find { it.name in ['org.gradle.category', 'org.gradle.component.category'] }
+    return category == null ? null : d.attributes.getAttribute(category).toString()
 }
 
 // Whether `testFixtures(project(...))` wrote this edge: it requires the `test-fixtures` feature
 // (capability selectors, Gradle 8.11+) or the `<name>-test-fixtures` capability (older Gradle).
 def requestsTestFixtures(Dependency d) {
-    try {
-        if (d.metaClass.respondsTo(d, 'getCapabilitySelectors')) {
-            for (def s : d.capabilitySelectors) {
-                if (s.hasProperty('featureName') && s.featureName == 'test-fixtures') return true
-                if (s.hasProperty('name') && s.name?.toString()?.endsWith('-test-fixtures')) return true
-            }
+    if (answers(d, 'getCapabilitySelectors')) {
+        for (def s : d.capabilitySelectors) {
+            if (answers(s, 'getFeatureName') && s.featureName == 'test-fixtures') return true
+            if (answers(s, 'getName') && s.name?.toString()?.endsWith('-test-fixtures')) return true
         }
-    } catch (Throwable ignored) {
     }
-    try {
-        return d.requestedCapabilities.any { it.name?.endsWith('-test-fixtures') }
-    } catch (Throwable ignored) {
-        return false
+    return answers(d, 'getRequestedCapabilities') && d.requestedCapabilities.any { it.name?.endsWith('-test-fixtures') }
+}
+
+// The capabilities an edge asks for other than its test fixtures, by name.
+def otherCapabilities(Dependency d) {
+    if (answers(d, 'getCapabilitySelectors')) {
+        return d.capabilitySelectors.collect { answers(it, 'getFeatureName') ? it.featureName : it.name.toString() }.findAll { !it.endsWith('test-fixtures') }
     }
+    return answers(d, 'getRequestedCapabilities') ? d.requestedCapabilities*.name.findAll { !it.endsWith('-test-fixtures') } : []
 }
 
 // The declared class of a task or plugin, under the subclass Gradle decorates it with.

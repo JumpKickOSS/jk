@@ -15,6 +15,7 @@ import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.mvn.DeclaredPins;
 import cc.jumpkick.mvn.FrontendCollector;
 import cc.jumpkick.mvn.FrontendFiles;
+import cc.jumpkick.mvn.PinFloors;
 import cc.jumpkick.mvn.PomImporter;
 import cc.jumpkick.util.MarkdownReports;
 import java.io.IOException;
@@ -144,6 +145,7 @@ public final class ProjectImport {
                 Map<String, JkBuild> modules = new LinkedHashMap<>(result.modules());
                 progress.detail("checking declared pins");
                 ImportReport report = DeclaredPins.check(result.root(), modules, result.report(), poms);
+                report = PinFloors.check(result.root(), modules, report, poms);
                 return Staged.of(IntegrationTag.kept(
                         new Converted(
                                 result.root(), modules, report, frontends.files(), result.machineCredentials(), false),
