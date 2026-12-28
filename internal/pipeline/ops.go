@@ -118,7 +118,7 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 		}
 		if !in.DryRun {
 			if err := removeHeld(ctx, os.RemoveAll, t, 3*time.Second); err != nil {
-				return res, fmt.Errorf("clean %s: %w", t, err)
+				return res, osfile.Plain(fmt.Errorf("clean %s: %w", t, err))
 			}
 		}
 		res.Removed = append(res.Removed, protocol.CleanedPath{Path: t, Bytes: bytes, Files: files})

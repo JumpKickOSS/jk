@@ -152,16 +152,23 @@ func (h *homeFS) checkLayout() error {
 
 func (h *homeFS) readFile(rel string) ([]byte, error) { return h.root.ReadFile(fromSlash(rel)) }
 
-func (h *homeFS) mkdirAll(rel string) error { return h.root.MkdirAll(fromSlash(rel), 0o755) }
+func (h *homeFS) mkdirAll(rel string) error {
+	return h.refused(rel, h.root.MkdirAll(fromSlash(rel), 0o755))
+}
+
+// refused is err, met at rel, with the path a person finds it at.
+func (h *homeFS) refused(rel string, err error) error { return osfile.Refused(h.abs(rel), err) }
 
 func (h *homeFS) remove(rel string) error {
 	if err := h.root.Remove(fromSlash(rel)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return h.refused(rel, err)
 	}
 	return nil
 }
 
-func (h *homeFS) removeAll(rel string) error { return h.root.RemoveAll(fromSlash(rel)) }
+func (h *homeFS) removeAll(rel string) error {
+	return h.refused(rel, h.root.RemoveAll(fromSlash(rel)))
+}
 
 func (h *homeFS) exists(rel string) bool {
 	_, err := h.root.Lstat(fromSlash(rel))
@@ -203,20 +210,20 @@ func (h *homeFS) createTemp(dir, prefix string) (*os.File, string, error) {
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
-		return f, rel, err
+		return f, rel, h.refused(rel, err)
 	}
 	return nil, "", fmt.Errorf("no temporary name free in %s", h.abs(dir))
 }
 
 // renameHeld renames src to dst, trying again for up to two seconds while another process holds
-// the file open ([heldOpen]).
-func (h *homeFS) renameHeld(src, dst string) error {
+// the file open ([heldOpen]). file is the one of the two its error names.
+func (h *homeFS) renameHeld(src, dst, file string) error {
 	delay := 10 * time.Millisecond
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		err := h.root.Rename(fromSlash(src), fromSlash(dst))
 		if err == nil || !heldOpen(err) || time.Now().After(deadline) {
-			return err
+			return h.refused(file, err)
 		}
 		time.Sleep(delay)
 		if delay < 160*time.Millisecond {
@@ -248,7 +255,7 @@ func (h *homeFS) writeSyncedTo(f *os.File, tmp, rel string, b []byte) error {
 		err = h.root.Chmod(fromSlash(tmp), 0o644)
 	}
 	if err == nil {
-		err = h.renameHeld(tmp, rel)
+		err = h.renameHeld(tmp, rel, rel)
 	}
 	if err != nil {
 		_ = h.root.Remove(fromSlash(tmp))

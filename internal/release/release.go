@@ -546,12 +546,12 @@ func fetch(ctx context.Context, c Config, v string) error {
 				return nil
 			}
 			old = dest + ".old-" + tempSuffix()
-			if err := h.renameHeld(dest, old); err != nil && h.exists(dest) {
+			if err := h.renameHeld(dest, old, dest); err != nil && h.exists(dest) {
 				_ = h.removeAll(tmp)
 				return err
 			}
 		}
-		err := h.renameHeld(tmp, dest)
+		err := h.renameHeld(tmp, dest, dest)
 		if old != "" {
 			_ = h.removeAll(old)
 		}
