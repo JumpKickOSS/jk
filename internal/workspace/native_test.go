@@ -63,13 +63,23 @@ func TestOpenNativeWorkspace(t *testing.T) {
 		"javaws/gotool/go.mod":    "module gotool\n",
 		"javaws/gotool/internal/": "",
 		// A jk.toml of settings only beside a go.work: the go.work names the members.
-		"settings/jk.toml":  "[env]\nrequire = [\"DB_URL\"]\n",
-		"settings/go.work":  "a\n",
-		"settings/a/go.mod": "module a\n",
-		"settings/b/go.mod": "module b\n",
-		"javaroot/jk.toml":  "name = \"j\"\n[java]\nversion = 25\n",
-		"javaroot/go.work":  "g\n",
-		"javaroot/g/go.mod": "module g\n",
+		"settings/jk.toml":   "[env]\nrequire = [\"DB_URL\"]\n",
+		"settings/go.work":   "a\n",
+		"settings/a/go.mod":  "module a\n",
+		"settings/b/go.mod":  "module b\n",
+		"javaroot/jk.toml":   "name = \"j\"\n[java]\nversion = 25\n",
+		"javaroot/go.work":   "g\n",
+		"javaroot/g/go.mod":  "module g\n",
+		"goroot/jk.toml":     "[go]\ntags = [\"x\"]\n",
+		"goroot/go.work":     "a\nb\n",
+		"goroot/a/go.mod":    "module a\n",
+		"goroot/b/go.mod":    "module b\n",
+		"gopack/jk.toml":     "name = \"g\"\npack = \"go\"\n",
+		"gopack/go.work":     "a\n",
+		"gopack/a/go.mod":    "module a\n",
+		"mixedroot/jk.toml":  "name = \"m\"\npack = \"java\"\n[go]\n[java]\nversion = 25\n",
+		"mixedroot/go.work":  "g\n",
+		"mixedroot/g/go.mod": "module g\n",
 	})
 	var asked []string
 	// The climb stops above the fixture: every ancestor listed up to / (a /var/tmp of 15,000
@@ -97,6 +107,11 @@ func TestOpenNativeWorkspace(t *testing.T) {
 		{"settings/b", "settings/b", ".", []string{"."}},
 		// A jk.toml that is a pack's project is the project; the go.work beside it names nothing.
 		{"javaroot", "javaroot", ".", []string{"."}},
+		// Settings of the go.work's own pack are settings, and change no member.
+		{"goroot", "goroot", "", []string{"a", "b"}},
+		{"goroot/a", "goroot", "a", []string{"a", "b"}},
+		{"gopack", "gopack", "", []string{"a"}},
+		{"mixedroot", "mixedroot", ".", []string{"."}},
 	}
 	for _, c := range cases {
 		t.Run(c.start, func(t *testing.T) {

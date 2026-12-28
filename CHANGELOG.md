@@ -69,6 +69,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   none. Cases of `node --test` have their file on Node 20 and 22 too, and quotes in a name are right.
 - **A Node without corepack says how to get the pnpm or Yarn that `packageManager` pins:** Node 25 and
   later come without it.
+- **Settings of `[node]` in the root `jk.toml` of an npm, pnpm or Yarn workspace leave its members alone.**
+  With `[node] build`, which jk itself proposes, the workspace became its root alone and `jk test` was
+  green with the packages untested. `build`, `test` and `out` there are the root package's own, and the
+  packages' tests wait for that build. `[go]` beside a `go.work` is as harmless.
 - **Go tests see your environment, as under `go test`,** without the `CGO_ENABLED`, `GOARCH`, `CC` and other
   values jk worked out for its own builds.
 - **An ordinary value in a `.env` file is not masked any more.** `COMPOSE_PROJECT_NAME=backend` made `***`

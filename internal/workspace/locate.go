@@ -182,15 +182,19 @@ climb:
 		if dir == home && !hasManifest && len(claims.matchNative(names)) > 0 {
 			strayHome = home
 		}
-		settingsOnly := func() bool {
-			m, err := os.ReadFile(filepath.Join(dir, ManifestName))
+		manifest := func() *Manifest {
+			file := filepath.Join(dir, ManifestName)
+			b, err := os.ReadFile(file)
 			if err != nil {
-				return false
+				return nil
 			}
-			man, err := ParseManifest(filepath.Join(dir, ManifestName), m, claims)
-			return err == nil && man.SettingsOnly()
+			man, err := ParseManifest(file, b, claims)
+			if err != nil {
+				return nil // Load says what is wrong with it
+			}
+			return man
 		}
-		if nativeRoot == "" && wsRoot == "" && nativeWorkspace(claims, dir, names, ask, settingsOnly, os.ReadFile).File != "" {
+		if nativeRoot == "" && wsRoot == "" && nativeWorkspace(claims, dir, names, ask, manifest, os.ReadFile).File != "" {
 			nativeRoot = dir
 		}
 	}
