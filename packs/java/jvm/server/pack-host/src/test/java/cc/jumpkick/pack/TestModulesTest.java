@@ -74,6 +74,27 @@ class TestModulesTest {
                 .isEmpty();
     }
 
+    /** junit-pioneer: src/main and src/test each declare the module, and the tests see main's classes. */
+    @Test
+    void tests_that_declare_the_main_module_again_are_patched_with_its_classes() throws IOException {
+        Path lib = automaticJar("junit-4.13.2.jar", "junit");
+        Path main = compiledModule("classes", "module org.ex {}");
+        Path tests = compiledModule("test-classes", "module org.ex { requires junit; }", lib);
+        List<String> cp = List.of(tests.toString(), main.toString(), lib.toString());
+
+        TestModules.Launch launch = TestModules.of(tests, cp);
+        assertThat(launch).isNotNull();
+        assertThat(launch.modulePath()).containsExactly(tests.toString(), lib.toString());
+        assertThat(launch.classPath()).as("the module's classes are in it once").isEmpty();
+        assertThat(TestModules.launchArgs(cp)).containsSequence("--patch-module", "org.ex=" + main);
+
+        Path descriptor = tmp.resolve("src-test-classes/module-info.java");
+        assertThat(TestModules.patched(List.of("-parameters"), List.of(descriptor), List.of(main, lib)))
+                .containsExactly("-parameters", "--patch-module", "org.ex=" + main);
+        assertThat(TestModules.patched(List.of("-parameters"), List.of(descriptor), List.of(lib)))
+                .containsExactly("-parameters");
+    }
+
     @Test
     void the_sources_descriptor_says_whether_the_tests_are_a_module() throws IOException {
         Path root = Files.createDirectories(tmp.resolve("src/test/java"));

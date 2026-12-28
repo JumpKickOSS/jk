@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.host.Classpaths;
+import cc.jumpkick.host.ModulePath;
 import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
@@ -29,6 +30,10 @@ import org.jspecify.annotations.Nullable;
  * ReflectionInaccessibleTest}) sees it refused. The JUnit Platform and jk's runner stay in the
  * unnamed module, which reads every module; the descriptor opens its packages to the framework
  * that reflects on them ({@code opens ... to junit}).
+ *
+ * <p>Tests that declare the module of the main sources again are that module with more in it
+ * (junit-pioneer, as Gradle's guide to modular tests has it): the main classes patch it ({@code
+ * --patch-module}), where they compile and where they run.
  */
 final class TestModules {
 
@@ -38,7 +43,12 @@ final class TestModules {
     private static final String DESCRIPTOR = "module-info";
 
     /** How a test JVM with a test module starts: what goes on the module path, the module, the rest. */
-    record Launch(String module, List<String> modulePath, List<String> classPath, List<String> exports) {}
+    record Launch(
+            String module,
+            List<String> modulePath,
+            List<String> classPath,
+            List<String> patches,
+            List<String> exports) {}
 
     /**
      * The modules of the JUnit Platform and its engines. A test module that requires one (Jupiter's
@@ -68,8 +78,10 @@ final class TestModules {
         Map<String, String> entries = new LinkedHashMap<>();
         Map<String, ModuleDescriptor> descriptors = new LinkedHashMap<>();
         String testModule = null;
+        List<String> patches = new ArrayList<>();
         for (String entry : classpath) {
             ModuleDescriptor d = descriptor(Path.of(entry));
+            if (d != null && d.name().equals(testModule)) patches.add(entry);
             if (d == null || entries.containsKey(d.name())) continue;
             entries.put(d.name(), entry);
             descriptors.put(d.name(), d);
@@ -93,7 +105,9 @@ final class TestModules {
         List<String> rest = new ArrayList<>();
         Set<String> moduleEntries = new LinkedHashSet<>();
         for (String name : onPath) moduleEntries.add(entries.get(name));
-        for (String entry : classpath) (moduleEntries.contains(entry) ? modulePath : rest).add(entry);
+        for (String entry : classpath) {
+            if (!patches.contains(entry)) (moduleEntries.contains(entry) ? modulePath : rest).add(entry);
+        }
         List<String> exports = new ArrayList<>();
         for (String name : onPath) {
             ModuleDescriptor d = descriptors.get(name);
@@ -104,7 +118,7 @@ final class TestModules {
                 if (!exported.contains(pkg)) exports.add(name + "/" + pkg + "=ALL-UNNAMED");
             }
         }
-        return new Launch(testModule, modulePath, rest, exports);
+        return new Launch(testModule, modulePath, rest, patches, exports);
     }
 
     /**
@@ -120,11 +134,37 @@ final class TestModules {
                     String.join(Classpaths.SEPARATOR, modules.modulePath()),
                     "--add-modules",
                     modules.module()));
+            if (!modules.patches().isEmpty()) args.addAll(patch(modules.module(), modules.patches()));
             for (String e : modules.exports()) args.addAll(List.of("--add-exports", e));
         }
         args.add("-cp");
         args.add(String.join(Classpaths.SEPARATOR, modules != null ? modules.classPath() : classpath));
         return args;
+    }
+
+    /**
+     * {@code args} of a compile of {@code sources}, patched with the entries of {@code classpath} that
+     * hold the module its descriptor declares: the main classes under tests that declare it again.
+     * They stay on the class path, where Zinc looks for what changed.
+     */
+    static List<String> patched(List<String> args, List<Path> sources, List<Path> classpath) {
+        Path moduleInfo = Versions.moduleInfo(sources);
+        ModulePath.Declared module = moduleInfo == null ? null : ModulePath.declared(moduleInfo);
+        if (module == null) return args;
+        List<String> same = new ArrayList<>();
+        for (Path entry : classpath) {
+            ModuleDescriptor d = descriptor(entry);
+            if (d != null && d.name().equals(module.name()))
+                same.add(entry.toAbsolutePath().toString());
+        }
+        if (same.isEmpty()) return args;
+        List<String> out = new ArrayList<>(args);
+        out.addAll(patch(module.name(), same));
+        return out;
+    }
+
+    private static List<String> patch(String module, List<String> entries) {
+        return List.of("--patch-module", module + "=" + String.join(Classpaths.SEPARATOR, entries));
     }
 
     /** The module {@code entry} is on its own, or null (a plain directory, a jar of no valid name). */

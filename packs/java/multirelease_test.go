@@ -136,3 +136,44 @@ func TestJavaModuleVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestJavaTestsRedeclareTheModule: tests whose module-info.java declares the module of the main
+// sources again, with what only they need, are that module with main's classes patched in
+// (junit-pioneer, as Gradle's guide to modular tests has it). They compile, run and see main's
+// packages, and a change to main's classes compiles them again.
+func TestJavaTestsRedeclareTheModule(t *testing.T) {
+	f := setup(t)
+	dir := fixture(t)
+	const module = "module app {\n    requires org.apache.commons.lang3;\n    exports com.example;\n"
+	write(t, filepath.Join(dir, "src/main/java/module-info.java"), module+"}\n")
+	write(t, filepath.Join(dir, "src/test/java/module-info.java"), module+"    requires org.junit.jupiter.api;\n    opens com.example to org.junit.platform.commons;\n}\n")
+	main := filepath.Join(dir, "src/main/java/com/example/Where.java")
+	write(t, main, "package com.example;\n\nclass Where {\n    static String where() {\n        return Where.class.getModule().getName();\n    }\n}\n")
+	write(t, filepath.Join(dir, "src/test/java/com/example/WhereTest.java"), `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class WhereTest {
+    @Test
+    void isInTheModuleOfTheTests() {
+        assertEquals("app", Where.where());
+        assertEquals("app", WhereTest.class.getModule().getName());
+    }
+}
+`)
+	out := filepath.Join(t.TempDir(), "out")
+	b := newBuilder(t, f, dir, func(c *pack.Config) { c.OutputRoot = out })
+	did, _ := b.build()
+	expect(t, "build", did, map[string]string{"compile": "ran", "compile-test": "ran", "test": "ran"})
+	if t.Failed() {
+		t.Fatalf("diagnostics: %v", b.diagnostics())
+	}
+	if n := len(b.cases()); n != 3 {
+		t.Errorf("%d cases, want GreeterTest's two and WhereTest's", n)
+	}
+	write(t, main, "package com.example;\n\nclass Where {\n    static String there() {\n        return \"\";\n    }\n}\n")
+	did, _ = b.build()
+	expect(t, "build without the method the tests call", did, map[string]string{"compile": "ran", "compile-test": "failed"})
+}
