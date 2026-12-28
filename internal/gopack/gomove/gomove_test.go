@@ -369,6 +369,11 @@ func (i *Inventory) All() []catalog.SKU {
 			"inventory/doc.go": "package inventory\n\n// Kind says what [Inventory] and [Inventory.Reserve] are, and [New].\nconst Kind = \"ledger\"\n",
 		}), mv: typeMove("stock.Inventory"),
 			want: map[string][]string{"inventory/doc.go": {"[example.com/shop/stock.Inventory]", "[example.com/shop/stock.Inventory.Reserve]", "[example.com/shop/stock.New]"}}},
+		{name: "a use whose value has its package's name", tree: with(shop, map[string]string{
+			"inventory/example_test.go": "package inventory_test\n\nimport \"example.com/shop/inventory\"\n\nfunc Example() {\n\tinventory := inventory.New()\n\tinventory.Receive(\"a\", 1)\n}\n",
+		}), mv: move{from: "inventory/inventory.go", to: "stock/inventory.go"},
+			want: map[string][]string{"inventory/example_test.go": {"inventory := stock.New()\n\tinventory.Receive("}},
+			not:  map[string][]string{"inventory/example_test.go": {"shop/inventory\""}}},
 		{name: "a type of a group", tree: with(shop, map[string]string{
 			"inventory/group.go": "package inventory\n\ntype (\n\t// Bin holds.\n\tBin struct{ N int }\n\n\t// Rack holds bins.\n\tRack struct{ Bins []Bin }\n\n\tshelf int\n)\n",
 		}), mv: move{symbol: "go gomod example.com/shop . `example.com/shop/inventory`/Rack#", file: "inventory/group.go", to: "example.com/shop/racks.Rack"},

@@ -288,12 +288,13 @@ func (j *job) pkgName(p string) string {
 	return base
 }
 
-// usesName reports whether f has a selector on the top-level name n (an import's use).
+// usesName reports whether f has a selector on the top-level name n (an import's use), and not on a
+// local of that name, which the parser resolved (k6, err := k6.Run()).
 func usesName(f *ast.File, n string) bool {
 	used := false
 	ast.Inspect(f, func(x ast.Node) bool {
 		if s, ok := x.(*ast.SelectorExpr); ok {
-			if id, ok := s.X.(*ast.Ident); ok && id.Name == n {
+			if id, ok := s.X.(*ast.Ident); ok && id.Name == n && id.Obj == nil {
 				used = true
 			}
 		}
