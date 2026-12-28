@@ -293,23 +293,37 @@ class LockSurefireEnginesTest {
         assertThat(versions(lock, LAUNCHER)).containsExactly("6.1.0");
     }
 
-    /** A main that declares its own Jupiter keeps it; the conflict says whose the engine's version is. */
+    /** A main that declares its own Jupiter keeps it, and the tests run on that release whole. */
     @Test
-    void a_conflict_names_jks_own_root_and_where_its_version_came_from(@TempDir Path tempDir) {
+    void a_jupiter_main_declares_is_the_tests_and_the_lock_says_so(@TempDir Path tempDir) throws Exception {
         groovyAll("org.junit.jupiter:junit-jupiter-engine:5.12.2");
         JkBuild project = mainAndTests(
                 List.of(
                         test("org.apache.groovy:groovy-all", "=4.0.24"),
                         test("org.junit.jupiter:junit-jupiter-api", "=5.12.2")),
                 List.of(test("org.junit.jupiter:junit-jupiter", "=6.1.0")));
+        List<String> overrides = new ArrayList<>();
 
-        assertThatThrownBy(() -> lock(tempDir, project))
-                .hasMessageContaining("jk adds org.junit.jupiter:junit-jupiter-engine 5.12.2 (to run the tests; the"
-                        + " version of [java.dependencies], through org.apache.groovy:groovy-all 4.0.24 >"
-                        + " org.apache.groovy:groovy-test-junit5 4.0.24)")
-                .hasMessageNotContaining("The project depends on org.junit.jupiter:junit-jupiter-engine")
-                .hasMessageNotContaining("constraint on org.junit.jupiter:junit-jupiter-engine")
-                .hasMessageContaining("Relax or remove the project constraint on org.junit.jupiter:junit-jupiter");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project, List.of(), true, new ResolveObserver() {
+            @Override
+            public void onOverride(String line) {
+                overrides.add(line);
+            }
+
+            @Override
+            public void onTotal(int total) {}
+
+            @Override
+            public void onPackage(String module, String version) {}
+        });
+
+        assertThat(versions(lock, API)).containsExactly("5.12.2");
+        assertThat(versions(lock, ENGINE)).containsExactly("5.12.2");
+        assertThat(versions(lock, LAUNCHER)).containsExactly("1.12.2");
+        assertThat(versions(lock, PLATFORM_ENGINE)).containsExactly("1.12.2");
+        assertThat(overrides)
+                .contains("org.junit.jupiter:junit-jupiter: test pin ignored, tests use 5.12.2, of the JUnit release"
+                        + " the main dependencies bring; declare that one");
     }
 
     /** What main asks for exactly cannot be raised, and the message says what jk tried and why. */

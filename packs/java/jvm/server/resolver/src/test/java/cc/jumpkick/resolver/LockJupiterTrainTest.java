@@ -147,7 +147,7 @@ class LockJupiterTrainTest {
     }
 
     @Test
-    void a_pin_on_the_declared_train_is_still_kept(@TempDir Path dir) throws Exception {
+    void a_pin_off_the_declared_release_moves_onto_it(@TempDir Path dir) throws Exception {
         String source = SOURCE_PREFIX + http.base() + "/";
         upstream.metadata("org.junit.platform", "junit-platform-commons", "1.12.2", "1.12.3", "6.1.3");
         upstream.pom(
@@ -172,8 +172,8 @@ class LockJupiterTrainTest {
                 .lockConservative(declaresFive, held, List.of(), true, ResolveObserver.NOOP);
 
         assertThat(version(relocked, "org.junit.platform:junit-platform-commons:jar:"))
-                .as("keep-pins still holds a pin on the declared Jupiter's own train")
-                .isEqualTo("1.12.3");
+                .as("JUnit runs as one release, the declared Jupiter's")
+                .isEqualTo("1.12.2");
     }
 
     private static String pom(String group, String artifact, String version, String... deps) {
