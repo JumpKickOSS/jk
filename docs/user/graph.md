@@ -214,6 +214,8 @@ In Go a type is renamed with the fields that embed it, and with what reaches a m
 `go.work`, is not part of the check build: the type checker reads it again after the edit, a new error
 there undoes it, and the answer says so ("the build does not cover gcsfs (a project of its own), …").
 Where it cannot be read whole and names what changed, the answer says "Not proven in gcsfs: …".
+A function that a `//go:linkname` line of another package names is renamed there as well; a
+declaration an assembly file names is refused, as no build of a library checks that file.
 A move of a file or a type edits the importers in such modules too, and is refused where one could no
 longer import it (a move into `internal/`). Every refactoring of every kind goes through this check.
 A module replaced by one that declares another path (`replace ex.com/lib => ../lib`, whose `go.mod` says

@@ -430,6 +430,7 @@ func (rs *runState) emit(cp *checkedPkg, imports bool) (*graph.Fragment, *summar
 	}
 	for i, f := range cp.files {
 		e.refs(i, f)
+		e.linknames(i, f)
 	}
 	e.relations()
 	if err := e.frag.Validate(); err != nil {

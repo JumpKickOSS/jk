@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
@@ -75,6 +76,20 @@ func TestProofSaysWhatWasNotRead(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestRenameOfWhatAssemblyNames: a declaration an assembly file names keeps its name, as no build of
+// a library says that the file still names it.
+func TestRenameOfWhatAssemblyNames(t *testing.T) {
+	root := t.TempDir()
+	const src = "package p\nclass A {\n  int run() { return 1; }\n  int use() { return run(); }\n}\n"
+	writeFiles(t, root, map[string]string{"p/A.x": src})
+	tr := renameTree(t, root)
+	tr.frags[0].Refs = append(tr.frags[0].Refs, graph.Ref{To: tr.frags[0].Decls[1].Symbol, Rel: graph.RelMayUse, Context: graph.MayAsm, Span: graph.Span{Start: graph.Pos{Line: 3, Col: 7}, End: graph.Pos{Line: 3, Col: 7}}})
+	_, err := planRename(tr.graph(), root, langRules, "A.run", "walk", noneBuilt, callform.MCP)
+	if err == nil || !strings.Contains(err.Error(), "an assembly file of its package names A.run() (p/A.x:3)") {
+		t.Errorf("%v", err)
 	}
 }
 

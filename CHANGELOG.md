@@ -455,6 +455,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A call through a Go type defined from an interface (`type Cache a.Store`) is a use of the interface's method**, and so
   is one through a chain or an embedding of such types. `usages` said "Nothing uses it", and `rename` and
   `signature` undid themselves. A field through a type defined from a type its package does not export counts too.
+- **`usages` and `rename` of a Go function know the `//go:linkname` lines that name it**, and `rename` refuses what an
+  assembly file names, which it left broken.
 - **`jk code rename` no longer edits what only has the same name.** With `create(u: NewUser = {})`, a rename of
   `NewUser.name` also changed the unrelated `JSON.stringify({ name: "shop" })` and said nothing was left.
   A TypeScript object literal is now followed through every type the compiler reads it by: defaults, optional

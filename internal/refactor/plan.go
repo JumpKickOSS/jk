@@ -686,6 +686,9 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		for _, s := range query.Unjudged(g, n) {
 			p.fit(s)
 		}
+		if at := query.InAssembly(g, n); at != "" {
+			return refuse("Nothing was edited: an assembly file of its package names %s (%s), which jk does not edit and no build of a library checks; rename it by hand there and here.", n.Label(), at)
+		}
 		for _, u := range query.Unseen(g, n) {
 			if !slices.Contains(p.unseen, u) {
 				p.unseen = append(p.unseen, u)
