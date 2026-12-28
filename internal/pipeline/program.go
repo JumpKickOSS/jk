@@ -104,7 +104,7 @@ func program(plan *pack.Plan, want []string, outputs func(id string) map[string]
 		}
 		expanded[i] = a
 	}
-	return &protocol.RunCommand{Member: pick.Member, Program: pick.Program.Name, Argv: expanded}, nil
+	return &protocol.RunCommand{Member: pick.Member, Program: pick.Program.Name, Argv: expanded, CapturedArgs: pick.Program.CapturedArgs}, nil
 }
 
 // noProgram is what pack says makes a program (pack.Descriptor.NoProgram), or "".

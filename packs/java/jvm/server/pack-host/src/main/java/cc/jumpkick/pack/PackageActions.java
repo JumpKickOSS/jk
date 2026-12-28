@@ -122,7 +122,7 @@ final class PackageActions {
             // The artifact is the whole program: jk run starts it with java -jar.
             List<Object> argv = Planner.launchArgv(a.b);
             argv.addAll(argv.indexOf("-jar"), packaging.runArgs());
-            jarAction.put("program", J.obj("name", ".", "output", "jar", "argv", argv));
+            jarAction.put("program", Planner.program(argv));
         }
         return jarAction;
     }
@@ -245,7 +245,7 @@ final class PackageActions {
                         JvmModules.SPEC,
                         JvmModules.spec(modules))),
                 "program",
-                J.obj("name", ".", "output", "jar", "argv", argv));
+                Planner.program(argv));
     }
 
     /** The fat jar: the main classes and every runtime jar, with jk's attributes and relocations. */

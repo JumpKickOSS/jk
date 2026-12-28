@@ -643,6 +643,13 @@
           },
           "minItems": 1,
           "description": "Starts it; ${output:<name>} and ${toolchain} expand. Default: the output alone."
+        },
+        "capturedArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Stand right after argv's first word where jk reads what the program prints and does not hand it the caller's own streams: what has its runtime write UTF-8."
         }
       },
       "required": [

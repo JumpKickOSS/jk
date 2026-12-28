@@ -1590,6 +1590,9 @@ type Program struct {
 	// Argv starts it; ${output:<name>} (this action's outputs) and ${toolchain} expand. Default:
 	// the output alone.
 	Argv []string `json:"argv,omitempty"`
+	// CapturedArgs stand right after Argv's first word where jk reads what the program prints (jk dev, an
+	// agent's run) and does not hand it the caller's own streams: what has its runtime write UTF-8.
+	CapturedArgs []string `json:"capturedArgs,omitempty"`
 }
 
 // ReportJSONL is the neutral report format jkd reads itself (no test/collect): a file of JSON

@@ -51,6 +51,57 @@ class JavaArgsTest {
         assertThat(Files.readString(file, ANSI)).isEqualTo("\"-cp\"\n\"C:\\\\J\u00f6rg app\\\\a.jar\"\n");
     }
 
+    @Test
+    void only_a_jdk_program_is_told_to_print_utf_8_and_before_its_own_arguments() {
+        List<String> flags = JavaArgs.UTF8_OUTPUT;
+        assertThat(JavaArgs.printingUtf8(List.of("/jdk/bin/java", "-Dstdout.encoding=IBM850", "Main")))
+                .containsExactly("/jdk/bin/java", flags.get(0), flags.get(1), "-Dstdout.encoding=IBM850", "Main");
+        assertThat(JavaArgs.printingUtf8(List.of("javadoc.exe", "@args")))
+                .containsExactly("javadoc.exe", "-J" + flags.get(0), "-J" + flags.get(1), "@args");
+        List<String> once = JavaArgs.printingUtf8(List.of("java", "Main"));
+        assertThat(JavaArgs.printingUtf8(once)).isEqualTo(once);
+        assertThat(JavaArgs.printingUtf8(List.of("git", "log"))).containsExactly("git", "log");
+        assertThat(JavaArgs.printingUtf8(List.of())).isEmpty();
+    }
+
+    /**
+     * A redirected JVM writes the system's encoding: ASCII under the C locale, a code page on Windows. jk
+     * reads UTF-8. A user's own setting stays.
+     */
+    @Test
+    void a_jvm_jk_starts_prints_utf_8_unless_its_arguments_say_otherwise() throws Exception {
+        restore();
+        Path source = Files.writeString(tmp.resolve("Cafe.java"), """
+                class Cafe {
+                    public static void main(String[] a) {
+                        System.out.print("caf\\u00e9");
+                        System.err.print("na\\u00efve");
+                    }
+                }
+                """);
+        assertThat(printed(source)).containsExactly("caf\u00e9", "na\u00efve");
+        assertThat(printed(source, "-Dstdout.encoding=ISO-8859-1", "-Dstderr.encoding=ISO-8859-1"))
+                .containsExactly("caf\ufffd", "na\ufffdve");
+        assertThat(printed(source, "-Dsun.stdout.encoding=ISO-8859-1", "-Dsun.stderr.encoding=ISO-8859-1"))
+                .containsExactly("caf\ufffd", "na\ufffdve");
+    }
+
+    private List<String> printed(Path source, String... jvmArgs) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(List.of(jvmArgs));
+        command.add(source.toString());
+        Path out = tmp.resolve("out"), err = tmp.resolve("err");
+        ProcessBuilder pb =
+                new ProcessBuilder(command).redirectOutput(out.toFile()).redirectError(err.toFile());
+        pb.environment().put("LC_ALL", "C");
+        pb.environment().remove("JAVA_TOOL_OPTIONS"); // the JVM says on stderr that it read it
+        assertThat(ChildEnv.start(pb).waitFor()).isZero();
+        return List.of(
+                new String(Files.readAllBytes(out), StandardCharsets.UTF_8),
+                new String(Files.readAllBytes(err), StandardCharsets.UTF_8));
+    }
+
     /** No JDK's launcher asks Windows for paths past its limit; the prefix opens them all the same. */
     @Test
     void a_file_past_windows_path_limit_is_named_with_the_prefix_that_lifts_it() {

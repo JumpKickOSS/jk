@@ -7,6 +7,7 @@ import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.JavaArgs;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
@@ -823,6 +824,22 @@ final class Planner {
         argv.add("-jar");
         argv.add("${output:jar}");
         return argv;
+    }
+
+    /**
+     * The program {@code argv} starts, for {@code jk run} and {@code jk dev}: on the caller's terminal as
+     * it is, and in UTF-8 where jk reads what it prints.
+     */
+    static Map<String, Object> program(List<Object> argv) {
+        return J.obj(
+                "name",
+                ".",
+                "output",
+                "jar",
+                "argv",
+                argv,
+                "capturedArgs",
+                new ArrayList<Object>(JavaArgs.UTF8_OUTPUT));
     }
 
     /** {@link Shipping#actions} for a member whose jar {@code planned} holds. */

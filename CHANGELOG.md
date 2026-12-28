@@ -67,6 +67,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   cache: panics, debuggers and `runtime.Caller` named files that are not there. Without `[go] trimpath = true` a
   build that makes executables, and a link, now runs again where those paths differ; with it the program holds none
   and is shared as before. Tests, vet and libraries replay in every checkout.
+- **On Windows, accents in what a Java test or tool prints are read right, and a secret with accents is masked.**
+  A JVM wrote its output in the Windows code page and jk read UTF-8: `café` became `caf?` in `jk details` and
+  the test report, and a secret such as `Schlüssel…` stood there almost whole. The JVMs jk starts (tests, plugins,
+  generators, Maven and Gradle steps, `jk dev`) now write UTF-8. The default charset your tests see is as it was,
+  and `-Dstdout.encoding` or `-Dsun.stdout.encoding` in `jvm-args` wins.
 - **A masked secret is found in every form.** One printed as JSON in JSON, in a test's name, in a URL or in
   Java's or Go's quotes stayed readable, and a long text cut in the middle of one kept its first part.
 - **A flaky test whose name holds a secret says that you must quarantine it by hand**; only `-O jsonl` had said

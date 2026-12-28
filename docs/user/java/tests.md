@@ -5,6 +5,9 @@ is left out. Each suite runs in JVMs of its own on the member's JDK, with jk's t
 sandbox (private homes under the jk home, `[test] env`, `[java.test] jvm-args` and system
 properties).
 
+A test JVM writes its standard output and error in UTF-8, which jk reads, on Windows too. The default charset
+is not changed. `-Dstdout.encoding=…` in `jvm-args` (`-Dsun.stdout.encoding=…` on JDK 17) sets another.
+
 ## The test framework
 
 A module with no test framework of its own gets JUnit Jupiter: `jk lock` adds `junit-jupiter`, at the

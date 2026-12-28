@@ -147,6 +147,8 @@
       "--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED",
       "-Duser.language=en",
       "-Duser.country=US",
+      "-Dsun.stdout.encoding=UTF-8",
+      "-Dsun.stderr.encoding=UTF-8",
       "-cp",
       "${pack}/lib/*",
       "cc.jumpkick.pack.PackHostMain"

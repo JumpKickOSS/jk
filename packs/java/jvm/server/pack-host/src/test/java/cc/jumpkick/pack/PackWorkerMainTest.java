@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.JavaArgs;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
@@ -202,6 +203,7 @@ class PackWorkerMainTest {
         assertThat((Map<String, Object>) javac.get("memory")).containsKeys("defaultBytes", "perSlotBytes");
         List<Object> argv = (List<Object>) javac.get("argv");
         assertThat(argv).contains("-XX:MaxRAM=${memoryBytes}", "-XX:+UseG1GC", "-XX:+ExitOnOutOfMemoryError");
+        assertThat(argv).as("an annotation processor's output").containsAll(JavaArgs.UTF8_OUTPUT);
         // stdout carries the protocol: the JVM's own log output is moved to stderr before anything.
         assertThat(argv.indexOf("-Xlog:disable")).isLessThan(argv.indexOf("-Xlog:all=warning:stderr"));
         // Its footprint: a heap floor under the first heap, a small first concurrent mark stack,
@@ -249,6 +251,8 @@ class PackWorkerMainTest {
         assertThat(memory)
                 .containsEntry("defaultBytes", TestJvms.WORKER_BYTES)
                 .containsEntry("perSlotBytes", TestJvms.WORKER_SLOT_BYTES);
-        assertThat((List<Object>) junit.get("argv")).contains("-XX:MaxRAM=${memoryBytes}", "-XX:+UseSerialGC");
+        assertThat((List<Object>) junit.get("argv"))
+                .contains("-XX:MaxRAM=${memoryBytes}", "-XX:+UseSerialGC")
+                .containsAll(JavaArgs.UTF8_OUTPUT);
     }
 }

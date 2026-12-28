@@ -203,7 +203,7 @@ func (h *harness) logged() []string {
 }
 
 func program() *protocol.RunCommand {
-	return &protocol.RunCommand{Member: "api", Program: ".", Argv: []string{"/jdk/bin/java", "-jar", "api.jar"}}
+	return &protocol.RunCommand{Member: "api", Program: ".", Argv: []string{"/jdk/bin/java", "-jar", "api.jar"}, CapturedArgs: []string{"-utf8"}}
 }
 
 func patternCar(name, pat string, before bool) Sidecar {
@@ -243,7 +243,7 @@ func TestSessionStartsInOrderAndStopsInReverse(t *testing.T) {
 	if slices.Contains(app.spec.Env, "JK_GITHUB_TOKEN=sekrit") || !slices.Contains(app.spec.Env, "KEEP=1") {
 		t.Fatalf("app env %q", app.spec.Env)
 	}
-	if !slices.Equal(app.spec.Argv, program().Argv) || app.spec.Dir != "/w" {
+	if !slices.Equal(app.spec.Argv, []string{"/jdk/bin/java", "-utf8", "-jar", "api.jar"}) || app.spec.Dir != "/w" {
 		t.Fatalf("app %q in %s", app.spec.Argv, app.spec.Dir)
 	}
 	if !slices.Contains(h.proc("sidecar web", 0).spec.Env, "PORT=5173") {

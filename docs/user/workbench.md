@@ -88,6 +88,9 @@ Not masked, so keep secrets out of them:
 
 - a value of fewer than 6 characters, one a program changed (base64, a hash, one letter a line), and what is
   left of one that a program shortened by itself;
+- what a program writes in another encoding than UTF-8, where the value has letters outside ASCII. The JVMs
+  jk starts write UTF-8; one that a test starts itself, or one your `jvm-args`, `MAVEN_OPTS` or `GRADLE_OPTS` set
+  otherwise, does not;
 - any other variable of your shell, such as one no file of the project names;
 - what a program writes to a file of its own: an archive, a generated source, a log, a crash report
   (`hs_err_pid*.log`, a core dump). A step's outputs are cached and shared as they are;

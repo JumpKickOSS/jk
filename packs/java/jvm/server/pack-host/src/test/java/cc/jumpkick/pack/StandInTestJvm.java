@@ -26,7 +26,12 @@ final class StandInTestJvm {
         Path dir = Path.of(System.getProperty("stand.in"));
         String mode = Files.readString(dir.resolve("mode"));
         Path log = dir.resolve("starts");
-        boolean lists = Files.readString(Path.of(args[0].substring(1))).contains("--list-only");
+        // jk's arguments for the JVM itself come before the argument file, and here to main.
+        String file = List.of(args).stream()
+                .filter(a -> a.startsWith("@"))
+                .findFirst()
+                .orElseThrow();
+        boolean lists = Files.readString(Path.of(file.substring(1))).contains("--list-only");
         Files.writeString(
                 log,
                 (lists ? "list " : "run ") + ProcessHandle.current().pid() + "\n",
