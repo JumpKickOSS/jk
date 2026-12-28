@@ -320,7 +320,7 @@ func TestSatisfiedAcrossMembers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := &Member{GoBin: goBin, Env: []string{"GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local"}, Root: root, Dir: filepath.Join(root, "app"), Platforms: []string{}}
+	m := &Member{GoBin: goBin, Env: []string{"GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK="}, Root: root, Dir: filepath.Join(root, "app"), Platforms: []string{}}
 	res, err := m.Extract(context.Background(), []string{"app/app.go", "app/unmet.go"})
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +365,7 @@ func TestMissingExportDataSaysWhy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := &Member{GoBin: goBin, Env: []string{"GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local"}, Root: root, Dir: filepath.Join(root, "app"), Platforms: []string{}}
+	m := &Member{GoBin: goBin, Env: []string{"GOFLAGS=", "GOPROXY=off", "GOTOOLCHAIN=local", "GOWORK="}, Root: root, Dir: filepath.Join(root, "app"), Platforms: []string{}}
 	res, err := m.Extract(context.Background(), []string{"app/app.go", "app/b/app.go"})
 	if err != nil {
 		t.Fatal(err)
