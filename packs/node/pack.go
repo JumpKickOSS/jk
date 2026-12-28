@@ -274,7 +274,8 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 	var res protocol.MemberReadResult
 	pj, err := readPackageJSON(in.Dir)
 	if err != nil {
-		return res, rpc.Errorf(rpc.CodeRequestFailed, "%s: %v", in.Dir, err)
+		res.Diagnostics = append(res.Diagnostics, packageJSONProblem(in.Dir, err))
+		return res, nil
 	}
 	var cfg Config
 	var warn []string
