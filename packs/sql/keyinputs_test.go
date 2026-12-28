@@ -44,7 +44,7 @@ func TestSQLKeyInputs(t *testing.T) {
 		"digest":            {x, file, "CREATE TABLE people (id int);"},
 		"path":              {x, "db/U1__users.sql", text}, // the same text undoes a migration there
 		"x.Name()":          {as(func(r *renamed) { r.name = "sql2" }), file, text},
-		"x.Version()":       {as(func(r *renamed) { r.version = "6+" + pgwasm.ModuleSum()[:12] }), file, text},
+		"x.Version()":       {as(func(r *renamed) { r.version = "0+" + pgwasm.ModuleSum()[:12] }), file, text},
 		"x.Tier().String()": {as(func(r *renamed) { r.tier++ }), file, text},
 	}
 	for name, r := range rows {

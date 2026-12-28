@@ -22,6 +22,13 @@ dropped or renamed away:
 - Every `*.sql` file in the workspace, statement by statement. Each table and column a statement
   creates is a definition, a column `ALTER` or index changes it (`alters`), a `DROP` or `RENAME`
   removes the old name (`drops`), and a foreign key's target is a use.
+- Queries: every table and column that a `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `COPY`, a
+  view, a trigger or a policy in a `.sql` file names is a use, on its line. Aliases, `WITH` queries and
+  subqueries are followed. A bare name that two tables in sight could have is an `inferred` use of
+  each one that a file defines with that column. So is every name of a query in another dialect, or in
+  one with a tool's parameters (`:id`), which the parser rejects. A query inside a migration is listed
+  as well, but a later rename does not call it a place to change, since it ran once; an `R__`
+  repeatable runs again, so its queries are uses.
 - Keys, indexes and enums are `sql` symbols, declared where a migration makes them, so
   `jk code find '*_pkey'` lists them. Each has a kind word: primary key, unique
   key, foreign key, index, unique index, enum, or enum value. Ids are
@@ -53,10 +60,15 @@ dropped or renamed away:
 
 ## What it says it could not read
 
+- Queries written in code: in a string, by a query builder, by a mapped class. Nor those in a
+  routine's body, and `SELECT *` names no column. Every answer about a table or column says so, and
+  one with no use says "No use found", never that nothing uses it: search the text for the name before
+  you drop a column.
+
 - A statement PostgreSQL's parser rejects (a syntax error, MySQL or T-SQL syntax) is still read
   by a token scanner for its `CREATE TABLE` name and columns. Those anchors are marked
   **inferred**, and answers flag them as matched by name.
-- A file that looks like another dialect (MySQL backticks and `ENGINE=`, T-SQL `GO` and
+- A file that looks like another dialect (MySQL backticks and `ENGINE=`, outside comments and strings, T-SQL `GO` and
   `[dbo]`, SQLite `AUTOINCREMENT`, Oracle `VARCHAR2`) is read only by that scanner. jkd has no
   exact parser for those dialects yet.
 - The graph keeps each statement it did not follow, with its file, line, first words and why.
@@ -92,8 +104,7 @@ dropped or renamed away:
 - No agent tool answers with the schema yet. `schema`, `migration_impact` and drift are the next
   step. The static catalog exists in `packs/sql`, but nothing serves it.
 - Code-side uses: Go, Java and TypeScript code that names a table does not link to these anchors
-  yet, so the stale report after a rename has only SQL files and hand-written mentions to point
-  at until it does.
+  yet, so the report after a rename has only SQL files and hand-written mentions to point at.
 - A renamed or moved table's columns are anchors under the old name only. The migration that
   renames the table is read alone and does not know the columns, so `column:purchases.status`
   is not in the graph after `ALTER TABLE orders RENAME TO purchases`. The old columns are

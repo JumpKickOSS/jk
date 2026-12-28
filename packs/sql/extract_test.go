@@ -51,6 +51,9 @@ func TestExtractFixtures(t *testing.T) {
 		for _, l := range anchorLines(f) {
 			b.WriteString(l + "\n")
 		}
+		for _, m := range f.Mentions {
+			fmt.Fprintf(&b, "lead %s %s %d:%d\n", m.Rel, graph.MustAnchorID(m.AnchorKind, m.Text), m.Span.Start.Line, m.Span.Start.Col)
+		}
 		for _, d := range f.Decls {
 			fmt.Fprintf(&b, "decl %s %s %d:%d %q parent=%q\n", d.Subkind, d.Symbol, d.Span.Start.Line, d.Span.Start.Col, d.Signature, d.Parent)
 		}

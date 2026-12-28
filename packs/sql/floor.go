@@ -40,6 +40,7 @@ func Sniff(src string) string {
 	if len(head) > 64<<10 {
 		head = head[:64<<10]
 	}
+	head = codeOnly(head)
 	switch {
 	case sqlserverRE().MatchString(head):
 		return DialectSQLServer
@@ -51,6 +52,42 @@ func Sniff(src string) string {
 		return DialectSQLite
 	}
 	return DialectPostgres
+}
+
+// codeOnly is src with the text of its comments and strings blanked, every line kept: what they say
+// ("a `status` column") marks no dialect.
+func codeOnly(src string) string {
+	b := []byte(src)
+	blank := func(from, to int) {
+		for i := from; i < to; i++ {
+			if b[i] != '\n' && b[i] != '\r' {
+				b[i] = ' '
+			}
+		}
+	}
+	for i := 0; i < len(src); {
+		end := i + 1
+		switch c := src[i]; {
+		case c == '-' && strings.HasPrefix(src[i:], "--"), c == '#' && (i == 0 || src[i-1] == '\n'): // MySQL's
+			end = skipLine(src, i)
+			blank(i, end)
+		case c == '/' && strings.HasPrefix(src[i:], "/*"):
+			end = skipBlock(src, i)
+			blank(i, end)
+		case c == '\'':
+			end = skipQuoted(src, i, c, escapeString(src, i))
+			blank(i+1, end-1)
+		case c == '"' || c == '`':
+			end = skipQuoted(src, i, c, false)
+		case c == '$':
+			if e, ok := dollarQuote(src, i); ok {
+				end = e
+				blank(i, end)
+			}
+		}
+		i = end
+	}
+	return string(b)
 }
 
 // A token of the floor's scanner: a word (an identifier or keyword, quotes kept), or one byte
@@ -185,7 +222,7 @@ var constraintStart = map[string]bool{"CONSTRAINT": true, "PRIMARY": true, "UNIQ
 	"PERIOD": true}
 
 // floor reads what it can of one statement no exact parser read: CREATE TABLE's name and
-// columns, ALTER TABLE … ADD [COLUMN], CREATE VIEW, DROP TABLE. Everything it finds is a lead
+// columns, ALTER TABLE … ADD [COLUMN], CREATE VIEW, DROP TABLE, and what a query names. Everything it finds is a lead
 // (graph.Inferred). Names default to the dialect's schema-less form.
 func floor(src string, effect func(Effect)) {
 	t := tokens(src)
@@ -194,6 +231,7 @@ func floor(src string, effect func(Effect)) {
 	}
 	i := 0
 	if !word(t, i, "CREATE") && !word(t, i, "ALTER") && !word(t, i, "DROP") {
+		floorQuery(t, effect)
 		return
 	}
 	verb := strings.ToUpper(t[0].text)
@@ -227,6 +265,7 @@ func floor(src string, effect func(Effect)) {
 		emit(graph.RelDrops, graph.AnchorTable, table, nameTok)
 	case verb == "CREATE" && object == "view":
 		emit(graph.RelDefines, graph.AnchorTable, table, nameTok)
+		floorQuery(t[i:], effect)
 	case verb == "CREATE":
 		emit(graph.RelDefines, graph.AnchorTable, table, nameTok)
 		if !word(t, i, "(") {
