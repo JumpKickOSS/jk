@@ -115,8 +115,9 @@ fixture wires jkd (31 tools), all of them are 14,140 bytes.
 over the file's bytes. jk's edit tools (`rename`, `delete`, `move`, `pull_up`,
 `extract_interface`) take `base_sha` (comma-separated `path@sha`; a bare sha means the address's
 file). If a file changed since, the edit is refused, nothing is written, and the answer names the
-file and its sha now. A successful edit ends with `new_sha`, the edited files' shas, so the next
-edit needs no re-read (`internal/mcp/tools/sha.go`, `e2e/refactor_test.go`
+file and its sha now. A successful edit ends with `new_sha`: the new shas of the edited files whose
+sha the session was given before (by `read` or an earlier `new_sha`), the ones it can pass back, so
+the next edit needs no re-read; a session that was given none gets no `new_sha` (`internal/mcp/tools/sha.go`, `e2e/refactor_test.go`
 `TestGoRefactor/safe-edit_tokens_chain`).
 
 ## Resources and prompts
