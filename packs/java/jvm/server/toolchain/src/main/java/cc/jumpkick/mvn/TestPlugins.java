@@ -12,6 +12,7 @@ import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.TestFailureMode;
 import cc.jumpkick.model.TestJvm;
+import cc.jumpkick.mvn.TestRunLists.Of;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,7 +30,6 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
-import org.apache.maven.model.PluginExecution;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
@@ -102,7 +102,8 @@ final class TestPlugins {
                 .orElse(TestSettings.NONE);
         // No lifecycle binds Failsafe: one that <pluginManagement> alone names runs nothing.
         DeclaredSuite integration = PluginFacts.plugin(model, FAILSAFE)
-                .map(failsafe -> mapFailsafe(failsafe, model, report, jvm))
+                .map(failsafe ->
+                        mapFailsafe(failsafe, model, report, jvm, tags.scan().nestedClasses()))
                 .orElseGet(() -> unboundIntegration(model, report));
         if (PluginFacts.plugin(model, "jacoco-maven-plugin").isPresent()) {
             report.warning("jacoco-maven-plugin: not imported; run jk test -T for coverage");
@@ -221,23 +222,21 @@ final class TestPlugins {
             Plugin surefire, Model model, ImportReport.Builder report, TestJvmSettings jvm) {
         Set<String> include = new LinkedHashSet<>();
         Set<String> exclude = new LinkedHashSet<>();
-        Set<String> declaredIncludes = new LinkedHashSet<>();
-        Set<String> declaredExcludes = new LinkedHashSet<>();
         Set<String> excludeDependencies = new LinkedHashSet<>();
         Map<String, String> env = new LinkedHashMap<>();
-        List<Xpp3Dom> configs = runConfigurations(surefire, report);
+        List<TestRunLists.Run> runs = TestRunLists.runs(surefire, "test", "default-test");
+        TestRunLists lists =
+                TestRunLists.of(runs.isEmpty() ? null : runs.getFirst().config(), Of.SUREFIRE, model, report);
+        List<Xpp3Dom> configs = runConfigurations(runs, lists, model, report);
         for (Xpp3Dom config : configs) {
             env.putAll(environmentVariables(config, jvm.paths, report));
             tags(config, "groups", SUREFIRE, report).ifPresent(include::addAll);
             tags(config, "excludedGroups", SUREFIRE, report).ifPresent(exclude::addAll);
-            declaredIncludes.addAll(patterns(config.getChild("includes")));
-            declaredExcludes.addAll(patterns(config.getChild("excludes")));
-            reportExcludesFile(config, report);
             reportWorkingDirectory(config, model, report);
             reportUnread(config, SUREFIRE, report);
             excludeDependencies.addAll(classpathDependencyExcludes(config, report));
         }
-        Selection selection = selection(List.copyOf(declaredIncludes), List.copyOf(declaredExcludes), report);
+        Selection selection = selection(lists, report);
         jvm.take(configs, SUREFIRE, model, report);
         return new TestSettings(
                 List.copyOf(include),
@@ -260,17 +259,18 @@ final class TestPlugins {
      * (by default {@code Test*}, {@code *Test}, {@code *Tests}, {@code *TestCase}) less those its
      * {@code <excludes>} match (by default every nested class, {@code **}{@code /*$*}); jk by default
      * runs every top-level class. A POM that declares neither keeps jk's default. One that declares
-     * either gets both halves written: the includes it declares or Surefire's defaults ({@code [test]
-     * include-classes}, nothing when they match every class), the excludes it declares ({@code
-     * [java.test] exclude-classes}), and, since its own excludes replace the default, {@code [test]
+     * either gets both halves written: the includes it declares or Surefire's defaults ({@code
+     * [java.test] include-classes}, nothing when they match every class), the excludes it declares
+     * ({@code exclude-classes}), and, since its own excludes replace the default, {@code
      * nested-classes}. An include jk cannot spell leaves every class runnable, with a row; an
      * exclude it cannot spell is a row.
      */
-    static Selection selection(List<String> includes, List<String> excludes, ImportReport.Builder report) {
-        if (includes.isEmpty() && excludes.isEmpty()) return new Selection(List.of(), BuildBlock.TestScan.DEFAULT);
+    private static Selection selection(TestRunLists lists, ImportReport.Builder report) {
+        if (!lists.includesDeclared() && !lists.excludesDeclared())
+            return new Selection(List.of(), BuildBlock.TestScan.DEFAULT);
         List<String> excludeClasses = new ArrayList<>();
         List<String> unmapped = new ArrayList<>();
-        for (String pattern : excludes) {
+        for (String pattern : lists.excludes()) {
             String mapped = selectionPattern(pattern);
             if (mapped == null) unmapped.add(pattern);
             else if (!excludeClasses.contains(mapped)) excludeClasses.add(mapped);
@@ -282,35 +282,21 @@ final class TestPlugins {
         List<String> includeClasses = new ArrayList<>();
         boolean everyClass = false;
         List<String> unmappedIncludes = new ArrayList<>();
-        for (String pattern : includes.isEmpty() ? SUREFIRE_DEFAULT_INCLUDES : includes) {
+        for (String pattern : lists.includesDeclared() ? lists.includes() : SUREFIRE_DEFAULT_INCLUDES) {
             String mapped = selectionPattern(pattern);
             if (mapped == null) unmappedIncludes.add(pattern);
             else if (everyClass(mapped)) everyClass = true;
             else if (!includeClasses.contains(mapped)) includeClasses.add(mapped);
         }
         if (!unmappedIncludes.isEmpty()) {
-            report.warning(SUREFIRE + " <includes> " + String.join(", ", unmappedIncludes)
+            String element = unmappedIncludes.stream().anyMatch(p -> p.contains("#")) ? " <test> " : " <includes> ";
+            report.warning(SUREFIRE + element + String.join(", ", unmappedIncludes)
                     + ": not imported; JumpKick runs every test class. Filter with [java.test] include-classes");
         }
         if (everyClass || !unmappedIncludes.isEmpty()) includeClasses.clear();
         return new Selection(
                 List.copyOf(excludeClasses),
-                new BuildBlock.TestScan(List.copyOf(includeClasses), !excludes.isEmpty(), false));
-    }
-
-    /** The patterns of an {@code <includes>} or {@code <excludes>} list; a comma list split, a regex whole. */
-    private static List<String> patterns(@Nullable Xpp3Dom list) {
-        List<String> out = new ArrayList<>();
-        for (String declared : children(list)) {
-            if (declared.startsWith("%regex[")) {
-                out.add(declared);
-                continue;
-            }
-            for (String pattern : declared.split(",")) {
-                if (!pattern.isBlank()) out.add(pattern.trim());
-            }
-        }
-        return out;
+                new BuildBlock.TestScan(List.copyOf(includeClasses), lists.excludesDeclared(), false));
     }
 
     /** A Surefire pattern as a class pattern: Ant-style ({@link #classPattern}) or a {@code %regex[…]}. */
@@ -327,8 +313,9 @@ final class TestPlugins {
      * A Surefire {@code %regex[…]} as a {@code regex:} class pattern. Surefire matches the regex
      * against a class file's path ({@code com/acme/Foo$1.class}); jk's pattern is matched against the
      * binary name ({@code com.acme.Foo$1}). So a trailing {@code .class} (or {@code .java}) is dropped
-     * and a {@code /} becomes a dot; a regex with neither that suffix nor a trailing {@code .*}, or
-     * one Java cannot compile, is null.
+     * and a {@code /} becomes a dot; a regex with neither that suffix nor a trailing {@code .*}, one
+     * with the suffix in the middle too (an alternation of whole names), or one Java cannot compile,
+     * is null.
      */
     static @Nullable String regexPattern(String pattern) {
         if (!pattern.startsWith("%regex[") || !pattern.endsWith("]")) return null;
@@ -342,7 +329,8 @@ final class TestPlugins {
             }
         }
         if (r.isEmpty() || (!suffixed && !r.endsWith(".*"))) return null;
-        r = r.replace("\\/", "[.]").replace("/", "[.]");
+        if (FILE_SUFFIX.matcher(r).find()) return null;
+        r = dotted(r.replace("\\/", "/"));
         try {
             Pattern.compile(r);
         } catch (PatternSyntaxException notARegex) {
@@ -351,44 +339,49 @@ final class TestPlugins {
         return REGEX + r;
     }
 
-    /**
-     * The Surefire configurations the module's one test run reads: the plugin's own and those of
-     * executions that run the whole suite. An execution other than {@code default-test} that names
-     * its own {@code <includes>} is a separate run of those classes with settings of its own
-     * (Helidon's metrics module runs one class twice with different system properties and
-     * environment); jk's {@code [test]} has no per-run settings, so merging them would hand every
-     * test what only that run should see. It is left out, with a row naming it.
-     */
-    private static List<Xpp3Dom> runConfigurations(Plugin surefire, ImportReport.Builder report) {
-        List<Xpp3Dom> out = new ArrayList<>();
-        List<String> pluginIncludes = List.of();
-        if (surefire.getConfiguration() instanceof Xpp3Dom dom) {
-            out.add(dom);
-            pluginIncludes = selected(dom);
-        }
-        for (PluginExecution execution : surefire.getExecutions()) {
-            if (!(execution.getConfiguration() instanceof Xpp3Dom dom)) continue;
-            List<String> includes = selected(dom);
-            // The effective model merges the plugin's configuration into each execution's, so
-            // includes it shares with the plugin are the plugin's, not the execution's own.
-            boolean dedicated = !"default-test".equals(execution.getId())
-                    && !includes.isEmpty()
-                    && !includes.equals(pluginIncludes);
-            if (dedicated) {
-                report.warning(SUREFIRE + " execution " + execution.getId() + " runs "
-                        + String.join(", ", includes)
-                        + " with settings of its own: not imported; run those classes with jk test -S");
+    /** A class file's suffix inside a regex. */
+    private static final Pattern FILE_SUFFIX = Pattern.compile("\\.(class|java)\\b");
+
+    /** {@code regex} with each {@code /} a literal dot, within a character class as outside one. */
+    private static String dotted(String regex) {
+        StringBuilder out = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < regex.length(); i++) {
+            char c = regex.charAt(i);
+            if (c == '\\' && i + 1 < regex.length()) {
+                out.append(c).append(regex.charAt(++i));
                 continue;
             }
-            out.add(dom);
+            if (c == '[') depth++;
+            else if (c == ']' && depth > 0) depth--;
+            out.append(c != '/' ? String.valueOf(c) : depth > 0 ? "." : "[.]");
         }
-        return out;
+        return out.toString();
     }
 
-    /** The classes a configuration names: its {@code <includes>}, or the {@code <test>} that takes their place. */
-    private static List<String> selected(Xpp3Dom config) {
-        String test = PluginFacts.child(config, "test");
-        return test == null ? children(config.getChild("includes")) : List.of(test);
+    /**
+     * The Surefire configurations the module's one test run reads: the first run's, whose classes
+     * are {@code lists}, and those of the further ones that select the same. An execution that
+     * selects other classes is a separate run with settings of its own (Helidon's metrics module
+     * runs one class twice with different system properties and environment); jk's {@code
+     * [java.test]} has no per-run settings, so merging them would hand every test what only that run
+     * should see. It is left out, with a row naming it.
+     */
+    private static List<Xpp3Dom> runConfigurations(
+            List<TestRunLists.Run> runs, TestRunLists lists, Model model, ImportReport.Builder report) {
+        List<Xpp3Dom> out = new ArrayList<>();
+        for (TestRunLists.Run run : runs) {
+            if (run != runs.getFirst()) {
+                TestRunLists own = TestRunLists.of(run.config(), Of.SUREFIRE, model, report);
+                if (!own.equals(lists)) {
+                    report.warning(SUREFIRE + " execution " + run.id() + " runs " + own.shown()
+                            + " with settings of its own: not imported; run those classes with jk test -S");
+                    continue;
+                }
+            }
+            if (run.config() != null) out.add(run.config());
+        }
+        return out;
     }
 
     /**
@@ -513,15 +506,6 @@ final class TestPlugins {
                 + " names another file");
     }
 
-    /** {@code <excludesFile>} is a row: its classes are not read. */
-    private static void reportExcludesFile(Xpp3Dom config, ImportReport.Builder report) {
-        String file = PluginFacts.child(config, "excludesFile");
-        if (file != null) {
-            report.warning(SUREFIRE + " <excludesFile> " + file
-                    + ": not imported; list its classes in [java.test] exclude-classes");
-        }
-    }
-
     /**
      * {@code <classpathDependencyExcludes>} as {@code [java.test] exclude-dependencies} coordinates, from
      * child elements or a comma-separated value; an entry that is not {@code group:artifact} is a row.
@@ -592,12 +576,35 @@ final class TestPlugins {
      * the same keys as Surefire's; null when no include maps.
      */
     private static @Nullable DeclaredSuite mapFailsafe(
-            Plugin failsafe, Model model, ImportReport.Builder report, TestJvmSettings jvm) {
+            Plugin failsafe, Model model, ImportReport.Builder report, TestJvmSettings jvm, boolean nestedClasses) {
         Set<String> includes = new LinkedHashSet<>();
-        Set<String> excludes = new LinkedHashSet<>();
+        List<Set<String>> leftOut = new ArrayList<>();
+        boolean everyClass = false;
+        boolean nested = false;
+        for (TestRunLists.Run run : TestRunLists.runs(failsafe, "integration-test", null)) {
+            TestRunLists lists = TestRunLists.of(run.config(), Of.FAILSAFE, model, report);
+            includes.addAll(lists.includesDeclared() ? lists.includes() : FAILSAFE_DEFAULT_INCLUDES);
+            everyClass |= lists.includesDeclared() && lists.includes().isEmpty();
+            nested |= lists.excludesDeclared();
+            leftOut.add(new LinkedHashSet<>(lists.excludes()));
+        }
+        // What one run leaves out and another takes runs.
+        Set<String> excludes = new LinkedHashSet<>(leftOut.getFirst());
+        Set<String> some = new LinkedHashSet<>();
+        for (Set<String> own : leftOut) {
+            excludes.retainAll(own);
+            some.addAll(own);
+        }
+        some.removeAll(excludes);
+        if (!some.isEmpty()) {
+            report.warning(FAILSAFE + " <excludes> " + String.join(", ", some) + ": not imported, for not every"
+                    + " execution has them; one JumpKick suite runs what the executions run together");
+        }
+        if (nested && !nestedClasses) {
+            report.warning(FAILSAFE + " <excludes> take the place of the default exclude of nested classes, which"
+                    + " Surefire keeps: [java.test] nested-classes = true runs the nested classes of both");
+        }
         for (Xpp3Dom config : PluginFacts.configurations(failsafe)) {
-            includes.addAll(children(config.getChild("includes")));
-            excludes.addAll(children(config.getChild("excludes")));
             reportUnread(config, FAILSAFE, report);
             for (String element : new String[] {"groups", "excludedGroups"}) {
                 String value = PluginFacts.child(config, element);
@@ -607,8 +614,7 @@ final class TestPlugins {
                 }
             }
         }
-        List<String> declared = includes.isEmpty() ? FAILSAFE_DEFAULT_INCLUDES : List.copyOf(includes);
-        List<String> patterns = classPatterns(declared, "<includes>", "classes", report);
+        List<String> patterns = everyClass ? List.of("*") : classPatterns(includes, "<includes>", "classes", report);
         List<String> excluded = classPatterns(excludes, "<excludes>", "exclude-classes", report);
         jvm.take(PluginFacts.configurations(failsafe), FAILSAFE, model, report);
         return patterns.isEmpty() ? null : DeclaredSuite.ofClasses(patterns, excluded);
@@ -660,20 +666,17 @@ final class TestPlugins {
     }
 
     /**
-     * Failsafe's Ant-style {@code values} (comma lists allowed) as distinct class patterns; one the
+     * Failsafe's {@code values} as distinct class patterns; one the
      * class syntax cannot spell is a row naming the {@code [test.suites.integration]} key.
      */
     private static List<String> classPatterns(
             Collection<String> values, String element, String key, ImportReport.Builder report) {
         List<String> patterns = new ArrayList<>();
         List<String> unmapped = new ArrayList<>();
-        for (String value : values) {
-            for (String pattern : value.split(",")) {
-                if (pattern.isBlank()) continue;
-                String mapped = classPattern(pattern.trim());
-                if (mapped == null) unmapped.add(pattern.trim());
-                else if (!patterns.contains(mapped)) patterns.add(mapped);
-            }
+        for (String pattern : values) {
+            String mapped = selectionPattern(pattern);
+            if (mapped == null) unmapped.add(pattern);
+            else if (!patterns.contains(mapped)) patterns.add(mapped);
         }
         if (!unmapped.isEmpty()) {
             report.warning("maven-failsafe-plugin " + element + " " + String.join(", ", unmapped)

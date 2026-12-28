@@ -11,8 +11,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -210,14 +212,16 @@ final class CompilerRuns {
                     + "): JumpKick compiles them at once, with " + (test ? "[java.javac.test]" : "[java.javac]")
                     + " args for all");
         }
-        List<Run> levelled = runs.stream().filter(r -> level(r).isPresent()).toList();
-        if (!test && levelled.stream().map(CompilerRuns::level).distinct().count() > 1) {
-            report.warning(COMPILER + " executions compile parts of the sources at levels of their own ("
-                    + levelled.stream()
-                            .map(r -> r.id() + ": " + level(r).orElseThrow())
+        Map<String, Integer> levels = new LinkedHashMap<>();
+        for (Run run : runs) level(run, model, test).ifPresent(l -> levels.put(run.id(), l));
+        if (Set.copyOf(levels.values()).size() > 1) {
+            report.warning(COMPILER + " executions compile parts of the " + (test ? "test " : "")
+                    + "sources at levels of their own ("
+                    + levels.entrySet().stream()
+                            .map(e -> e.getKey() + ": " + e.getValue())
                             .collect(Collectors.joining(", "))
-                    + "): JumpKick compiles them at once, at the highest; a [java.multi-release] entry"
-                    + " compiles a directory at a level of its own");
+                    + "): JumpKick compiles them at once, at the highest"
+                    + (test ? "" : "; a [java.multi-release] entry compiles a directory at a level of its own"));
         }
     }
 
@@ -234,7 +238,8 @@ final class CompilerRuns {
         String root = SourceTreePlugins.moduleRelative(PluginFacts.mainSourceDirectory(model), dir.toPath());
         if (!Files.isRegularFile(dir.toPath().resolve(root).resolve(DESCRIPTOR))) return null;
         for (Run run : runs.reversed()) {
-            if (run.filter(false).takes(DESCRIPTOR)) return level(run).orElse(null);
+            if (run.filter(false).takes(DESCRIPTOR))
+                return level(run, model, false).orElse(null);
         }
         return null;
     }
@@ -245,9 +250,8 @@ final class CompilerRuns {
                 .anyMatch(r -> r.list("excludes").stream().anyMatch(PluginFacts::namesDescriptor));
     }
 
-    /** The level {@code run}'s configuration names. */
-    static Optional<Integer> level(Run run) {
-        return run.config() == null ? Optional.empty() : PluginFacts.configuredLevel(run.config());
+    private static Optional<Integer> level(Run run, Model model, boolean test) {
+        return CompilerLevels.of(run.config(), model, test).map(CompilerLevels.Level::release);
     }
 
     /** Whether {@code run} compiles without annotation processors ({@code -proc:none}). */

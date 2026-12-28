@@ -128,7 +128,9 @@ class GradleNothingDroppedTest {
                 "org.apache.groovy:groovy-json:4.0.24",
                 "org.scala-lang:scala-library:2.13.16",
                 "org.scalatest:scalatest_2.13:3.2.19",
-                "org.typelevel:cats-core_2.13:2.12.0");
+                "org.typelevel:cats-core_2.13:2.12.0",
+                "org.junit.jupiter:junit-jupiter:5.12.2",
+                "org.junit.platform:junit-platform-launcher:1.12.2");
 
         GradleBuildImport.Result r = read(
                 root,
@@ -144,7 +146,9 @@ class GradleNothingDroppedTest {
                         "org.apache.groovy:groovy-json:6.0.2",
                         "org.scala-lang:scala-library:3.10.1",
                         "org.scalatest:scalatest_3:3.2.19",
-                        "org.typelevel:cats-core_2.13:2.12.0");
+                        "org.typelevel:cats-core_2.13:2.12.0",
+                        "org.junit.jupiter:junit-jupiter:5.14.4",
+                        "org.junit.platform:junit-platform-launcher:1.14.4");
         assertThat(rows(r))
                 .containsExactly(
                         "org.apache.groovy:groovy-json 4.0.24 raised to 6.0.2, the Groovy that compiles the tests",
@@ -152,6 +156,8 @@ class GradleNothingDroppedTest {
                                 + " the release for Groovy 6.0.2",
                         "org.spockframework:spock-tapestry (Groovy 4.0): built for an older Groovy than the 6.0.2 written,"
                                 + " and kept; replace each with its release for that one",
+                        "org.junit.jupiter:junit-jupiter 5.12.2 -> 5.14.4, org.junit.platform:junit-platform-launcher"
+                                + " 1.12.2 -> 1.14.4: the Spock written needs it",
                         "org.scala-lang:scala-library 2.13.16 raised to 3.10.1, the Scala that compiles the tests",
                         "org.scalatest:scalatest_2.13 3.2.19 -> org.scalatest:scalatest_3 3.2.19: the release for Scala"
                                 + " 3.10.1",

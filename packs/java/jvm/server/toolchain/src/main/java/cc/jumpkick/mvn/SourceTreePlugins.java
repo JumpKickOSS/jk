@@ -68,6 +68,8 @@ final class SourceTreePlugins {
                 : model.getProjectDirectory().toPath();
         PluginFacts.plugin(model, "build-helper-maven-plugin")
                 .ifPresent(helper -> addSourceRoots(helper, baseDir, generatorOutputs, extraSrc, testExtraSrc, report));
+        SourceRoots.main(model, baseDir, generatorOutputs, extraSrc, report);
+        SourceRoots.tests(model, baseDir, generatorOutputs, testExtraSrc, report);
         BuildBlock.Resources resources = ResourcePlugins.map(model, report);
         Optional<Plugin> sourcesJar = PluginFacts.plugin(model, "maven-source-plugin");
         sourcesJar.ifPresent(plugin -> reportSourcesFilter(plugin, report));

@@ -137,6 +137,8 @@ public final class ImportedCompiler {
         if (!kept.isEmpty())
             report.warning(String.join(", ", kept) + ": built for an older " + name(compiler) + " than the "
                     + wrote.raw() + " written, and kept; replace each with its release for that one");
+        if (compiler == LanguageCompiler.GROOVY && !moved.isEmpty())
+            ImportedJUnit.raise(deps, SPOCK_JUNIT, "the Spock written needs", report);
         return !raised.isEmpty() || !moved.isEmpty();
     }
 
@@ -145,6 +147,9 @@ public final class ImportedCompiler {
 
     /** The Spock that has a release for each Groovy jk drives. */
     private static final String SPOCK_FOR_EACH = "2.5";
+
+    /** The JUnit that release is built on: its engine fails every test under an older launcher. */
+    private static final String SPOCK_JUNIT = "5.14.4";
 
     /** The modules that release has; Tapestry's stopped before it. */
     private static final Set<String> SPOCK_MODULES =

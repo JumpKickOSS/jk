@@ -112,7 +112,7 @@ from Surefire's `<includes>`/`<excludes>` and Gradle's test task `include`/`excl
 |---|---|
 | `include-classes = ["*Test"]` | Only classes these patterns name run (no key: every class) |
 | `exclude-classes = ["*PerformanceTest"]` | These classes, and their nested ones, never run |
-| `nested-classes = true` | Nested classes run as classes of their own (Gradle; Surefire with `<excludes>` of the POM's own) |
+| `nested-classes = true` | Nested classes run as classes of their own (Gradle; Surefire with `<excludes>` of the POM's own, an empty one too) |
 | `on-jar = true` | The tests read the member's jar in place of its classes (Gradle with `java-test-fixtures`) |
 
 A class pattern is the `-S` syntax (a dotted name is qualified, a bare one any package's, `*` any

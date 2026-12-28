@@ -116,7 +116,7 @@ public final class GenerateOps {
     }
 
     private static GeneratedFiles exportMaven(Path dir, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, ExportView::forMaven);
+        Loaded loaded = load(dir, locks, (view, pins) -> ExportView.forMaven(view, pins));
         List<String> paths = new ArrayList<>();
         List<String> contents = new ArrayList<>();
         Notes notes = new Notes(loaded);
@@ -154,7 +154,7 @@ public final class GenerateOps {
      * (default {@code target/<name>-bom.pom}).
      */
     private static GeneratedFiles exportBom(Path dir, Map<String, String> params, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, (view, locked) -> view);
+        Loaded loaded = load(dir, locks, (view, pins) -> view);
         Lockfile lock = locks.of(dir);
         if (lock == null) {
             return GeneratedFiles.error("no jk-lock.toml; run jk lock before jk export bom");
@@ -178,7 +178,7 @@ public final class GenerateOps {
     }
 
     private static GeneratedFiles exportGradle(Path dir, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, (view, locked) -> view);
+        Loaded loaded = load(dir, locks, (view, pins) -> ExportView.forGradle(view, pins.byPlatform()));
 
         Map<String, JkBuild> byRel = new LinkedHashMap<>();
         Map<String, Layout> layoutByRel = new LinkedHashMap<>();

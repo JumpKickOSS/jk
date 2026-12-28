@@ -29,6 +29,7 @@ import org.gradle.api.artifacts.ExternalModuleDependency
 import org.gradle.api.artifacts.FileCollectionDependency
 import org.gradle.api.artifacts.ProjectDependency
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ModuleComponentSelector
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 
 def outPath = gradle.startParameter.projectProperties['jk.import.out']
@@ -320,20 +321,84 @@ def privateField(Object target, String name) {
 // included build stands in for goes to `m.fromIncluded`, as `group:artifact`.
 def resolvedVersions(Project p, Map m) {
     def resolved = [] as Set
+    def supplied = [] as Set
+    def ruled = [] as Set
+    def substituted = [] as Set
+    // The dependency-management plugin gives its versions by a rule: managedVersions has those.
+    def byRule = p.extensions.findByName('dependencyManagement') == null
     def included = [] as Set
     for (String name : RESOLVED_CLASSPATHS) {
         def c = p.configurations.findByName(name)
         if (c == null || !c.canBeResolved) continue
         read(p, "what $name resolves".toString()) {
-            c.incoming.resolutionResult.allComponents.each { component ->
+            def result = c.incoming.resolutionResult
+            result.allComponents.each { component ->
                 def id = component.id
-                if (id instanceof ModuleComponentIdentifier) resolved << (id.group + ':' + id.module + '@' + id.version)
-                else if (ofAnotherBuild(id)) included << (component.moduleVersion.group + ':' + component.moduleVersion.name)
+                if (id instanceof ModuleComponentIdentifier) {
+                    def at = id.group + ':' + id.module + '@' + id.version
+                    resolved << at
+                    def reason = component.selectionReason
+                    if ((reason.forced || byRule && reason.selectedByRule) && !component.dependents.every { namesPlatform(it.requested) }) ruled << at
+                } else if (ofAnotherBuild(id)) included << (component.moduleVersion.group + ':' + component.moduleVersion.name)
+            }
+            supplied.addAll(platformVersions(result.root))
+            result.allDependencies.each { d ->
+                def stood = stoodInFor(d)
+                if (stood != null) substituted << stood
             }
         }
     }
     if (included) m.fromIncluded = included.sort()
+    if (supplied) m.supplied = supplied.sort()
+    if (ruled) m.ruledVersions = ruled.sort()
+    if (substituted) m.substituted = substituted.sort { it.module }
     return resolved.sort()
+}
+
+// What the platforms `root` declares, and those they import, give a version: `group:artifact@version`. A
+// platform a library's own metadata brings is not among them: jk reads no such edge.
+def platformVersions(root) {
+    def out = [] as Set
+    def platforms = [] as LinkedHashSet
+    def next = [root]
+    while (next) {
+        def edges = next.collectMany { it.dependencies.findAll { d -> answers(d, 'getSelected') } }
+        next = edges.findAll { namesPlatform(it.requested) }.collect { it.selected }.findAll { platforms.add(it) }
+    }
+    platforms.each { platform ->
+        platform.dependencies.each { d ->
+            if (d.requested instanceof ModuleComponentSelector && d.requested.version && !namesPlatform(d.requested)) {
+                out << (d.requested.group + ':' + d.requested.module + '@' + d.requested.version)
+            }
+        }
+    }
+    return out
+}
+
+def namesPlatform(selector) {
+    // Gradle 5.3 brought a selector's attributes.
+    if (!answers(selector, 'getAttributes')) return false
+    def category = selector.attributes.keySet().find { it.name in ['org.gradle.category', 'org.gradle.component.category'] }
+    return category != null && selector.attributes.getAttribute(category).toString().endsWith('platform')
+}
+
+// The library or project a substitution rule put in the place of the one edge `d` asks for; else null.
+def stoodInFor(d) {
+    if (!answers(d, 'getSelected') || !(d.requested instanceof ModuleComponentSelector)) return null
+    def asked = d.requested.group + ':' + d.requested.module
+    def id = d.selected.id
+    if (!d.selected.selectionReason.selectedByRule || ofAnotherBuild(id)) return null
+    if (id instanceof ModuleComponentIdentifier) {
+        def by = id.group + ':' + id.module
+        return by == asked ? null : [module: asked, by: by + ' ' + id.version]
+    }
+    return [module: asked, by: 'project ' + id.projectPath]
+}
+
+// What a compile hands javac: Gradle 4.5 brought argument providers.
+def javacArgs(compile) {
+    def options = compile.options
+    return (answers(options, 'getAllCompilerArgs') ? options.allCompilerArgs : options.compilerArgs).collect { it.toString() }
 }
 
 // What the project runs with, less what the war plugin leaves out of the war: `group:artifact` for
@@ -397,11 +462,7 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         }
         read(p, 'sourceCompatibility') { j.sourceCompatibility = javaExt.sourceCompatibility.majorVersion }
         read(p, 'targetCompatibility') { j.targetCompatibility = javaExt.targetCompatibility.majorVersion }
-        read(p, "compileJava's release") {
-            def options = p.tasks.findByName('compileJava')?.options
-            def level = answers(options, 'getRelease') ? options.release.orNull : null
-            if (level != null) j.release = level
-        }
+        j.runs = JavaVersion.current().majorVersion
         m.java = j
     }
     def kotlinExt = p.extensions.findByName('kotlin')
@@ -568,10 +629,8 @@ def describeProject(Project p, Project root, List<String> probeIds) {
     for (String task : ['compileJava', 'compileTestJava']) {
         read(p, task + "'s arguments") {
             def t = p.tasks.findByName(task)
-            // Gradle 4.5 brought argument providers.
             if (t == null) return
-            if (t.options.encoding && !t.options.encoding.equalsIgnoreCase('UTF-8')) notCarried(p, "$task's encoding $t.options.encoding; JumpKick reads sources as UTF-8")
-            compilerArgs[task] = (answers(t.options, 'getAllCompilerArgs') ? t.options.allCompilerArgs : t.options.compilerArgs).collect { it.toString() }
+            compilerArgs[task] = javacArgs(t)
         }
     }
     if (compilerArgs) m.compilerArgs = compilerArgs
@@ -636,6 +695,19 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 if (inc) r.javaIncludes = inc
                 if (exc) r.javaExcludes = exc
             }
+            read(p, "$s.compileJavaTaskName's settings".toString()) {
+                def compile = p.tasks.findByName(s.compileJavaTaskName)
+                if (compile == null) return
+                def options = compile.options
+                if (options.encoding && !options.encoding.equalsIgnoreCase('UTF-8')) notCarried(p, "$compile.name's encoding $options.encoding; JumpKick reads sources as UTF-8")
+                r.compile = [
+                    task: compile.name,
+                    release: answers(options, 'getRelease') ? options.release.orNull ?: 0 : 0,
+                    sourceCompatibility: compile.sourceCompatibility?.toString(),
+                    targetCompatibility: compile.targetCompatibility?.toString(),
+                    args: javacArgs(compile),
+                ]
+            }
             read(p, "source set $s.name's output directories".toString()) {
                 def outs = outputDirs(p, s)
                 if (outs) r.outputs = outs
@@ -649,7 +721,7 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 [name: c.name,
                  feeds: feeds(p, c),
                  dependencies: c.dependencies.collect { describeDependency(p, it, root) },
-                 constraints: constraintsOf(p, c).collect { [module: it.group + ':' + it.name, version: constraintVersion(p, it)] }]
+                 constraints: constraintsOf(p, c).each { reportRejected(p, it.versionConstraint, "$it.group:$it.name") }.collect { [module: it.group + ':' + it.name, version: constraintVersion(p, it)] }]
             }
     def dm = p.extensions.findByName('dependencyManagement')
     if (dm != null) {
@@ -1367,6 +1439,13 @@ def constraintsOf(Project p, configuration) {
     return read(p, "the constraints of configuration $configuration.name".toString(), []) { configuration.dependencyConstraints }
 }
 
+// Gradle 4.5 brought reject.
+def reportRejected(Project p, vc, module) {
+    if (answers(vc, 'getRejectedVersions') && vc.rejectedVersions) {
+        notCarried(p, "the versions rejected of $module (${vc.rejectedVersions.join(', ')}); the version Gradle came to is written where the build declares it")
+    }
+}
+
 def constraintVersion(Project p, constraint) {
     def vc = constraint.versionConstraint
     // Gradle 5.0 brought strictVersion and requiredVersion.
@@ -1392,6 +1471,7 @@ def describeDependency(Project p, Dependency d, Project root) {
         if (answers(vc, 'getStrictVersion') && vc.strictVersion) r.strict = vc.strictVersion
         if (answers(vc, 'getRequiredVersion') && vc.requiredVersion) r.required = vc.requiredVersion
         if (vc?.preferredVersion) r.prefer = vc.preferredVersion
+        reportRejected(p, vc, "$d.group:$d.name")
         if (category) r.category = category
         if (!d.transitive) r.intransitive = true
         r.excludes = d.excludeRules.collect { (it.group ?: '*') + ':' + (it.module ?: '*') }

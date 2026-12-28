@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -388,6 +389,9 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 			if got := junitCases(t, dir, filepath.Join("build", "test-results")); !slices.Equal(got, sorted(c.cases)) {
 				t.Errorf("gradle build ran %q, want %q", got, c.cases)
 			}
+			for _, d := range gradleBesideLock(t, e, dir, gradle) {
+				t.Errorf("the export's Gradle build resolves %s", d)
+			}
 			if c.name != "kotlin" && c.name != "workspace" {
 				return
 			}
@@ -404,6 +408,53 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 			}
 		})
 	}
+}
+
+// resolvedPaths prints every library of the exported build's class and processor paths.
+const resolvedPaths = `allprojects { p -> p.tasks.register('resolvedPaths') { doLast {
+  ['compileClasspath', 'runtimeClasspath', 'testRuntimeClasspath', 'annotationProcessor', 'testAnnotationProcessor'].each { n ->
+    p.configurations.findByName(n)?.incoming?.resolutionResult?.allComponents?.each {
+      def id = it.id
+      if (id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) println "resolved $n $id.group:$id.module $id.version"
+    }
+  }
+} } }
+`
+
+// gradleBesideLock names each library the exported Gradle build of dir resolves to another version
+// than dir's lock holds.
+func gradleBesideLock(t *testing.T, e *env, dir, gradle string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "jk-lock.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := map[string][]string{}
+	for _, m := range regexp.MustCompile(`(?m)^name = "([^":]+:[^":]+)[^"]*"\nversion = "([^"]+)"`).FindAllStringSubmatch(string(b), -1) {
+		locked[m[1]] = append(locked[m[1]], m[2])
+	}
+	if len(locked) == 0 {
+		t.Fatalf("no library read from %s/jk-lock.toml", dir)
+	}
+	script := filepath.Join(t.TempDir(), "resolved.gradle")
+	writeAll(t, script, resolvedPaths)
+	out := runTool(t, e, dir, filepath.Join(gradle, "bin", exe("gradle")), "--no-scan", "--no-daemon", "-q", "-I", script, "resolvedPaths")
+	var differ []string
+	read := 0
+	for line := range strings.Lines(out) {
+		f := strings.Fields(line)
+		if len(f) != 4 || f[0] != "resolved" {
+			continue
+		}
+		read++
+		if v := locked[f[2]]; v != nil && !slices.Contains(v, f[3]) {
+			differ = append(differ, f[2]+" "+f[3]+" on "+f[1]+", locked at "+strings.Join(v, ", "))
+		}
+	}
+	if read == 0 {
+		t.Fatalf("Gradle printed no library:\n%s", out)
+	}
+	return differ
 }
 
 // with adds files, each name after prefix, to into.

@@ -460,6 +460,42 @@ class GenerateOpsTest {
         }
     }
 
+    /** A Gradle platform gives way to a library that asks for a newer version; jk's does not. */
+    @Test
+    void gradle_holds_what_a_platform_pinned_at_the_locks_version() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.platform-dependencies]
+                bom = { group = "com.x", name = "bom", version = "1" }
+
+                [java.dependencies]
+                web = { group = "com.x", name = "web", version = "1.0" }
+                """);
+        Lockfile held = new Lockfile(List.of(
+                row("com.x:web", "1.0", Scope.MAIN),
+                pinned("com.y:json", "3.1.7"),
+                pinned("com.y:apart", "3.1.7"),
+                row("com.y:apart", "2.0", Scope.PROCESSOR)));
+
+        assertThat(GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held)
+                        .contents()
+                        .get(1))
+                .contains("implementation(\"com.y:json\") { version { strictly(\"3.1.7\") } }")
+                .doesNotContain("implementation(\"com.x:web\") {")
+                .doesNotContain("com.y:apart");
+    }
+
+    private static Lockfile.Artifact pinned(String module, String version) {
+        return new Lockfile.Artifact(
+                module + ":jar:", version, "central", null, null, List.of(Scope.MAIN), List.of(), "com.x:bom:1");
+    }
+
     private static Lockfile.Artifact row(String module, String version, Scope scope) {
         return new Lockfile.Artifact(
                 module + ":jar:",

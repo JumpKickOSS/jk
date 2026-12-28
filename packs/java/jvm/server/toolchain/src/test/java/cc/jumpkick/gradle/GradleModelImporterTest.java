@@ -41,9 +41,9 @@ class GradleModelImporterTest {
                "tasks":[{"name":"release","type":"org.gradle.api.DefaultTask","group":"publishing"}]},
               {"path":":api","projectName":"api","dir":"api","group":"com.acme","version":"1.2.0",
                "plugins":["java","java-library"],"pluginClasses":[],"pluginVersions":{},
-               "java":{"toolchain":21,"sourceCompatibility":"21","targetCompatibility":"21","release":17},"bootBuildInfo":false,
+               "java":{"toolchain":21,"sourceCompatibility":"21","targetCompatibility":"21"},"bootBuildInfo":false,
                "repositories":[{"url":"https://repo.maven.apache.org/maven2/","name":"MavenRepo"},{"url":"https://maven.acme.example/releases/","name":"maven"},{"url":"file:/home/dev/.m2/repository/","name":"MavenLocal"}],
-               "sourceSets":[{"name":"main","java":["src/main/java"],"resources":["src/main/resources"],"kotlin":[]}],
+               "sourceSets":[{"name":"main","java":["src/main/java"],"resources":["src/main/resources"],"kotlin":[],"compile":{"task":"compileJava","release":17,"args":[]}}],
                "configurations":[
                  {"name":"api","dependencies":[{"kind":"module","group":"com.google.guava","artifact":"guava","version":"33.4.8-jre","excludes":["com.google.code.findbugs:jsr305"]}],"constraints":[]},
                  {"name":"compileOnly","dependencies":[{"kind":"module","group":"org.projectlombok","artifact":"lombok","version":"1.18.42","excludes":[]}],"constraints":[]},
@@ -624,7 +624,7 @@ class GradleModelImporterTest {
                 {"gradle":"9.5.1","rootName":"m","projects":[
                   {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["org.jetbrains.kotlin.jvm"],
                    "pluginVersions":{"org.jetbrains.kotlin.jvm":"2.4.10"},"kotlinVersion":"2.4.10",
-                   "resolved":["org.jetbrains.kotlin:kotlin-stdlib@2.4.10","org.x:lib@3.1"],
+                   "resolved":["org.jetbrains.kotlin:kotlin-stdlib@2.4.10","org.x:lib@3.1"],"supplied":[SUPPLIED],
                    "configurations":[{"name":"implementation","dependencies":[
                      {"kind":"module","group":"org.jetbrains.kotlin","artifact":"kotlin-stdlib","version":""},
                      {"kind":"module","group":"org.x","artifact":"lib","version":""}PLATFORM],"constraints":[]}],
@@ -634,10 +634,12 @@ class GradleModelImporterTest {
                 ",{\"kind\":\"module\",\"group\":\"org.x\",\"artifact\":\"bom\",\"version\":\"3\",\"category\":\"platform\"}";
 
         JkBuild plain = GradleModelImporter.importModel(
-                        model.replace("PLATFORM", ""), Path.of("/work/m"), RefreshVersions.NONE)
+                        model.replace("PLATFORM", "").replace("SUPPLIED", ""), Path.of("/work/m"), RefreshVersions.NONE)
                 .root();
         JkBuild managed = GradleModelImporter.importModel(
-                        model.replace("PLATFORM", bom), Path.of("/work/m"), RefreshVersions.NONE)
+                        model.replace("PLATFORM", bom).replace("SUPPLIED", "\"org.x:lib@3.1\""),
+                        Path.of("/work/m"),
+                        RefreshVersions.NONE)
                 .root();
 
         assertThat(plain.dependencies().byScope().get(Scope.MAIN))
@@ -747,7 +749,7 @@ class GradleModelImporterTest {
     @Test
     void the_source_sets_java_patterns_are_include_src_and_exclude_src() {
         String model = THREE_MODULES.replace(
-                "\"sourceSets\":[{\"name\":\"main\",\"java\":[\"src/main/java\"],\"resources\":[\"src/main/resources\"],\"kotlin\":[]}]",
+                "\"sourceSets\":[{\"name\":\"main\",\"java\":[\"src/main/java\"],\"resources\":[\"src/main/resources\"],\"kotlin\":[],\"compile\":{\"task\":\"compileJava\",\"release\":17,\"args\":[]}}]",
                 "\"sourceSets\":[{\"name\":\"main\",\"java\":[\"src/main/java\"],\"resources\":[\"src/main/resources\"],\"kotlin\":[],"
                         + "\"javaExcludes\":[\"**/Force*\",\"com/acme/internal/\"]},"
                         + "{\"name\":\"test\",\"java\":[\"src/test/java\"],\"resources\":[],\"kotlin\":[],"
@@ -1074,7 +1076,7 @@ class GradleModelImporterTest {
                   {"path":":","projectName":"junit-multiple-engines","dir":"","group":"","version":"unspecified",
                    "plugins":["java","groovy","org.jetbrains.kotlin.jvm"],"pluginClasses":["org.jetbrains.kotlin.gradle.plugin.KotlinPluginWrapper"],
                    "pluginVersions":{"org.jetbrains.kotlin.jvm":"2.4.20"},"kotlinVersion":"2.4.20","kotlinJvmTarget":"17",
-                   "java":{"sourceCompatibility":"25","targetCompatibility":"25","release":17},"bootBuildInfo":false,"repositories":[],
+                   "java":{"sourceCompatibility":"25","targetCompatibility":"25"},"bootBuildInfo":false,"repositories":[],
                    "sourceSets":[{"name":"test","java":["src/test/java"],"resources":["src/test/resources"],"kotlin":["src/test/kotlin","src/test/java"]}],
                    "configurations":[
                      {"name":"testImplementation","dependencies":[

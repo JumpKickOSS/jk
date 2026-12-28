@@ -30,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -46,16 +47,34 @@ final class ExportView {
 
     /**
      * The versions a lock pins, by package id: those of the test class path, which are main's for what
-     * main has, and the annotation processors', which run apart.
+     * main has, and the annotation processors', which run apart; and by {@code group:artifact} those
+     * a platform or a managed pin decided, {@code byPlatform}.
      */
-    record Pins(Map<String, String> classPath, Map<String, String> processors) {
+    record Pins(Map<String, String> classPath, Map<String, String> processors, Map<String, String> byPlatform) {
 
         static Pins of(@Nullable Lockfile lock) {
-            return lock == null
-                    ? new Pins(Map.of(), Map.of())
-                    : new Pins(
-                            lock.on(LockView.TEST).versions(),
-                            lock.on(LockView.PROCESSOR).versions());
+            if (lock == null) return new Pins(Map.of(), Map.of(), Map.of());
+            LockView classPath = lock.on(LockView.TEST);
+            LockView processors = lock.on(LockView.PROCESSOR);
+            return new Pins(classPath.versions(), processors.versions(), byPlatform(classPath, processors));
+        }
+
+        /** Less what one of the two paths has at another version: it is declared there, and one pin holds for both. */
+        private static Map<String, String> byPlatform(LockView classPath, LockView processors) {
+            Map<String, String> out = new TreeMap<>();
+            Set<String> apart = new HashSet<>();
+            for (LockView path : List.of(classPath, processors)) {
+                for (Lockfile.Artifact row : path.rows()) {
+                    String module = row.moduleGroup() + ":" + row.moduleArtifact();
+                    if (row.pinnedBy() != null) out.put(module, row.version());
+                    for (LockView other : List.of(classPath, processors)) {
+                        Lockfile.Artifact there = other.row(row.name());
+                        if (there != null && !there.version().equals(row.version())) apart.add(module);
+                    }
+                }
+            }
+            out.keySet().removeAll(apart);
+            return out;
         }
 
         boolean isEmpty() {
@@ -64,7 +83,10 @@ final class ExportView {
 
         /** These, and what {@code more} pins beside them. */
         Pins or(Pins more) {
-            return new Pins(joined(classPath, more.classPath), joined(processors, more.processors));
+            return new Pins(
+                    joined(classPath, more.classPath),
+                    joined(processors, more.processors),
+                    joined(byPlatform, more.byPlatform));
         }
 
         private static Map<String, String> joined(Map<String, String> first, Map<String, String> more) {
@@ -192,6 +214,24 @@ final class ExportView {
                 scopes.put(Scope.MANAGED, managed);
             }
         }
+        return view.withDependencyScopes(scopes);
+    }
+
+    /**
+     * {@code view} for Gradle. A library that asks for a newer version than a platform's gets it
+     * there, where in jk the platform's holds: what a platform gave its version ({@code byPlatform})
+     * is managed at the lock's.
+     */
+    static JkBuild forGradle(JkBuild view, Map<String, String> byPlatform) {
+        List<Dependency> managed = new ArrayList<>(view.dependencies().of(Scope.MANAGED));
+        byPlatform.forEach((module, version) -> {
+            if (managed.stream().noneMatch(d -> d.module().equals(module)))
+                managed.add(new Dependency(module, new VersionSelector.Exact("=" + version, version)));
+        });
+        if (managed.isEmpty()) return view;
+        Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
+        scopes.putAll(view.dependencies().byScope());
+        scopes.put(Scope.MANAGED, managed);
         return view.withDependencyScopes(scopes);
     }
 

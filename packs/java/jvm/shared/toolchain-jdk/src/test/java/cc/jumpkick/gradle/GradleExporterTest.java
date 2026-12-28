@@ -69,6 +69,33 @@ class GradleExporterTest {
         assertThat(kts).doesNotContain("\n    implementation(\"commons-io");
     }
 
+    /** Gradle resolves a processor path apart, where no constraint of the class path's reaches. */
+    @Test
+    void managed_dependencies_hold_on_the_processor_paths() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.2.3"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.processor-dependencies]
+                lombok = { group = "org.projectlombok", name = "lombok", version = "1.18.42" }
+
+                [java.managed-dependencies]
+                commons-io = "commons-io:commons-io:2.16.1"
+                """);
+
+        assertThat(GradleExporter.export(b, Map.of()).buildFiles().get("")).contains("""
+                    constraints {
+                        for (path in listOf("implementation", "annotationProcessor", "testAnnotationProcessor")) {
+                            path("commons-io:commons-io") { version { strictly("2.16.1") } }
+                        }
+                    }
+                """);
+    }
+
     @Test
     void test_processors_export_as_testAnnotationProcessor() {
         JkBuild b = parse("""

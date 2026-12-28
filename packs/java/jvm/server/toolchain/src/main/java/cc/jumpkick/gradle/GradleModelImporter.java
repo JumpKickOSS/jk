@@ -49,6 +49,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
@@ -387,7 +388,7 @@ final class GradleModelImporter {
         int java = 0;
         for (GradleModel.Project p : members) {
             toolchain = Math.max(toolchain, toolchainMajor(p));
-            java = Math.max(java, javaRelease(p));
+            java = Math.max(java, GradleLevels.main(p));
         }
         if (toolchain > 0) builder.jdkMajor(toolchain);
         if (java > 0) builder.java(java);
@@ -422,6 +423,7 @@ final class GradleModelImporter {
         for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         shipped(p, deps, local);
+        ruled(p, deps, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
@@ -467,7 +469,7 @@ final class GradleModelImporter {
 
         int toolchain = toolchainMajor(p);
         ImportedLombok.tooOld(deps, p.resolved(), toolchain, local);
-        int java = javaRelease(p);
+        int java = GradleLevels.main(p);
         GradleModuleSettings.reportOldToolchain(p, local);
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
@@ -530,6 +532,13 @@ final class GradleModelImporter {
         PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
         jkBuild = GradleModuleSettings.compilerArgs(
                 p, jkBuild, p.sourceSets().stream().anyMatch(s -> suiteRoot(p, s) != null), paths, local);
+        jkBuild = GradleLevels.apply(
+                p,
+                jkBuild,
+                level == 0 ? 0 : java > 0 ? java : level,
+                p.sourceSets().stream().filter(s -> compiledAsTests(p, s)).toList(),
+                applied.contains("java-test-fixtures"),
+                local);
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
@@ -594,20 +603,6 @@ final class GradleModelImporter {
         GradleModel.Java java = p.java();
         if (java == null || java.toolchain() == 0) return 0;
         if (java.vendor() == null && java.toolchain() <= Runtime.version().feature()) return 0;
-        return java.toolchain();
-    }
-
-    /**
-     * The language level the project compiles to: {@code --release}, else Kotlin's {@code
-     * jvmTarget}, else source, else target, else its toolchain.
-     */
-    private static int javaRelease(GradleModel.Project p) {
-        GradleModel.Java java = p.java();
-        if (java == null) return p.kotlinJvmTarget();
-        if (java.release() > 0) return java.release();
-        if (p.kotlinJvmTarget() > 0) return p.kotlinJvmTarget();
-        if (java.source() > 0) return java.source();
-        if (java.target() > 0) return java.target();
         return java.toolchain();
     }
 
@@ -754,8 +749,11 @@ final class GradleModelImporter {
             List<Dependency> managed = deps.computeIfAbsent(Scope.MANAGED, s -> new ArrayList<>());
             if (managed.stream().anyMatch(d -> d.module().equals(k.module()))) continue;
             String artifact = k.module().substring(k.module().indexOf(':') + 1);
+            String version = GradleVersions.resolvedOr(p, k.module(), k.version(), local);
             managed.add(Dependency.of(
-                    shortNames.of(k.module()).orElse(artifact), k.module(), VersionSelector.parse(k.version())));
+                    shortNames.of(k.module()).orElse(artifact),
+                    k.module(),
+                    GradleVersions.selector(k.module(), version, local)));
         }
         if (scope == Scope.TEST
                 && c.name().equals("testCompileOnly")
@@ -768,6 +766,17 @@ final class GradleModelImporter {
                                     .toList())
                     + " went to [java.test-dependencies], so also on the test runtime");
         }
+    }
+
+    private void ruled(GradleModel.Project p, Map<Scope, List<Dependency>> deps, ImportReport.Builder local) {
+        List<Dependency> managed = new ArrayList<>(deps.getOrDefault(Scope.MANAGED, List.of()));
+        Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toSet());
+        for (String[] given : GradleVersions.ruled(p, written, local)) {
+            String artifact = given[0].substring(given[0].indexOf(':') + 1);
+            managed.add(
+                    Dependency.of(shortNames.of(given[0]).orElse(artifact), given[0], VersionSelector.parse(given[1])));
+        }
+        if (!managed.isEmpty()) deps.put(Scope.MANAGED, managed);
     }
 
     /**
@@ -977,22 +986,6 @@ final class GradleModelImporter {
         }
     }
 
-    /**
-     * The version Gradle resolves {@code d} to when no BOM or constraint of the build gives it one,
-     * and a plugin does: the Kotlin plugin gives its own to every {@code org.jetbrains.kotlin}
-     * library declared without one. Null when a BOM may manage it.
-     */
-    private static @Nullable String versionOfNoBom(GradleModel.Project p, GradleModel.Dependency d) {
-        String resolved = p.resolved().get(d.module());
-        if (resolved == null || p.kotlinVersion() != null && d.group().equals("org.jetbrains.kotlin")) return resolved;
-        if (p.applies("org.springframework.boot")) return null;
-        for (GradleModel.Configuration c : p.configurations()) {
-            if (c.dependencies().stream().anyMatch(GradleModel.Dependency::isPlatform)) return null;
-            if (c.constraints().stream().anyMatch(k -> k.module().equals(d.module()))) return null;
-        }
-        return resolved;
-    }
-
     private void mapModule(
             GradleModel.Project p,
             Scope scope,
@@ -1028,11 +1021,11 @@ final class GradleModelImporter {
             if (managed != null && !managed.isBlank()) {
                 dep = Dependency.of(shortName, module, VersionSelector.parse(managed));
                 local.warning(module + " " + managed + " from dependencyManagement { }; pinned exactly");
-            } else if (!platformed && versionOfNoBom(p, d) != null) {
-                String resolved = Objects.requireNonNull(versionOfNoBom(p, d));
-                dep = Dependency.of(shortName, module, VersionSelector.parse(resolved));
             } else {
-                dep = Dependency.platformManaged(shortName, module);
+                String resolved = GradleVersions.unmanaged(p, d, local);
+                dep = resolved == null
+                        ? Dependency.platformManaged(shortName, module)
+                        : Dependency.of(shortName, module, VersionSelector.parse(resolved));
             }
         } else if (version.equals(GradleDependencies.REFRESH_VERSIONS_PLACEHOLDER)) {
             RefreshVersions.Lookup pin = refreshVersions.lookup(d.group(), d.artifact());
@@ -1042,7 +1035,7 @@ final class GradleModelImporter {
                 local.warning(GradleDependencies.placeholderRow(module, pin));
                 dep = Dependency.platformManaged(shortName, module);
             }
-        } else if (GradleVersions.moves(version)) {
+        } else if (GradleVersions.moves(version) || GradleVersions.range(version)) {
             dep = Dependency.of(
                     shortName,
                     module,
@@ -1055,7 +1048,9 @@ final class GradleModelImporter {
             dep = Dependency.platformManaged(shortName, module);
         } else {
             dep = Dependency.of(
-                    shortName, module, GradleVersions.selector(module, raised(p, d, version, local), local));
+                    shortName,
+                    module,
+                    GradleVersions.selector(module, raised(p, scope, module, version, local), local));
         }
         if (d.classifier() != null && !d.classifier().isBlank()) dep = dep.withClassifier(d.classifier());
         if (d.type() != null && !d.type().isBlank()) {
@@ -1093,17 +1088,15 @@ final class GradleModelImporter {
     }
 
     /**
-     * The version to pin for a declared {@code version}: Gradle's resolved one when a dependency
-     * of the graph asks for a higher one and Gradle's conflict resolution took it. A strict version
-     * is what Gradle resolves already. jk pins what it writes, so a pin below what the graph needs
-     * would not resolve.
+     * The version to pin for a declared one: Gradle's ({@link GradleVersions#resolvedOr}). A
+     * processor's path is not among those {@code resolved} speaks of, so one is never lowered.
      */
     private static String raised(
-            GradleModel.Project p, GradleModel.Dependency d, String version, ImportReport.Builder local) {
-        String resolved = p.resolved().get(d.module());
-        if (resolved == null || d.strict() != null || Versions.compare(resolved, version) <= 0) return version;
-        local.warning(d.module() + " " + version + " resolves to " + resolved + " in Gradle; wrote " + resolved);
-        return resolved;
+            GradleModel.Project p, Scope scope, String module, String version, ImportReport.Builder local) {
+        String resolved = p.resolved().get(module);
+        boolean processor = scope == Scope.PROCESSOR || scope == Scope.TEST_PROCESSOR;
+        if (processor && resolved != null && Versions.compare(resolved, version) < 0) return version;
+        return GradleVersions.resolvedOr(p, module, version, local);
     }
 
     private static List<String> exclusions(GradleModel.Dependency d) {
@@ -1192,14 +1185,16 @@ final class GradleModelImporter {
 
     /** Whether {@code p} has test sources: files of its test source set, or of one jk compiles with it. */
     private boolean holdsTests(GradleModel.Project p) {
+        return p.sourceSets().stream().anyMatch(s -> compiledAsTests(p, s));
+    }
+
+    /** Whether {@code s} has sources and is the tests' source set, or one jk compiles with it. */
+    private boolean compiledAsTests(GradleModel.Project p, GradleModel.SourceSet s) {
+        if (!s.name().equals("test") && suiteRoot(p, s) == null) return false;
         Path dir = buildRoot.resolve(p.dir());
-        for (GradleModel.SourceSet s : p.sourceSets()) {
-            if (!s.name().equals("test") && suiteRoot(p, s) == null) continue;
-            for (List<String> roots : List.of(s.java(), s.kotlin(), s.groovy(), s.scala())) {
-                for (String root : roots) if (holdsFiles(dir.resolve(root))) return true;
-            }
-        }
-        return false;
+        return Stream.of(s.java(), s.kotlin(), s.groovy(), s.scala())
+                .flatMap(List::stream)
+                .anyMatch(root -> holdsFiles(dir.resolve(root)));
     }
 
     /** Whether a regular file sits anywhere under {@code dir}. */

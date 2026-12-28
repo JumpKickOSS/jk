@@ -5,6 +5,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedLombok;
+import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
@@ -400,7 +401,7 @@ public final class PomImporter {
                         .withWar(packaging.war())
                         .withJlink(jlink(em, mainClass, helidon, report)))
                 .build();
-        jkBuild = withTestRelease(jkBuild, em.model());
+        jkBuild = withTestRelease(jkBuild, em.model(), report);
         jkBuild = withTestJdk(jkBuild, em.model());
         jkBuild = FoldedJdkRange.apply(jkBuild, em, report);
         List<String> jarExclude = PluginFacts.jarExcludes(em.model());
@@ -451,7 +452,8 @@ public final class PomImporter {
             ImportReport.Builder report) {
         // A POM's direct version is the version Maven used, whatever a transitive asked for.
         BuildBlock build = BuildBlock.EMPTY.withTestFailures(tests.failures());
-        PluginFacts.CompilerArgs args = withoutModuleLints(model, PluginFacts.compilerArgs(model), report);
+        PluginFacts.CompilerArgs args =
+                withoutModuleLints(model, onTheTestsPath(model, sourceTree, PluginFacts.compilerArgs(model)), report);
         if (args.split()) {
             build = build.withJavac(new JavacConfig(Map.of(), args.main(), new JavacConfig(Map.of(), args.test())));
             report.warning("<compilerArgs> split into [java.javac] args and [java.javac.test] args");
@@ -891,9 +893,11 @@ public final class PomImporter {
     private static final int MODULES = 9;
 
     private static int javaLevel(Model model, ImportReport.Builder report) {
-        Optional<PluginFacts.CompilerLevel> declared = PluginFacts.compilerLevel(model);
+        Optional<CompilerLevels.Level> declared = CompilerLevels.main(model);
         if (declared.isEmpty()) return 25;
         int release = declared.get().release();
+        String apart = CompilerLevels.apart(model);
+        if (apart != null) report.warning(apart + ": [java] version holds one level, " + release + " for both");
         if (release >= PluginFacts.JAVA_FLOOR) return release;
         if (release < MODULES && declaresModule(model) && !descriptorVersioned(model)) {
             // Maven compiles the classes at the level and module-info.java apart (an excluded
@@ -908,7 +912,7 @@ public final class PomImporter {
             // raise would change what compiles (an API overload added later is ambiguous at 17).
             report.warning(declared.get().origin() + " " + release + " kept as [java] version = " + release
                     + ", below JumpKick's minimum " + PluginFacts.JAVA_FLOOR + ": compiled with "
-                    + (PluginFacts.compilesAgainstJdk(model)
+                    + (CompilerLevels.againstJdk(model)
                             ? "-source/-target " + release + " against the build JDK's API, as Maven does"
                                     + " ([java.javac] source-target)"
                             : "--release " + release));
@@ -919,13 +923,9 @@ public final class PomImporter {
         return JavaRelease.OLDEST;
     }
 
-    /**
-     * {@code build} with {@code [java.javac.test] release} when the POM compiles its tests above the
-     * module's level ({@code maven.compiler.testRelease}: gson's library at 8, its tests at 11 or
-     * 17), so a suite that uses a newer API than the library compiles as under Maven.
-     */
+    /** {@code build} with {@code [java.javac] source-target} when the POM's level is no {@code release}. */
     private static JkBuild withSourceTarget(JkBuild build, Model model, ImportReport.Builder report) {
-        if (build.project().java() <= 0 || !PluginFacts.compilesAgainstJdk(model)) return build;
+        if (build.project().java() <= 0 || !CompilerLevels.againstJdk(model)) return build;
         // Below the floor javaLevel's row already says how the level compiles.
         if (build.project().java() >= PluginFacts.JAVA_FLOOR)
             report.warning(
@@ -951,15 +951,45 @@ public final class PomImporter {
         return build.withBuild(build.build().withTestJdk(Integer.toString(line.get())));
     }
 
-    private static JkBuild withTestRelease(JkBuild build, Model model) {
+    /**
+     * {@code build} with {@code [java.javac.test] release} when the POM compiles its tests above the
+     * module's level ({@code maven.compiler.testRelease}: gson's library at 8, its tests at 11 or
+     * 17), so a suite that uses a newer API than the library compiles as under Maven.
+     */
+    private static JkBuild withTestRelease(JkBuild build, Model model, ImportReport.Builder report) {
         int level = build.project().java();
-        Optional<Integer> test = PluginFacts.testLevel(model);
-        if (test.isEmpty() || level <= 0 || test.get() <= level) return build;
-        JavacConfig main = build.build().javac();
-        JavacConfig tests = main.forTests();
+        Optional<CompilerLevels.Level> test = CompilerLevels.tests(model);
+        if (test.isEmpty() || level <= 0) return build;
+        int main = CompilerLevels.main(model).map(CompilerLevels.Level::release).orElse(level);
+        if (test.get().release() < main) {
+            report.warning(test.get().origin() + " " + test.get().release() + " is below the module's " + main
+                    + ": not imported; JumpKick compiles the tests at the module's level");
+        }
+        if (test.get().release() <= level) return build;
+        JavacConfig javac = build.build().javac();
+        JavacConfig tests = javac.forTests();
         JavacConfig withRelease = new JavacConfig(
-                main.plugins(), main.args(), new JavacConfig(tests.plugins(), tests.args(), null, test.get()), null);
+                javac.plugins(),
+                javac.args(),
+                new JavacConfig(tests.plugins(), tests.args(), null, test.get().release()),
+                null);
         return build.withBuild(build.build().withJavac(withRelease));
+    }
+
+    /**
+     * {@code args} with the test compile's as a class path has them, when the module's descriptor is
+     * the main sources' alone: Maven compiles such tests into the module, jk beside it.
+     */
+    private static PluginFacts.CompilerArgs onTheTestsPath(
+            Model model, SourceTreePlugins.SourceTree sourceTree, PluginFacts.CompilerArgs args) {
+        File dir = model.getProjectDirectory();
+        if (dir == null || !declaresModule(model)) return args;
+        List<String> roots = new ArrayList<>(sourceTree.testExtraSrc());
+        String declared = PluginFacts.testSourceDirectory(model);
+        roots.add(declared == null ? "src/test/java" : declared);
+        for (String root : roots)
+            if (Files.isRegularFile(dir.toPath().resolve(root).resolve(CompilerRuns.DESCRIPTOR))) return args;
+        return new PluginFacts.CompilerArgs(args.main(), JavacOptions.onClassPath(args.test()), args.granted());
     }
 
     /**

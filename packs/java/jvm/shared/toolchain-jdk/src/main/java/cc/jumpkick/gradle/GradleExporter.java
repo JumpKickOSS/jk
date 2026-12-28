@@ -451,9 +451,20 @@ public final class GradleExporter {
         List<Dependency> managed = jk.dependencies().of(Scope.MANAGED);
         if (!managed.isEmpty()) {
             sb.append("    constraints {\n");
+            // A processor path is resolved apart from the class paths, and a managed version holds on both.
+            List<String> paths = new ArrayList<>(List.of("implementation"));
+            if (!jk.dependencies().of(Scope.PROCESSOR).isEmpty()) paths.add("annotationProcessor");
+            if (!jk.dependencies().of(Scope.TEST_PROCESSOR).isEmpty()
+                    || paths.size() > 1 && jk.dependencies().testProcessorsInherit()) {
+                paths.add("testAnnotationProcessor");
+            }
+            boolean one = paths.size() == 1;
+            if (!one) {
+                sb.append("        for (path in ").append(listOf(paths)).append(") {\n");
+            }
             for (Dependency d : managed) {
                 if (GRADLE.dropped(d, report)) continue;
-                sb.append("        implementation(\"")
+                sb.append(one ? "        implementation(\"" : "            path(\"")
                         .append(kEsc(d.module()))
                         .append("\") { version { strictly(\"")
                         .append(kEsc(GRADLE.version(d, locked, report)))
@@ -463,6 +474,7 @@ public final class GradleExporter {
                             + " dropped; add them where the dependency is declared");
                 }
             }
+            if (!one) sb.append("        }\n");
             sb.append("    }\n");
         }
         sb.append("}\n");

@@ -3,6 +3,11 @@ package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.VersionSelector;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -35,6 +40,7 @@ final class GradleVersions {
             report.warning(module + " " + version + " is strict; wrote " + pin + ", which jk holds as strictly");
             version = pin;
         }
+        if (range(version)) return VersionSelector.parse(bracketed(version));
         if (!moves(version)) return VersionSelector.parse(version);
         String floating = "latest";
         Matcher prefix = PREFIX.matcher(version);
@@ -51,12 +57,13 @@ final class GradleVersions {
      * to {@code resolved}, its highest version on any class path of the project: that one. A build
      * that locks what it resolved (Gradle's lock files, Nebula's {@code dependencies.lock}) runs on
      * it and not on the newest. The range, as {@link #selector} has it, where {@code resolved} is
-     * null or another dependency raised it past what is declared.
+     * null or another dependency raised it past what is declared. A range is written as what it
+     * resolves to too: Gradle takes the version a build prefers within it, or one a rule left.
      */
     static VersionSelector moving(
             String module, String declared, @Nullable String resolved, ImportReport.Builder report) {
         String version = declared.strip();
-        boolean any = version.startsWith("latest.");
+        boolean any = version.startsWith("latest.") || range(version);
         if (resolved == null || !any && !resolved.startsWith(version.substring(0, version.length() - 1))) {
             return selector(module, version, report);
         }
@@ -67,6 +74,85 @@ final class GradleVersions {
     /** Whether {@code version} is another one from day to day. */
     static boolean moves(String version) {
         return version.endsWith("+") || version.startsWith("latest.");
+    }
+
+    /** A version range in Maven's notation or Gradle's, which spells an open end {@code ]1.0} and {@code 2.0[} too. */
+    private static final Pattern RANGE = Pattern.compile("[\\[(\\]].*,.*[\\])\\[]");
+
+    static boolean range(String version) {
+        return RANGE.matcher(version.strip()).matches();
+    }
+
+    private static String bracketed(String range) {
+        String r = range.replace(" ", "");
+        char open = r.charAt(0) == ']' ? '(' : r.charAt(0);
+        char close = r.charAt(r.length() - 1) == '[' ? ')' : r.charAt(r.length() - 1);
+        return open + r.substring(1, r.length() - 1) + close;
+    }
+
+    /**
+     * The version Gradle resolves the version-less {@code d} to where nothing jk reads gives it that
+     * one: a plugin does (the Kotlin plugin its own to every {@code org.jetbrains.kotlin} library), or
+     * the metadata of another library (junit-jupiter's names junit-bom), or something raised it past
+     * the build's own platform. Null when a platform, a constraint or the dependency-management
+     * plugin of the build gives it, and when Gradle resolves it nowhere.
+     */
+    static @Nullable String unmanaged(GradleModel.Project p, GradleModel.Dependency d, ImportReport.Builder report) {
+        String resolved = p.resolved().get(d.module());
+        if (resolved == null || p.kotlinVersion() != null && d.group().equals("org.jetbrains.kotlin")) return resolved;
+        if (p.managedVersions().containsKey(d.module())) return null;
+        for (GradleModel.Configuration c : p.configurations()) {
+            if (c.constraints().stream()
+                    .anyMatch(k -> k.module().equals(d.module()) && !k.version().isBlank())) return null;
+        }
+        Set<String> supplied = p.supplied().getOrDefault(d.module(), Set.of());
+        if (supplied.equals(Set.of(resolved))) return null;
+        if (!supplied.isEmpty()) {
+            report.warning(
+                    d.module() + ", which the build's platforms give " + String.join(" and ", new TreeSet<>(supplied))
+                            + ", resolves to " + resolved + " in Gradle; wrote " + resolved);
+        }
+        return resolved;
+    }
+
+    /**
+     * The version to pin for {@code module} where the build says {@code version}: what Gradle
+     * resolves it to, higher when a dependency of the graph asks for more, lower when a rule, a force
+     * or a strict constraint holds it down. A row says it when the two differ.
+     */
+    static String resolvedOr(GradleModel.Project p, String module, String version, ImportReport.Builder report) {
+        String resolved = p.resolved().get(module);
+        if (resolved == null || resolved.equals(version)) return version;
+        report.warning(module + " " + version + " resolves to " + resolved + " in Gradle; wrote " + resolved);
+        return resolved;
+    }
+
+    /**
+     * What a rule or a force of the build does to libraries it does not declare: the version each
+     * comes out at, as {@code [java.managed-dependencies]} holds it, and a row for them and for what a
+     * substitution replaced. {@code managed} has the entries written already.
+     */
+    static List<String[]> ruled(GradleModel.Project p, Set<String> managed, ImportReport.Builder report) {
+        Set<String> declared = new HashSet<>();
+        for (GradleModel.Configuration c : p.configurations())
+            for (GradleModel.Dependency d : c.dependencies()) declared.add(d.module());
+        List<String[]> out = new ArrayList<>();
+        p.ruledVersions().forEach((module, version) -> {
+            if (declared.contains(module) || managed.contains(module)) return;
+            if (p.supplied().getOrDefault(module, Set.of()).contains(version)) return;
+            if (p.substituted().containsValue(module + " " + version)) return;
+            out.add(new String[] {module, version});
+        });
+        if (!out.isEmpty()) {
+            report.warning("a rule or force of the build gives "
+                    + String.join(", ", out.stream().map(r -> r[0] + " " + r[1]).toList())
+                    + ": written to [java.managed-dependencies]");
+        }
+        p.substituted()
+                .forEach((module, by) -> report.warning("Gradle puts " + by + " in the place of " + module
+                        + " (a substitution rule): not imported; declare it, and exclude " + module
+                        + " where it comes in"));
+        return out;
     }
 
     static void typeDropped(String module, String type, ImportReport.Builder report) {
