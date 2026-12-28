@@ -199,6 +199,18 @@ under `## Unreleased`, which the commit that sets the version renames.
   `jk import` writes it for a POM's `<exclusions>` between modules, which it dropped. What a main dependency
   excludes and the tests reach on a path of their own is on the tests' class path, which had lost it. Run
   `jk lock`.
+- **What a workspace member ships follows every path to it.** An exclusion on one path took a package out that
+  another path brings: a program lost a jar it needs. A package is now out only when every path excludes it.
+  An `exclude` may name a workspace member, and a member's optional member no longer ships in what depends on it.
+  A version your module writes in its runtime, provided or test table, or in `[java.managed-dependencies]`,
+  beats a member's, and a member's version no longer fails a resolve that needs a newer one. A sibling that is
+  only a processor is not shipped. Run `jk lock`.
+- **What a module declares provided ships in nothing, whatever else brings it**, with what it alone brings:
+  Tomcat is out of a Boot war with `starter-tomcat` provided. `jk import` of a Gradle build writes a
+  `compileOnly` dependency that the program runs with as a plain one, and `jk export gradle` takes what is
+  provided off `runtimeClasspath`. Import a Gradle build with such a dependency again.
+- **`jk import` keeps what a BOM that is a module of the Maven build manages**, as
+  `[java.managed-dependencies]`; transitive dependencies had other versions. Import such a build again.
 - **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
   Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
   such a project again. Levels and arguments that differ between them are named, and any member whose

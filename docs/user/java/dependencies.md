@@ -24,8 +24,20 @@ what ships, and is not compiled against. A scope means the same for a workspace 
 (`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
 
 **Exclusions of a workspace member.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` leaves
-those packages out of all that comes through `lib`, its own members' packages too. It names packages: a
-workspace member that `lib` depends on stays.
+those packages out of all that comes through `lib`, its own members' packages too. A pattern that names a
+workspace member (`com.example:core`) leaves that member out as well. An exclusion holds for the path it is
+on: what another dependency brings without excluding it stays.
+
+**What a workspace member passes on.** What depends on it gets its main and export tables, and to run, its
+runtime table. An `optional` entry, a member or a package, is its own and is not passed on. A version that
+comes from a member is a floor: the graph may raise it. A version your own module writes, in any table, is
+used instead of one that a member brings, and so is one from `[java.managed-dependencies]`, your own before
+the workspace root's.
+
+**What is provided ships in nothing**, whatever else brings it: a package or member your module declares in
+`[java.provided-dependencies]` and in no other main table is out of the jar, war, `lib/` and image with what
+it alone brings, as in Maven. Gradle's `compileOnly` does not do that, so `jk import` writes a `compileOnly`
+dependency that is on the project's `runtimeClasspath` as a plain one.
 
 **Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
 is out of the graph wherever that package comes in through another one, beside what the POM that asks for
