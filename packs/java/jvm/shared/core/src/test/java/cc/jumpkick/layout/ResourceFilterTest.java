@@ -72,6 +72,25 @@ class ResourceFilterTest {
         assertThat(values).containsEntry("project.version", "2.0-custom").containsEntry("remoting.version", "3391");
     }
 
+    /** What a Gradle {@code expand(version: project.version)} imports as: the name's value follows the project's. */
+    @Test
+    void a_property_may_name_the_project_s_own_values() {
+        JkBuild build = JkBuildParser.parse("""
+                name = "core"
+                version = "2.0"
+
+                [java]
+                group = "org.ex"
+
+                [java.resources.properties]
+                version = "${project.version}"
+                title = "The ${project.artifactId}"
+                """);
+        assertThat(ResourceFilter.values(build))
+                .containsEntry("version", "2.0-SNAPSHOT")
+                .containsEntry("title", "The core");
+    }
+
     @Test
     void every_build_but_a_release_stamps_the_snapshot_of_the_declared_version() throws Exception {
         JkBuild build = JkBuildParser.parse("""

@@ -750,9 +750,17 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		r.quarantineFlaky(w, p.journal, x.Reruns(), time.Now())
 	}
 	out = r.outcome(ctx, res)
+	left := callform.SuitesLeft(out.SuitesLeft, callform.CLI, true)
 	if out.Status == protocol.JobSucceeded && asked != nil && !r.ranTests() {
-		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: noTestRan(asked, r.skippedFor()), Code: "core:test-selection"})
+		msg := noTestRan(asked, r.skippedFor())
+		if left != "" {
+			msg += "; " + callform.SuitesLeft(out.SuitesLeft, form, false)
+		}
+		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		out.Status, out.ExitCode, out.Errors, out.Noop = protocol.JobFailed, protocol.ExitConfig, r.errorCount(), ""
+	}
+	if left != "" && (verb == "test" || verb == "build") && out.Status != protocol.JobCancelled {
+		emit(&protocol.Note{Kind: protocol.NoteResult, Text: left})
 	}
 	if imgs != nil && out.Status == protocol.JobSucceeded {
 		imgs.say(x.Outputs, r)

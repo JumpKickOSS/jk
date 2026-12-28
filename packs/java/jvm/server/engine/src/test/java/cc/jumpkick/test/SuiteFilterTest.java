@@ -318,4 +318,28 @@ class SuiteFilterTest {
     private static Pattern runs(SuiteFilter suites) {
         return Pattern.compile(JUnitClassFilter.filter(null, null, suites.body()));
     }
+
+    /** What a run of the default suite tells its test JVM it leaves out, so the run can count it and say so. */
+    @Test
+    void a_run_names_the_suites_it_leaves_out_and_what_they_claim() {
+        Path module = Path.of("unused");
+        SuiteFilter plain = SuiteFilter.of(module, false, List.of("test"), TIERS);
+        assertThat(plain.left(null, List.of(), true))
+                .containsExactly("integration|integration|slow|.*", "slow|slow||.*");
+        assertThat(plain.left(null, List.of("bench", "!a"), true))
+                .as("a tag no run takes is no suite's either; an expression is not read")
+                .contains("slow|slow|bench|.*");
+
+        SuiteFilter classes = SuiteFilter.of(module, false, List.of("test"), FAILSAFE);
+        assertThat(classes.left(null, List.of(), true))
+                .singleElement()
+                .asString()
+                .startsWith("integration|||");
+        assertThat(classes.left(null, List.of(), false))
+                .as("a run of named classes leaves every other class out")
+                .isEmpty();
+        assertThat(SuiteFilter.of(module, false, List.of("test", "integration", "slow"), TIERS)
+                        .left(null, List.of(), true))
+                .isEmpty();
+    }
 }

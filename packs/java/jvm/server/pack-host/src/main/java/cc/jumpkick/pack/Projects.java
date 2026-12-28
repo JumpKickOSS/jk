@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ProjectImport;
+import cc.jumpkick.compat.ToolProgress;
 import cc.jumpkick.compat.ToolProvisioning;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.Session;
@@ -217,6 +218,7 @@ final class Projects {
                 new Http(),
                 ToolProvisioning.Policy.DEFAULT,
                 tmp,
+                ToolProgress.NONE,
                 new ToolDownloads(jkd.get(), downloads),
                 gradleUserHome()));
         List<Object> notes = new ArrayList<>();

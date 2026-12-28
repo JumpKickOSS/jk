@@ -197,6 +197,25 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **The documentation has a small remote cache service to run,** the protocol it speaks, what a machine needs
   before it goes offline, how to ask for an arm64 image, and which variables take effect only with
   `jk daemon restart`.
+- **A run that leaves tests to a suite says so.** Plain `jk test` leaves tests tagged `integration` to the
+  built-in `integration` suite, and said nothing. It now ends with `suite not run: integration (102 tests):
+  jk test -s integration`, in every output, `jk-results.md`, `-O jsonl` (`suitesLeft`) and MCP.
+- **`[test.suites.integration] tags = []` gives the built-in suite's tag up**, so tests tagged `integration`
+  run with the others. `jk import` writes it where Maven or Gradle runs them, which leaves plain `jk test`
+  with the tests `mvn test` and `gradle test` run.
+- **An imported Gradle build runs the static nested test classes Gradle runs**: the import writes
+  `[java.test] nested-classes = true` in modules with tests. Those of a class under JUnit 4's `Enclosed`
+  run once.
+- **`jk import` no longer says that a JUnit version a BOM manages is too old.** It judges the version the
+  build resolves, and says nothing where it knows none.
+- **`jk import` of a Gradle build carries more, and names the rest.** Excluded tags and TestNG groups become
+  suites, the test task's variables `[test] env`, `ignoreFailures` `failures = "report"`, a plain
+  `processResources { expand(...) }` `[java.resources] filtered`, `allOpen`, `noArg` and serialization
+  `[[java.kotlin-plugins]]`, and the versions of a `java-platform` project go to the modules that take it.
+  Included tags, other `Test` tasks, files a `jar { from }` adds and Kotlin's `freeCompilerArgs` are rows
+  in the report.
+- **A value in `[java.resources.properties]` may name the project's own**: `version = "${project.version}"`.
+- **`[[java.kotlin-plugins]]` is documented** (`docs/user/java/manifest.md`).
 
 ## 0.75.0
 

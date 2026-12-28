@@ -323,10 +323,10 @@ final class CaseLaunches {
                 a.code,
                 "excludeTags",
                 String.join(",", Planner.defaultSuiteExcludes(a.b)),
-                // A selection's runner arguments and suites; absent for the default suite,
-                // whose key is what it was before selections were read.
+                // The suites and the runner's arguments: which tests run, and which suites the
+                // results say were left out.
                 "selection",
-                pick.given ? String.join(",", launch.suites()) + " " + String.join(" ", launch.runnerArgs()) : null,
+                String.join(",", launch.suites()) + " " + String.join(" ", launch.runnerArgs()),
                 "jvm",
                 MiniJson.write(new ArrayList<Object>(jvms.moduleJvm())),
                 "jvmModules",

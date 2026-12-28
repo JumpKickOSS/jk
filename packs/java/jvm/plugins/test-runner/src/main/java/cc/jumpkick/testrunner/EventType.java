@@ -53,6 +53,14 @@ public enum EventType {
     WARNING,
 
     /**
+     * Emitted once per suite the run left tests to ({@code --left}), after its discovery. Payload:
+     * {@code {"suite": "<name>", "tests": <int>, "classes": <int>}}: the tests it claims by tag, one
+     * that runs several cases counted once, and the test classes it claims whole; both 0 when what
+     * it holds is not known.
+     */
+    SUITE_LEFT,
+
+    /**
      * Final summary emitted once at the end. Payload: {@code {total, successful, failed, skipped,
      * aborted, duration_ms}}.
      */

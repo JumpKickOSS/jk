@@ -231,6 +231,7 @@ final class CaseRun {
             queue = kept;
         } else if (!settled.isEmpty()) {
             tags = RunnerArgs.withoutClasses(tags, settled);
+            warnings.left.recall(wallsFile);
             x.leftOut.addAll(settled);
         }
         if (queue != null && queue.isEmpty() && !x.leftOut.isEmpty()) {
@@ -274,6 +275,7 @@ final class CaseRun {
         }
         if (split) exit = apart.rerun(exit, jvms, anyHung || unrun || lost, again);
         long ranMs = (Clock.SYSTEM.nanos() - ranFrom) / 1_000_000;
+        warnings.left.remember(wallsFile);
         if (wallsFile != null && !classWalls.isEmpty()) rememberWalls(wallsFile, walls, queue, jvms, ranMs);
         String uncacheable = settleReads(reads, cp, javaHome, results, scratch, env.keySet());
         PathUtil.deleteRecursively(scratch);
@@ -465,8 +467,7 @@ final class CaseRun {
         ChildEnv.replace(pb, env);
         TestWatch watch = new TestWatch(TestWatch.listingMs(J.num(spec, "idleTimeoutMs", 0)), bootMs);
         return TestListing.of(pb, jvm.results(), watch, javaHome, () -> call.cancelled, this::watch, (pid, e) -> {
-            if ("warning".equals(J.str(e, "event", ""))) warnings.event(e);
-            else reportPeak(pid, e);
+            if (!warnings.took(e)) reportPeak(pid, e);
         });
     }
 
@@ -1076,10 +1077,7 @@ final class CaseRun {
         else if (kind.equals("finished") || kind.equals("skipped")) watch.ended(J.str(e, "uniqueId", ""));
         if (kind.equals("finished") && !type.contains("TEST"))
             recordWall(J.str(e, "uniqueId", ""), J.num(e, "duration_ms", 0));
-        if (kind.equals("warning")) {
-            warnings.event(e);
-            return;
-        }
+        if (warnings.took(e)) return;
         if (!kind.equals("finished") && !kind.equals("skipped")) return;
         String status = J.str(e, "status", "");
         String uid = J.str(e, "uniqueId", "");
@@ -1186,6 +1184,7 @@ final class CaseRun {
     /** The cases, a container for every parent path with its counts, and the runner's warnings, as JSON lines. */
     private void write(Path results) throws IOException {
         spool().writeTo(results.resolve(CaseReport.FILE), warnings.reported());
+        warnings.left.writeTo(results.resolve(CaseReport.FILE));
     }
 
     private static String codeSource(Class<?> c) {

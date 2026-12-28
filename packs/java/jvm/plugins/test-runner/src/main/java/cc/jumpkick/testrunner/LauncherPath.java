@@ -106,11 +106,12 @@ final class LauncherPath {
         ClassByClass.Engines engines =
                 ClassByClass.engines(Thread.currentThread().getContextClassLoader());
         Seen seen = new Seen(adapter);
+        SuitesLeft left = new SuitesLeft(tags);
         Launcher launcher = null;
         if (!engines.vintage() || engines.others()) {
             List<Listed> found;
             try {
-                found = discover(scanClasspath, filter, methods, tags, engines.vintage());
+                found = discover(scanClasspath, filter, methods, tags, engines.vintage(), left);
             } catch (RuntimeException e) {
                 if (emptyRunWithoutEngine(e, scanClasspath, filter, adapter)) {
                     adapter.emitPlanFinished(0);
@@ -136,7 +137,7 @@ final class LauncherPath {
                 // test of Vintage's: asking the engine for each would cost a discovery apiece.
                 if (batch.stream().noneMatch(shape::mayBeJUnit4)) continue;
                 LauncherDiscoveryRequestBuilder b = ClassByClass.vintageBatch(batch);
-                narrow(b, filter, methods, tags);
+                narrow(b, filter, methods, tags, left.counting());
                 DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
                 b.listeners(dropped);
                 LauncherDiscoveryRequest request = b.build();
@@ -150,6 +151,7 @@ final class LauncherPath {
             }
         }
         adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
+        adapter.emitLeft(left.of(scanClasspath, contextLoader()));
         warnIfEmptyPlan(scanClasspath, filter, seen.anyTest, adapter);
         warnUnrun(scanClasspath, filter, engines, seen, adapter);
         warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, seen.classes, adapter);
@@ -169,15 +171,21 @@ final class LauncherPath {
      * without it.
      */
     private static @Nullable List<Listed> discover(
-            Path root, @Nullable String filter, List<MethodSelection> methods, TagFilters tags, boolean vintage) {
+            Path root,
+            @Nullable String filter,
+            List<MethodSelection> methods,
+            TagFilters tags,
+            boolean vintage,
+            SuitesLeft left) {
         ClassSelection selection = ClassSelection.of(filter);
         LauncherDiscoveryRequestBuilder all = scan(root);
         if (vintage) all.filters(ClassByClass.withoutVintage());
         DiscoveryFailures dropped = new DiscoveryFailures(root, filter);
-        Listed first = listed(all, dropped, filter, methods, tags);
+        Listed first = listed(all, dropped, filter, methods, tags, left.counting());
         if (dropped.report(System.err)) return null;
         Set<String> deaf = selection.outside(first.plan()).keySet();
         if (deaf.isEmpty()) return List.of(first);
+        left.askedAgain(deaf);
         List<Listed> out = new ArrayList<>();
         Set<String> keeping = new LinkedHashSet<>();
         for (TestIdentifier engine : first.plan().getRoots()) {
@@ -187,13 +195,13 @@ final class LauncherPath {
         TestClassShape shape = new TestClassShape(root, contextLoader());
         if (!keeping.isEmpty()) {
             LauncherDiscoveryRequestBuilder b = scan(root).filters(EngineFilter.includeEngines(List.copyOf(keeping)));
-            out.add(listed(b, DiscoveryFailures.selected(root, shape), filter, methods, tags));
+            out.add(listed(b, DiscoveryFailures.selected(root, shape), filter, methods, tags, null));
         }
         List<String> names = selection.names(root);
         if (names.isEmpty()) return out;
         LauncherDiscoveryRequestBuilder b = selecting(names).filters(EngineFilter.includeEngines(List.copyOf(deaf)));
         DiscoveryFailures lost = DiscoveryFailures.selected(root, shape);
-        out.add(listed(b, lost, filter, methods, tags));
+        out.add(listed(b, lost, filter, methods, tags, left.counting()));
         return lost.report(System.err) ? null : out;
     }
 
@@ -202,8 +210,9 @@ final class LauncherPath {
             DiscoveryFailures dropped,
             @Nullable String filter,
             List<MethodSelection> methods,
-            TagFilters tags) {
-        narrow(b, filter, methods, tags);
+            TagFilters tags,
+            @Nullable PostDiscoveryFilter left) {
+        narrow(b, filter, methods, tags, left);
         b.listeners(dropped);
         LauncherDiscoveryRequest request = b.build();
         return new Listed(request, listingLauncher().discover(request));
@@ -240,7 +249,7 @@ final class LauncherPath {
                 LauncherDiscoveryRequestBuilder one =
                         LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
                 for (var engines : request.getEngineFilters()) one.filters(engines);
-                narrow(one, filter, methods, tags);
+                narrow(one, filter, methods, tags, null);
                 TestThread.execute(launcher, one.build(), adapter);
             }
         } else {
@@ -248,17 +257,22 @@ final class LauncherPath {
         }
     }
 
-    /** The run's class filter, method selections and tag and suite filters on {@code b}. */
+    /**
+     * The run's class filter, method selections and tag and suite filters on {@code b}; {@code
+     * left}, when given, sees every test the selection keeps before a suite or an excluded tag
+     * drops it ({@link SuitesLeft#counting}).
+     */
     private static void narrow(
             LauncherDiscoveryRequestBuilder b,
             @Nullable String filter,
             List<MethodSelection> methods,
-            TagFilters tags) {
+            TagFilters tags,
+            @Nullable PostDiscoveryFilter left) {
         if (filter != null && !filter.isBlank()) {
             b.filters(ClassNameFilter.includeClassNamePatterns(TestRunner.classNamePattern(filter)));
         }
         applyMethodFilter(b, methods);
-        applyTagFilters(b, tags);
+        applyTagFilters(b, tags, left);
     }
 
     private static ClassLoader contextLoader() {
@@ -378,10 +392,11 @@ final class LauncherPath {
         ClassByClass.Engines engines =
                 ClassByClass.engines(Thread.currentThread().getContextClassLoader());
         Seen seen = new Seen(null);
+        SuitesLeft left = new SuitesLeft(tags);
         if (!engines.vintage() || engines.others()) {
             List<Listed> found;
             try {
-                found = discover(scanClasspath, filter, methods, tags, engines.vintage());
+                found = discover(scanClasspath, filter, methods, tags, engines.vintage(), left);
             } catch (RuntimeException e) {
                 if (emptyRunWithoutEngine(e, scanClasspath, filter, adapter)) return 0;
                 reportDiscoveryFailure(scanClasspath, e);
@@ -407,7 +422,7 @@ final class LauncherPath {
                 // test of Vintage's: asking the engine for each would cost a discovery apiece.
                 if (batch.stream().noneMatch(shape::mayBeJUnit4)) continue;
                 LauncherDiscoveryRequestBuilder b = ClassByClass.vintageBatch(batch);
-                narrow(b, filter, methods, tags);
+                narrow(b, filter, methods, tags, left.counting());
                 DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
                 b.listeners(dropped);
                 TestPlan plan = listing.discover(b.build());
@@ -417,6 +432,7 @@ final class LauncherPath {
         }
         for (String className : seen.classes) adapter.emitDiscovered(className);
         adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
+        adapter.emitLeft(left.of(scanClasspath, contextLoader()));
         warnIfEmptyPlan(scanClasspath, filter, seen.anyTest, adapter);
         warnUnrun(scanClasspath, filter, engines, seen, adapter);
         warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, seen.classes, adapter);
@@ -435,7 +451,7 @@ final class LauncherPath {
         if (names.isEmpty()) return null;
         LauncherDiscoveryRequestBuilder b = selecting(names);
         applyMethodFilter(b, methods);
-        applyTagFilters(b, new TagFilters(List.of(), List.of(), tags.members()));
+        applyTagFilters(b, new TagFilters(List.of(), List.of(), tags.members()), null);
         return b;
     }
 
@@ -756,7 +772,7 @@ final class LauncherPath {
         LauncherDiscoveryRequestBuilder b =
                 LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(className));
         applyMethodFilter(b, methods);
-        applyTagFilters(b, tags);
+        applyTagFilters(b, tags, null);
         TestThread.execute(launcher, b.build(), adapter);
         adapter.warnWholeClasses();
         return adapter.hasFailures();
@@ -815,9 +831,11 @@ final class LauncherPath {
      * <p>Discovery ({@code --list-only}) and execution (one-shot and pull) both come through here,
      * so a filter can never select one set of tests to list and a different set to run.
      */
-    private static void applyTagFilters(LauncherDiscoveryRequestBuilder b, TagFilters tags) {
+    private static void applyTagFilters(
+            LauncherDiscoveryRequestBuilder b, TagFilters tags, @Nullable PostDiscoveryFilter left) {
         List<String> inc = expressions(tags.include());
         if (!inc.isEmpty()) b.filters(TagFilter.includeTags(inc));
+        if (left != null) b.filters(left);
         List<String> exc = expressions(tags.exclude());
         if (!exc.isEmpty()) b.filters(TagFilter.excludeTags(exc));
         PostDiscoveryFilter members = SuiteMembers.filter(tags.members());
@@ -1029,6 +1047,17 @@ final class LauncherPath {
             p.put("classes", classes);
             p.put("tests", tests);
             emit(EventType.DISCOVERY_TOTAL, p);
+        }
+
+        /** One {@link EventType#SUITE_LEFT} per suite the run left tests to. */
+        void emitLeft(Map<String, SuitesLeft.Held> suites) {
+            suites.forEach((suite, held) -> {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("suite", suite);
+                p.put("tests", held.tests());
+                p.put("classes", held.classes);
+                emit(EventType.SUITE_LEFT, p);
+            });
         }
 
         void emitWarning(String code, String message) {

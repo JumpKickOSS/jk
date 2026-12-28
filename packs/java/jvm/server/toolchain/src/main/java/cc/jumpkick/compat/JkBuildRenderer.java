@@ -118,6 +118,7 @@ public final class JkBuildRenderer {
         renderResolve(sb, jkBuild.build());
         renderJavac(sb, jkBuild.build().javac());
         renderNullness(sb, jkBuild.build().nullness());
+        renderKotlinPlugins(sb, jkBuild.build().kotlinPlugins());
         SplitTables.format(sb, jkBuild.format());
         renderMultiRelease(sb, jkBuild.build().multiRelease());
         SplitTables.profiles(sb, jkBuild);
@@ -180,6 +181,16 @@ public final class JkBuildRenderer {
                             .append(" = ")
                             .append(quote(v))
                             .append('\n'));
+        }
+    }
+
+    /** One {@code [[java.kotlin-plugins]]} per plugin, the version the project's Kotlin unless it names one. */
+    private static void renderKotlinPlugins(StringBuilder sb, List<BuildBlock.KotlinPluginDecl> plugins) {
+        for (BuildBlock.KotlinPluginDecl p : plugins) {
+            sb.append("\n[[").append(PACK).append(".kotlin-plugins]]\n");
+            sb.append("id = ").append(quote(p.id())).append('\n');
+            sb.append("coordinate = ").append(quote(p.coordinate())).append('\n');
+            renderDirList(sb, "options", p.options());
         }
     }
 

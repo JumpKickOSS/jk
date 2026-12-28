@@ -91,3 +91,33 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
   `[guards]` and `[audit]`. The core reads one lane key itself, `[format] enforce`.
 - Error positions from the Java harness's model refer to its internal translated text, not your
   file (`docs/manifest.md`, "The Java pack's edge").
+
+## Kotlin compiler plugins
+
+`[[java.kotlin-plugins]]` names a plugin the Kotlin compiles load, one table each:
+
+```toml
+[[java.kotlin-plugins]]
+id = "org.jetbrains.kotlin.allopen"
+coordinate = "org.jetbrains.kotlin:kotlin-allopen-compiler-plugin-embeddable"
+options = ["annotation=jakarta.persistence.Entity"]
+```
+
+| Key | What |
+|---|---|
+| `coordinate` | `group:artifact`, at the project's Kotlin version, or `group:artifact:version` |
+| `id` | The compiler plugin's id, which its options are given under (default: the artifact) |
+| `options` | `key=value` each, as `kotlinc -P plugin:<id>:<key>=<value>` takes them |
+
+`jk lock` pins each jar by its digest. The usual ones, all of group `org.jetbrains.kotlin`:
+
+| Gradle plugin | `id` | Artifact |
+|---|---|---|
+| `plugin.serialization` | `org.jetbrains.kotlinx.serialization` | `kotlin-serialization-compiler-plugin-embeddable` |
+| `plugin.allopen`, `plugin.spring` | `org.jetbrains.kotlin.allopen` | `kotlin-allopen-compiler-plugin-embeddable` (Spring: `preset=spring`) |
+| `plugin.noarg`, `plugin.jpa` | `org.jetbrains.kotlin.noarg` | `kotlin-noarg-compiler-plugin-embeddable` (JPA: `preset=jpa`) |
+
+`[java.spring-boot]` brings the Spring preset, and the JPA one where the persistence API is a
+dependency. `jk import` writes the plugins a Gradle build applies, with the annotations of its
+`allOpen { }` and `noArg { }`. There is no key for other `kotlinc` arguments (`freeCompilerArgs`): the
+import report names them.

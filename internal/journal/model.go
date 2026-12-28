@@ -80,9 +80,11 @@ type Record struct {
 	Warnings int    `json:"warnings,omitempty"`
 	Noop     string `json:"noop,omitempty"`
 	// Checks are the checks the run ran, run or from the cache (protocol.JobOutcome.Checks).
-	Checks  []string              `json:"checks,omitempty"`
-	Warning string                `json:"warning,omitempty"`
-	Error   *protocol.ErrorObject `json:"error,omitempty"`
+	Checks []string `json:"checks,omitempty"`
+	// SuitesLeft are the test suites the run left out (protocol.JobOutcome.SuitesLeft).
+	SuitesLeft []protocol.SuiteLeft  `json:"suitesLeft,omitempty"`
+	Warning    string                `json:"warning,omitempty"`
+	Error      *protocol.ErrorObject `json:"error,omitempty"`
 
 	// Instants are Unix milliseconds. BegunAt is when recording began (submit), StartedAt when the
 	// job was admitted, FinishedAt when it settled.

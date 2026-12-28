@@ -9,6 +9,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -75,11 +76,10 @@ class JavaArgsTest {
         List<String> command = new ArrayList<>(List.of(java));
         command.addAll(JavaArgs.write(deep.resolve("java.args"), java, List.of("-version")));
 
-        Process p = ChildEnv.start(new ProcessBuilder(command).redirectErrorStream(true));
+        Processes.Captured ran = Processes.capture(command, Duration.ofMinutes(1));
 
-        assertThat(new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
-                .contains("version");
-        assertThat(p.waitFor()).isZero();
+        assertThat(ran.output()).contains("version");
+        assertThat(ran.exit()).isZero();
     }
 
     /** Before JDK 18 their default charset is the system's, so they are told which one the file is in. */

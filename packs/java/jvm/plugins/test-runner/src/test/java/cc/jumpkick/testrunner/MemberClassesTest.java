@@ -3,8 +3,17 @@ package cc.jumpkick.testrunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.TestSource;
 import org.junit.platform.engine.UniqueId;
@@ -13,7 +22,7 @@ import org.junit.platform.engine.support.descriptor.ClassSource;
 import org.junit.platform.engine.support.descriptor.EngineDescriptor;
 
 /**
- * A nested class an engine reports as a class of its own is not run, as under Surefire and Gradle:
+ * A nested class an engine reports as a class of its own is not run by default, as under Surefire:
  * a JUnit 3 suite's nested runner (a {@code TestCase} its outer {@code suite()} builds, with no
  * {@code TestCase(String)} constructor), a Jupiter example class a test launches itself.
  */
@@ -43,7 +52,7 @@ class MemberClassesTest {
     @Test
     void a_static_nested_class_jupiter_reports_directly_is_excluded() {
         // mockito-junit-jupiter's StrictnessTest$StrictStubs: its outer test launches it and
-        // expects it to fail; Gradle and Surefire never run it as a class of its own.
+        // expects it to fail; neither its Gradle includes nor Surefire's default take it.
         TestDescriptor test = testUnder("junit-jupiter", "com.example.StrictnessTest$StrictStubs");
         assertThat(MemberClasses.apply(test).excluded()).isTrue();
     }
@@ -70,6 +79,46 @@ class MemberClassesTest {
         assertThat(MemberClasses.apply(test).excluded()).isTrue();
     }
 
+    /**
+     * Gradle hands the engines every class but these: the outer class's runner has run them. JUnit 4 is
+     * not on this module's classpath, so the names the filter reads are compiled here.
+     */
+    @Test
+    void a_nested_class_the_enclosed_runner_runs_is_not_run_again(@TempDir Path dir) throws Exception {
+        Map<String, String> sources = Map.of(
+                "org/junit/runner/RunWith.java",
+                "package org.junit.runner; @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)"
+                        + " public @interface RunWith { Class<?> value(); }",
+                "org/junit/experimental/runners/Enclosed.java",
+                "package org.junit.experimental.runners; public class Enclosed {}",
+                "OuterTest.java",
+                "@org.junit.runner.RunWith(org.junit.experimental.runners.Enclosed.class)"
+                        + " class OuterTest { static class Inner {} }",
+                "PlainTest.java",
+                "class PlainTest { static class Inner {} }");
+        List<String> args = new ArrayList<>(
+                List.of("-proc:none", "-d", dir.resolve("classes").toString()));
+        for (Map.Entry<String, String> e : sources.entrySet()) {
+            Path file = dir.resolve("src").resolve(e.getKey());
+            Files.createDirectories(file.getParent());
+            args.add(Files.writeString(file, e.getValue()).toString());
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)))
+                .isZero();
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {dir.resolve("classes").toUri().toURL()})) {
+            MemberClasses.keep(true);
+            ClassSource ran = ClassSource.from(loader.loadClass("OuterTest$Inner"));
+            ClassSource own = ClassSource.from(loader.loadClass("PlainTest$Inner"));
+            assertThat(MemberClasses.apply(testUnder("junit-vintage", ran)).excluded())
+                    .isTrue();
+            assertThat(MemberClasses.apply(testUnder("junit-vintage", own)).included())
+                    .isTrue();
+        } finally {
+            MemberClasses.keep(false);
+        }
+    }
+
     @Test
     void the_runner_reads_nested_classes_from_its_arguments() {
         assertThat(TestRunner.Args.parse(new String[] {"--scan-classpath=x", "--results=r", "--nested-classes"})
@@ -82,8 +131,12 @@ class MemberClassesTest {
 
     /** A leaf test under a class the engine {@code engineId} reports directly. */
     private static TestDescriptor testUnder(String engineId, String className) {
+        return testUnder(engineId, ClassSource.from(className));
+    }
+
+    private static TestDescriptor testUnder(String engineId, ClassSource source) {
         EngineDescriptor engine = new EngineDescriptor(UniqueId.forEngine(engineId), engineId);
-        TestDescriptor cls = child(engine, "runner", ClassSource.from(className), true);
+        TestDescriptor cls = child(engine, "runner", source, true);
         return child(cls, "test", null, false);
     }
 

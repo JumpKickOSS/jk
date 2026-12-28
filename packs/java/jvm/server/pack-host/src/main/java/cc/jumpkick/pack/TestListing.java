@@ -58,7 +58,7 @@ record TestListing(@Nullable List<String> classes, @Nullable String hung, String
                         String c = J.str(e, "class");
                         if (c != null && !c.isBlank()) classes.add(c);
                     }
-                    case "peak", "warning" -> event.accept(proc.pid(), e);
+                    case "peak", "warning", "suite_left" -> event.accept(proc.pid(), e);
                     case "returned" -> watch.returned((int) J.num(e, "exit", 0), J.num(e, "events", 0));
                     default -> {}
                 }
