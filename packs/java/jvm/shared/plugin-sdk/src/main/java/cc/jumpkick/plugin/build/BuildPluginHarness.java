@@ -555,7 +555,8 @@ public final class BuildPluginHarness {
                     g == null ? "" : g,
                     a == null ? "" : a,
                     v == null ? "" : v,
-                    PluginProtocol.ROLE_PROVIDED.equals(Jsonl.str(line, PluginProtocol.ROLE)));
+                    PluginProtocol.ROLE_PROVIDED.equals(Jsonl.str(line, PluginProtocol.ROLE)),
+                    Jsonl.bool(line, PluginProtocol.MEMBER, false));
         }
     }
 

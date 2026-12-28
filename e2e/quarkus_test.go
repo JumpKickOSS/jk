@@ -181,10 +181,16 @@ func quarkusImage(t *testing.T, e *env, dir string) {
 	if len(img.Config.Entrypoint) == 0 || img.Config.Entrypoint[0] != "java" {
 		t.Fatalf("the image's entrypoint is %v", img.Config.Entrypoint)
 	}
+	quarkusAnswers(t, e, filepath.Join(img.dir, filepath.FromSlash(img.Config.WorkingDir)), img.Config.Entrypoint[1:], "hello from jk")
+}
+
+// quarkusAnswers starts java with args in dir, and asks the application's /hello for want.
+func quarkusAnswers(t *testing.T, e *env, dir string, args []string, want string) {
+	t.Helper()
 	port := freeTCPPort(t)
 	var said strings.Builder
-	cmd := exec.Command(filepath.Join(jdkHome(), "bin", exe("java")), img.Config.Entrypoint[1:]...)
-	cmd.Dir = filepath.Join(img.dir, filepath.FromSlash(img.Config.WorkingDir))
+	cmd := exec.Command(filepath.Join(jdkHome(), "bin", exe("java")), args...)
+	cmd.Dir = dir
 	cmd.Env = append(slices.Clone(e.vars), fmt.Sprintf("QUARKUS_HTTP_PORT=%d", port), "QUARKUS_HTTP_HOST=127.0.0.1")
 	cmd.Stdout, cmd.Stderr = &said, &said
 	if err := cmd.Start(); err != nil {
@@ -205,8 +211,121 @@ func quarkusImage(t *testing.T, e *env, dir string) {
 	}
 	_ = cmd.Process.Kill()
 	<-ended
-	if got != "hello from jk" {
-		t.Errorf("%v in %s answers %q:\n%s", cmd.Args, img.Config.WorkingDir, got, said.String())
+	if got != want {
+		t.Errorf("%v in %s answers %q, want %q:\n%s", cmd.Args, dir, got, want, said.String())
+	}
+}
+
+// A Quarkus application that uses other members of its workspace: web needs impl, whose bean
+// implements an interface of api and reads a resource and a setting of impl's own; admin is a second
+// application nobody uses. No repository has a member, whatever its coordinate: the augmentation
+// once asked the repositories for them, and no such application built. The fast-jar tree starts away
+// from the workspace, an edit in the library reaches the next build, and a library whose beans
+// Quarkus does not index is named with what it lacks.
+func TestJavaQuarkusWorkspace(t *testing.T) {
+	if os.Getenv("JK_E2E_NETWORK") != "1" {
+		t.Skip("Quarkus's platform, bootstrap and extensions come from Maven Central: JK_E2E_NETWORK=1")
+	}
+	e := quarkusEnv(t)
+	dir := t.TempDir()
+	quarkusWorkspace(t, dir)
+	if r := firstJavaBuild(t, e, dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build of a Quarkus application over workspace members: %s", r)
+	}
+	start := func(want string) {
+		t.Helper()
+		away := filepath.Join(t.TempDir(), "app")
+		if err := os.CopyFS(away, os.DirFS(e.out(dir, "web", "quarkus-app"))); err != nil {
+			t.Fatal(err)
+		}
+		for _, lib := range []string{"api", "impl"} {
+			if _, err := os.Stat(filepath.Join(away, "lib", "main", "com.example."+lib+"-0.1.0-SNAPSHOT.jar")); err != nil {
+				t.Errorf("the application's lib/main lacks a member: %v", err)
+			}
+		}
+		quarkusAnswers(t, e, away, []string{"-jar", "quarkus-run.jar"}, want)
+	}
+	start("Hello web, from the library")
+
+	write(t, filepath.Join(dir, "impl/src/main/resources/suffix.txt"), "edited")
+	if r := e.jk(dir, "build", "-S"); r.code != 0 {
+		t.Fatalf("jk build after an edit in the library: %s", r)
+	}
+	start("Hello web, edited")
+
+	if err := os.Remove(filepath.Join(dir, "impl/src/main/resources/META-INF/beans.xml")); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.jk(dir, "build", "-S"); r.code == 0 || !strings.Contains(r.stdout+r.stderr, "Quarkus does not see the CDI beans of impl:") {
+		t.Errorf("jk build over a library Quarkus does not index does not name it: %s", r)
+	}
+}
+
+// quarkusWorkspace writes the workspace of TestJavaQuarkusWorkspace in dir.
+func quarkusWorkspace(t *testing.T, dir string) {
+	t.Helper()
+	quarkus := "\n[java.quarkus]\nversion = \"" + quarkusVersion + "\"\n"
+	member := func(name, rest string) {
+		writeAll(t, filepath.Join(dir, name, "jk.toml"), "name = \""+name+"\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n"+rest)
+	}
+	tests := "\n[java.test-dependencies]\nquarkus-junit = { group = \"io.quarkus\", name = \"quarkus-junit\" }\nrest-assured = { group = \"io.rest-assured\", name = \"rest-assured\" }\n"
+	rest := "quarkus-rest = { group = \"io.quarkus\", name = \"quarkus-rest\" }\n"
+	writeAll(t, filepath.Join(dir, "jk.toml"), "name = \"shop\"\nversion = \"0.1.0\"\n\n[workspace]\nmembers = [\"api\", \"impl\", \"web\", \"admin\"]\n")
+	member("api", "")
+	member("impl", "\n[java.platform-dependencies]\nquarkus-bom = \"io.quarkus.platform:quarkus-bom:"+quarkusVersion+"\"\n\n[java.dependencies]\napi.workspace = true\nquarkus-arc = { group = \"io.quarkus\", name = \"quarkus-arc\" }\n")
+	member("web", quarkus+"\n[java.dependencies]\nimpl.workspace = true\napi.workspace = true\n"+rest+tests)
+	member("admin", quarkus+"\n[java.dependencies]\n"+rest+tests)
+	writeAll(t, filepath.Join(dir, "api/src/main/java/demo/api/Greeter.java"), `package demo.api;
+
+public interface Greeter {
+    String greet(String name);
+}
+`)
+	writeAll(t, filepath.Join(dir, "impl/src/main/java/demo/impl/PoliteGreeter.java"), `package demo.impl;
+
+import demo.api.Greeter;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+@ApplicationScoped
+public class PoliteGreeter implements Greeter {
+    @ConfigProperty(name = "impl.word")
+    String word;
+
+    @Override
+    public String greet(String name) {
+        try (var in = PoliteGreeter.class.getResourceAsStream("/suffix.txt")) {
+            return word + " " + name + ", " + new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}
+`)
+	writeAll(t, filepath.Join(dir, "impl/src/main/resources/suffix.txt"), "from the library")
+	writeAll(t, filepath.Join(dir, "impl/src/main/resources/META-INF/microprofile-config.properties"), "impl.word=Hello\n")
+	writeAll(t, filepath.Join(dir, "impl/src/main/resources/META-INF/beans.xml"), "<beans/>\n")
+	for app, says := range map[string]string{"web": "greeter.greet(\"web\")", "admin": "\"admin\""} {
+		inject := ""
+		if app == "web" {
+			inject = "    @jakarta.inject.Inject\n    demo.api.Greeter greeter;\n\n"
+		}
+		writeAll(t, filepath.Join(dir, app, "src/main/java/demo", app, "HelloResource.java"), "package demo."+app+`;
+
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+
+@Path("/hello")
+public class HelloResource {
+`+inject+`    @GET
+    public String hello() {
+        return `+says+`;
+    }
+}
+`)
 	}
 }
 

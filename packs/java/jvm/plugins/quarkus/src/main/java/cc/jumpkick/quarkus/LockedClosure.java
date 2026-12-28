@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * jk's resolved RUNTIME closure — the lockfile's answer to "what ships" — as the engine hands it
- * to the augment: one {@code group:artifact:version<TAB>jar} line per locked artifact.
+ * to the augment: one {@link #line} per locked artifact and workspace member.
  *
  * <p>This is the <em>whole</em> input to the Quarkus application model. Keeping only the jars that
  * look like extensions and letting {@code BootstrapAppModelResolver} re-resolve the rest under the
@@ -36,8 +36,8 @@ final class LockedClosure {
     /**
      * One locked runtime artifact.
      *
-     * @param workspace the coordinate was synthesized from the jar's own name because jk had none
-     *     to give — a path/workspace sibling, which has no Maven layout to resolve from
+     * @param workspace no repository has it: another member of the workspace, or a file without a
+     *     coordinate, whose own is then taken from the jar's name
      */
     record Artifact(String group, String artifact, String version, Path jar, boolean workspace) {
 
@@ -92,8 +92,8 @@ final class LockedClosure {
      */
     record Plan(List<Pin> pins, List<String> overrides, List<String> unlocked, List<String> unresolved) {}
 
-    /** Coordinate the lock could not name (a path/workspace jar) before synthesis. */
-    private static final String UNKNOWN_GROUP = "unknown";
+    /** The third field of a workspace member's line. */
+    private static final String MEMBER = "member";
 
     /** Group synthesized coordinates land under — never a real Maven group. */
     static final String WORKSPACE_GROUP = "jk.workspace";
@@ -124,41 +124,40 @@ final class LockedClosure {
         return new LockedClosure(artifacts);
     }
 
-    /** Parse the runtime list the engine writes for the augment fork. */
+    /**
+     * The line of one entry: {@code group:artifact:version<TAB>jar}, the coordinate empty when it
+     * has none, with {@code <TAB>member} after it for a workspace member.
+     */
+    static String line(String gav, Path jar, boolean member) {
+        return gav + "\t" + jar + (member ? "\t" + MEMBER : "");
+    }
+
+    /** Parse the runtime list written for a fork, of {@link #line}s. */
     static LockedClosure parse(Path tsv) throws IOException {
         List<Artifact> out = new ArrayList<>();
         for (String line : Files.readAllLines(tsv, StandardCharsets.UTF_8)) {
             if (line.isBlank() || line.startsWith("#")) continue;
-            String[] parts = line.split("\t", 2);
-            if (parts.length != 2) {
+            String[] parts = line.split("\t", 3);
+            if (parts.length < 2) {
                 throw new IllegalArgumentException("bad runtime list line: " + line);
+            }
+            Path jar = Path.of(parts[1]);
+            if (parts[0].isEmpty()) {
+                out.add(named(jar));
+                continue;
             }
             String[] gav = parts[0].split(":", 3);
             if (gav.length != 3) {
                 throw new IllegalArgumentException("bad GAV: " + parts[0]);
             }
-            out.add(synthesize(gav[0], gav[1], gav[2], Path.of(parts[1])));
+            boolean member = parts.length == 3 && MEMBER.equals(parts[2]);
+            out.add(new Artifact(gav[0], gav[1], gav[2], jar, member));
         }
         return of(out);
     }
 
-    /**
-     * A locked artifact from one runtime-list row. Path/workspace siblings arrive as
-     * {@code unknown:unknown:0} (or a bare version with a non-store jar) and get a coordinate
-     * derived from the jar's {@code name-version.jar} filename, so they can be installed into the
-     * bootstrap repo and declared like any other dependency.
-     */
-    /** The version a path or workspace sibling's row carries ({@code unknown:unknown:0}): a version, not a truth word. */
-    static final String UNKNOWN_VERSION = "0";
-
-    static Artifact synthesize(String group, String artifact, String version, Path jar) {
-        boolean workspace = group.startsWith(UNKNOWN_GROUP)
-                || UNKNOWN_VERSION.equals(version)
-                        && jar != null
-                        && !jar.toString().replace('\\', '/').contains("/repos/");
-        if (!workspace) {
-            return new Artifact(group, artifact, version, jar, false);
-        }
+    /** A jar without a coordinate, under one taken from its {@code name-version.jar} file name. */
+    private static Artifact named(Path jar) {
         String file = jar.getFileName().toString();
         String base = file.endsWith(".jar") ? file.substring(0, file.length() - 4) : file;
         // domain-0.1.0.jar → artifact=domain version=0.1.0

@@ -6,6 +6,7 @@ import cc.jumpkick.jsonl.JsonFields;
 import cc.jumpkick.plugin.PluginConfig;
 import cc.jumpkick.plugin.ProjectFacts;
 import cc.jumpkick.plugin.RepositoryRoute;
+import cc.jumpkick.plugin.RuntimeEntry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -272,13 +273,21 @@ public final class SpecWriter {
             String group,
             String artifact,
             String version) {
-        return entry(fileName, jar, snapshot, container, group, artifact, version, null);
+        return entry(fileName, jar, snapshot, container, group, artifact, version, null, false);
     }
 
-    /** One entry that where the program runs may bring ({@link PluginProtocol#ROLE_PROVIDED}). */
-    public SpecWriter providedEntry(
-            String fileName, Path jar, boolean snapshot, String group, String artifact, String version) {
-        return entry(fileName, jar, snapshot, null, group, artifact, version, PluginProtocol.ROLE_PROVIDED);
+    /** As above, all of {@code e}: also whether where the program runs may bring it, and whether it is a member's. */
+    public SpecWriter entry(RuntimeEntry e) {
+        return entry(
+                e.fileName(),
+                e.jar(),
+                e.snapshot(),
+                e.container(),
+                e.group(),
+                e.artifact(),
+                e.version(),
+                e.provided() ? PluginProtocol.ROLE_PROVIDED : null,
+                e.member());
     }
 
     /**
@@ -293,7 +302,7 @@ public final class SpecWriter {
             String group,
             String artifact,
             String version) {
-        return entry(fileName, jar, snapshot, container, group, artifact, version, PluginProtocol.ROLE_TEST);
+        return entry(fileName, jar, snapshot, container, group, artifact, version, PluginProtocol.ROLE_TEST, false);
     }
 
     private SpecWriter entry(
@@ -304,7 +313,8 @@ public final class SpecWriter {
             String group,
             String artifact,
             String version,
-            @Nullable String role) {
+            @Nullable String role,
+            boolean member) {
         JsonFields line = JsonFields.object()
                 .string(PluginProtocol.T, "entry")
                 .string("file", fileName)
@@ -312,6 +322,7 @@ public final class SpecWriter {
         if (!group.isEmpty()) {
             line.string("group", group).string("artifact", artifact).string("version", version);
         }
+        if (member) line.bool(PluginProtocol.MEMBER, true);
         lines.add(line.optionalString(
                         PluginProtocol.PATH,
                         jar == null ? null : jar.toAbsolutePath().toString())

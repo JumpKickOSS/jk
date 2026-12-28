@@ -185,12 +185,23 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
             if (routes != null) Files.deleteIfExists(routes);
             Files.deleteIfExists(notices);
         }
+        String unindexed = unindexedBeans(exec, classes);
         if (run.exit() != 0) {
             // Fail loudly: a cached "success" with no quarkus-app would silently ship a
             // non-production artifact on every later build.
-            throw new IOException("quarkus-augment failed (exit " + run.exit() + "):\n"
+            String hint = unindexed != null && run.output().contains(UNSATISFIED) ? " " + unindexed : "";
+            throw new IOException("quarkus-augment failed (exit " + run.exit() + "):" + hint + "\n"
                     + failureText(QuarkusAugmentMain.LOG_PREFIX, run.output()));
         }
+        if (unindexed != null) exec.notice(unindexed);
+    }
+
+    /** What Quarkus's bean container throws for an injection point no bean it sees satisfies. */
+    private static final String UNSATISFIED = "UnsatisfiedResolutionException";
+
+    private static @Nullable String unindexedBeans(TaskExec exec, Path classes) throws IOException {
+        return UnindexedBeans.notice(
+                exec.runtimeEntries(), classes, exec.moduleDir().resolve("config"));
     }
 
     /**
@@ -307,6 +318,8 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
         if (!Files.isRegularFile(model)) {
             throw new IOException("quarkus-test-model wrote no " + model);
         }
+        String unindexed = unindexedBeans(exec, classes);
+        if (unindexed != null) exec.notice(unindexed);
         Files.write(exec.scratch().resolve(TEST_JVM_ARGS), testJvmArgs(model), StandardCharsets.UTF_8);
     }
 
@@ -366,24 +379,20 @@ public final class QuarkusPlugin implements Plugin, BuildExtension, PackageExten
     /**
      * The declared entries as {@code gav<TAB>jar} lines for a fork. The coordinate rides on the
      * entry: deriving it from the path cannot work because jk serves the classpath out of the
-     * content-addressed store, so {@code jar} is a hash. Workspace siblings carry no coordinate and
-     * the fork synthesizes one.
+     * content-addressed store, so {@code jar} is a hash. A workspace member's line says it is one:
+     * no repository has its coordinate.
      */
     private static Path writeRuntimeList(TaskExec exec, Path listFile) throws IOException {
         return writeRuntimeList(exec.runtimeEntries(), listFile);
     }
 
-    /** {@code entries} as {@code gav<TAB>jar} lines, as {@link #writeRuntimeList(TaskExec, Path)} writes a step's. */
-    private static Path writeRuntimeList(List<RuntimeEntry> entries, Path listFile) throws IOException {
+    /** {@code entries} as the lines {@link LockedClosure#line} writes, one an entry with a jar. */
+    static Path writeRuntimeList(List<RuntimeEntry> entries, Path listFile) throws IOException {
         List<String> lines = new ArrayList<>();
         for (RuntimeEntry e : entries) {
             Path jar = e.jar();
             if (jar == null || !Files.isRegularFile(jar)) continue;
-            String gav = e.gav();
-            if (gav.isEmpty()) {
-                gav = "unknown:unknown:0";
-            }
-            lines.add(gav + "\t" + jar.toAbsolutePath().normalize());
+            lines.add(LockedClosure.line(e.gav(), jar.toAbsolutePath().normalize(), e.member()));
         }
         Files.write(listFile, lines, StandardCharsets.UTF_8);
         return listFile;

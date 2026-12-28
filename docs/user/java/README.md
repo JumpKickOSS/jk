@@ -205,6 +205,13 @@ build analytics are off in every step and test JVM. Not done: `jk native` (Quark
 own native-image arguments; refused), and Quarkus's own dev mode (`jk dev` builds the application
 and restarts it on a change).
 
+Other members of the workspace are dependencies like any other: their jars are in `quarkus-app/lib/main`,
+the uber jar and the image, and an edit in one reaches the application's next build and `jk dev`. As
+under Maven and Gradle, Quarkus finds the CDI beans of a library only when the library is indexed: it holds
+a `META-INF/beans.xml` (an empty one will do) or a `META-INF/jandex.idx` in its resources, or the
+application names it under `quarkus.index-dependency`. When an injection fails for the lack of it, the
+error names the member. jk does not write a Jandex index itself.
+
 ## Hibernate
 
 `[java.hibernate]` runs Hibernate's build-time bytecode enhancement:

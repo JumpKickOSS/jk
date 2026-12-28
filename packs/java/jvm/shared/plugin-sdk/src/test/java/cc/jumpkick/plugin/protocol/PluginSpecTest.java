@@ -200,6 +200,21 @@ class PluginSpecTest {
     }
 
     @Test
+    void an_entry_says_whether_it_is_provided_and_whether_it_is_a_workspace_members(@TempDir Path dir)
+            throws Exception {
+        Path jar = dir.resolve("lib.jar").toAbsolutePath();
+        List<RuntimeEntry> entries = List.of(
+                new RuntimeEntry("lib-1.jar", jar, false, null, "g", "lib", "1", false, true),
+                new RuntimeEntry("both-1.jar", jar, false, null, "g", "both", "1", true, true),
+                new RuntimeEntry("dep-1.jar", jar, false, null, "g", "dep", "1"));
+        SpecWriter w = new SpecWriter().op(PluginProtocol.OP_PACKAGE, null, "jk-quarkus");
+        entries.forEach(w::entry);
+        Path spec = Files.write(dir.resolve("members.spec"), w.lines(), StandardCharsets.UTF_8);
+
+        assertThat(PluginSpec.read(spec).entries()).isEqualTo(entries);
+    }
+
+    @Test
     void reply_writer_omits_absent_optional_fields() {
         assertThat(PluginReply.diagnostic("warning", null, 0, 0, "message"))
                 .doesNotContain("\"file\"", "\"line\"", "\"col\"");

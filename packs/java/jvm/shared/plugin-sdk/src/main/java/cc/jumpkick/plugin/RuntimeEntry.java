@@ -12,12 +12,16 @@ import org.jspecify.annotations.Nullable;
  * {@code classes.jar}); null when the container carries no classes.
  *
  * <p>{@code group}/{@code artifact}/{@code version} are the artifact's coordinate as the lock
- * records it, empty for a workspace sibling that has none. Read them; do not reconstruct a
+ * records it, a workspace member's as its manifest names it, empty for a file that has none. Read
+ * them; do not reconstruct a
  * coordinate from {@code jar}'s path — entries are served out of the content-addressed store,
  * so the path is a hash and carries no Maven layout.
  *
  * <p>{@code provided}: where the program runs may bring it, so an artifact that a container takes too
  * (a war) holds it apart. Only a packager whose program runs with what is declared provided is handed one.
+ *
+ * <p>{@code member}: another member of the workspace, its jar this build's. No repository has it,
+ * whatever its coordinate: a plugin that resolves coordinates of its own must be given the jar.
  */
 public record RuntimeEntry(
         String fileName,
@@ -27,13 +31,14 @@ public record RuntimeEntry(
         String group,
         String artifact,
         String version,
-        boolean provided) {
+        boolean provided,
+        boolean member) {
 
     public RuntimeEntry(String fileName, @Nullable Path jar, boolean snapshot, @Nullable Path container) {
         this(fileName, jar, snapshot, container, "", "", "");
     }
 
-    /** One that is not {@code provided}. */
+    /** One that is neither {@code provided} nor a workspace {@code member}. */
     public RuntimeEntry(
             String fileName,
             @Nullable Path jar,
@@ -42,7 +47,7 @@ public record RuntimeEntry(
             String group,
             String artifact,
             String version) {
-        this(fileName, jar, snapshot, container, group, artifact, version, false);
+        this(fileName, jar, snapshot, container, group, artifact, version, false, false);
     }
 
     /** {@code group:artifact:version}, or empty when this entry has no coordinate. */
