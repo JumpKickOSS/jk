@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -708,8 +709,8 @@ const Withheld = "-"
 
 // Shared returns the record as it may leave this machine for a shared store, or an error
 // wrapping ErrRefused when it is not Shareable. It keeps TASK, KEY, the header, OUTPUT and EXEC
-// lines and the INPUT lines that name nothing of this machine; an input whose name or value is
-// an absolute path or holds the user's home stays here, and so does every SAID line (a tool's
+// lines and the INPUT lines that name nothing of this machine; an input whose name or value holds
+// an absolute path anywhere, or the user's home, stays here, and so does every SAID line (a tool's
 // message names files by absolute path). ENV lines, and INPUT lines a value
 // was sealed into (EnvSeal), keep their names and withhold their values. No key hashes any of this,
 // so the hit it serves is the same.
@@ -718,6 +719,22 @@ func (r *Record) Shared(known Namespaces) (*Record, error) {
 		return nil, refused("a %q record of kind %q that this jk would not replay does not leave the machine", r.Writes, r.Kind)
 	}
 	home, _ := os.UserHomeDir()
+	header := []string{r.Task, r.Kind, r.Producer, r.Target}
+	for _, t := range r.Toolchains {
+		header = append(header, t.String())
+	}
+	for role, token := range r.Derived {
+		header = append(header, role, token)
+	}
+	for _, o := range r.Outputs {
+		header = append(header, o.Marker)
+	}
+	header = append(header, slices.Collect(maps.Keys(r.Env))...)
+	for _, h := range header {
+		if namesMachinePath(h, home) {
+			return nil, refused("a record of kind %q whose header names a path of this machine does not leave it", r.Kind)
+		}
+	}
 	c := *r
 	c.Said = nil
 	c.Inputs = map[string]string{}
@@ -749,28 +766,28 @@ func cloneMap[V any](m map[string]V) map[string]V {
 	return out
 }
 
-// namesMachinePath reports whether text spells a path of this machine: absolute once any word:
-// prefixes are stripped (cp:/home/..., C:/...), or holding the user's home anywhere.
-func namesMachinePath(text, home string) bool {
-	if len(home) > 1 && (strings.Contains(text, home) || strings.Contains(text, strings.ReplaceAll(home, `\`, "/"))) {
-		return true
-	}
-	rest := text
-	for {
-		i := strings.IndexByte(rest, ':')
-		if i <= 0 || !prefixWord(rest[:i]) {
-			break
-		}
-		rest = rest[i+1:]
-	}
-	return strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, `\`)
-}
+// machinePath finds an absolute path anywhere in a text: alone, after a prefix (cp:/opt/x), in a
+// list or a JSON text (["/opt/x"]), in an option (-Dx=/opt/x, -I/opt/x) or as a file: URL. A slash
+// after what a name is made of is inside a relative path or a web address, and one with no name
+// after it is no path. On the safe side: a text that only looks like a path (a URL's own path, "/app")
+// is one.
+var machinePath = regexp.MustCompile(strings.Join([]string{
+	`^[/\\]`,
+	`(?:^|[^\pL\pN_.~*)}\]%/-]|\\[nrt]|\\u[0-9a-fA-F]{4}|(?:^|[^\pL\pN_./-])-[\pL])/[\pL\pN_.~@%+$-]`,
+	`file:/`,
+	`(?:^|[^\pL\pN])[A-Za-z]:[/\\]`, // C:\x, C:/x, and C:\\x in a JSON text
+	`(?:^|[^\\])\\\\(?:\\\\)?[\pL\pN.?_-]+\\`, // \\server\share
+}, "|"))
 
-func prefixWord(s string) bool {
-	for _, c := range s {
-		if !(unicode.IsLetter(c) || unicode.IsDigit(c) || c == '-' || c == '_' || c == '.') {
-			return false
+// namesMachinePath reports whether text spells a path of this machine: an absolute one anywhere in
+// it (machinePath), or the user's home.
+func namesMachinePath(text, home string) bool {
+	if len(home) > 1 {
+		for _, h := range []string{home, strings.ReplaceAll(home, `\`, "/"), strings.ReplaceAll(home, `\`, `\\`)} {
+			if strings.Contains(text, h) {
+				return true
+			}
 		}
 	}
-	return true
+	return machinePath.MatchString(text)
 }

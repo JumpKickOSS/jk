@@ -45,6 +45,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`JK_OFFLINE=1` and `JK_TOOLCHAIN_DOWNLOAD=0` count for the command that has them.** The daemon that
   such a command started refused downloads to every later command until `jk daemon stop`. A service
   installed from such a shell kept them for good: run `jk daemon install-service` again.
+- **Kotlin and Groovy compiles replay in another checkout and from the remote cache,** as Java and Scala
+  ones did. Their keys held the project's folder, which went to the remote cache with the record; no
+  record that names a path of your machine is uploaded now.
 - **`jk update` edits every member's `jk.toml` or none.** When one member's edit failed, those before it
   stayed changed with no lock to match.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a

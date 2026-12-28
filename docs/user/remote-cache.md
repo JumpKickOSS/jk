@@ -83,8 +83,9 @@ refuses your credential, the seed it issued before is no longer used; while it i
   archives, a passing check, a test result whose tests all passed. A failed test result is never
   uploaded.
 - With each result its record: the step's kind, the toolchain, the content digests of its inputs
-  and outputs, and the blobs it names. Absolute paths of your machine, and anything naming your
-  home directory, are left out of the record.
+  and outputs, and the blobs it names. A setting that names an absolute path, in your home
+  directory or anywhere else, is left out of the record, and a record that would still name one is
+  not uploaded. Files are named relative to the workspace.
 - For a test result kept under what its suite read beyond the planned key (a variable of your
   environment, a data file, a directory's listing), the **read set**: the names the suite read,
   never their values. File and directory names are relative to the workspace. Up to eight read
