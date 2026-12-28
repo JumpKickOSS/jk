@@ -180,6 +180,7 @@ type Daemon struct {
 	drained   chan struct{} // closed when no job runs any more after a stop began
 	done      chan struct{} // closed when Serve has returned
 	drainDL   int64         // drain deadline, Unix ms, 0 none
+	again     atomic.Bool   // the last stop asked for the service manager's restart (ErrRestart)
 
 	readyOnce sync.Once
 	ready     chan struct{}
@@ -242,7 +243,7 @@ func (d *Daemon) Stopping() <-chan struct{} { return d.stopping }
 
 // Serve accepts clients until the daemon stops: by daemon/shutdown, Shutdown, the idle timeout, or
 // ctx (which forces). It returns after running jobs settled (or were forced) and every session
-// closed.
+// closed: nil, or ErrRestart.
 func (d *Daemon) Serve(ctx context.Context) error {
 	defer close(d.done)
 	d.log.Info("jkd serving", "version", d.cfg.Version, "pid", os.Getpid(),
@@ -250,6 +251,7 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	go func() {
 		select {
 		case <-ctx.Done():
+			d.again.Store(false) // whoever signals it starts it again, if anyone does
 			d.Shutdown(ModeNow, 0)
 		case <-d.done:
 		}
@@ -271,8 +273,16 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	d.stopMaintain()
 	d.closeSessions()
 	d.log.Info("jkd stopped")
+	if d.again.Load() {
+		return ErrRestart
+	}
 	return nil
 }
+
+// ErrRestart is Serve's end after a stop that asked for the service manager's restart
+// (protocol.ShutdownParams.Restart): the process exits as a failed one, which systemd, launchd and
+// `jk daemon supervise` start again, and a daemon no service runs stays down.
+var ErrRestart = errors.New("stopped, to be started again by the service manager")
 
 func (d *Daemon) acceptLoop() {
 	for {

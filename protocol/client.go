@@ -288,6 +288,9 @@ type ShutdownParams struct {
 	Mode       string `json:"mode"` // "drain" or "now"
 	DeadlineMs int64  `json:"deadlineMs,omitempty"`
 	Wait       bool   `json:"wait,omitempty"`
+	// Restart has the daemon end as one that failed does, which a service manager answers with a
+	// start: the jk it finds then is another version's. The last request's word holds.
+	Restart bool `json:"restart,omitempty"`
 }
 
 // ShutdownResult answers daemon/shutdown.

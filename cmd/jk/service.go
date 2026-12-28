@@ -227,6 +227,41 @@ func (c *client) restartUnit(ctx context.Context) (bool, error) {
 	return true, m.Restart(ctx, c.serviceHome())
 }
 
+// handOver ends the daemon of the version a jk self update or rollback (verb) just left, once its
+// jobs finish, and has the installed service run the current version's: its name, or "" when no
+// service ran. Without one the next command starts the daemon. A daemon the person stopped stays
+// stopped.
+func (c *client) handOver(ctx context.Context, con *tui.Console, verb string) string {
+	m, u, unit := c.installedUnit()
+	// Asked to restart, a daemon that drains ends as a failed one does, and its manager starts the
+	// next: no signal cuts its jobs short, and nothing here has to wait for them.
+	r := c.stopAs(ctx, protocol.ShutdownParams{Mode: "drain", Restart: unit}, con, false)
+	if !r.ok {
+		con.Warn(verb, "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
+		return ""
+	}
+	if !unit || r.notRunning {
+		return ""
+	}
+	var err error
+	switch {
+	case r.stopped:
+		err = m.Restart(ctx, c.serviceHome())
+	case m.State(ctx, c.serviceHome()) != service.StateActive:
+		err = m.Start(ctx, c.serviceHome()) // the daemon that drains is not the service's
+	default:
+		con.Hint(serviceDrainHint)
+	}
+	if err != nil {
+		con.Warn(verb, "the service "+u.Name+" did not start again: "+err.Error()+"; `jk daemon restart` starts it")
+		return ""
+	}
+	return u.Name
+}
+
+// serviceDrainHint is what an update or a rollback says while the service's daemon finishes its jobs.
+const serviceDrainHint = "the service starts again when the daemon's jobs finish"
+
 // How long a dial waits for an installed unit's daemon before it spawns one after all: one the
 // manager has just been asked to start, and one whose process already runs without answering
 // (just started by another client, or draining: then the spawn is its successor).

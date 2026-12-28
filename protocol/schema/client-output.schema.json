@@ -3413,6 +3413,9 @@
         "schema": {
           "const": 1
         },
+        "service": {
+          "type": "string"
+        },
         "to": {
           "type": "string"
         },
@@ -3429,7 +3432,8 @@
         "ts",
         "type",
         "from",
-        "to"
+        "to",
+        "service"
       ],
       "type": "object"
     },
@@ -3442,6 +3446,9 @@
         },
         "schema": {
           "const": 1
+        },
+        "service": {
+          "type": "string"
         },
         "to": {
           "type": "string"
@@ -3459,7 +3466,8 @@
         "ts",
         "type",
         "from",
-        "to"
+        "to",
+        "service"
       ],
       "type": "object"
     },

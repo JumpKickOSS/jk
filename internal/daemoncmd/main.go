@@ -268,12 +268,18 @@ func run(args []string, version string, stderr io.Writer) int {
 		p := transport.Paths(h)
 		fmt.Fprintf(stderr, "jkd: another jkd already serves %s (pid %d)\n", p.Home, transport.ReadPID(p))
 		return 0
+	case errors.Is(err, daemon.ErrRestart):
+		return exitRestart
 	case err != nil:
 		fmt.Fprintf(stderr, "jkd: %v\n", err)
 		return 1
 	}
 	return 0
 }
+
+// exitRestart is the exit of a daemon that its service manager is to start again (EX_TEMPFAIL):
+// every manager restarts a jkd that did not exit 0.
+const exitRestart = 75
 
 // settleHome is the daemon's home by its real path: named (--home), else its environment's. It
 // leaves both homes in this process's environment, which every pack host and worker starts in

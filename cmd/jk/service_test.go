@@ -183,6 +183,51 @@ func TestServiceRoutesStopAndRestart(t *testing.T) {
 	}
 }
 
+// jk self rollback (and update, which ends the daemon the same way) has an installed service run the
+// version now current, at once or when the daemon's jobs finish; it starts none that was down.
+func TestRollbackKeepsTheServiceRunning(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		running   bool
+		drainJobs int
+		state     string
+		want      string // the manager's commands (the unit's name is <unit>)
+		service   bool   // the record names the service
+	}{
+		{"idle", true, 0, "active", "systemctl --user restart <unit>", true},
+		// The daemon was asked to end as a failed one: the manager starts the next.
+		{"its jobs run", true, 2, "active", "systemctl --user is-active <unit>", true},
+		{"jobs of a daemon outside the service", true, 2, "inactive", "systemctl --user is-active <unit>\nsystemctl --user start <unit>", true},
+		{"stopped", false, 0, "inactive", "", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, nil)
+			h.c.homeDir = trialHome(t)
+			h.c.own = ownT(t, h.c.homeDir)
+			f := withFakeManager(t, h)
+			if code := h.run("daemon", "install-service"); code != 0 {
+				t.Fatalf("install %d", code)
+			}
+			f.commands()
+			h.out.b.Reset()
+			h.d.running, h.d.drainJobs, f.state = tt.running, tt.drainJobs, tt.state
+			if code := h.run("self", "rollback", "-O", "jsonl"); code != 0 {
+				t.Fatalf("exit %d: %s %s", code, h.out.String(), h.err.String())
+			}
+			unit := "jkd-" + service.ID(h.c.serviceHome()) + ".service"
+			if got, want := f.commands(), strings.ReplaceAll(tt.want, "<unit>", unit); got != want {
+				t.Errorf("commands %q, want %q", got, want)
+			}
+			if tt.running && (len(h.d.shutdowns) != 1 || !h.d.shutdowns[0].Restart) {
+				t.Errorf("stops %+v, want one that asks for a restart", h.d.shutdowns)
+			}
+			if tt.service != strings.Contains(h.out.String(), `"service":"`+unit+`"`) {
+				t.Errorf("record %s", h.out.String())
+			}
+		})
+	}
+}
+
 // startUnit: a dial that finds no daemon starts an installed unit, unless the unit's process
 // still runs (draining), or none is installed.
 func TestStartUnit(t *testing.T) {
