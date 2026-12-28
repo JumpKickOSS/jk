@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -427,7 +428,7 @@ func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (pr
 	if err != nil {
 		return protocol.MemberReadResult{}, err
 	}
-	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg)
+	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg, in.Workspace)
 	if err != nil {
 		return res, err
 	}
@@ -466,8 +467,9 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 	return out, nil
 }
 
-// readMember reads a member's go.mod (or go.work) into the neutral facts.
-func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.MemberReadResult, *memberState, error) {
+// readMember reads a member's go.mod (or go.work) into the neutral facts; siblings are the
+// workspace's members.
+func (p *Pack) readMember(root, member, dir string, cfg Config, siblings []protocol.WorkspaceMember) (protocol.MemberReadResult, *memberState, error) {
 	st := &memberState{dir: dir, config: cfg}
 	var res protocol.MemberReadResult
 	modData, modErr := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -483,7 +485,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 		st.mod = wf
 		res.Name = filepath.Base(dir)
 		for _, u := range wf.Use {
-			if m := memberOf(root, member, u); m != "" && m != member {
+			if m := siblingOf(root, member, u, siblings); m != "" {
 				res.DependsOn = append(res.DependsOn, m)
 			}
 		}
@@ -497,7 +499,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 		res.Name = mf.Module
 		for _, r := range mf.Replace {
 			if r.IsLocal() {
-				if m := memberOf(root, member, r.New); m != "" && m != member && !slices.Contains(res.DependsOn, m) {
+				if m := siblingOf(root, member, r.New, siblings); m != "" && !slices.Contains(res.DependsOn, m) {
 					res.DependsOn = append(res.DependsOn, m)
 				}
 			}
@@ -518,14 +520,15 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 	return res, st, nil
 }
 
-// memberOf maps a directory written relative to a member (a go.work use, a replace target) to a
-// workspace member name, when it lies inside the workspace rooted at root.
-func memberOf(root, member, rel string) string {
+// siblingOf maps a directory written relative to a member (a go.work use, a replace target) to the
+// other workspace member it is, "" for none: a module below or beside the member that no go.work
+// uses is no member, only sources the member's build reads.
+func siblingOf(root, member, rel string, siblings []protocol.WorkspaceMember) string {
 	if root == "" || filepath.IsAbs(rel) {
 		return ""
 	}
 	joined := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(member), filepath.FromSlash(rel))))
-	if joined == ".." || strings.HasPrefix(joined, "../") {
+	if joined == path.Clean(member) || !slices.ContainsFunc(siblings, func(m protocol.WorkspaceMember) bool { return path.Clean(m.Member) == joined }) {
 		return ""
 	}
 	return joined

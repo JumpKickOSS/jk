@@ -160,7 +160,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	st := p.members[m.Member]
 	p.mu.Unlock()
 	if st == nil || st.dir != m.Dir {
-		_, s, err := p.readMember(in.Root, m.Member, m.Dir, Config{})
+		_, s, err := p.readMember(in.Root, m.Member, m.Dir, Config{}, nil)
 		if err != nil {
 			return nil, nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:member"}}, nil
 		}

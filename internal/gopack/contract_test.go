@@ -462,6 +462,34 @@ func TestContractErrors(t *testing.T) {
 	}
 }
 
+// A replace of a module below that is a member names it as one the member depends on; one no go.work
+// uses is no member, so nothing is depended on (opentelemetry-go: every jk build failed).
+func TestReplacedMembers(t *testing.T) {
+	ws := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(ws, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module m\n\ngo 1.26\n\nreplace m/trace => ./trace\n\nreplace m/log v1.0.0 => ./log\n\nreplace m/far => ../far\n\nreplace m/remote => example.com/r v1.0.0\n")
+	p := New(Options{})
+	for _, c := range []struct{ siblings, want []string }{
+		{nil, nil},
+		{[]string{".", "trace"}, []string{"trace"}},
+		{[]string{".", "trace", "log"}, []string{"trace", "log"}},
+	} {
+		in := protocol.MemberReadParams{Root: ws, Member: ".", Dir: ws}
+		for _, m := range c.siblings {
+			in.Workspace = append(in.Workspace, protocol.WorkspaceMember{Member: m, Dir: filepath.Join(ws, m)})
+		}
+		r, err := p.memberRead(context.Background(), in)
+		if err != nil || !slices.Equal(r.DependsOn, c.want) {
+			t.Errorf("members %q: depends on %q, want %q (%v)", c.siblings, r.DependsOn, c.want, err)
+		}
+	}
+}
+
 func TestGoWorkMember(t *testing.T) {
 	ws := t.TempDir()
 	os.MkdirAll(filepath.Join(ws, "api"), 0o755)
@@ -469,7 +497,8 @@ func TestGoWorkMember(t *testing.T) {
 	p := New(Options{})
 	ctx := context.Background()
 	p.describe(ctx, protocol.DescribeParams{})
-	r, err := p.memberRead(ctx, protocol.MemberReadParams{Root: ws, Member: ".", Dir: ws})
+	r, err := p.memberRead(ctx, protocol.MemberReadParams{Root: ws, Member: ".", Dir: ws,
+		Workspace: []protocol.WorkspaceMember{{Member: ".", Dir: ws}, {Member: "api", Dir: filepath.Join(ws, "api")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
