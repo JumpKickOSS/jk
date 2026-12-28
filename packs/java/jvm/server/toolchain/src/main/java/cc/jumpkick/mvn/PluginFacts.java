@@ -607,7 +607,8 @@ final class PluginFacts {
     static @Nullable String mainClass(Model model) {
         List<String> found = new ArrayList<>();
         for (Plugin plugin : configuredPlugins(model)) {
-            for (Xpp3Dom config : configurations(plugin)) {
+            // What an execution runs over the classes as they are built is no program of the module's.
+            for (Xpp3Dom config : configurations(ExecPlugin.unmapped(model, plugin))) {
                 visit(config, "mainClass", node -> {
                     String v = usable(node.getValue());
                     // javafx-maven-plugin names a modular main as module/class; the class is the main.

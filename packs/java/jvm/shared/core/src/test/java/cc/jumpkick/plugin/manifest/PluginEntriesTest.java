@@ -85,6 +85,23 @@ class PluginEntriesTest {
                 .containsEntry("options", Map.of("verbose", "false"));
     }
 
+    /** A transform reads what the one written before it left, so the order is a setting. */
+    @Test
+    void entries_keep_the_order_they_are_written_in() {
+        PluginConfig config = PluginTableRegistry.validate(manifest(), Toml.parse("""
+                [zeta]
+                tool = "a:z:1"
+                [mid]
+                tool = "a:m:1"
+                [alpha]
+                tool = "a:a:1"
+                [beta]
+                tool = "a:b:1"
+                """));
+
+        assertThat(config.entries().keySet()).containsExactly("zeta", "mid", "alpha", "beta");
+    }
+
     /**
      * A string-map key of the owning table is an inline table too, so it is read as the key it is
      * — its quoted names holding dots and all — and never mistaken for an entry.

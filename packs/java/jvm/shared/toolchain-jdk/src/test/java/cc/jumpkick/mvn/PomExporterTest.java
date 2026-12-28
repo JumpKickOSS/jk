@@ -800,4 +800,56 @@ class PomExporterTest {
                 .contains(
                         "[java.nullness]: its checks are dropped", "[java.build] extra-src dropped", "[image] dropped");
     }
+
+    /** Maven runs a class of the module over target/classes itself, once it has compiled it. */
+    @Test
+    void a_transform_of_the_classes_is_an_execution_of_the_exec_plugin() throws Exception {
+        PomExporter.Result r = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.transform.proxies]
+                main = "com.example.Proxies"
+                classpath = "compile"
+                jvm-args = ["-Xmx64m"]
+                args = ["${classes}", "${module.dir}/rules"]
+                env = { MODE = "fast" }
+
+                [java.transform.checks]
+                main = "com.example.Checks"
+                classes = "test"
+
+                [java.transform.weave]
+                tool = "org.aspectj:aspectjtools:1.9.24"
+                args = ["-inpath", "${classes}"]
+
+                [java.transform.listed]
+                main = "com.example.Listed"
+                args = ["${inputs}"]
+                """));
+
+        assertThat(DomXml.parse(r.xml())).isNotNull();
+        assertThat(r.xml().replaceAll(">\\s+<", "><"))
+                .contains("<execution><id>proxies</id><phase>process-classes</phase><goals><goal>exec</goal></goals>"
+                        + "<configuration><executable>java</executable><classpathScope>compile</classpathScope>"
+                        + "<environmentVariables><MODE>fast</MODE></environmentVariables><arguments>"
+                        + "<argument>-Xmx64m</argument><argument>-classpath</argument><classpath/>"
+                        + "<argument>com.example.Proxies</argument>"
+                        + "<argument>${project.build.outputDirectory}</argument>"
+                        + "<argument>${project.basedir}/rules</argument></arguments></configuration></execution>")
+                .contains("<id>checks</id><phase>process-test-classes</phase>")
+                .contains("<classpathScope>test</classpathScope>")
+                .doesNotContain("weave")
+                .doesNotContain("listed");
+        assertThat(r.report().issues())
+                .extracting(ImportReport.Issue::message)
+                .filteredOn(m -> m.contains("transform"))
+                .containsExactly(
+                        "[java.transform.weave] tool: the step, which the classes may need, is dropped",
+                        "[java.transform.listed] args use a variable Maven has no value for; the step is dropped");
+    }
 }

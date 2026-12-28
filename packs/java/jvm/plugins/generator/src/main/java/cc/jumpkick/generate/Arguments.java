@@ -25,8 +25,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class Arguments {
 
-    private static final Pattern VAR =
-            Pattern.compile("\\$\\{(in\\.name|in|inputs|unpacked|out|module\\.dir|extra:[A-Za-z0-9._-]+)}");
+    private static final String EXTRA = "extra:";
 
     /** A path under the module root named in an argument: what follows {@code ${module.dir}/} up to a separator. */
     private static final Pattern MODULE_PATH = Pattern.compile("\\$\\{module\\.dir}/([^\\s:;,\"'=]+)");
@@ -135,32 +134,17 @@ final class Arguments {
     }
 
     static List<String> expand(List<String> args, Scope scope) {
-        List<String> out = new ArrayList<>(args.size());
-        for (String arg : args) {
-            if (arg.equals("${inputs}")) {
-                for (Path input : scope.inputs()) out.add(input.toString());
-                continue;
-            }
-            Matcher m = VAR.matcher(arg);
-            StringBuilder expanded = new StringBuilder();
-            while (m.find()) {
-                String value = switch (m.group(1)) {
-                    case "in.name" -> scope.runName();
-                    case "in" -> scope.first().toString();
-                    case "inputs" -> scope.joined();
-                    case "unpacked" -> scope.unpackedDir().toString();
-                    case "out" -> scope.out().toString();
-                    case "module.dir" -> scope.moduleDir().toString();
-                    default ->
-                        scope.extra()
-                                .apply(m.group(1).substring("extra:".length()))
-                                .toString();
-                };
-                m.appendReplacement(expanded, Matcher.quoteReplacement(value));
-            }
-            m.appendTail(expanded);
-            out.add(expanded.toString());
-        }
-        return out;
+        return Variables.expand(args, scope.inputs(), name -> switch (name) {
+            case "in.name" -> scope.runName();
+            case "in" -> scope.first().toString();
+            case Variables.INPUTS -> scope.joined();
+            case "unpacked" -> scope.unpackedDir().toString();
+            case "out" -> scope.out().toString();
+            case "module.dir" -> scope.moduleDir().toString();
+            default ->
+                name.startsWith(EXTRA)
+                        ? scope.extra().apply(name.substring(EXTRA.length())).toString()
+                        : null;
+        });
     }
 }

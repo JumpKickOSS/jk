@@ -22,6 +22,8 @@ public record TaskDecl(
         List<String> contributesTestJvmArgs,
         /** The classes-replacing output dir ({@code TaskSpec.transformsClasses}), or null. */
         @Nullable String transformsClasses,
+        /** Whether what compiles against the module reads the classes it writes ({@code TaskSpec.changesApi}). */
+        boolean changesApi,
         /**
          * Optional product stage wire ({@code generate}, {@code compile}, …). Empty/null → engine
          * infers from contributions / name.

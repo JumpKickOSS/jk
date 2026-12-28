@@ -24,6 +24,7 @@ public enum PluginJar {
     ANDROID("jk-android", "jk.android.plugin.jar"),
     PROTOBUF("jk-protobuf", "jk.protobuf.plugin.jar"),
     GENERATOR("jk-generator", "jk.generator.plugin.jar"),
+    TRANSFORMER("jk-transformer", "jk.transformer.plugin.jar"),
     OPENAPI("jk-openapi", "jk.openapi.plugin.jar"),
     LOCALIZER("jk-localizer", "jk.localizer.plugin.jar"),
     ANTLR("jk-antlr", "jk.antlr.plugin.jar"),

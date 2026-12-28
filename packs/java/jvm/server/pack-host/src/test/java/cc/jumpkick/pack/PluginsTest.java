@@ -46,6 +46,7 @@ class PluginsTest {
                 testClasspath,
                 List.of(),
                 transforms,
+                false,
                 null,
                 false,
                 null);
@@ -65,6 +66,7 @@ class PluginsTest {
                 List.of(),
                 List.of(),
                 null,
+                false,
                 null,
                 false,
                 probe);
@@ -134,6 +136,7 @@ class PluginsTest {
                 List.of("test-jvm/classpath"),
                 List.of("test-jvm/jvm.args"),
                 null,
+                false,
                 null,
                 true,
                 null);
@@ -157,6 +160,7 @@ class PluginsTest {
                 List.of(),
                 List.of(),
                 null,
+                false,
                 null,
                 false,
                 null);
@@ -199,6 +203,7 @@ class PluginsTest {
             List.of(),
             List.of(),
             "classes",
+            false,
             null,
             false,
             null);
@@ -212,7 +217,7 @@ class PluginsTest {
         assertThat(unsupported(step(List.of("config"), List.of("classes"), List.of(), List.of(), List.of(), "classes")))
                 .contains("without reading them");
         assertThat(unsupported(step(List.of("classes"), List.of("out"), List.of(), List.of(), List.of(), "classes")))
-                .contains("none of its outputs");
+                .contains("not an output named classes");
         assertThat(unsupported(step(
                         List.of("classes"),
                         List.of("classes", "gen"),
@@ -236,6 +241,7 @@ class PluginsTest {
             List.of(),
             List.of(),
             null,
+            false,
             null,
             false,
             null);
@@ -252,6 +258,7 @@ class PluginsTest {
             List.of(),
             List.of("test-model/jvm.args"),
             null,
+            false,
             null,
             true,
             null);
@@ -299,6 +306,7 @@ class PluginsTest {
                 List.of(),
                 List.of("elsewhere/jvm.args"),
                 null,
+                false,
                 null,
                 false,
                 null);

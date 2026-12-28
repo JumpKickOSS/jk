@@ -69,6 +69,7 @@ members = [
   "plugins/spring-boot",
   "plugins/protobuf",
   "plugins/generator",
+  "plugins/transformer",
   "plugins/openapi",
   "plugins/localizer",
   "plugins/antlr",

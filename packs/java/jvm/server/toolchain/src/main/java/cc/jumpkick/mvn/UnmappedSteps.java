@@ -79,7 +79,8 @@ final class UnmappedSteps {
         return warning(classes.who() + " runs after the compile, and jk does not import it: the "
                 + (classes.tests() ? "tests" : "tests and the jar")
                 + " get the classes as the compiler wrote them. If it changes or adds classes, they fail without it:"
-                + " do that in a build plugin of your own (docs/user/java/plugins.md) or build with jk mvn");
+                + " name its command-line tool in a [java.transform.<name>] table (docs/user/java/plugins.md) or"
+                + " build with jk mvn");
     }
 
     private static ImportReport.Issue warning(String message) {

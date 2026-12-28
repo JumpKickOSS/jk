@@ -792,4 +792,23 @@ class GradleExporterTest {
         assertThat(files.get("core")).contains("`java-library`").contains("api(\"commons-io:commons-io:2.16.1\")");
         assertThat(files.get("app")).contains("implementation(project(\":core\"))");
     }
+
+    @Test
+    void a_transform_of_the_classes_is_named_as_dropped() {
+        GradleExporter.Result r = GradleExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.transform.proxies]
+                main = "com.example.Proxies"
+                """), Map.of());
+
+        assertThat(r.report().issues())
+                .extracting(i -> i.message())
+                .contains("[java.transform]: the plugin's build steps, which its tests may need, are dropped");
+    }
 }

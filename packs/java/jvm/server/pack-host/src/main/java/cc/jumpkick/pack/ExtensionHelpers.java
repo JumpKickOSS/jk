@@ -60,7 +60,7 @@ final class ExtensionHelpers {
     }
 
     private static String compileOf(Members.Member m) {
-        return Planner.prefix(m) + Planner.KIND_COMPILE;
+        return ClassesTransform.View.of(m).compiled();
     }
 
     /**

@@ -26,6 +26,7 @@ final class DefaultTaskContext implements BuildContext, ResolveContext, TestCont
     private final List<String> contributesTestJvmArgs = new ArrayList<>();
     private boolean oneTestJvm;
     private @Nullable String transformsClasses;
+    private boolean changesApi;
     private @Nullable String stage;
     private boolean bodyRun;
 
@@ -125,6 +126,12 @@ final class DefaultTaskContext implements BuildContext, ResolveContext, TestCont
     }
 
     @Override
+    public TaskContribution changesApi() {
+        this.changesApi = true;
+        return this;
+    }
+
+    @Override
     public void run(TaskSpec.Body body) {
         if (bodyRun) {
             throw new IllegalStateException("the implicit task's body is already set for `" + name
@@ -143,6 +150,7 @@ final class DefaultTaskContext implements BuildContext, ResolveContext, TestCont
         for (String f : contributesTestJvmArgs) spec.contributesTestJvmArgs(f);
         if (oneTestJvm) spec.oneTestJvm();
         if (transformsClasses != null) spec.transformsClasses(transformsClasses);
+        if (changesApi) spec.changesApi();
         spec.run(body);
         ctx.task(spec);
     }

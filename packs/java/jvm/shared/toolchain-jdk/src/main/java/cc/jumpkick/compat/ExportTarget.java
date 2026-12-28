@@ -12,6 +12,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.model.Variants;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.plugin.manifest.PluginTableRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -224,8 +225,8 @@ public enum ExportTarget {
         return out;
     }
 
-    /** The tables and keys of {@code jk} neither export writes, each as {@code jk.toml} spells it. */
-    private static List<String> unwritten(JkBuild jk) {
+    /** The tables and keys of {@code jk} this export does not write, each as {@code jk.toml} spells it. */
+    private List<String> unwritten(JkBuild jk) {
         BuildBlock b = jk.build();
         BuildBlock none = BuildBlock.EMPTY;
         List<String> out = new ArrayList<>();
@@ -281,8 +282,13 @@ public enum ExportTarget {
         when.accept(jk.publish() != null, "[publish]");
         when.accept(!jk.image().equals(ImageTable.EMPTY), "[image]");
         when.accept(!jk.variants().equals(Variants.EMPTY), "[java.variants]");
-        for (String id : jk.pluginConfigs().keySet())
-            out.add("[java." + id + "]: the plugin's build steps, which its tests may need, are");
+        Map<String, String> tables = PluginTableRegistry.builtInTables();
+        for (String id : jk.pluginConfigs().keySet()) {
+            // The POM has the steps Maven can run, and its exporter names the others.
+            if (this == MAVEN && id.equals("transformer") && !jk.isWorkspaceRoot()) continue;
+            out.add("[java." + tables.getOrDefault(id, id)
+                    + "]: the plugin's build steps, which its tests may need, are");
+        }
         for (PluginDeclaration d : jk.plugins()) out.add("[java.plugins] " + d.alias() + ": what the plugin does is");
         return out;
     }

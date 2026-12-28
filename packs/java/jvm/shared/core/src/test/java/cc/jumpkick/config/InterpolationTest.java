@@ -199,6 +199,20 @@ class InterpolationTest {
     }
 
     @Test
+    void a_transform_entrys_args_carry_the_steps_vocabulary() {
+        parse(PROJECT + """
+                [java.transform.proxies]
+                main = "com.example.Proxies"
+                jvm-args = ["-Dout=${classes}"]
+                args = ["${module.dir}", "${classpath}"]
+                """);
+        assertThatThrownBy(() -> parse(PROJECT + """
+                        [java.transform.proxies]
+                        main = "${MAIN}"
+                        """)).hasMessageContaining("transform.proxies.main (${MAIN})");
+    }
+
+    @Test
     void whitelist_matching_is_exact_about_depth_and_names() {
         assertThat(Interpolation.allowed("java.repositories.r.username")).isTrue();
         // Not a credential field.

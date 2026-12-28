@@ -80,7 +80,10 @@ public final class Interpolation {
             // A generator entry's arguments carry the generator worker's own vocabulary — ${in},
             // ${inputs}, ${unpacked}, ${out}, ${module.dir} — and a tool's own placeholders, none
             // of them an environment variable; the worker expands them, the manifest never does.
-            "java.generate.*.args[*]");
+            "java.generate.*.args[*]",
+            // A transform entry's likewise: ${classes}, ${classpath}, ${in}, ${inputs}, ${module.dir}.
+            "java.transform.*.args[*]",
+            "java.transform.*.jvm-args[*]");
 
     /**
      * The positions where a {@code ${file:...}} reference may stand in a project manifest — a
@@ -122,7 +125,7 @@ public final class Interpolation {
             throw new JkBuildParseException("[test] env must be an array, e.g. env = [\"CI\", { TZ = \"UTC\" }]");
         }
         throw new JkBuildParseException("${VAR} is not allowed here: " + String.join(", ", offenders)
-                + "; use it only in credentials, [java.generate] args or [test] env");
+                + "; use it only in credentials, the args of [java.generate] and [java.transform], or [test] env");
     }
 
     /** Positions holding a reference they may not: environment ones, file ones, and every command. */
