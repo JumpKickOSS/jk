@@ -3,22 +3,25 @@ package action
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
 
 // Uploads behind the build: every record the cache stores that may leave the machine
 // (Record.Shareable under the known namespaces), and every read set offered (ShareReadSet), is
-// queued and offered to the remote tier by a few workers, never on a step's path. A store that is overloaded (ErrUnavailable) is retried
-// after 0.5, 2 and 8 s; one that refuses writes stops them; three uploads failing in a row stop
-// them for the cache's life, as the reference engine's tier does. A full queue drops the record:
-// the next build that stores it offers it again.
+// queued and offered to the remote tier by a few workers, never on a step's path. A store that is
+// overloaded (ErrUnavailable) is retried after 0.5, 2 and 8 s; one that refuses writes stops them.
+// Three uploads failing in a row leave it alone for uploadPause, which a person is told once an
+// outage (UploadTrouble); then one more failure is another pause, and a success ends the outage. A
+// full queue drops the record, and so does a pause: the next build that stores it offers it again.
 
 const (
 	uploadQueue   = 512
 	uploadWorkers = 2
 	uploadTries   = 4
 	uploadStopRun = 3
+	uploadPause   = time.Minute // as long as the tier's reads are off after a failure
 )
 
 var uploadBackoff = []time.Duration{500 * time.Millisecond, 2 * time.Second, 8 * time.Second}
@@ -45,8 +48,11 @@ type uploader struct {
 	mu      sync.Mutex
 	q       []upItem
 	workers int // running: started by what is queued, gone when nothing is, so an unused view leaves none
+	open    int // items queued or in a worker's hand, in step with wg
 	failRun int
-	stopped bool
+	till    time.Time // the end of the pause
+	told    bool      // this outage was put in trouble
+	trouble string    // what a person has not been told yet
 	done    int64
 	failed  int64
 }
@@ -89,16 +95,20 @@ func (u *uploader) offerReadSet(stable Key, set []byte) {
 func (u *uploader) enqueue(it upItem) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.stopped || len(u.q) >= uploadQueue {
-		return // full: a later build offers it again
+	if u.paused() || len(u.q) >= uploadQueue {
+		return // a later build offers it again
 	}
 	u.wg.Add(1)
+	u.open++
 	u.q = append(u.q, it)
 	if u.workers < uploadWorkers {
 		u.workers++
 		go u.work()
 	}
 }
+
+// paused reports whether the store is being left alone; u.mu is held.
+func (u *uploader) paused() bool { return time.Now().Before(u.till) }
 
 func (u *uploader) work() {
 	for {
@@ -112,6 +122,9 @@ func (u *uploader) work() {
 		u.q = u.q[1:]
 		u.mu.Unlock()
 		u.upload(it)
+		u.mu.Lock()
+		u.open--
+		u.mu.Unlock()
 		u.wg.Done()
 	}
 }
@@ -120,9 +133,9 @@ func (u *uploader) upload(it upItem) {
 	var err error
 	for try := 0; try < uploadTries; try++ {
 		u.mu.Lock()
-		stopped := u.stopped
+		paused := u.paused()
 		u.mu.Unlock()
-		if stopped || !u.c.remote.Writable() {
+		if paused || !u.c.remote.Writable() {
 			return
 		}
 		ctx := context.Background() // the backend bounds a transfer that stops moving; one that moves ends
@@ -143,7 +156,7 @@ func (u *uploader) upload(it upItem) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err == nil || errors.Is(err, ErrSkipped) {
-		u.failRun = 0
+		u.failRun, u.told, u.trouble = 0, false, ""
 		if err == nil {
 			u.done++
 		}
@@ -151,12 +164,33 @@ func (u *uploader) upload(it upItem) {
 	}
 	u.failed++
 	u.failRun++
-	if u.failRun >= uploadStopRun && !u.stopped {
-		u.stopped = true
-		u.c.logf("jk: remote cache %s: %d uploads failed in a row, the last: %v; no more uploads", u.c.remote.Name(), u.failRun, err)
-	} else {
+	if u.failRun < uploadStopRun || u.paused() {
 		u.c.logf("jk: remote cache upload failed: key=%s cause=%v", it.key(), err)
+		return
 	}
+	u.till = time.Now().Add(uploadPause)
+	say := fmt.Sprintf("remote cache %s: %d uploads failed in a row, the last: %v; jk uploads nothing for a minute, then tries again",
+		u.c.remote.Name(), u.failRun, err)
+	u.c.logf("jk: %s", say)
+	if !u.told {
+		u.told, u.trouble = true, say
+	}
+}
+
+// Uploading reports whether what c stores under ctx is uploaded.
+func (c *Cache) Uploading(ctx context.Context) bool { return c != nil && c.up != nil && c.up.on(ctx) }
+
+// UploadTrouble is what a person is to be told of the uploads since it was last asked: once an outage,
+// that they failed and are paused; "" when there is nothing new.
+func (c *Cache) UploadTrouble() string {
+	if c == nil || c.up == nil {
+		return ""
+	}
+	c.up.mu.Lock()
+	defer c.up.mu.Unlock()
+	say := c.up.trouble
+	c.up.trouble = ""
+	return say
 }
 
 // FlushUploads waits until every queued upload has been tried, or ctx ends.
@@ -181,7 +215,7 @@ func (c *Cache) Uploads() bool {
 	}
 	c.up.mu.Lock()
 	defer c.up.mu.Unlock()
-	return c.up.workers > 0
+	return c.up.open > 0
 }
 
 // UploadStats are the uploads done and failed so far.

@@ -428,3 +428,42 @@ func TestRemoteCacheUploadsByTheJob(t *testing.T) {
 		})
 	}
 }
+
+// TestRemoteCacheSaysThatUploadsFail: uploads run behind the builds, so the first build to end after
+// three have failed in a row tells a person, once, and that jk tries again.
+func TestRemoteCacheSaysThatUploadsFail(t *testing.T) {
+	gone := cachetest.New()
+	gone.Close() // nothing listens there now
+	dir := fixture(t, "duo")
+	e := newEnv(t)
+	e.vars = append(e.vars, "JK_CACHE_REMOTE="+gone.URL, "JK_CACHE_REMOTE_WRITE=1")
+	src := filepath.Join(dir, "lib", "lib.go")
+	text := read(t, src)
+	build := func(i int) (says int) {
+		t.Helper()
+		write(t, src, fmt.Sprintf("%s\nvar _ = %d\n", text, i)) // new results to upload
+		r := e.jk(dir, "--no-ansi", "build")
+		out := r.stdout + r.stderr
+		if r.code != 0 {
+			t.Fatalf("build: %s", r)
+		}
+		if says = strings.Count(out, "uploads failed in a row"); says > 0 && !strings.Contains(out, "tries again") {
+			t.Errorf("the build does not say what comes next:\n%s", out)
+		}
+		return says
+	}
+	n, until := 0, time.Now().Add(2*time.Minute)
+	for says := 0; says == 0; n++ {
+		if time.Now().After(until) {
+			log, _ := os.ReadFile(transport.Paths(e.home).Log)
+			t.Fatalf("no build says that the uploads fail; jkd's log:\n%s", tail(string(log), 20))
+		}
+		if says = build(n); says > 1 {
+			t.Errorf("one build says it %d times", says)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if build(n) != 0 {
+		t.Error("the build after it says it again")
+	}
+}

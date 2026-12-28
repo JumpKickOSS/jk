@@ -4,6 +4,8 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+- **Uploads to a remote cache go on after a failure.** Three in a row that failed ended them for as long as
+  the daemon lived. They now pause for a minute, and the next command says so, once.
 - **A failed `jk daemon install-service` leaves nothing behind**: its unit file is removed, or the one that was
   there before is put back.
 

@@ -162,6 +162,21 @@ func (p *Pipeline) jobRemote(ctx context.Context, job *daemon.Job) (context.Cont
 	return action.Uploading(ctx, s.Uploads(env)), s.UploadsNote(env)
 }
 
+// RemoteCode is the warning that uploads to the remote cache fail.
+const RemoteCode = "core:remote-cache"
+
+// sayUploads tells ctx's job, when it is one that uploads, that the uploads to its remote cache fail:
+// they run behind the builds, so the job that learns of it is often the one after.
+func sayUploads(ctx context.Context, emit func(protocol.JobEvent)) {
+	c := jobCacheOf(ctx)
+	if !c.Uploading(ctx) {
+		return
+	}
+	if say := c.UploadTrouble(); say != "" {
+		emit(&protocol.DiagnosticEvent{Diagnostic: protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: RemoteCode, Message: say}})
+	}
+}
+
 type jobCacheKey struct{}
 
 // jobCacheOf is the action cache with the remote tier of ctx's job (jobRemote); nil for none.
