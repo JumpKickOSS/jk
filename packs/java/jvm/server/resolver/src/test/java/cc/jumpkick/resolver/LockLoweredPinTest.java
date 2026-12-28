@@ -119,6 +119,41 @@ class LockLoweredPinTest {
                 .containsEntry("org.demo:base:jar:", HIGH);
     }
 
+    /** The processors' pin speaks for their path alone, and a pin of theirs never hides that main's was lowered. */
+    @Test
+    void a_pin_releases_the_rows_of_its_own_class_path_only() {
+        Lockfile old = Lockfile.EMPTY.withArtifacts(List.of(
+                row("lib", "2.0", Scope.MAIN),
+                row("lib", "3.0", Scope.PROCESSOR),
+                row("tool", "2.0", Scope.PROCESSOR)));
+
+        assertThat(LoweredPins.held(old, declaring(Scope.PROCESSOR, "lib", "1.0"))
+                        .artifacts())
+                .containsExactly(old.artifacts().get(0), old.artifacts().get(2));
+        JkBuild both = new JkBuild(
+                new Project("com.example", "app", "1.0", 25),
+                new JkBuild.Dependencies(Map.of(
+                        Scope.MAIN, List.of(pin("lib", "1.0")),
+                        Scope.PROCESSOR, List.of(pin("lib", "3.0")))));
+        assertThat(LoweredPins.held(old, both).artifacts())
+                .containsExactly(old.artifacts().get(1), old.artifacts().get(2));
+    }
+
+    private static Dependency pin(String artifact, String version) {
+        return new Dependency("org.demo:" + artifact, VersionSelector.parse("=" + version));
+    }
+
+    private static JkBuild declaring(Scope scope, String artifact, String version) {
+        return new JkBuild(
+                new Project("com.example", "app", "1.0", 25),
+                new JkBuild.Dependencies(Map.of(scope, List.of(pin(artifact, version)))));
+    }
+
+    private static Lockfile.Artifact row(String artifact, String version, Scope scope) {
+        return new Lockfile.Artifact(
+                "org.demo:" + artifact + ":jar:", version, "central+", "sha256:00", null, List.of(scope), List.of());
+    }
+
     /** One module at both releases: its POM names its own host-classified jar and the module below. */
     private void module(String artifact, @Nullable String below) {
         upstream.metadata("org.demo", artifact, HIGH, LOW);

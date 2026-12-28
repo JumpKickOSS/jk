@@ -102,7 +102,7 @@ func (x *Executor) lookupNewest(ctx context.Context, pa *PlannedAction, p *prepa
 	}
 	if !lr.Kept {
 		if lr.Why != "" {
-			return nil, action.Spec{}, "its last run's result was not kept: " + lr.Why
+			return nil, action.Spec{}, "its last run's result was not kept: " + string(local([]byte(lr.Why), x.m.here.plain))
 		}
 		return nil, action.Spec{}, "its last run's result was not kept"
 	}
@@ -476,6 +476,7 @@ func (x *Executor) noteLastRun(ctx context.Context, pa *PlannedAction, p *prepar
 		return
 	}
 	lr.At = time.Now()
+	lr.Why = string(portable([]byte(lr.Why), x.m.here.plain))
 	if err := c.SetLastRun(p.stable.Key, lr); err != nil {
 		x.m.logf("action %s: its last run not kept: %v", pa.ID, err)
 	}

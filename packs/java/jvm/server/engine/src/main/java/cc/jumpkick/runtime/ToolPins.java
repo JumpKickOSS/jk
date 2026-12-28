@@ -8,6 +8,7 @@ import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.ClosureJar;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -64,12 +65,10 @@ public final class ToolPins {
         for (Map.Entry<Path, JkBuild> module : modules.entrySet()) {
             Path dir = module.getKey();
             JkBuild build = module.getValue();
-            Lockfile view = dir.equals(lockDir)
-                    ? lock
-                    : lock.forMember(lockDir.relativize(dir).toString().replace('\\', '/'));
+            Lockfile view = lock.forMember(lockDir.relativize(dir).toString().replace('\\', '/'));
             RepoGroup repos = null;
             for (PluginContributions.LockedTool tool :
-                    PluginContributions.lockedArtifacts(build, dir, view.versionPins())) {
+                    PluginContributions.lockedArtifacts(build, dir, view.versionPins(LockView.TEST))) {
                 if (repos == null) repos = repositories.apply(build, dir);
                 Coordinate coord = toolCoordinate(tool.id(), previous, repos, progress);
                 wanted.merge(coord, tool.host(), Boolean::logicalOr);
@@ -80,8 +79,8 @@ public final class ToolPins {
             }
             List<PluginContributions.StepDep> closureTools =
                     new ArrayList<>(PluginContributions.closureTools(build, dir, view.platformPins()));
-            closureTools.addAll(
-                    PluginContributions.processorClosures(build, dir, view.platformPins(), view.classpathModules()));
+            closureTools.addAll(PluginContributions.processorClosures(
+                    build, dir, view.platformPins(), view.on(LockView.TEST).modules()));
             for (PluginContributions.StepDep tool : closureTools) {
                 if (repos == null) repos = repositories.apply(build, dir);
                 closureAsks.add(new ClosureAsk(tool, repos));

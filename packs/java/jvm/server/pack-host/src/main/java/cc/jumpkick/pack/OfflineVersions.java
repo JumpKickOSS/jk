@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
@@ -35,12 +36,13 @@ final class OfflineVersions {
         Set<String> held = before == null
                 ? Set.of()
                 : before.artifacts().stream().map(OfflineVersions::row).collect(Collectors.toSet());
-        LockGraph graph = LockGraph.of(manifest, lock, dir);
-        for (String root : graph.declaredRoots()) {
-            Lockfile.Artifact a = graph.artifact(root);
-            String selector = graph.rootSelector(root);
-            if (a == null || selector == null || selector.isBlank() || held.contains(row(a))) continue;
-            add(chosen, repos, LockGraph.ga(root), a.version(), VersionSelector.parse(selector));
+        for (LockGraph graph : LockGraph.classPaths(manifest, lock, dir, FeatureSelection.DEFAULTS)) {
+            for (String root : graph.declaredRoots()) {
+                Lockfile.Artifact a = graph.artifact(root);
+                String selector = graph.rootSelector(root);
+                if (a == null || selector == null || selector.isBlank() || held.contains(row(a))) continue;
+                add(chosen, repos, LockGraph.ga(root), a.version(), VersionSelector.parse(selector));
+            }
         }
         // A platform is no row: the rows it pinned name it, with the version it settled on.
         for (Dependency platform : manifest.dependencies().of(Scope.PLATFORM)) {

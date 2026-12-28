@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -82,7 +83,7 @@ class TestOnlySiblingClasspathTest {
     void a_test_only_siblings_dependencies_are_on_no_main_classpath() throws Exception {
         assertThat(classpath(app, ClasspathResolver.COMPILE_MAIN)).isEmpty();
         assertThat(classpath(app, ClasspathResolver.RUNTIME)).isEmpty();
-        assertThat(classpath(app, ClasspathResolver.PROCESSOR_PATH)).isEmpty();
+        assertThat(classpath(app, LockView.PROCESSOR)).isEmpty();
     }
 
     @Test

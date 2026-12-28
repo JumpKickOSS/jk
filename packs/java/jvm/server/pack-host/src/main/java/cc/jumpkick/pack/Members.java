@@ -11,6 +11,7 @@ import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.SourceLayout;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
@@ -114,9 +115,7 @@ final class Members {
         List<String> processorSiblings(boolean tests) {
             if (!tests) return siblings(Set.of(Scope.PROCESSOR));
             return siblings(
-                    build.dependencies().testProcessorsInherit()
-                            ? ClasspathResolver.PROCESSOR_PATH
-                            : Set.of(Scope.TEST_PROCESSOR));
+                    build.dependencies().testProcessorsInherit() ? LockView.PROCESSOR : Set.of(Scope.TEST_PROCESSOR));
         }
 
         /** Every member it is built after, but for a front end: each edge, whatever class path it is on. */

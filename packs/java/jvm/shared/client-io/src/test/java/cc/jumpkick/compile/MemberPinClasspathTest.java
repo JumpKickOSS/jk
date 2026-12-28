@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -91,7 +92,7 @@ class MemberPinClasspathTest {
 
     @Test
     void the_processor_path_keeps_its_own_graphs_row() throws Exception {
-        assertThat(classpath(app, ClasspathResolver.PROCESSOR_PATH)).containsExactly(jar(proc), jar(leaf3));
+        assertThat(classpath(app, LockView.PROCESSOR)).containsExactly(jar(proc), jar(leaf3));
     }
 
     private List<Path> classpath(Path moduleDir, Set<Scope> scopes) throws Exception {

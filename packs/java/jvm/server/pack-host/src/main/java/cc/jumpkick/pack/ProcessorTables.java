@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
@@ -26,9 +26,7 @@ final class ProcessorTables {
     /** The tables the main compile's path ({@code tests}: the test compile's) is read from. */
     static Set<Scope> of(JkBuild b, boolean tests) {
         if (!tests) return EnumSet.of(Scope.PROCESSOR);
-        return b.dependencies().testProcessorsInherit()
-                ? ClasspathResolver.PROCESSOR_PATH
-                : EnumSet.of(Scope.TEST_PROCESSOR);
+        return b.dependencies().testProcessorsInherit() ? LockView.PROCESSOR : EnumSet.of(Scope.TEST_PROCESSOR);
     }
 
     /** Whether those tables name a processor. */

@@ -226,9 +226,9 @@ lock to get past a conflict.
 
 | Shell | MCP | What |
 |---|---|---|
-| `jk deps` | `graph()`\* (`transitive=true`) | The resolved tree per member |
-| `jk why <pkg>` | `why(package=…)`\* | Every path to a package and the rule that picked its version |
-| `jk outdated` | `outdated()`\* | Dependencies with newer versions. A repository that could not be asked is named: an error (exit 1) when a package's versions could not be listed at all, else a warning. A repository declared `optional = true`, or one jk adds and asks last, is only warned about. One that answers 401 or 403 where it means "not found" counts as not asked, so it is named too. `jk update` stops at such an error before it changes `jk.toml`; name the packages to update to leave the others |
+| `jk deps` | `graph()`\* (`transitive=true`) | The resolved tree per member. A package the annotation processors have at a version of their own is there for each, with its scope |
+| `jk why <pkg>` | `why(package=…)`\* | Every path to a package and the rule that picked its version, on the class path and on the processors' path |
+| `jk outdated` | `outdated()`\* | Dependencies with newer versions, judged by the version the class path has; one declared for the annotation processors at another version has a line of its own, and `jk update` moves each where it is declared. A repository that could not be asked is named: an error (exit 1) when a package's versions could not be listed at all, else a warning. A repository declared `optional = true`, or one jk adds and asks last, is only warned about. One that answers 401 or 403 where it means "not found" counts as not asked, so it is named too. `jk update` stops at such an error before it changes `jk.toml`; name the packages to update to leave the others |
 | `jk audit` (`--severity`, `--vex <file>`) | | Locked rows against OSV advisories; `[audit] ignore` with expiry. Refused offline |
 | `jk deny` | | Locked rows against `[java.deny]` (licence and source policy) |
 

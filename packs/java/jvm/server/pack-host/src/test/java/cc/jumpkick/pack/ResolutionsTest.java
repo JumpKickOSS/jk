@@ -151,6 +151,11 @@ class ResolutionsTest {
                 .containsExactly("app runs the published com.google.guava:guava 33.0.0-jre that com.google.truth:truth"
                         + " depends on, not member guava; to run the member, write guava.workspace = true in its"
                         + " dependencies");
+        // What only a processor runs on is on no class path of the member's.
+        Lockfile processors = lock.withArtifacts(lock.artifacts().stream()
+                .map(row -> row.withScopes(List.of(Scope.PROCESSOR)))
+                .toList());
+        assertThat(resolutions.publishedMembers(app, app.build(), processors)).isEmpty();
         Members.Member below = members.get("below");
         assertThat(resolutions.publishedMembers(below, below.build(), lock)).isEmpty();
         Members.Member named = members.get("named");

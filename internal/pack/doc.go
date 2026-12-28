@@ -112,7 +112,8 @@
 // passed or failed: jk:jsonl by jkd itself (reports.go), any other format through the pack's
 // test/collect, once per format; the diagnostics and neutral test results are forwarded; a failed exec's error names the first error diagnostic, from its output
 // or its reports. A cache hit collects the restored reports again (replayedFrom set on diagnostics and test
-// results). Executor.Key and Executor.Restored say what an action was keyed under and whether a
+// results). A report is kept, and digested, with marks where it names the checkout (checkout.go): what a
+// hit lays down and replays names the checkout it is restored to. Executor.Key and Executor.Restored say what an action was keyed under and whether a
 // hit laid its outputs down.
 //
 // # Not here

@@ -1,45 +1,46 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The one dependency-graph substrate every graph surface walks: {@code jk tree} (forward render),
  * {@code jk why} (reverse provenance), and the dashboard graph ({@code GET /api/project/graph}).
- * Built once per (project, lock) pair — index, canonicalization, declared roots, and both
+ * Built once per project and class path — index, canonicalization, declared roots, and both
  * adjacencies come from here, so the surfaces cannot disagree on what the graph <em>is</em> and a
  * request never rebuilds the same walk twice.
  *
  * <p>Lookups accept an artifact name, full package key ({@code g:a:type:classifier}), or bare GA —
- * the same aliasing the lockfile index always had. A coordinate the lock holds at one version for
- * main and another for test has two rows under one name; a graph built for a scope answers with the
- * row in that scope, and a graph built for none with the lock's last row. The reverse adjacency is
- * materialized lazily: tree/graph renders never pay for it.
+ * the aliasing of {@link LockView#row}. A graph is of one class path, so a coordinate the lock holds
+ * at one version for main and another for the processors is one row in each of two graphs. The
+ * reverse adjacency is materialized lazily: tree/graph renders never pay for it.
  */
 public final class LockGraph {
 
-    private static final LockGraph EMPTY = new LockGraph(Map.of(), Map.of(), Map.of(), Set.of(), Map.of());
-
-    private final Map<String, Lockfile.Artifact> byModule;
+    private final LockView view;
     /** Artifact name → version-stripped dep modules, lock order. */
-    private final Map<String, List<String>> forward;
+    private final Map<String, List<String>> forward = new HashMap<>();
     /** Artifact name → same children, natural-sorted (tree render order). */
-    private final Map<String, List<String>> forwardSorted;
+    private final Map<String, List<String>> forwardSorted = new HashMap<>();
+
+    /** The scopes whose declarations root it. */
+    private final Set<Scope> declared;
 
     private final Set<String> declaredRoots;
     /** Declared root GA → the selector the manifest wrote for it and the units that declared it. */
@@ -48,16 +49,19 @@ public final class LockGraph {
     private @Nullable Map<String, Set<String>> reverse;
 
     private LockGraph(
-            Map<String, Lockfile.Artifact> byModule,
-            Map<String, List<String>> forward,
-            Map<String, List<String>> forwardSorted,
+            LockView view,
+            Set<Scope> declared,
             Set<String> declaredRoots,
             Map<String, RootDeclaration> rootDeclarations) {
-        this.byModule = byModule;
-        this.forward = forward;
-        this.forwardSorted = forwardSorted;
+        this.view = view;
+        this.declared = declared;
         this.declaredRoots = declaredRoots;
         this.rootDeclarations = rootDeclarations;
+        for (Lockfile.Artifact row : view.rows()) {
+            List<String> children = row.deps().stream().map(LockView::module).toList();
+            forward.put(row.name(), children);
+            forwardSorted.put(row.name(), children.stream().sorted().toList());
+        }
     }
 
     /**
@@ -72,48 +76,53 @@ public final class LockGraph {
         }
     }
 
+    /** What roots a class path beside its own tables: a platform, and what jk adds for a plugin. */
+    private static final Set<Scope> MAIN_ROOTS = Collections.unmodifiableSet(EnumSet.of(
+            Scope.EXPORT, Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED, Scope.DEV, Scope.PLATFORM, Scope.PLUGIN));
+
+    private static final Set<Scope> TEST_ROOTS = Collections.unmodifiableSet(EnumSet.of(Scope.TEST, Scope.TEST_DEV));
+
     /**
-     * Full graph for a project: lock adjacency plus declared roots ({@code projectDir} lets a
-     * workspace root union every member's declared deps, same as {@code jk why} always did).
+     * The graphs of {@code project}'s class paths, main's, the tests' and the processors', each rooted
+     * at what the manifest declares for it; one nothing is declared for is left out, and a project that
+     * declares nothing is the whole test class path with no roots. {@code projectDir} lets a workspace root union every
+     * member's declared deps.
+     *
+     * @param lock the project's own lock ({@link Lockfile#forMember})
      */
-    public static LockGraph of(@Nullable JkBuild project, @Nullable Lockfile lock, @Nullable Path projectDir) {
-        return of(project, lock, projectDir, FeatureSelection.DEFAULTS);
+    public static List<LockGraph> classPaths(
+            JkBuild project, Lockfile lock, @Nullable Path projectDir, FeatureSelection selection) {
+        LockGraph tests = of(project, lock.on(LockView.TEST), TEST_ROOTS, projectDir, selection);
+        List<LockGraph> rooted = Stream.of(
+                        of(project, lock.on(LockView.MAIN), MAIN_ROOTS, projectDir, selection),
+                        tests,
+                        of(project, lock.on(LockView.PROCESSOR), LockView.PROCESSOR, projectDir, selection))
+                .filter(graph -> !graph.declaredRoots().isEmpty())
+                .toList();
+        return rooted.isEmpty() ? List.of(tests) : rooted;
     }
 
-    /** As {@link #of(JkBuild, Lockfile, Path)}, the declared roots read under {@code selection}. */
-    public static LockGraph of(
-            @Nullable JkBuild project, @Nullable Lockfile lock, @Nullable Path projectDir, FeatureSelection selection) {
-        Set<String> roots = project == null
-                ? Set.of()
-                : new LinkedHashSet<>(DeclaredRoots.collectRoots(project, projectDir, selection));
-        return build(lock, roots, DeclaredRoots.collectRootDeclarations(project, projectDir, selection), Set.of());
+    private static LockGraph of(
+            JkBuild project,
+            LockView view,
+            Set<Scope> declared,
+            @Nullable Path projectDir,
+            FeatureSelection selection) {
+        return new LockGraph(
+                view,
+                declared,
+                new LinkedHashSet<>(DeclaredRoots.collectRoots(project, projectDir, selection, declared)),
+                DeclaredRoots.collectRootDeclarations(project, projectDir, selection, declared));
     }
 
-    /** Lock-only graph (no declared roots) — per-member locks in workspace renders. */
-    public static LockGraph forLock(@Nullable Lockfile lock) {
-        return build(lock, Set.of(), Map.of(), Set.of());
+    /** Whether what is declared in {@code scope} is a root of this class path. */
+    public boolean rootedIn(Scope scope) {
+        return declared.contains(scope);
     }
 
-    private static LockGraph build(
-            @Nullable Lockfile lock,
-            Set<String> roots,
-            Map<String, RootDeclaration> rootDeclarations,
-            Set<Scope> scopes) {
-        if (lock == null && roots.isEmpty()) return EMPTY;
-        Map<String, Lockfile.Artifact> byModule = lock == null ? Map.of() : indexByModule(lock, scopes);
-        Map<String, List<String>> forward = new HashMap<>();
-        Map<String, List<String>> forwardSorted = new HashMap<>();
-        Set<Lockfile.Artifact> chosen = Collections.newSetFromMap(new IdentityHashMap<>());
-        chosen.addAll(byModule.values());
-        for (Lockfile.Artifact pkg : chosen) {
-            List<String> children = new ArrayList<>(pkg.deps().size());
-            for (String depRef : pkg.deps()) children.add(stripVersion(depRef));
-            forward.put(pkg.name(), List.copyOf(children));
-            List<String> sorted = new ArrayList<>(children);
-            sorted.sort(null);
-            forwardSorted.put(pkg.name(), List.copyOf(sorted));
-        }
-        return new LockGraph(byModule, forward, forwardSorted, roots, rootDeclarations);
+    /** The rows of the class path, in lock order. */
+    public List<Lockfile.Artifact> rows() {
+        return view.rows();
     }
 
     /** The selector the manifest declares for root {@code module}, or null when it is not a declared root. */
@@ -133,9 +142,7 @@ public final class LockGraph {
 
     /** The lock row for {@code moduleOrGa} (name / package key / GA alias), or null. */
     public Lockfile.@Nullable Artifact artifact(String moduleOrGa) {
-        Lockfile.Artifact pkg = byModule.get(moduleOrGa);
-        if (pkg == null) pkg = byModule.get(ga(moduleOrGa));
-        return pkg;
+        return view.row(moduleOrGa);
     }
 
     /** Version-stripped children of {@code module} in lock order; empty when not in the lock. */
@@ -194,37 +201,6 @@ public final class LockGraph {
     }
 
     // ---- the one home for the shared primitives --------------------------------------------
-
-    /**
-     * The rows of {@code lock} by module; with {@code scopes} given, a row in one of them is never
-     * displaced under its name by a row in none of them, so a scope-split coordinate indexes to the
-     * row the section reads.
-     */
-    private static Map<String, Lockfile.Artifact> indexByModule(Lockfile lock, Set<Scope> scopes) {
-        Map<String, Lockfile.Artifact> result = new HashMap<>();
-        for (Lockfile.Artifact pkg : lock.artifacts()) {
-            boolean inScope = pkg.inAnyScope(scopes);
-            Lockfile.Artifact named = result.get(pkg.name());
-            if (named != null && !inScope && named.inAnyScope(scopes)) continue;
-            result.put(pkg.name(), pkg);
-            result.put(pkg.packageKey(), pkg);
-            if (PackageId.isMavenPackageKey(pkg.name())) {
-                var id = PackageId.parse(pkg.name());
-                if (id.isDefaultJar()) {
-                    result.put(id.ga(), pkg);
-                } else {
-                    result.putIfAbsent(id.ga(), pkg);
-                }
-            }
-        }
-        return result;
-    }
-
-    /** Strip the {@code @version} suffix from a lockfile dep ref. */
-    public static String stripVersion(String depRef) {
-        int at = depRef.indexOf('@');
-        return at > 0 ? depRef.substring(0, at) : depRef;
-    }
 
     /** {@code group:artifact} for Maven package keys; identity otherwise. */
     public static String ga(@Nullable String nameOrKey) {

@@ -128,6 +128,9 @@ type OutputInfo struct {
 	// Content is the output's digest (lower-case SHA-256 hex; see files.go), or "absent" for an
 	// optional output that was not written.
 	Content string
+	// Rooted says the output is a report that names its checkout: Content is of the form the cache
+	// keeps, not of the bytes on disk (checkout.go).
+	Rooted bool
 	// Interface is its interface digest, when it declares one.
 	Interface string
 	// Marker is a marked output's marker digest (or absent) as stored (protocol.StoreMarked).
@@ -428,7 +431,8 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 			continue // kept apart (detached.go): not this record's
 		}
 		info := OutputInfo{Path: pa.outputPath(o), Kind: o.Kind,
-			Content: r.Derived["content:"+o.Name], Interface: r.Derived["interface:"+o.Name]}
+			Content: r.Derived["content:"+o.Name], Interface: r.Derived["interface:"+o.Name],
+			Rooted: r.Derived["rooted:"+o.Name] != ""}
 		if o.Store == protocol.StoreMarked {
 			info.Marker = r.Derived["marker:"+o.Name]
 		}
@@ -483,7 +487,7 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 					missing = append(missing, name)
 				}
 			}
-			replayLedger(x.opts.Sink, ev.ref, x.m.cfg.StateRoot, p.spec.Key.String(), l, missing, countsOnly)
+			replayLedger(x.opts.Sink, ev.ref, x.m.here, x.m.cfg.StateRoot, p.spec.Key.String(), l, missing, countsOnly)
 		}
 	}
 	x.finished(pa)
@@ -639,7 +643,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		x.mu.Lock()
 		p.fresh = x.opts.RerunTests || x.opts.Force || (len(prev.Failed) > 0 && prev.Fresh) || (lastRun.Red && lastRun.Fresh)
 		x.mu.Unlock()
-		watch = newTestWatch(x.opts.Sink, prev, x.m.cfg.StateRoot, key, x.opts.Secrets)
+		watch = newTestWatch(x.opts.Sink, prev, x.m.here, x.m.cfg.StateRoot, key, x.opts.Secrets)
 		defer watch.spill.remove()
 		ev.sink = watch
 		// What passed under this key before is not left out: a class may fail on what one before
@@ -728,7 +732,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	}
 	quarantined := false
 	if watch != nil && ctx.Err() == nil {
-		replayLedger(ev.sink, ev.ref, x.m.cfg.StateRoot, key, prev, p.leftOut, false)
+		replayLedger(ev.sink, ev.ref, x.m.here, x.m.cfg.StateRoot, key, prev, p.leftOut, false)
 		// The ledger goes under the key the run's own reads give; a run whose reads were not
 		// settled (a red one its pack would not keep) keeps the key the next run looks up, so
 		// what failed in it holds that key red.
@@ -741,7 +745,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		x.settleTests(pa, watch, prev, key, err, p.leftOut, p.fresh)
 		if err != nil && x.opts.Quarantined != nil {
 			if names, ok := watch.quarantineVerdict(func(c string) bool { return x.opts.Quarantined(pa.Member, c) }); ok {
-				if _, cerr := collect(ctx, pa, outs, produced, keeping{}); cerr == nil {
+				if _, cerr := collect(ctx, pa, outs, produced, keeping{here: x.m.here}); cerr == nil {
 					x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 						Severity: protocol.SeverityWarning, Code: CodeQuarantinedFailed,
 						Message: "quarantined flaky test failed, not your change: " + joinNames(names)}})
@@ -759,7 +763,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	kept := keptWork()
 	t := phases.Clock()
 	saving := time.Now()
-	into := keeping{begin: func(n treeCount) {
+	into := keeping{here: x.m.here, begin: func(n treeCount) {
 		if n.said() {
 			x.beginPhase(pa, protocol.PhaseSave, "saving "+n.words()+" to cache")
 		}
@@ -832,6 +836,9 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		spec.Derived = map[string]string{}
 		for name, o := range outs {
 			spec.Derived["content:"+name] = o.Content
+			if o.Rooted {
+				spec.Derived["rooted:"+name] = "yes"
+			}
 			if o.Interface != "" {
 				spec.Derived["interface:"+name] = o.Interface
 			}

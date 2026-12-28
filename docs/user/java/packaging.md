@@ -118,7 +118,8 @@ root's, never another member's; where both write the name, the member's `publish
 `[publish] skip = true` plans nothing. Central needs signing and a key.
 
 The POM declares each dependency in its own scope (export and main as compile) with its `optional`
-and `exclude`, at the version the lock resolved; the lock's runtime closure and the BOMs (the
+and `exclude`, at the version the project's own class path has; what an annotation processor runs on,
+at another version perhaps, is never in it. The lock's runtime closure and the BOMs (the
 workspace root's first) go under `<dependencyManagement>`. In a workspace a `workspace = true`
 reference is written as the catalog's coordinate or the sibling's, at the sibling's version. A test
 edge onto a member `[publish] skip = true` keeps back is left out; a main, export or runtime edge

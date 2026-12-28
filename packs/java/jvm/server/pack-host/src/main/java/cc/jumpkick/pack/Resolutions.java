@@ -24,6 +24,7 @@ import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.PhaseTrace;
 import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.lock.LockSection;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.Coordinate;
@@ -1046,7 +1047,8 @@ final class Resolutions {
      */
     List<String> publishedMembers(Members.Member m, JkBuild manifest, Lockfile lock) {
         Map<String, Lockfile.Artifact> rows = new HashMap<>();
-        for (Lockfile.Artifact a : lock.artifacts()) rows.put(a.moduleGroup() + ":" + a.moduleArtifact(), a);
+        List<Lockfile.Artifact> classPath = lock.on(LockView.TEST).rows();
+        for (Lockfile.Artifact a : classPath) rows.put(a.moduleGroup() + ":" + a.moduleArtifact(), a);
         for (List<Dependency> declared : manifest.dependencies().byScope().values()) {
             for (Dependency d : declared) rows.remove(d.module());
         }
@@ -1056,7 +1058,7 @@ final class Resolutions {
             Lockfile.Artifact row = ga == null ? null : rows.get(ga);
             if (row == null || s.id().equals(m.id()) || s.id().startsWith("@") || members.reaches(s.id(), m.id()))
                 continue;
-            String via = lock.artifacts().stream()
+            String via = classPath.stream()
                     .filter(a -> a.deps().stream().anyMatch(d -> d.equals(ga) || d.startsWith(ga + ":")))
                     .map(a -> a.moduleGroup() + ":" + a.moduleArtifact())
                     .findFirst()

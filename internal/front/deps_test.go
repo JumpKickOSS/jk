@@ -49,6 +49,7 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 			{Package: "maven:g:pinned", Current: "1.0", Compatible: "1.2", Latest: "2.0", Direct: true, Selector: "1.0", Scope: "main"},
 			{Package: "maven:g:range", Current: "1.0", Compatible: "1.2", Direct: true, Selector: "[1,2)"},
 			{Package: "maven:g:transitive", Current: "1.0", Latest: "3.0"},
+			{Package: "maven:g:pinned", Current: "0.9", Latest: "2.0", Scope: "processor"},
 		},
 		Tree: []protocol.DepNode{{Package: "maven:g:x", Version: "1", Scope: "main", Deps: []protocol.DepNode{{Package: "maven:g:y", Version: "2"}}}},
 	}}}}
@@ -75,7 +76,7 @@ func TestMCPDepsOverThePipeline(t *testing.T) {
 	}
 
 	out, _ := d.Outdated(ctx, "/w", false)
-	if rows := out["rows"].([]map[string]any); len(rows) != 3 || out["checked"] != 3 {
+	if rows := out["rows"].([]map[string]any); len(rows) != 4 || out["checked"] != 4 || rows[0]["scope"] != "main" || rows[3]["scope"] != "processor" {
 		t.Errorf("outdated %+v", out)
 	}
 

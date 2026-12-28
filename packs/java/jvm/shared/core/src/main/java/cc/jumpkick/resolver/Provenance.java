@@ -2,7 +2,6 @@
 package cc.jumpkick.resolver;
 
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.model.JkBuild;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Inverse dependency paths from declared roots to a target module ({@code jk why}). Each
  * {@link Path} starts at a root and ends at the target. Walks the shared {@link LockGraph}
- * substrate — build the graph once per request and query it per target.
+ * substrate of one class path — build the graph once per request and query it per target.
  *
  * <p>To keep output readable, returns <strong>one shortest path per distinct root</strong> (declared
  * dependency, or lockfile top when undeclared). Diamond fan-in is not expanded into every route.
@@ -29,35 +28,10 @@ public final class Provenance {
     private Provenance() {}
 
     /**
-     * @return list of paths from declared roots to {@code targetModule}. Empty if the target isn't in
-     * the lockfile or is unreachable. For workspace roots prefer
-     * {@link #pathsTo(JkBuild, Lockfile, String, java.nio.file.Path)} so module tomls are
-     * included as roots.
-     */
-    public static List<Path> pathsTo(JkBuild project, Lockfile lock, String targetModule) {
-        return pathsTo(project, lock, targetModule, null);
-    }
-
-    /**
-     * Workspace-aware provenance: when {@code projectDir} is set and {@code project} is a workspace
-     * root, declared roots are the union of every workspace module's dependencies (not only the
-     * root {@code jk.toml}, which is often empty).
-     *
-     * <p>Uses {@code java.nio.file.Path} (not {@link Path}) for the project directory — this type
-     * nests a {@code Path} record for reverse-graph steps.
-     *
-     * @return shortest path per root from declared roots (or lock tops) to {@code targetModule}.
-     * Empty if the target isn't in the lockfile or is unreachable.
-     */
-    public static List<Path> pathsTo(
-            JkBuild project, Lockfile lock, String targetModule, java.nio.file.@Nullable Path projectDir) {
-        return pathsTo(LockGraph.of(project, lock, projectDir), targetModule);
-    }
-
-    /**
-     * As {@link #pathsTo(JkBuild, Lockfile, String, java.nio.file.Path)} against a prebuilt
-     * {@link LockGraph} — callers answering several targets (e.g. {@code jk why} with a fuzzy
-     * query) build the graph once and query per match.
+     * The shortest path per root from the roots {@code graph}'s class path declares (or its tops) to
+     * {@code targetModule}. Empty when the target is not on it or is unreachable. Callers answering
+     * several targets (e.g. {@code jk why} with a fuzzy query) build the graph once and query per
+     * match.
      */
     public static List<Path> pathsTo(LockGraph graph, String targetModule) {
         Objects.requireNonNull(targetModule, "targetModule");

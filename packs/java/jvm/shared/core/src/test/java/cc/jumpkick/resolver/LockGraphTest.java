@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
@@ -24,7 +25,7 @@ class LockGraphTest {
                 pkg("com.foo:root", "1.0", List.of("com.foo:zeta@1.0", "com.foo:alpha@1.0")),
                 pkg("com.foo:zeta", "1.0", List.of()),
                 pkg("com.foo:alpha", "1.0", List.of()));
-        LockGraph g = LockGraph.forLock(lock);
+        LockGraph g = graph(projectWithMainDeps(), lock);
 
         assertThat(g.forward("com.foo:root")).containsExactly("com.foo:zeta", "com.foo:alpha");
         assertThat(g.forwardSorted("com.foo:root")).containsExactly("com.foo:alpha", "com.foo:zeta");
@@ -34,7 +35,7 @@ class LockGraphTest {
     @Test
     void lookups_alias_name_package_key_and_ga() {
         Lockfile lock = lockOf(pkg("com.foo:lib", "2.0", List.of()));
-        LockGraph g = LockGraph.forLock(lock);
+        LockGraph g = graph(projectWithMainDeps(), lock);
 
         var byName = Objects.requireNonNull(g.artifact("com.foo:lib"), "artifact by name");
         assertThat(g.artifact(byName.packageKey())).isSameAs(byName);
@@ -47,7 +48,7 @@ class LockGraphTest {
                 pkg("com.foo:root", "1.0", List.of("com.foo:mid@1.0")),
                 pkg("com.foo:mid", "1.0", List.of("com.foo:leaf@1.0")),
                 pkg("com.foo:leaf", "1.0", List.of()));
-        LockGraph g = LockGraph.forLock(lock);
+        LockGraph g = graph(projectWithMainDeps(), lock);
 
         assertThat(g.parents("com.foo:leaf")).containsExactly("com.foo:mid");
         assertThat(g.parents("com.foo:mid")).containsExactly("com.foo:root");
@@ -64,11 +65,39 @@ class LockGraphTest {
     void declared_roots_match_key_and_ga_forms() {
         JkBuild project = projectWithMainDeps("com.foo:root");
         Lockfile lock = lockOf(pkg("com.foo:root", "1.0", List.of()));
-        LockGraph g = LockGraph.of(project, lock, null);
+        LockGraph g = graph(project, lock);
 
         assertThat(g.isRoot("com.foo:root")).isTrue();
         assertThat(g.isRoot("com.foo:other")).isFalse();
-        assertThat(LockGraph.forLock(lock).isRoot("com.foo:root")).isFalse();
+        assertThat(graph(projectWithMainDeps(), lock).isRoot("com.foo:root")).isFalse();
+    }
+
+    /** A package main, the tests and the processors have at three versions is one row in each class path's graph. */
+    @Test
+    void each_class_path_has_its_own_row_and_edges() {
+        List<Lockfile.Artifact> rows = List.of(
+                pkg("com.foo:lib", "1.0", List.of("com.foo:a@1.0")).withScopes(List.of(Scope.MAIN)),
+                pkg("com.foo:lib", "2.0", List.of("com.foo:b@1.0")).withScopes(List.of(Scope.TEST)),
+                pkg("com.foo:lib", "3.0", List.of("com.foo:c@1.0")).withScopes(List.of(Scope.PROCESSOR)));
+        JkBuild project = new JkBuild(
+                new Project("com.example", "widget", "0.1.0", 0),
+                new JkBuild.Dependencies(Map.of(
+                        Scope.MAIN, List.of(new Dependency("com.foo:lib", VersionSelector.parse("=1.0"))),
+                        Scope.PROCESSOR, List.of(new Dependency("com.foo:lib", VersionSelector.parse("=3.0"))))));
+        for (List<Lockfile.Artifact> order : List.of(rows, rows.reversed())) {
+            List<LockGraph> paths = LockGraph.classPaths(project, new Lockfile(order), null, FeatureSelection.DEFAULTS);
+
+            assertThat(paths).hasSize(2);
+            assertThat(paths).extracting(g -> g.rootSelector("com.foo:lib")).containsExactly("=1.0", "=3.0");
+            assertThat(paths)
+                    .extracting(g -> g.forward("com.foo:lib"))
+                    .containsExactly(List.of("com.foo:a"), List.of("com.foo:c"));
+        }
+    }
+
+    private static LockGraph graph(JkBuild project, Lockfile lock) {
+        return LockGraph.classPaths(project, lock, null, FeatureSelection.DEFAULTS)
+                .getFirst();
     }
 
     private static JkBuild projectWithMainDeps(String... modules) {

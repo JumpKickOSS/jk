@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
@@ -15,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,7 +28,7 @@ class ProvenanceTest {
         Lockfile lock =
                 lockOf(pkg("com.foo:root", "1.0", List.of("com.foo:leaf@1.0")), pkg("com.foo:leaf", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf");
         assertThat(paths)
                 .singleElement()
                 .satisfies(p -> assertThat(p.render()).isEqualTo("com.foo:root v1.0 -> com.foo:leaf v1.0"));
@@ -44,7 +46,7 @@ class ProvenanceTest {
                 pkg("com.foo:b", "1.0", List.of("com.foo:leaf@1.0")),
                 pkg("com.foo:leaf", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf");
         assertThat(paths).singleElement().satisfies(p -> {
             assertThat(p.steps()).hasSize(3);
             assertThat(p.render()).startsWith("com.foo:root v1.0").endsWith("com.foo:leaf v1.0");
@@ -61,7 +63,7 @@ class ProvenanceTest {
                 pkg("com.foo:b", "1.0", List.of("com.foo:leaf@1.0")),
                 pkg("com.foo:leaf", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf");
 
         assertThat(paths).hasSize(2);
         assertThat(paths.stream().map(p -> p.steps().getFirst().module()).toList())
@@ -79,7 +81,7 @@ class ProvenanceTest {
                 pkg("com.foo:mid", "1.0", List.of("com.foo:leaf@1.0")),
                 pkg("com.foo:leaf", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf");
         assertThat(paths)
                 .extracting(Provenance.Path::render)
                 .containsExactly(
@@ -102,7 +104,7 @@ class ProvenanceTest {
                 pkg("com.foo:b", "1.0", List.of("com.foo:leaf@1.0")),
                 pkg("com.foo:leaf", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf");
         assertThat(paths).hasSize(2);
         assertThat(paths).allSatisfy(p -> assertThat(p.render()).contains("com.foo:leaf"));
         assertThat(paths.stream().map(p -> p.steps().getFirst().module()).toList())
@@ -114,7 +116,7 @@ class ProvenanceTest {
         JkBuild project = projectWithMainDeps("com.foo:root");
         Lockfile lock = lockOf(pkg("com.foo:root", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.missing:thing");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.missing:thing");
         assertThat(paths).isEmpty();
     }
 
@@ -123,7 +125,7 @@ class ProvenanceTest {
         JkBuild project = projectWithMainDeps("com.foo:root");
         Lockfile lock = lockOf(pkg("com.foo:root", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:root");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:root");
         assertThat(paths).singleElement().satisfies(p -> assertThat(p.render()).isEqualTo("com.foo:root v1.0"));
     }
 
@@ -136,7 +138,7 @@ class ProvenanceTest {
                 pkg("com.foo:mid:jar:", "1.0", List.of("com.foo:leaf:jar:@1.0")),
                 pkg("com.foo:leaf:jar:", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf:jar:");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf:jar:");
         assertThat(paths).isNotEmpty();
         assertThat(paths.getFirst().render()).contains("com.foo:leaf").contains("com.foo:root");
     }
@@ -166,11 +168,11 @@ class ProvenanceTest {
                 pkg("com.foo:leaf:jar:", "1.0", List.of()));
 
         // Without projectDir: empty roots → only lock-top fallback still finds a path.
-        List<Provenance.Path> withoutDir = Provenance.pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:");
+        List<Provenance.Path> withoutDir = pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:");
         assertThat(withoutDir).isNotEmpty();
 
         // With projectDir: stops at the module's declared root.
-        List<Provenance.Path> withDir = Provenance.pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:", dir);
+        List<Provenance.Path> withDir = pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:", dir);
         assertThat(withDir).singleElement().satisfies(p -> {
             assertThat(p.render()).contains("com.foo:root").contains("com.foo:leaf");
             assertThat(p.steps()).hasSize(2);
@@ -206,18 +208,17 @@ class ProvenanceTest {
                 pkg("com.foo:leaf:jar:", "1.0", List.of()),
                 pkg("com.foo:bom:pom:", "1.0", List.of()));
 
-        List<Provenance.Path> toLeaf = Provenance.pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:", dir);
+        List<Provenance.Path> toLeaf = pathsTo(workspaceRoot, lock, "com.foo:leaf:jar:", dir);
         assertThat(toLeaf)
                 .singleElement()
                 .satisfies(p -> assertThat(p.rootUnit()).isEqualTo("com.example:mod-a, com.example:mod-b"));
 
-        List<Provenance.Path> toBom = Provenance.pathsTo(workspaceRoot, lock, "com.foo:bom:pom:", dir);
+        List<Provenance.Path> toBom = pathsTo(workspaceRoot, lock, "com.foo:bom:pom:", dir);
         assertThat(toBom)
                 .singleElement()
                 .satisfies(p -> assertThat(p.rootUnit()).isEqualTo("com.example:workspace"));
 
-        List<Provenance.Path> standalone =
-                Provenance.pathsTo(projectWithMainDeps("com.foo:root"), lock, "com.foo:leaf:jar:");
+        List<Provenance.Path> standalone = pathsTo(projectWithMainDeps("com.foo:root"), lock, "com.foo:leaf:jar:");
         assertThat(standalone)
                 .singleElement()
                 .satisfies(p -> assertThat(p.rootUnit()).isNull());
@@ -230,7 +231,7 @@ class ProvenanceTest {
         Lockfile lock =
                 lockOf(pkg("com.foo:root", "1.0", List.of("com.foo:leaf@1.0")), pkg("com.foo:leaf", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:leaf");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:leaf");
         assertThat(paths)
                 .singleElement()
                 .satisfies(p -> assertThat(p.render()).isEqualTo("com.foo:root v1.0 -> com.foo:leaf v1.0"));
@@ -241,11 +242,21 @@ class ProvenanceTest {
         JkBuild project = projectWithMainDeps("com.foo:root");
         Lockfile lock = lockOf(pkg("com.foo:root", "1.0", List.of()), pkg("com.foo:orphan", "1.0", List.of()));
 
-        List<Provenance.Path> paths = Provenance.pathsTo(project, lock, "com.foo:orphan");
+        List<Provenance.Path> paths = pathsTo(project, lock, "com.foo:orphan");
         assertThat(paths).isEmpty();
     }
 
     // --- helpers -----------------------------------------------------------
+
+    private static List<Provenance.Path> pathsTo(JkBuild project, Lockfile lock, String target) {
+        return pathsTo(project, lock, target, null);
+    }
+
+    private static List<Provenance.Path> pathsTo(JkBuild project, Lockfile lock, String target, @Nullable Path dir) {
+        return LockGraph.classPaths(project, lock, dir, FeatureSelection.DEFAULTS).stream()
+                .flatMap(graph -> Provenance.pathsTo(graph, target).stream())
+                .toList();
+    }
 
     private static JkBuild projectWithMainDeps(String... modules) {
         var deps = new ArrayList<Dependency>();

@@ -339,6 +339,17 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A KSP processor that is a member of the workspace runs** (`[java.processor-dependencies]`,
   `proc.workspace = true`). Kotlin code that used what it generates failed to compile.
 - **`[[java.kotlin-plugins]]` is documented** (`docs/user/java/manifest.md`).
+- **A library's POM names the versions the library itself uses.** Where an annotation processor locks another
+  version of a dependency (Error Prone's protobuf, Dagger's guava), `jk install`, `jk publish` and `jk
+  export` wrote the processor's, and Maven and Gradle gave it to whoever used the library. `jk deps`, `jk
+  why`, `jk outdated` and `jk update` named it too. All of them now read the project's own class path, and
+  still tell of the processor's version, on a line of its own. Install or publish such a library again.
+- **The IDE model, the Groovy and Scala compiler's version, `jk audit --vex` and the notes of `jk lock` no longer
+  take a processor's version for the project's**, and a lower pin on a processor's library no longer moves
+  main's version of it when the lock is written.
+- **Cached warnings and reports name the checkout you are in.** A build that took a compile, lint or test result
+  from the cache named the files of the checkout that made it, in the terminal and in
+  `target/compile-diagnostics.jsonl`. Results kept before still do: delete `~/.jk/cache` to be rid of them.
 
 ## 0.75.0
 

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayDeque;
@@ -34,22 +36,29 @@ final class LoweredPins {
 
     /** {@code lock} without the rows a lower pin in {@code project} releases; {@code lock} itself when none does. */
     static Lockfile held(Lockfile lock, JkBuild project) {
-        Map<String, String> pins = new HashMap<>();
-        for (List<Dependency> deps : project.dependencies().byScope().values()) {
-            for (Dependency d : deps) {
+        Map<String, String> classPathPins = new HashMap<>();
+        Map<String, String> processorPins = new HashMap<>();
+        for (Map.Entry<Scope, List<Dependency>> declared :
+                project.dependencies().byScope().entrySet()) {
+            boolean processors = LockView.PROCESSOR.contains(declared.getKey());
+            for (Dependency d : declared.getValue()) {
                 // A root left to the platform names no version: its selector's placeholder
                 // ("platform-managed") orders below every release and would release its whole graph.
                 if (d.isWorkspace() || d.isPlatformManaged()) continue;
                 // The highest pin of a module pinned in several scopes: a test pin above main's is no lower pin.
                 if (d.version() instanceof VersionSelector.Exact exact) {
-                    pins.merge(d.module(), exact.version(), (a, b) -> Versions.compare(a, b) >= 0 ? a : b);
+                    if (!processors) classPathPins.merge(d.module(), exact.version(), LoweredPins::higher);
+                    if (processors || declared.getKey() == Scope.MANAGED)
+                        processorPins.merge(d.module(), exact.version(), LoweredPins::higher);
                 }
             }
         }
         Set<String> lowered = new HashSet<>();
         for (Lockfile.Artifact row : lock.artifacts()) {
+            // A row on a class path is judged by the class paths' pins, and only the processors' own by theirs.
+            Map<String, String> pins = LockView.PROCESSOR.containsAll(row.scopes()) ? processorPins : classPathPins;
             String pin = pins.get(ga(row.name()));
-            if (pin != null && Versions.compare(row.version(), pin) > 0) lowered.add(ga(row.name()));
+            if (pin != null && Versions.compare(row.version(), pin) > 0) lowered.add(coord(row));
         }
         if (lowered.isEmpty()) return lock;
 
@@ -62,22 +71,20 @@ final class LoweredPins {
         Deque<String> fromPins = new ArrayDeque<>();
         Deque<String> fromOthers = new ArrayDeque<>();
         for (Lockfile.Artifact row : lock.artifacts()) {
-            if (lowered.contains(ga(row.name()))) fromPins.add(coord(row));
+            if (lowered.contains(coord(row))) fromPins.add(coord(row));
             else if (!reached.contains(coord(row))) fromOthers.add(coord(row));
         }
         Set<String> released = walk(fromPins, byCoord, Set.of());
         Set<String> kept = walk(fromOthers, byCoord, lowered);
         released.removeAll(kept);
         // Rows of the pinned module itself go whoever reaches them: the pin decides their version.
-        for (Lockfile.Artifact row : lock.artifacts()) {
-            if (lowered.contains(ga(row.name()))) released.add(coord(row));
-        }
+        released.addAll(lowered);
         return lock.withArtifacts(lock.artifacts().stream()
                 .filter(row -> !released.contains(coord(row)))
                 .toList());
     }
 
-    /** Every row coordinate reachable from {@code start} along {@code deps}, never entering a module in {@code stop}. */
+    /** Every row coordinate reachable from {@code start} along {@code deps}, never entering a row of {@code stop}. */
     private static Set<String> walk(Deque<String> start, Map<String, Lockfile.Artifact> byCoord, Set<String> stop) {
         Set<String> seen = new HashSet<>();
         while (!start.isEmpty()) {
@@ -86,10 +93,14 @@ final class LoweredPins {
             if (row == null || !seen.add(c)) continue;
             for (String dep : row.deps()) {
                 Lockfile.Artifact next = byCoord.get(dep);
-                if (next != null && !stop.contains(ga(next.name()))) start.push(dep);
+                if (next != null && !stop.contains(dep)) start.push(dep);
             }
         }
         return seen;
+    }
+
+    private static String higher(String a, String b) {
+        return Versions.compare(a, b) >= 0 ? a : b;
     }
 
     /** A row as its dependents' {@code deps} name it: {@code name@version}. */

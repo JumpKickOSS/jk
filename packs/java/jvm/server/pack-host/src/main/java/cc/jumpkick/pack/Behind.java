@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
@@ -135,6 +136,7 @@ record Behind(
     private static Stream<Lockfile.Artifact> rows(@Nullable Lockfile lock, String pkg, String version) {
         if (lock == null) return Stream.empty();
         return lock.artifacts().stream()
+                .filter(a -> a.inAnyScope(LockView.TEST))
                 .filter(a -> a.version().equals(version) && names(pkg, a.moduleGroup() + ":" + a.moduleArtifact()));
     }
 

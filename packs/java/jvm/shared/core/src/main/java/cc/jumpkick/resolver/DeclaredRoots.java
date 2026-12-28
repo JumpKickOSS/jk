@@ -20,7 +20,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,9 +30,12 @@ final class DeclaredRoots {
 
     private DeclaredRoots() {}
 
-    /** Every declared module but the {@code [java.managed-dependencies]} entries, which pin versions and root nothing. */
-    static List<String> collectRoots(JkBuild project) {
-        return Stream.of(Scope.values())
+    /**
+     * Every module declared in {@code scopes} but the {@code [java.managed-dependencies]} entries, which
+     * pin versions and root nothing.
+     */
+    private static List<String> collectRoots(JkBuild project, Set<Scope> scopes) {
+        return scopes.stream()
                 .filter(s -> s != Scope.MANAGED)
                 .flatMap(s -> project.dependencies().of(s).stream())
                 .map(Dependency::module)
@@ -42,47 +44,46 @@ final class DeclaredRoots {
                 .collect(ArrayList::new, List::add, List::addAll);
     }
 
-    /** {@link #collectRoots(JkBuild)} of the project and its members, read under {@code selection}. */
-    static List<String> collectRoots(JkBuild declared, @Nullable Path projectDir, FeatureSelection selection) {
-        if (declared == null) return List.of();
+    /** {@link #collectRoots(JkBuild, Set)} of the project and its members, read under {@code selection}. */
+    static List<String> collectRoots(
+            JkBuild declared, @Nullable Path projectDir, FeatureSelection selection, Set<Scope> scopes) {
         JkBuild project = selection.apply(declared);
         if (!project.isWorkspaceRoot() || projectDir == null) {
-            return collectRoots(project);
+            return collectRoots(project, scopes);
         }
-        Set<String> roots = new LinkedHashSet<>(collectRoots(project));
+        Set<String> roots = new LinkedHashSet<>(collectRoots(project, scopes));
         for (JkBuild m : loadModules(project, projectDir, selection)) {
-            roots.addAll(collectRoots(m));
+            roots.addAll(collectRoots(m, scopes));
         }
         return new ArrayList<>(roots);
     }
 
     /**
      * How each declared Maven root was written, by {@code group:artifact} — the same roots as
-     * {@link #collectRoots(JkBuild, Path, FeatureSelection)}, with the manifest text ({@code ^2.21}, {@code =1.15.0},
+     * {@link #collectRoots(JkBuild, Path, FeatureSelection, Set)}, with the manifest text ({@code ^2.21}, {@code =1.15.0},
      * …) of its first declaration and, for a workspace root, every unit that declares it: the root
      * for its own tables, then the members in declaration order. Workspace, git, path and file edges
      * have no Maven selector and are left out.
      */
     static Map<String, LockGraph.RootDeclaration> collectRootDeclarations(
-            @Nullable JkBuild declared, @Nullable Path projectDir, FeatureSelection selection) {
+            JkBuild declared, @Nullable Path projectDir, FeatureSelection selection, Set<Scope> scopes) {
         Map<String, LockGraph.RootDeclaration> out = new LinkedHashMap<>();
-        if (declared == null) return out;
         JkBuild project = selection.apply(declared);
         if (!project.isWorkspaceRoot() || projectDir == null) {
-            putRootDeclarations(project, false, out);
+            putRootDeclarations(project, false, scopes, out);
             return out;
         }
-        putRootDeclarations(project, true, out);
+        putRootDeclarations(project, true, scopes, out);
         for (JkBuild m : loadModules(project, projectDir, selection)) {
-            putRootDeclarations(m, true, out);
+            putRootDeclarations(m, true, scopes, out);
         }
         return out;
     }
 
     private static void putRootDeclarations(
-            JkBuild build, boolean workspace, Map<String, LockGraph.RootDeclaration> out) {
+            JkBuild build, boolean workspace, Set<Scope> scopes, Map<String, LockGraph.RootDeclaration> out) {
         String unit = build.project().group() + ":" + build.project().name();
-        for (Scope s : Scope.values()) {
+        for (Scope s : scopes) {
             if (s == Scope.MANAGED) continue;
             for (Dependency d : build.dependencies().of(s)) {
                 if (d.isWorkspace() || d.isGit() || d.isPath() || d.isFile()) continue;

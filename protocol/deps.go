@@ -92,7 +92,8 @@ type DepPath struct {
 	Rule string `json:"rule,omitempty"`
 }
 
-// DepUpdate is a package with a newer version.
+// DepUpdate is a package with a newer version. One a member has at two versions, each on a path of its
+// own, has an update for each, told apart by Scope.
 type DepUpdate struct {
 	Package string `json:"package"`
 	Current string `json:"current"`
@@ -100,7 +101,8 @@ type DepUpdate struct {
 	// selector or the package's compatibility rule (the same major) admits.
 	Latest     string `json:"latest,omitempty"`
 	Compatible string `json:"compatible,omitempty"`
-	Scope      string `json:"scope,omitempty"`
+	// Scope is the roles that version is resolved for, comma-separated in the pack's words.
+	Scope string `json:"scope,omitempty"`
 	// Direct says the member declares the package itself; Selector is what it declares (an exact
 	// version is a pin, which jk update moves; a range or "latest" floats on a relock).
 	Direct   bool   `json:"direct,omitempty"`
@@ -171,8 +173,7 @@ func Moves(members []MemberDeps, names []string, major bool) []MemberChange {
 		c := MemberChange{Member: m.Member}
 		for _, u := range m.Updates {
 			if to := u.Move(names, major); to != "" {
-				scope, _, _ := strings.Cut(u.Scope, ",")
-				c.Add = append(c.Add, DepChange{Package: u.Package, Version: to, Scope: scope})
+				c.Add = append(c.Add, DepChange{Package: u.Package, Version: to, Scope: u.Scope})
 			}
 		}
 		if len(c.Add) > 0 {
@@ -188,7 +189,8 @@ type DepChange struct {
 	Package string `json:"package"`
 	// Version is the selector to write; empty asks the pack for the newest release.
 	Version string `json:"version,omitempty"`
-	// Scope is the role (main by default; the pack's words, test, processor, ...).
+	// Scope is the role (main by default; the pack's words, test, processor, ...); an update's is that
+	// of the DepUpdate it moves, which a package resolved at two versions has one of for each.
 	Scope string `json:"scope,omitempty"`
 }
 

@@ -8,6 +8,7 @@ import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Project;
@@ -225,7 +226,7 @@ class LockConditionalDependenciesTest {
                 .contains("com.acme:rest:jar:")
                 .doesNotContainAnyElementsOf(kotlinConditionals);
 
-        Lockfile.Artifact plainRest = row(lock.forMember("plain"), "rest").orElseThrow();
+        Lockfile.Artifact plainRest = row(readBy(lock, "plain"), "rest").orElseThrow();
         assertThat(plainRest.members()).containsExactly("plain");
         assertThat(plainRest.deps()).isEmpty();
         assertThat(row(lock.forMember("kt"), "rest").orElseThrow().deps()).contains("com.acme:rest-kotlin:jar:@1.0");
@@ -314,5 +315,10 @@ class LockConditionalDependenciesTest {
 
     private RepoGroup repoGroup(Path tempDir) {
         return RepoGroup.of(new MavenRepo("local", http.base(), new Http(), new Cas(tempDir.resolve("cache"))));
+    }
+
+    /** The rows {@code member} reads, each still naming the members it is of. */
+    private static Lockfile readBy(Lockfile lock, String member) {
+        return lock.withArtifacts(MemberRows.narrow(lock.artifacts(), member));
     }
 }

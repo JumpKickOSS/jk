@@ -53,7 +53,13 @@ class IdeOpsSourcesTest {
                 List.of(Scope.MAIN),
                 List.of(),
                 null);
-        Lockfile lock = new Lockfile(List.of(row));
+        // The tests' own version of what main has is on no class path; the processors' is on theirs.
+        Path tool = Files.writeString(tmp.resolve("pkgs/commons-lang3-3.0.jar"), "tool");
+        Lockfile lock = new Lockfile(List.of(
+                other("3.0", "b", Scope.PROCESSOR),
+                other("3.1", "c", Scope.TEST),
+                row,
+                other("1.0", "d", Scope.PLUGIN)));
 
         IdeOps.Sources sources = new IdeOps.Sources() {
             @Override
@@ -63,7 +69,7 @@ class IdeOpsSourcesTest {
 
             @Override
             public @Nullable Path jar(Lockfile.Artifact pkg) {
-                return HEX.equals(pkg.checksumHex()) ? jar : null;
+                return HEX.equals(pkg.checksumHex()) ? jar : tool;
             }
 
             @Override
@@ -104,12 +110,25 @@ class IdeOpsSourcesTest {
                         out.resolve("lib/test-classes").toString(),
                         out.resolve("app/test-classes").toString());
         assertThat(m.jdtClassesDirs().getFirst()).startsWith(lib.toString());
-        assertThat(m.libJars()).containsExactly(jar.toString());
+        assertThat(m.libJars()).containsExactly(jar.toString(), tool.toString());
         assertThat(m.libEntries()).containsExactly("0|org.apache.commons:commons-lang3:3.21.0|MAIN");
+        assertThat(m.processorJars()).containsExactly("0|" + tool);
         assertThat(m.siblingRefs()).containsExactly("1|lib|COMPILE");
         assertThat(m.sdkLevels()).containsExactly("21", "25");
         // The SDK is a stable pointer under the directory given, aimed at the host's JDK.
         assertThat(m.sdkHomes().getFirst()).startsWith(pointers.toString());
         assertThat(Path.of(m.sdkHomes().getFirst()).toRealPath()).isEqualTo(jdk.toRealPath());
+    }
+
+    private static Lockfile.Artifact other(String version, String hex, Scope scope) {
+        return new Lockfile.Artifact(
+                "org.apache.commons:commons-lang3",
+                version,
+                "central",
+                "sha256:" + hex.repeat(64),
+                null,
+                List.of(scope),
+                List.of(),
+                null);
     }
 }

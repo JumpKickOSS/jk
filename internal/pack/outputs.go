@@ -148,7 +148,11 @@ func JudgeOutputPath(what, p string, self bool, allow []string, roots ...string)
 // digest its output's token was made of (the store keeps those bytes or none), the paths of
 // outputs packed whole and the link lists of trees with links, by output name.
 type storedOutputs struct {
-	files  map[string]action.File
+	files map[string]action.File
+	// rooted are the report files that name the checkout, by record name: files whose Sum is that of
+	// their kept form (checkout.go).
+	rooted map[string]action.File
+	here   *checkout
 	packed map[string]string
 	links  map[string][]string
 	// trees are the marked outputs, by name, whose files are in the store already (bundles.go);
@@ -167,6 +171,7 @@ type storedOutputs struct {
 // forbids it. begin is told of each marked tree before it is read.
 type keeping struct {
 	cache *action.Cache
+	here  *checkout
 	begin func(treeCount)
 }
 
@@ -208,11 +213,12 @@ func (pa *PlannedAction) placer(only map[string]bool) func(rel string) string {
 func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Record, outs map[string]OutputInfo) (restored, ok bool, err error) {
 	stale := map[string]bool{}
 	marked := staleMarked(pa, outs)
+	here := x.m.here
 	for _, o := range pa.Outputs {
 		if pa.detached(o.Name) || o.Store == protocol.StoreMarked {
 			continue
 		}
-		if !pa.currentOne(o, outs[o.Name]) {
+		if info := outs[o.Name]; !pa.currentOne(o, info) && !(info.Rooted && here.current(info)) {
 			if o.Store == protocol.StoreDigest {
 				return false, false, nil
 			}
@@ -277,6 +283,11 @@ func (x *Executor) restore(ctx context.Context, pa *PlannedAction, r *action.Rec
 				x.m.logf("action %s: output %s: links: %v", pa.ID, o.Name, err)
 				_ = os.RemoveAll(info.Path)
 				return false, false, nil
+			}
+		}
+		if info.Rooted {
+			if err := here.localize(info.Path); err != nil {
+				return false, false, fmt.Errorf("output %s: %w", o.Name, err)
 			}
 		}
 	}
@@ -396,7 +407,7 @@ func (pa *PlannedAction) currentOne(decl protocol.OutputDecl, o OutputInfo) bool
 // collect digests the declared outputs and their interfaces, and says what the cache keeps. The
 // files of a marked output go into the cache as they are read.
 func collect(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo, produced []protocol.ProducedOutput, into keeping) (storedOutputs, error) {
-	st := storedOutputs{files: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, trees: map[string]bundle.Saved{}, plain: true}
+	st := storedOutputs{here: into.here, files: map[string]action.File{}, rooted: map[string]action.File{}, packed: map[string]string{}, links: map[string][]string{}, trees: map[string]bundle.Saved{}, plain: true}
 	reported := map[string]protocol.ProducedOutput{}
 	for _, p := range produced {
 		reported[p.Name] = p
@@ -450,6 +461,13 @@ func collect(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo,
 		if err != nil {
 			return st, err
 		}
+		var kept map[string]cas.Digest // the files kept in another form than they are on disk
+		if pa.isReport(o.Name) && o.Store != protocol.StorePacked {
+			if d, kept, err = into.here.digestReport(info.Path); err != nil {
+				return st, err
+			}
+			info.Rooted = len(kept) > 0
+		}
 		info.Content = d
 		outs[o.Name] = info
 		switch o.Store {
@@ -474,6 +492,11 @@ func collect(ctx context.Context, pa *PlannedAction, outs map[string]OutputInfo,
 				rel, err := filepath.Rel(base, f.Path)
 				if err != nil {
 					return st, err
+				}
+				if sum, ok := kept[f.Path]; ok {
+					f.Sum, st.plain = sum, false
+					st.rooted[pre+filepath.ToSlash(rel)] = f
+					continue
 				}
 				st.files[pre+filepath.ToSlash(rel)] = f
 			}
@@ -506,7 +529,7 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 	if st.refused != nil {
 		return st.refused
 	}
-	if len(st.files)+len(st.packed)+len(st.links)+len(st.trees) == 0 {
+	if len(st.files)+len(st.rooted)+len(st.packed)+len(st.links)+len(st.trees) == 0 {
 		_, err := c.StoreVerdict(ctx, spec)
 		return err
 	}
@@ -520,6 +543,20 @@ func (x *Executor) store(ctx context.Context, pa *PlannedAction, spec action.Spe
 		return err
 	}
 	blobs := map[string]cas.Digest{}
+	for _, name := range slices.Sorted(maps.Keys(st.rooted)) {
+		f := st.rooted[name]
+		pr, pw := io.Pipe()
+		go func() { _, err := st.here.writePortable(pw, f.Path); pw.CloseWithError(err) }()
+		d, _, err := c.PutBlob(pr)
+		_ = pr.Close()
+		if err != nil {
+			return fmt.Errorf("output %s: %w", name, err)
+		}
+		if d != f.Sum {
+			return fmt.Errorf("output %s changed while it was stored", name)
+		}
+		blobs[name] = d
+	}
 	for _, name := range slices.Sorted(maps.Keys(st.packed)) {
 		root := st.packed[name]
 		pr, pw := io.Pipe()

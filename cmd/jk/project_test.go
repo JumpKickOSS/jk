@@ -131,6 +131,23 @@ func TestUpdateRelocksWhatItsEditsReach(t *testing.T) {
 	}
 }
 
+// A package a member has at two versions is told of twice, each line with what it is resolved for; one
+// it has once is told of by its name alone.
+func TestOutdatedTellsTwoVersionsApart(t *testing.T) {
+	h := newHarness(t, nil)
+	h.d.answers = map[string]any{"deps/outdated": protocol.DepsResult{Members: []protocol.MemberDeps{{Member: "app", Updates: []protocol.DepUpdate{
+		{Package: "x:one", Current: "1", Latest: "3", Scope: "main"},
+		{Package: "x:one", Current: "2", Latest: "3", Scope: "processor"},
+		{Package: "x:two", Current: "1", Latest: "2", Scope: "main"},
+	}}}}}
+	h.run("outdated")
+	for _, want := range []string{"app: x:one [main] 1 -> 3\n", "app: x:one [processor] 2 -> 3\n", "app: x:two 1 -> 2\n"} {
+		if !strings.Contains(h.out.String(), want) {
+			t.Errorf("no %q in\n%s", want, h.out.String())
+		}
+	}
+}
+
 // The members jk update moves are one edit, and one that fails has no lock job after it.
 func TestUpdateIsOneEdit(t *testing.T) {
 	one := []protocol.DepUpdate{{Package: "x:one", Current: "1", Selector: "1", Latest: "2", Compatible: "2", Direct: true}}

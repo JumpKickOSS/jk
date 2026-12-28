@@ -120,6 +120,9 @@ func (m mcpDeps) Outdated(ctx context.Context, dir string, all bool) (map[string
 				continue
 			}
 			row := map[string]any{"member": mem.Member, "package": u.Package, "current": u.Current, "direct": u.Direct}
+			if u.Scope != "" {
+				row["scope"] = u.Scope
+			}
 			if u.Compatible != "" {
 				row["compatible"] = u.Compatible
 			}
