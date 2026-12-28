@@ -63,6 +63,7 @@ func collectResults(m *member, dirs []string) (protocol.CollectResult, error) {
 			}
 		}
 	}
+	junit.Number(&out)
 	return out, nil
 }
 

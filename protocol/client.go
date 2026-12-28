@@ -565,6 +565,9 @@ type Rerun struct {
 	// (<container>#<case>, or a container), beside the suites the job chose. Empty when a failure
 	// is not a test's.
 	Tests []string `json:"tests,omitempty"`
+	// Wider says Tests run more than the failed tests: a selection reaches a container or a
+	// template, so the cases of it that passed run again too.
+	Wider bool `json:"wider,omitempty"`
 	// Command is the call that runs only them on the command line, the job's choice of suites
 	// included ("jk test -s integration -S …"); empty with Tests.
 	Command string `json:"command,omitempty"`

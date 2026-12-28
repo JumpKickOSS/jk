@@ -58,8 +58,8 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 	if len(out.Failed) == 0 {
 		return nil
 	}
-	if sel := rerunTests(rec, tr, failed); len(sel) > 0 {
-		out.Tests = sel
+	if sel, wider := rerunTests(rec, tr, failed); len(sel) > 0 {
+		out.Tests, out.Wider = sel, wider
 		out.Command = callform.CLI.Tests(sel, rerunSuites(rec))
 		return out
 	}
@@ -75,8 +75,9 @@ func Rerun(rec *Record, tr *TestReport) *protocol.Rerun {
 // when the selectors would not fit a call. A case is named as its pack's selector says (a test
 // file and the case in it, say); else in its container (<container>#<case>) when every failed case
 // sits in a container of one level; else each failed case's outermost container is named whole,
-// as a selection crosses its containers with its cases.
-func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
+// as a selection crosses its containers with its cases. wider says they run cases that did not fail
+// too: the others of a container named whole, or of the template a failed invocation is of.
+func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) (tests []string, wider bool) {
 	type sel struct{ container, cs string }
 	var sels []sel
 	seen := map[string]bool{}
@@ -93,12 +94,14 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 			return
 		case s != nil:
 			container, cs = s.Container, s.Case
+			wider = wider || cs != t.Case
 		case len(t.Container) == 0 || t.Container[0] == "":
 			return
 		default:
 			container, cs = t.Container[0], t.Case
 			if len(t.Container) > 1 {
 				cs = ""
+				wider = true
 			}
 		}
 		k := container + "#" + cs
@@ -129,16 +132,16 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 		}
 	}
 	if unreached {
-		return nil
+		return nil, false
 	}
 	for m := range failed {
 		if !byCase[m] {
-			return nil
+			return nil, false
 		}
 	}
 	for _, d := range rec.Diagnostics {
 		if isError(d) && !isTestDiag(d) && d.Diagnostic.Code != "cancelled" && (d.Member == "" || failed[normMember(d.Member)]) {
-			return nil
+			return nil, false
 		}
 	}
 	for _, m := range rec.Members {
@@ -147,7 +150,7 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 		}
 		for _, s := range m.Steps {
 			if s.Status == "failed" && !s.Tests {
-				return nil
+				return nil, false
 			}
 		}
 	}
@@ -157,6 +160,8 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 		x := s.container
 		if !whole {
 			x += "#" + s.cs
+		} else if s.cs != "" {
+			wider = true
 		}
 		if !slices.Contains(out, x) {
 			out = append(out, x)
@@ -164,7 +169,7 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 	}
 	if len(strings.Join(out, ",")) > rerunMaxCall {
 		if whole {
-			return nil
+			return nil, false
 		}
 		var containers []string
 		for _, s := range sels {
@@ -173,11 +178,11 @@ func rerunTests(rec *Record, tr *TestReport, failed map[string]bool) []string {
 			}
 		}
 		if len(strings.Join(containers, ",")) > rerunMaxCall {
-			return nil
+			return nil, false
 		}
-		return containers
+		return containers, true
 	}
-	return out
+	return out, wider
 }
 
 // rerunSuites are the suites the rerun of rec looks for its tests in: the ones rec's request chose.
@@ -230,6 +235,10 @@ func rerunSentence(r *protocol.Rerun, call string, quote func(string) string) st
 		sb.WriteString("After the fix, run the same call again" + cache + ".")
 		return sb.String()
 	}
-	sb.WriteString("Rerun only the failed tests: " + call + "; once they pass, run the same call again" + cache + ".")
+	lead := "Rerun only the failed tests: "
+	if r.Wider {
+		lead = "Rerun the failed tests (the other cases of the same container or template run too): "
+	}
+	sb.WriteString(lead + call + "; once they pass, run the same call again" + cache + ".")
 	return sb.String()
 }

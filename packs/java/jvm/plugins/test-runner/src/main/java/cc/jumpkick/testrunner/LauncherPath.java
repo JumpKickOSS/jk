@@ -869,10 +869,9 @@ final class LauncherPath {
      * here as well, with its parent and source, was half of what guava's test thread did
      * (Vintage ids of nested suites, a million and a half cases: JFR, e2e/BENCH.md).
      */
-    static Map<String, Object> started(TestIdentifier id) {
+    static Map<String, Object> started(TestIdentifier id, @Nullable String display) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("uniqueId", id.getUniqueId());
-        String display = id.getDisplayName();
         if (display != null && !display.isBlank()) p.put("display", display);
         p.put("type", Adapter.typeName(id));
         return p;
@@ -885,6 +884,8 @@ final class LauncherPath {
         private final ConcurrentHashMap<String, Long> startNanos = new ConcurrentHashMap<>();
 
         private final AtomicBoolean failed = new AtomicBoolean(false);
+        /** The name each node is reported by. */
+        private final SiblingNames names = new SiblingNames();
         /** The running containers a child of which has started. */
         private final Set<String> entered = ConcurrentHashMap.newKeySet();
 
@@ -924,6 +925,7 @@ final class LauncherPath {
         public void dynamicTestRegistered(TestIdentifier id) {
             // Without this, every @ParameterizedTest/@TestFactory invocation counts as static
             // and the progress numerator blows past the static-plan denominator.
+            names.registered(id);
             Map<String, Object> p = identity(id);
             p.put("parent", id.getParentId().orElse(null));
             p.put("type", typeName(id));
@@ -952,6 +954,7 @@ final class LauncherPath {
         public void executionSkipped(TestIdentifier id, String reason) {
             emitSkipped(id, reason);
             if (!id.isTest()) skipUnder(id, reason);
+            names.close(id);
         }
 
         /** Reports each test under container {@code id} skipped, and says how many there are. */
@@ -959,10 +962,15 @@ final class LauncherPath {
             TestPlan running = plan;
             if (running == null) return 0;
             int skipped = 0;
-            for (TestIdentifier under : running.getDescendants(id)) {
-                if (!under.isTest()) continue;
-                emitSkipped(under, reason);
-                skipped++;
+            names.open(running, id);
+            Set<TestIdentifier> below = running.getDescendants(id);
+            for (TestIdentifier under : below) names.open(running, under);
+            for (TestIdentifier under : below) {
+                if (under.isTest()) {
+                    emitSkipped(under, reason);
+                    skipped++;
+                }
+                names.close(under);
             }
             return skipped;
         }
@@ -978,11 +986,13 @@ final class LauncherPath {
         public void executionStarted(TestIdentifier id) {
             startNanos.put(id.getUniqueId(), Clock.SYSTEM.nanos());
             id.getParentId().ifPresent(entered::add);
+            TestPlan running = plan;
+            if (running != null) names.open(running, id);
             // The environment probe attributes each lookup to the class whose tests are running.
             id.getSource()
                     .filter(ClassSource.class::isInstance)
                     .ifPresent(src -> System.setProperty(EnvLookups.CURRENT_TEST, ((ClassSource) src).getClassName()));
-            emit(EventType.STARTED, started(id));
+            emit(EventType.STARTED, started(id, names.of(id)));
         }
 
         @Override
@@ -1009,11 +1019,12 @@ final class LauncherPath {
             p.put("duration_ms", durationMs);
             result.getThrowable().ifPresent(t -> p.put("throwable", throwableMap(t)));
             emit(EventType.FINISHED, p);
+            names.close(id);
         }
 
-        private static Map<String, Object> identity(TestIdentifier id) {
+        private Map<String, Object> identity(TestIdentifier id) {
             Map<String, Object> p = new LinkedHashMap<>();
-            putIdentity(id.getUniqueId(), id.getDisplayName(), p);
+            putIdentity(id.getUniqueId(), names.of(id), p);
             return p;
         }
 

@@ -575,6 +575,10 @@
           },
           "description": "The failed tests as jk test's -S and the build tool's tests take them (<container>#<case>, or a container), beside the suites the job chose; empty when a failure is not a test's."
         },
+        "wider": {
+          "type": "boolean",
+          "description": "Tests run more than the failed tests: a selection reaches a container or a template, so the cases of it that passed run again too."
+        },
         "command": {
           "type": "string",
           "description": "The call that runs only the failed tests, on the command line, the job's choice of suites included; absent with tests."

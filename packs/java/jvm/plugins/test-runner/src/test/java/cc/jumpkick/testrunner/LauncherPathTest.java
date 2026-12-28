@@ -445,6 +445,38 @@ class LauncherPathTest {
                 .containsExactly("plain()");
     }
 
+    /**
+     * Invocations that share a display name are a case each: the first keeps the name, the others
+     * are numbered in the order the Platform registers them, past a name a sibling has already, and
+     * a start names its node as the finish does.
+     */
+    @Test
+    void siblings_of_one_display_name_are_numbered() {
+        var events = new Recorder();
+        LauncherPath.runClass(
+                LauncherFactory.create(), SameNames.class.getName(), List.of(), TagFilters.NONE, 0, events);
+        assertThat(events.finishedTests())
+                .extracting(p -> p.get("testMethod"), p -> p.get("display"), p -> p.get("status"))
+                .containsExactlyInAnyOrder(
+                        tuple("rows(int)[#1]", "same", "FAILED"),
+                        tuple("rows(int)[#2]", "same (2)", "SUCCESSFUL"),
+                        tuple("rows(int)[#3]", "same (3)", "SUCCESSFUL"),
+                        tuple("again()[#1]", "again", "SUCCESSFUL"),
+                        tuple("again()[#2]", "again (2)", "SUCCESSFUL"),
+                        tuple("made()[#1]", "d", "SUCCESSFUL"),
+                        tuple("made()[#2]", "d (2)", "SUCCESSFUL"),
+                        tuple("made()[#3]", "d (2) (2)", "SUCCESSFUL"),
+                        tuple("made()[#4]", "d (3)", "SUCCESSFUL"));
+        Map<Object, Object> ends = new LinkedHashMap<>();
+        for (Map<String, Object> e : events.finishedTests()) ends.put(e.get("uniqueId"), e.get("display"));
+        for (int i = 0; i < events.types.size(); i++) {
+            Map<String, Object> e = events.events.get(i);
+            if (events.types.get(i) == EventType.STARTED && ends.containsKey(e.get("uniqueId"))) {
+                assertThat(e).containsEntry("display", ends.get(e.get("uniqueId")));
+            }
+        }
+    }
+
     // --- the one emitter -----------------------------------------------------
 
     @Test
@@ -822,6 +854,24 @@ class LauncherPathTest {
 
         @Test
         void plain() {}
+    }
+
+    /** Invocations no display name tells apart. */
+    static class SameNames {
+
+        @ParameterizedTest(name = "same")
+        @ValueSource(ints = {1, 2, 3})
+        void rows(int row) {
+            if (row == 1) throw new IllegalStateException("on purpose");
+        }
+
+        @RepeatedTest(value = 2, name = "again")
+        void again() {}
+
+        @TestFactory
+        Stream<DynamicTest> made() {
+            return Stream.of("d", "d", "d (2)", "d").map(name -> DynamicTest.dynamicTest(name, () -> {}));
+        }
     }
 
     /** Containers with no test under them until they run; every invocation passes. */

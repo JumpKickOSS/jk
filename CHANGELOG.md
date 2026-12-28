@@ -77,6 +77,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   names the processor, its jar and the way out: move to a version that supports the JDK.
 - **On a machine that offers the Java pack's worker one slot, a test run's output and diagnostics reach
   its report again** when another step ran beside it.
+- **Invocations that share a display name are tests of their own.** With
+  `@ParameterizedTest(name = "same")` an invocation that failed before one that passed read as passed on a
+  rerun, and as flaky, and the others were not counted (the run did fail). They are now `same`, `same (2)`
+  and so on, for every JVM test engine and in the reports of Maven and Gradle. When the call a red run
+  suggests runs more than what failed, it says so.
 
 ## 0.75.0
 

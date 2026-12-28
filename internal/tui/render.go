@@ -136,8 +136,12 @@ func rerunHint(o *protocol.JobOutcome) string {
 	if o == nil || o.Status != protocol.JobFailed || o.Rerun == nil || o.Rerun.Command == "" {
 		return ""
 	}
-	for _, s := range []string{"rerun only the failed tests: " + o.Rerun.Command, "rerun the failed tests: " + o.Rerun.Command, "rerun: " + o.Rerun.Command} {
-		if HintFits(s) {
+	words := []string{"rerun only the failed tests: ", "rerun the failed tests: ", "rerun: "}
+	if o.Rerun.Wider {
+		words = []string{"rerun the failed tests and the cases beside them: ", "rerun these and more: ", "rerun: "}
+	}
+	for _, w := range words {
+		if s := w + o.Rerun.Command; HintFits(s) {
 			return s
 		}
 	}

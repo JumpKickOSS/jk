@@ -35,6 +35,9 @@ func spillStream(job int64) []protocol.JobEvent {
 		if o == protocol.TestFailed || o == protocol.TestAborted {
 			r.Message, r.Exception, r.Stack = "boom "+name, "java.lang.AssertionError", "at X.y(X.java:1)"
 		}
+		if name == "retried" && o == protocol.TestPassed {
+			r.Attempt = 2
+		}
 		add(&protocol.TestCase{StepRef: protocol.StepRef{Member: member, Step: "test"}, Result: r})
 	}
 	cont := func(member string, container []string, tests, failed, skipped int, ms int64) {

@@ -3,8 +3,10 @@ package cc.jumpkick.pack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 
 /** What {@link CaseRun} reads off the unique ids a test JVM reports, once per case of a suite. */
 final class CaseIds {
@@ -40,6 +42,30 @@ final class CaseIds {
             from = close + 1;
         }
         return out;
+    }
+
+    /**
+     * How a selection runs an invocation of a Jupiter template or factory again: its outermost class
+     * and the method, whose every invocation runs (a selection reaches a method, never one of its
+     * invocations). Null for any other node, which the journal selects by its container.
+     */
+    static @Nullable Map<String, Object> selector(String uniqueId) {
+        List<String> found = segments(uniqueId);
+        String top = null;
+        String method = null;
+        for (int i = 0; i < found.size(); i += 2) {
+            switch (found.get(i)) {
+                case "class", "class-template" -> top = top == null ? found.get(i + 1) : top;
+                case "test-template", "test-factory" -> method = found.get(i + 1);
+                default -> {}
+            }
+        }
+        if (top == null || method == null) return null;
+        int params = method.indexOf('(');
+        String name = params < 0 ? method : method.substring(0, params);
+        // What a selection reads as its own (a list's comma, a method's #) names no method: the class whole.
+        boolean spelled = name.chars().noneMatch(c -> c == ',' || c == '#' || c == '%' || c == '*');
+        return J.obj("container", top, "case", spelled ? name : null);
     }
 
     /**

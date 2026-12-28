@@ -1120,7 +1120,9 @@ final class CaseRun {
                 "location",
                 outcome.equals("failed") && at != null ? at.locate((List<?>) id.get("container"), stack) : null,
                 "stack",
-                stack);
+                stack,
+                "selector",
+                outcome.equals("failed") ? CaseIds.selector(uid) : null);
         spool().add(c);
     }
 

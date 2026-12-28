@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"jumpkick.build/jk/packsdk/junit"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -241,21 +242,6 @@ func collectReports(label, root, dir string, files []string, sel selectFunc) (pr
 			o.Tests, o.Failed, o.Skipped, o.DurationMs = o.Tests+c.Tests, o.Failed+c.Failed, o.Skipped+c.Skipped, o.DurationMs+c.DurationMs
 		}
 	}
-	name := func(t protocol.TestID) string { return strings.Join(t.Container, "\x00") + "\x00" + t.Case }
-	titles, taken := map[string]int{}, map[string]bool{}
-	for _, c := range out.Cases {
-		taken[name(c.Test)] = true
-	}
-	for i := range out.Cases {
-		t := &out.Cases[i].Test
-		title, n := name(*t), t.Case
-		if titles[title]++; titles[title] == 1 {
-			continue
-		}
-		for t.Case = fmt.Sprintf("%s (%d)", n, titles[title]); taken[name(*t)]; t.Case = fmt.Sprintf("%s (%d)", n, titles[title]) {
-			titles[title]++
-		}
-		taken[name(*t)] = true
-	}
+	junit.Number(&out)
 	return out, nil
 }

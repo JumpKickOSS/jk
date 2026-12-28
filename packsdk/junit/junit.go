@@ -192,3 +192,27 @@ func Millis(s string) int64 {
 	}
 	return int64(math.Round(f * 1000))
 }
+
+// Number gives every case of out an identity of its own: of the cases that share a container and a
+// title (a parameterised test whose rows have one name, a title used twice), the first keeps the
+// title and each later one is numbered, "title (2)", past any title a case has already. Reported
+// under one identity, two cases read as two attempts at one: a failure followed by a pass as passed
+// on a rerun. Called once, over all the reports of a run.
+func Number(out *protocol.CollectResult) {
+	name := func(t protocol.TestID) string { return strings.Join(t.Container, "\x00") + "\x00" + t.Case }
+	titles, taken := map[string]int{}, map[string]bool{}
+	for _, c := range out.Cases {
+		taken[name(c.Test)] = true
+	}
+	for i := range out.Cases {
+		t := &out.Cases[i].Test
+		title, n := name(*t), t.Case
+		if titles[title]++; titles[title] == 1 {
+			continue
+		}
+		for t.Case = fmt.Sprintf("%s (%d)", n, titles[title]); taken[name(*t)]; t.Case = fmt.Sprintf("%s (%d)", n, titles[title]) {
+			titles[title]++
+		}
+		taken[name(*t)] = true
+	}
+}

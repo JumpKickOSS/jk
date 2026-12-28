@@ -333,11 +333,18 @@ func (a *accumulator) testCase(ev *protocol.TestCase) {
 	k := member + "\x00" + testKey(res.Test)
 	if i, ok := a.caseIndex[k]; ok {
 		prev := &a.cases[i]
+		again := res.Attempt > max(prev.Result.Attempt, 1)
+		red := func(o protocol.TestOutcome) bool { return o == protocol.TestFailed || o == protocol.TestAborted }
+		if !again && red(prev.Result.Outcome) && !red(res.Outcome) {
+			// Only a later attempt takes a failure back: a second report that does not say it is one
+			// is another case under the same name, and its pass is not this one's.
+			return
+		}
 		// One that aborted had no result to be flaky against.
 		failedBefore := prev.Result.Outcome == protocol.TestFailed || prev.Rerun
 		prev.Result = res
 		prev.Step = ev.Step
-		prev.Rerun = failedBefore && res.Outcome == protocol.TestPassed
+		prev.Rerun = again && failedBefore && res.Outcome == protocol.TestPassed
 		return
 	}
 	// A case the pack ran again within the step, which passed at a later attempt than its
