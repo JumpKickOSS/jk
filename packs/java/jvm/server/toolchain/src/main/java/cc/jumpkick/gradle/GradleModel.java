@@ -137,8 +137,8 @@ record GradleModel(
             List<OtherTests> otherTests,
             /** What fills the resources and the jar beside the source sets' own files. */
             List<Contents> contents,
-            /** The arguments the Kotlin compiles are given, in kotlinc's spelling. */
-            List<String> kotlinArgs,
+            /** Per source set, the arguments its Kotlin compile is given, in kotlinc's spelling. */
+            Map<String, List<String>> kotlinArgs,
             /** Per Kotlin compiler plugin id, the options the build gives it, {@code key=value}. */
             Map<String, List<String>> kotlinPlugins,
             /** The {@code war} task's file name and web application; null without the task. */
@@ -734,8 +734,8 @@ record GradleModel(
                 strings(p, FROM_INCLUDED),
                 otherTests(p),
                 contents(p),
-                strings(p, "kotlinArgs"),
-                kotlinPlugins(Jsonl.nested(p, "kotlinPlugins")),
+                lists(Jsonl.nested(p, "kotlinArgs")),
+                lists(Jsonl.nested(p, "kotlinPlugins")),
                 war(Jsonl.nested(p, "war")),
                 unread(p),
                 strings(p, "notCarried"));
@@ -776,7 +776,7 @@ record GradleModel(
         return out;
     }
 
-    private static Map<String, List<String>> kotlinPlugins(@Nullable String json) {
+    private static Map<String, List<String>> lists(@Nullable String json) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         if (json != null && MiniJson.parse(json) instanceof Map<?, ?> byId) {
             byId.forEach((id, options) -> out.put(

@@ -548,7 +548,7 @@ public final class ManifestTables {
     }
 
     /** The keys {@code [profiles.<name>.java]} may carry. */
-    static final List<String> JAVA_PROFILE_KEYS = List.of("javac", "jvm-args");
+    static final List<String> JAVA_PROFILE_KEYS = List.of("javac", "kotlinc", "jvm-args");
 
     /** {@code [profiles.<name>]}, {@code inherits} and {@code env}, with {@code [profiles.<name>.java]}. */
     static Profiles parseProfiles(TomlTable root) {
@@ -566,6 +566,8 @@ public final class ManifestTables {
             refuseMisplaced(body, JAVA_PROFILE_KEYS, "[profiles." + name + "]", "[" + javaWhere + "]");
             rejectUnknownKeys(java, JAVA_PROFILE_KEYS, "[" + javaWhere + "]");
             List<String> javacArgs = optionalStringList(java, "javac", javaWhere + ".javac");
+            List<String> kotlincArgs = optionalStringList(java, "kotlinc", javaWhere + ".kotlinc");
+            KotlincArgs.check(kotlincArgs, javaWhere + ".kotlinc");
             List<String> jvmArgs = jvmArgsList(java, javaWhere);
             Map<String, String> env = new LinkedHashMap<>();
             if (body.contains("env")) {
@@ -582,7 +584,7 @@ public final class ManifestTables {
                     env.put(key, String.valueOf(v));
                 }
             }
-            byName.put(name, new Profile(name, inherits, javacArgs, jvmArgs, env));
+            byName.put(name, new Profile(name, inherits, javacArgs, kotlincArgs, jvmArgs, env));
         }
         return new Profiles(byName);
     }

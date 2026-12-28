@@ -119,6 +119,11 @@ final class PomLanguages {
         sb.append("        <configuration>\n");
         element(sb, "          ", "jvmTarget", ExportTarget.level(p.javaRelease()));
         if (kotlinc.javaParameters()) element(sb, "          ", "javaParameters", "true");
+        if (!kotlinc.args().isEmpty()) {
+            sb.append("          <args>\n");
+            for (String arg : kotlinc.args()) element(sb, "            ", "arg", arg);
+            sb.append("          </args>\n");
+        }
         if (!kotlinc.plugins().isEmpty()) {
             sb.append("          <compilerPlugins>\n");
             for (ExportKotlin.Plugin plugin : kotlinc.plugins()) element(sb, "            ", "plugin", plugin.maven());

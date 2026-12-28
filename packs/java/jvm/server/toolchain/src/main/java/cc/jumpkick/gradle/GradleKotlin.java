@@ -2,15 +2,20 @@
 package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedKotlinc;
+import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.model.BuildBlock.KotlinPluginDecl;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.KotlincConfig;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 
-/** The Kotlin compiler's plugins and arguments: the plugins as {@code [[java.kotlin-plugins]]}, the arguments a row. */
+/** The Kotlin compiler's plugins and arguments: {@code [[java.kotlin-plugins]]} and {@code [java.kotlinc]}. */
 final class GradleKotlin {
 
     private GradleKotlin() {}
@@ -42,7 +47,13 @@ final class GradleKotlin {
     /** What {@code [java.spring-boot]} brings a Kotlin module, and so is not written again. */
     private static final Set<String> BOOT_OPTIONS = Set.of("preset=spring", "preset=jpa");
 
-    static JkBuild apply(GradleModel.Project p, Set<String> applied, JkBuild build, ImportReport.Builder report) {
+    static JkBuild apply(
+            GradleModel.Project p,
+            Set<String> applied,
+            JkBuild build,
+            Predicate<GradleModel.SourceSet> asTests,
+            PortablePaths paths,
+            ImportReport.Builder report) {
         boolean boot = applied.contains("org.springframework.boot");
         List<KotlinPluginDecl> plugins = new ArrayList<>();
         for (Map.Entry<String, Plugin> e : new TreeMap<>(PLUGINS).entrySet()) {
@@ -54,13 +65,61 @@ final class GradleKotlin {
             plugins.add(new KotlinPluginDecl(plugin.id(), "org.jetbrains.kotlin:" + plugin.artifact(), options));
         }
         if (!plugins.isEmpty()) build = build.withBuild(build.build().withKotlinPlugins(plugins));
-        List<String> args = p.kotlinArgs().stream()
-                .filter(a -> !boot || !a.equals("-java-parameters"))
-                .toList();
-        if (!args.isEmpty()) {
-            report.warning("Kotlin compiler arguments " + String.join(" ", args)
-                    + ": not imported; jk.toml has no key for them, so jk compiles without them");
+        return arguments(p, boot, build, asTests, paths, report);
+    }
+
+    /**
+     * The arguments of {@code compileKotlin} as {@code [java.kotlinc] args}, and those of {@code
+     * compileTestKotlin} as {@code [java.kotlinc.test]} when they differ. What jk sets itself, a path
+     * of this machine and a language the compiler no longer takes are each a row, as is {@code
+     * -Werror} where the import raised the compiler, whose warnings are not the ones the build
+     * answered to. A source set that compiles with the tests has its arguments named where theirs lack them.
+     */
+    private static JkBuild arguments(
+            GradleModel.Project p,
+            boolean boot,
+            JkBuild build,
+            Predicate<GradleModel.SourceSet> asTests,
+            PortablePaths paths,
+            ImportReport.Builder report) {
+        ImportedKotlinc main = given(p, MAIN, boot, build, paths);
+        ImportedKotlinc test = p.kotlinArgs().containsKey(TEST) ? given(p, TEST, boot, build, paths) : main;
+        List<String> suites = new ArrayList<>();
+        for (GradleModel.SourceSet s : p.sourceSets()) {
+            if (s.name().equals(TEST) || !p.kotlinArgs().containsKey(s.name()) || !asTests.test(s)) continue;
+            suites.add(s.name());
+            List<String> more =
+                    new ArrayList<>(given(p, s.name(), boot, build, paths).args());
+            more.removeAll(test.args());
+            if (!more.isEmpty()) {
+                report.warning("Kotlin compiler arguments " + String.join(" ", more) + " of the source set " + s.name()
+                        + ": not imported; jk compiles it with the tests, under [java.kotlinc.test]");
+            }
         }
-        return build;
+        if (!suites.isEmpty() && test.args().contains(ImportedKotlinc.WERROR)) {
+            test = test.without(ImportedKotlinc.WERROR);
+            report.warning("compileTestKotlin's -Werror is not imported: jk compiles " + String.join(", ", suites)
+                    + " with the tests, and Gradle held only the tests to it");
+        }
+        KotlincConfig kotlinc = ImportedKotlinc.table("Kotlin compiler arguments", main, test, report);
+        return kotlinc.equals(KotlincConfig.EMPTY)
+                ? build
+                : build.withBuild(build.build().withKotlinc(kotlinc));
+    }
+
+    private static final String MAIN = "main";
+    private static final String TEST = "test";
+
+    private static ImportedKotlinc given(
+            GradleModel.Project p, String sourceSet, boolean boot, JkBuild build, PortablePaths paths) {
+        Set<String> local = new LinkedHashSet<>();
+        List<String> args = GradleModuleSettings.withoutPaths(
+                p.kotlinArgs().getOrDefault(sourceSet, List.of()).stream()
+                        .filter(a -> !boot || !a.equals("-java-parameters"))
+                        .toList(),
+                paths,
+                local);
+        return ImportedKotlinc.of(args, p.kotlinVersion(), build.project().kotlin())
+                .refusing(local, "it names a path on this machine");
     }
 }

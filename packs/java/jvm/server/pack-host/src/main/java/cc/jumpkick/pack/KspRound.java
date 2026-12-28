@@ -123,7 +123,7 @@ final class KspRound {
                 ktRoots,
                 x.cwd(),
                 work,
-                J.str(spec, "kotlinVersion", ""),
+                J.strs(spec, "language"),
                 String.valueOf((int) J.num(spec, "jvmTarget", 21)),
                 javaHome,
                 libs,

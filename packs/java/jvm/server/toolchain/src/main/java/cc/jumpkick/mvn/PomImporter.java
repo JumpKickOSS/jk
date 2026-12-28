@@ -494,7 +494,7 @@ public final class PomImporter {
         if (!globs.isDefault()) build = build.withSourceGlobs(globs);
         List<BuildBlock.KotlinPluginDecl> kotlinPlugins = LanguagePlugins.kotlinPlugins(model, report);
         if (!kotlinPlugins.isEmpty()) build = build.withKotlinPlugins(kotlinPlugins);
-        return build;
+        return build.withKotlinc(LanguagePlugins.kotlinc(model, kotlinFrom(model, ImportReport.builder()), report));
     }
 
     /**

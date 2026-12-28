@@ -8,9 +8,10 @@ import java.util.List;
 
 /**
  * What a module's Kotlin compile takes beside its sources, in the terms both build tools have: the
- * compiler plugins each ships a ready form of, and whether parameter names are kept.
+ * compiler plugins each ships a ready form of, whether parameter names are kept, and the arguments
+ * of {@code [java.kotlinc]}.
  */
-public record ExportKotlin(List<Plugin> plugins, List<String> unknown, boolean javaParameters) {
+public record ExportKotlin(List<Plugin> plugins, List<String> unknown, boolean javaParameters, List<String> args) {
 
     /** A compiler plugin with a preset: {@code kotlin("plugin.<gradle>")}, and Maven's name and artifact for it. */
     public record Plugin(String gradle, String maven, String mavenArtifact) {}
@@ -32,7 +33,9 @@ public record ExportKotlin(List<Plugin> plugins, List<String> unknown, boolean j
                 unknown.add(d.id());
             }
         }
+        List<String> args = jk.build().kotlinc().args();
         // What a framework asks of one compiler it asks of the other (Spring reads the names of both).
-        return new ExportKotlin(plugins, unknown, jk.build().javac().args().contains("-parameters"));
+        boolean names = jk.build().javac().args().contains("-parameters") && !args.contains("-java-parameters");
+        return new ExportKotlin(plugins, unknown, names, args);
     }
 }

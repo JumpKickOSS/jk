@@ -28,6 +28,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests. Processors run in the order they are declared, a workspace member's among them |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
+| `[java.kotlinc]` | `args`: arguments of the Kotlin compiler ([below](#kotlin-compiler-arguments)) |
 | `[java.nullness]` | Null checks at compile time (JSpecify, Error Prone, NullAway). Sources a build step wrote are not checked, so a generator needs no `exclude` |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
 | `[java.build-info]` | Writes `git.properties` (branch, commit, version, nearest tag) into the jar, and in a Spring Boot member `META-INF/build-info.properties`. `file` names the first otherwise. The times are the commit's, so one commit's builds are the same; a member outside a checkout gets no time |
@@ -78,7 +79,7 @@ group` and `version` (the Java level), the `kotlin`, `groovy` and `scala` versio
 
 | Root table | What a member gets |
 |---|---|
-| `[profiles.<name>]` (with `[profiles.<name>.java]`) | every profile the root declares; one the member declares too is merged (`env` and `jvm-args` add, a name both set takes the root's value; the root's `javac` wins) |
+| `[profiles.<name>]` (with `[profiles.<name>.java]`) | every profile the root declares; one the member declares too is merged (`env` and `jvm-args` add, a name both set takes the root's value; the root's `javac` and `kotlinc` win) |
 | `[test.suites.<name>]` | every suite the root declares; a member may add `env`, `jvm-args`, `system-properties` or a `timeout` to one, not change which tests it claims |
 | `[publish]` with `[java.publish]` | the root's whole table when the member writes none, except `skip` |
 | `[image]` with `[java.image]` | the facts of all its images (registry, tag, base, user, env, labels, platforms, engine, `aot-cache`, `referrers`, `sigstore`), never the image's name, entry point or ports |
@@ -120,5 +121,51 @@ options = ["annotation=jakarta.persistence.Entity"]
 
 `[java.spring-boot]` brings the Spring preset, and the JPA one where the persistence API is a
 dependency. `jk import` writes the plugins a Gradle build applies, with the annotations of its
-`allOpen { }` and `noArg { }`. There is no key for other `kotlinc` arguments (`freeCompilerArgs`): the
-import report names them.
+`allOpen { }` and `noArg { }`.
+
+## Kotlin compiler arguments
+
+`[java.kotlinc] args` gives the module's Kotlin compiles arguments as `kotlinc` takes them, the
+counterpart of `[java.javac] args`:
+
+```toml
+[java.kotlinc]
+args = ["-opt-in=kotlin.contracts.ExperimentalContracts", "-Werror", "-progressive"]
+
+[java.kotlinc.test]            # optional: the tests' own list, in place of the one above
+args = ["-opt-in=kotlin.time.ExperimentalTime"]
+
+[profiles.ci.java]
+kotlinc = ["-Werror"]          # with --profile ci, ahead of the module's
+```
+
+The list is a module's own; the workspace root's is not inherited (a root profile is). An option with a
+value is one entry (`-opt-in=X`) or two (`"-language-version", "2.3"`). A change compiles
+the Kotlin again. A KSP round reads the sources at the list's `-language-version` and `-api-version`, and
+takes its `-jvm-default`; KSP has no argument for an opt-in or a language feature. jk's own build scripts
+do not take the list.
+
+An argument that the module's Kotlin does not know is named in the compiler's words: a warning for an
+`-X` flag, an error with `-Werror` or for any other.
+
+`jk.toml` refuses the arguments jk sets itself:
+
+| Argument | Instead |
+|---|---|
+| `-jvm-target` | `[java] version` |
+| `-jdk-home` | `[java] jdk` |
+| `-kotlin-home`, `-no-stdlib` | `[java] kotlin`, whose library is on the class path |
+| `-classpath`, `-cp` | `[java.dependencies]` |
+| `-module-name` | the module's `name` |
+| `-Xplugin`, `-Xcompiler-plugin`, `-P` | `[[java.kotlin-plugins]]` |
+| `-Xjava-source-roots` | `[java.build] extra-src` |
+| `-include-runtime` | `[java.application] assembly` |
+| `-d`, `-Xfriend-paths` | nothing: jk says where classes go, and the tests see `internal` declarations |
+| `-script`, `-expression`, `-Xrepl`, `-version`, `-help`, `@file` | nothing: they compile no module, or hide the arguments in a file |
+
+`jk import` writes a Gradle build's `compilerOptions` (`freeCompilerArgs`, `optIn`, `progressiveMode`,
+`allWarningsAsErrors`, `extraWarnings`, `languageVersion`, `apiVersion`, `javaParameters`, `jvmDefault`), the source
+sets' `languageSettings` and the older `kotlinOptions`, and the `<args>`, `<languageVersion>`, `<apiVersion>`,
+`<javaParameters>` and `<nowarn>` of Maven's `kotlin-maven-plugin`, each to the compile they are of. Its report names
+what it leaves out: an argument of the table above, a path on this machine, a language version the
+compiler no longer takes, and `-Werror` where jk compiles with another Kotlin, whose warnings differ.

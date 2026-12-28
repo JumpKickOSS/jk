@@ -7,6 +7,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`[java.kotlinc] args` gives the Kotlin compiler arguments** (`-opt-in=…`, `-Werror`, `-progressive`), with
+  `[java.kotlinc.test]` for the tests and `kotlinc` in a profile, as `[java.javac] args` does for javac. `jk import`
+  writes a Gradle or Maven build's there, where it only named them and the compile failed without (moshi's
+  opt-ins). An `-X` flag that Kotlin 2.4 does not know is now a warning. See `docs/user/java/manifest.md`.
 - **A test run is green only when all of it ran and said that it ended.** An engine that failed
   (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
   shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over
