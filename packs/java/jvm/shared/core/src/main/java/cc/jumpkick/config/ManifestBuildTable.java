@@ -490,7 +490,8 @@ final class ManifestBuildTable {
 
     /**
      * {@code [test.suites.<name>]} and {@code [java.test.suites.<name>]}, one suite in two halves: the
-     * tests it claims beyond its own directory — {@code tags} by JUnit tag from every test source,
+     * tests it claims beyond its own directory — {@code tags} by JUnit tag from every test source ({@code []} for none: the
+     * built-in {@code integration} suite then claims none either),
      * {@code classes} by class pattern ({@code --class} syntax, no {@code #method}) over the default
      * suite's classes — and the {@code exclude-tags} / {@code exclude-classes} among them that run in
      * no suite. The default suite, the guard suite and the fixtures source set cannot be one.
@@ -551,7 +552,13 @@ final class ManifestBuildTable {
             explicit = flag;
         }
         return new DeclaredSuite(
-                classes, tags, excludeClasses, excludeTags, suiteSettings(neutral, where, jvm, javaWhere), explicit);
+                classes,
+                tags,
+                excludeClasses,
+                excludeTags,
+                suiteSettings(neutral, where, jvm, javaWhere),
+                explicit,
+                neutral != null && neutral.contains("tags") && tags.isEmpty());
     }
 
     /** {@code name}'s table in one half of the suites, or null when unwritten. */

@@ -400,3 +400,18 @@ func TestFrameLocus(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentVerdictSaysSuitesLeft: a passing run that left tests to a suite says how many and the
+// call that runs them, in the reader's form; jk-results.md carries the run's note.
+func TestAgentVerdictSaysSuitesLeft(t *testing.T) {
+	rec := &Record{Verb: "test", State: StateFinished, Status: protocol.JobSucceeded, Tests: &TestTotals{Total: 1},
+		SuitesLeft: []protocol.SuiteLeft{{Suite: "integration", Tests: 102, Members: []string{"."}}}}
+	for form, want := range map[callform.Form]string{
+		callform.MCP: `note: suite not run: integration (102 tests): build(kind=test, suites=["integration"])` + "\n",
+		callform.CLI: "note: suite not run: integration (102 tests): jk test -s integration\n",
+	} {
+		if got := AgentVerdict(rec, nil, form); !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+}

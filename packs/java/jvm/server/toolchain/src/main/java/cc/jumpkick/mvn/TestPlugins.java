@@ -156,7 +156,14 @@ final class TestPlugins {
         Map<String, DeclaredSuite> out = new LinkedHashMap<>();
         if (tests.integration() != null) out.put(TestSuites.INTEGRATION, tests.integration());
         for (String tag : tests.excludeTags()) {
-            if (tag.equals(TestSuites.INTEGRATION) || out.containsKey(tag)) continue;
+            if (tag.equals(TestSuites.INTEGRATION)) {
+                // jk's own suite of that name, beside Failsafe's classes: written, for a table without
+                // the tag is taken for a build that runs such tests with the others (IntegrationTag).
+                DeclaredSuite integration = out.getOrDefault(tag, DeclaredSuite.ofTags(List.of(tag)));
+                out.put(tag, integration.withTags(List.of(tag)));
+                continue;
+            }
+            if (out.containsKey(tag)) continue;
             if (!TestSuites.isSuiteName(tag)) {
                 report.warning(SUREFIRE + " <excludedGroups> " + tag + ": not a suite name, so no suite claims it"
                         + " and its tests run in plain jk test; declare [test.suites.<name>] tags = [\"" + tag

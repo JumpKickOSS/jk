@@ -513,6 +513,13 @@
           },
           "description": "The checks the job ran, run or replayed from the cache: the labels its packs declare for the step kinds of stage \"check\" (\"type-check\", \"vet\"), once each, sorted."
         },
+        "suitesLeft": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SuiteLeft"
+          },
+          "description": "The test suites a run that chose none left out although they hold tests of the members it ran, sorted by name; absent when the caller chose the suites."
+        },
         "wrote": {
           "type": "array",
           "items": {
@@ -525,6 +532,36 @@
         "job",
         "status",
         "exitCode"
+      ],
+      "additionalProperties": false
+    },
+    "SuiteLeft": {
+      "description": "A test suite a run left out, and what the run knows it holds. A pack says one per member in a diagnostic of code core:suite-left among the action's results (its data); the job's outcome holds their sum.",
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string"
+        },
+        "tests": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many tests it holds, one that runs several cases counted once."
+        },
+        "containers": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many test containers more it holds, whose tests were not counted. Absent with tests: not known."
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The members that hold them (the outcome's)."
+        }
+      },
+      "required": [
+        "suite"
       ],
       "additionalProperties": false
     },

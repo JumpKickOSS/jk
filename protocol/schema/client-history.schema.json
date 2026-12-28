@@ -754,6 +754,13 @@
           },
           "description": "The checks the run ran (the job outcome's checks)."
         },
+        "suitesLeft": {
+          "type": "array",
+          "items": {
+            "$ref": "client-job.schema.json#/$defs/SuiteLeft"
+          },
+          "description": "The test suites the run left out (the job outcome's suitesLeft)."
+        },
         "warning": {
           "type": "string"
         },

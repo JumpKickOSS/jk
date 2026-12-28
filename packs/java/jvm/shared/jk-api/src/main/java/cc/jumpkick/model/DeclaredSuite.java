@@ -14,7 +14,8 @@ import java.util.Map;
  * sources. A test {@code excludeClasses} or {@code excludeTags} also names stays claimed, so no other
  * suite runs it, but this suite does not run it either, as a Failsafe {@code <excludes>} entry does.
  * {@code settings} are what the suite's own test JVMs get; an {@code explicit} suite runs only when
- * named ({@code -s}, {@code guard-suites}), never under {@code --all}.
+ * named ({@code -s}, {@code guard-suites}), never under {@code --all}. {@code untagged} is {@code tags
+ * = []} as written: the suite claims no tag, the built-in {@link #INTEGRATION} suite not even its own.
  */
 public record DeclaredSuite(
         List<String> classes,
@@ -22,7 +23,8 @@ public record DeclaredSuite(
         List<String> excludeClasses,
         List<String> excludeTags,
         SuiteSettings settings,
-        boolean explicit) {
+        boolean explicit,
+        boolean untagged) {
 
     public DeclaredSuite {
         classes = classes == null ? List.of() : List.copyOf(classes);
@@ -30,6 +32,22 @@ public record DeclaredSuite(
         excludeClasses = excludeClasses == null ? List.of() : List.copyOf(excludeClasses);
         excludeTags = excludeTags == null ? List.of() : List.copyOf(excludeTags);
         settings = settings == null ? SuiteSettings.NONE : settings;
+    }
+
+    /** A suite whose {@code tags}, when empty, were not written. */
+    public DeclaredSuite(
+            List<String> classes,
+            List<String> tags,
+            List<String> excludeClasses,
+            List<String> excludeTags,
+            SuiteSettings settings,
+            boolean explicit) {
+        this(classes, tags, excludeClasses, excludeTags, settings, explicit, false);
+    }
+
+    /** This suite claiming {@code tags}, or with none no tag at all ({@link #untagged}). */
+    public DeclaredSuite withTags(List<String> tags) {
+        return new DeclaredSuite(classes, tags, excludeClasses, excludeTags, settings, explicit, tags.isEmpty());
     }
 
     /** A suite claiming by class and tag, with no settings of its own. */
@@ -55,12 +73,13 @@ public record DeclaredSuite(
      * {@code tables} with the built-in {@link #INTEGRATION} suite: every module has one, claiming the
      * tests tagged {@code integration} beside its own directory, with no table written. A
      * {@code [test.suites.integration]} table extends it: its tags add to the convention's, its
-     * classes claim more, and its exclusions and settings apply as written. No other tag becomes a
+     * classes claim more, and its exclusions and settings apply as written; {@code tags = []} gives
+     * the convention's up, so tests tagged {@code integration} run with every other. No other tag becomes a
      * suite on its own, and no class-name pattern ({@code *IT}) is implied.
      */
     public static Map<String, DeclaredSuite> withConvention(Map<String, DeclaredSuite> tables) {
         DeclaredSuite table = tables.get(INTEGRATION);
-        if (table != null && table.tags().contains(INTEGRATION)) return tables;
+        if (table != null && (table.untagged() || table.tags().contains(INTEGRATION))) return tables;
         Map<String, DeclaredSuite> out = new LinkedHashMap<>(tables);
         if (table == null) {
             out.put(INTEGRATION, ofTags(List.of(INTEGRATION)));
@@ -68,15 +87,7 @@ public record DeclaredSuite(
             LinkedHashSet<String> tags = new LinkedHashSet<>();
             tags.add(INTEGRATION);
             tags.addAll(table.tags());
-            out.put(
-                    INTEGRATION,
-                    new DeclaredSuite(
-                            table.classes(),
-                            List.copyOf(tags),
-                            table.excludeClasses(),
-                            table.excludeTags(),
-                            table.settings(),
-                            table.explicit()));
+            out.put(INTEGRATION, table.withTags(List.copyOf(tags)));
         }
         return Collections.unmodifiableMap(out);
     }

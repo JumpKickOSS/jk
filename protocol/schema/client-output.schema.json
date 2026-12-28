@@ -2541,6 +2541,9 @@
         "status": {
           "$ref": "client-history.schema.json#/$defs/RunRecord/properties/status"
         },
+        "suitesLeft": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/suitesLeft"
+        },
         "suspendedMs": {
           "$ref": "client-history.schema.json#/$defs/RunRecord/properties/suspendedMs"
         },

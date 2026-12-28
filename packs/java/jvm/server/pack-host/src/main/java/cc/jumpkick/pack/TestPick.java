@@ -247,7 +247,7 @@ final class TestPick {
                     Set.of(TestSuites.DEFAULT),
                     SuiteSettings.NONE,
                     fork,
-                    fork.runnerArgs(defaults, Planner.defaultSuiteExcludes(b)),
+                    fork.runnerArgs(defaults, Planner.defaultSuiteExcludes(b), notCompiled(m, declared)),
                     TestSelection.DEFAULT,
                     ""));
         }
@@ -257,6 +257,7 @@ final class TestPick {
         if (suites.isEmpty()) return List.of();
         Map<String, DeclaredSuite> declared = b.build().runSuites();
         SuiteFilter all = SuiteFilter.of(m.dir(), m.simpleLayout(), suites, declared);
+        boolean chosen = !selection.suites().isEmpty() || selection.allSuites() || selection.guard();
         List<Launch> out = new ArrayList<>();
         for (SuiteFilter.Launch l : SuiteFilter.launches(List.copyOf(new LinkedHashSet<>(suites)), declared)) {
             SuiteFilter f = all.only(l.suites());
@@ -279,9 +280,25 @@ final class TestPick {
                     l.suites(),
                     l.settings(),
                     fork,
-                    fork.runnerArgs(f, List.of()),
+                    chosen ? fork.runnerArgs(f, List.of()) : fork.runnerArgs(f, List.of(), notCompiled(m, declared)),
                     recorded,
                     what == null ? "test suites: " + String.join(", ", l.suites()) : what));
+        }
+        return out;
+    }
+
+    /**
+     * The suite directories of {@code m} a run of its default suite does not compile, and whose tests
+     * it therefore cannot count: those with a source that names a test framework, so a source
+     * set that holds none (benchmarks, a Java version's own classes) is not taken for a suite left
+     * out.
+     */
+    private static List<String> notCompiled(Members.Member m, Map<String, DeclaredSuite> declared) {
+        List<String> compiled = TestSuites.compiled(m.dir(), m.simpleLayout(), List.of(TestSuites.DEFAULT), declared);
+        List<String> out = new ArrayList<>();
+        for (String suite : TestSuites.discover(m.dir(), m.simpleLayout())) {
+            if (compiled.contains(suite) || TestSuites.DEFAULT.equals(suite)) continue;
+            if (TestSources.anyIn(m.dir(), m.simpleLayout(), suite)) out.add(suite);
         }
         return out;
     }

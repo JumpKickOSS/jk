@@ -41,6 +41,21 @@ final class RunnerWarnings {
         this.sink = sink;
     }
 
+    /** The suites the run left out, which it says with its results. */
+    final SuitesLeft left = new SuitesLeft();
+
+    /** Takes {@code e} when it says something of the run and not of a test: a warning or a suite left out. */
+    boolean took(Map<String, Object> e) {
+        switch (J.str(e, "event", "")) {
+            case "warning" -> event(e);
+            case "suite_left" -> left.event(e);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** One {@code warning} event of a test JVM, said once however many JVMs list or run the suite. */
     synchronized void event(Map<String, Object> e) {
         String code = J.str(e, "code", "test-runner");

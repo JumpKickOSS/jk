@@ -45,6 +45,36 @@ too: a container no member holds before anything runs (in the packs that say whi
 a selection under which no test case ran after the run, naming the selection, rather than come back
 green with nothing tested.
 
+## Suites, and what a plain run leaves to them
+
+A suite is a directory of tests (`src/e2e/java`) or a table that claims some of the others by tag or
+class (`[test.suites.<name>] tags`, `[java.test.suites.<name>] classes`). Plain `jk test` runs what no
+suite claims. One suite is built in: `integration` claims every test tagged `integration`
+(`@Tag("integration")`, or TestNG's `groups = "integration"`), with no table for it.
+
+A run that leaves tests to a suite says how many and what runs them, on the terminal, in plain output,
+in `jk-results.md`, under `-O jsonl` (`suitesLeft` of the outcome) and over MCP:
+
+```
+suite not run: integration (102 tests): jk test -s integration
+```
+
+A suite that claims whole classes is counted in classes, one whose sources the run did not compile is
+named without a count. A run of suites you name (`-s`, `-A`) says nothing: you chose.
+
+To run such tests with all others, take the suite's tag away; the suite then holds only its directory
+and the classes it names:
+
+```toml
+[test.suites.integration]
+tags = []
+```
+
+`jk import` writes that for each module with tests tagged `integration`, because Maven and Gradle run
+them with the rest. A build that leaves the tag out itself (Surefire's `<excludedGroups>`, Gradle's
+`excludeTags` or `excludeGroups`) keeps the suite, and any other tag it leaves out becomes a suite of
+that name.
+
 ## Which classes are tests
 
 By default every top-level class of the test sources an engine finds tests in runs; a static

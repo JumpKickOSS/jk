@@ -153,6 +153,7 @@ func (a *accumulator) apply(e protocol.JobEvent, nowMs int64) {
 		r.Errors = o.Errors
 		r.Noop = o.Noop
 		r.Checks = o.Checks
+		r.SuitesLeft = o.SuitesLeft
 		r.Warning = o.Warning
 		r.Error = o.Error
 		r.FinishedAt = nowMs

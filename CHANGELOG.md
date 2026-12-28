@@ -108,6 +108,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.
 - **Annotation processors run in the order the table declares them.** A workspace member's own ran first.
+- **A run that leaves tests to a suite says so.** Plain `jk test` leaves tests tagged `integration` to the
+  built-in `integration` suite, and said nothing. It now ends with `suite not run: integration (102 tests):
+  jk test -s integration`, in every output, `jk-results.md`, `-O jsonl` (`suitesLeft`) and MCP.
+- **`[test.suites.integration] tags = []` gives the built-in suite's tag up**, so tests tagged `integration`
+  run with the others. `jk import` writes it where Maven or Gradle runs them, which leaves plain `jk test`
+  with the tests `mvn test` and `gradle test` run.
 
 ## 0.75.0
 
