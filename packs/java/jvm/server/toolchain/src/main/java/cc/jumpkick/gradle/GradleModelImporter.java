@@ -3,6 +3,7 @@ package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.CatalogShortNames;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.compat.PortablePaths;
@@ -379,6 +380,7 @@ final class GradleModelImporter {
         boolean platformed = bomPlatforms(p, applied, deps, local);
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         PomDependencies.uniquifyHandles(deps, local);
+        ImportedJUnit.tooOld(deps, local);
         if (p.kotlinVersion() != null) {
             VersionSelector declared = VersionSelector.parse(p.kotlinVersion());
             ImportedKotlin.raisePins(
@@ -891,7 +893,9 @@ final class GradleModelImporter {
             }
         } else if (GradleVersions.moves(version)) {
             dep = Dependency.of(
-                    shortName, module, GradleVersions.moving(module, version, p.resolved().get(module), local));
+                    shortName,
+                    module,
+                    GradleVersions.moving(module, version, p.resolved().get(module), local));
         } else if (platformed && managedAbove(p, module, version)) {
             // Gradle's dependency-management lets a declared version undercut the BOM; a jk pin below
             // the version the platform aligns the rest of the graph on does not resolve.

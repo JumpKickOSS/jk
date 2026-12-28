@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.config.JavaRelease;
@@ -331,6 +332,7 @@ public final class PomImporter {
                 bomSupplied,
                 reactorSupplied);
         PomDependencies.processorPaths(processorPaths, byScope, report);
+        ImportedJUnit.tooOld(byScope, report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(byScope, from, ImportedKotlin.floored(from, ImportReport.builder()), report);
