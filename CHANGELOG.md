@@ -18,7 +18,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk assemble` works for a member that depends on other members.** It said that the member's own jar
   "is not planned".
 - **Spring Boot 2.x and 3.0 to 3.2 build, run and make images.** jk asked for tools that came with 3.3;
-  `[java.spring-boot] include-tools = false` leaves them out.
+  `[java.spring-boot] include-tools = false` leaves them out. Their tests run from Boot 2.6 on: they need
+  Jupiter 5.8 or later. With an older one `jk test` says so before it compiles, and `jk import` in its report, with
+  the version to write.
 - **A Spring Boot war application serves again.** With its Tomcat declared provided, as start.spring.io writes
   it, the program of `jk run`, `jk dev` and `jk image` ended at once (0.75.0), and `java -jar` of the war found no main
   class. Boot and Grails programs now start with what is provided, and their war starts by itself, with that

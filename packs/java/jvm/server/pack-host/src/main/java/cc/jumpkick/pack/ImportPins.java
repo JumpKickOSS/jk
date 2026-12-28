@@ -135,6 +135,8 @@ final class ImportPins implements ProjectImport.PinRaise {
         for (Map.Entry<String, Lockfile> e : solved.entrySet()) {
             Members.Member m = members.require(e.getKey(), dirs.get(e.getKey()));
             Lockfile lock = again ? solves.solve(m, false) : e.getValue();
+            String junit = JUnitFloor.imported(m, lock);
+            if (junit != null) lines.addFirst(junit);
             String newer = ImportNearest.newer(m, lock, new EdgeSelectors(solves.repositories(m), lock));
             if (newer != null) lines.add(newer);
         }
