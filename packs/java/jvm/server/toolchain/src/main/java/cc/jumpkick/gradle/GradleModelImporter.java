@@ -570,7 +570,8 @@ final class GradleModelImporter {
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
         jkBuild = GradleTests.apply(p, buildRoot.resolve(p.dir()), jkBuild, paths, set -> suiteRoot(p, set), local);
         jkBuild = GradleContents.apply(p, buildRoot.resolve(p.dir()), jkBuild, local);
-        jkBuild = GradleKotlin.apply(p, applied, quarkus != null, jkBuild, local);
+        jkBuild =
+                GradleKotlin.apply(p, applied, quarkus != null, jkBuild, set -> compiledAsTests(p, set), paths, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
         jkBuild = GradleModuleSettings.publication(p, jkBuild);

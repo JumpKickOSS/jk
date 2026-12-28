@@ -3,9 +3,11 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedCompiler;
+import cc.jumpkick.compat.ImportedKotlinc;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.model.BuildBlock.KotlinPluginDecl;
+import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
@@ -25,13 +27,13 @@ import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What the Kotlin, Groovy and Scala plugins say of their compiles. {@code kotlin-maven-plugin}'s
- * {@code <compilerPlugins>} are {@code [[java.kotlin-plugins]]}; the compiler arguments jk has no key
- * for are a row. A module with Groovy or Scala sources names the version it compiles with, the one
+ * {@code <compilerPlugins>} are {@code [[java.kotlin-plugins]]}, its arguments {@code [java.kotlinc]}. A module with Groovy or Scala sources names the version it compiles with, the one
  * its library dependency pins, or the one jk advises when that is below its minimum.
  */
 final class LanguagePlugins {
@@ -52,14 +54,15 @@ final class LanguagePlugins {
             "sam-with-receiver", new Known("sam-with-receiver", "org.jetbrains.kotlin.samWithReceiver", List.of()),
             "kotlinx-serialization", new Known("serialization", "org.jetbrains.kotlinx.serialization", List.of()));
 
-    /** The parameters that change what kotlinc makes, besides {@code <args>}, and the property each reads. */
+    /** The parameters that stand for a kotlinc argument, besides {@code <args>}, and the property each reads. */
     private static final List<Parameter> KOTLINC = List.of(
-            new Parameter("apiVersion", "kotlin.compiler.apiVersion"),
-            new Parameter("languageVersion", "kotlin.compiler.languageVersion"),
-            new Parameter("javaParameters", "kotlin.compiler.javaParameters"),
-            new Parameter("moduleName", ""));
+            new Parameter("languageVersion", "kotlin.compiler.languageVersion", "-language-version", false),
+            new Parameter("apiVersion", "kotlin.compiler.apiVersion", "-api-version", false),
+            new Parameter("javaParameters", "kotlin.compiler.javaParameters", "-java-parameters", true),
+            new Parameter("nowarn", "", "-nowarn", true),
+            new Parameter("moduleName", "", "-module-name", false));
 
-    private record Parameter(String element, String property) {}
+    private record Parameter(String element, String property, String argument, boolean isSwitch) {}
 
     private LanguagePlugins() {}
 
@@ -68,7 +71,6 @@ final class LanguagePlugins {
         Optional<Plugin> kotlin = PluginFacts.plugin(model, KOTLIN);
         if (kotlin.isEmpty()) return List.of();
         List<Xpp3Dom> configs = PluginFacts.configurations(kotlin.get());
-        reportArguments(configs, model, report);
         Map<String, Set<String>> named = new LinkedHashMap<>();
         for (Xpp3Dom config : configs) {
             for (String name : values(config.getChild("compilerPlugins")))
@@ -108,28 +110,49 @@ final class LanguagePlugins {
         return out;
     }
 
-    private static void reportArguments(List<Xpp3Dom> configs, Model model, ImportReport.Builder report) {
-        Set<String> said = new LinkedHashSet<>();
-        for (Xpp3Dom config : configs) said.addAll(values(config.getChild("args")));
-        for (Parameter p : KOTLINC) {
-            Set<String> values = new LinkedHashSet<>();
-            for (Xpp3Dom config : configs) {
+    /**
+     * The arguments of the plugin's {@code compile} and {@code test-compile} runs as {@code
+     * [java.kotlinc]}: each run's {@code <args>} and the parameters that stand for one, configured as
+     * Maven does, the execution's over the plugin's. {@code wrote} is the Kotlin the import writes.
+     */
+    static KotlincConfig kotlinc(Model model, @Nullable VersionSelector wrote, ImportReport.Builder report) {
+        Optional<Plugin> kotlin = PluginFacts.plugin(model, KOTLIN);
+        if (kotlin.isEmpty()) return KotlincConfig.EMPTY;
+        List<String> main = arguments(kotlin.get(), "compile", model);
+        List<String> test = arguments(kotlin.get(), "test-compile", model);
+        String declared = PluginFacts.usable(kotlin.get().getVersion());
+        return ImportedKotlinc.table(
+                KOTLIN + " compiler arguments",
+                ImportedKotlinc.of(main, declared, wrote),
+                ImportedKotlinc.of(test, declared, wrote),
+                report);
+    }
+
+    /** What the runs of {@code goal} are given; a goal no execution names runs with the plugin's own configuration. */
+    private static List<String> arguments(Plugin kotlin, String goal, Model model) {
+        Xpp3Dom shared = kotlin.getConfiguration() instanceof Xpp3Dom c ? c : new Xpp3Dom("configuration");
+        List<Xpp3Dom> configs = new ArrayList<>();
+        for (PluginExecution execution : kotlin.getExecutions()) {
+            if (!execution.getGoals().contains(goal) || !CompilerRuns.runs(execution)) continue;
+            configs.add(
+                    execution.getConfiguration() instanceof Xpp3Dom own
+                            ? Xpp3Dom.mergeXpp3Dom(new Xpp3Dom(own), shared)
+                            : shared);
+        }
+        if (configs.isEmpty()) configs.add(shared);
+        List<String> out = new ArrayList<>();
+        for (Xpp3Dom config : configs) {
+            out.addAll(values(config.getChild("args")));
+            for (Parameter p : KOTLINC) {
                 String value = PluginFacts.child(config, p.element());
-                if (value != null) values.add(value);
-            }
-            String set = p.property().isEmpty()
-                    ? null
-                    : PluginFacts.usable(model.getProperties().getProperty(p.property()));
-            if (values.isEmpty() && set != null) values.add(set);
-            for (String value : values) {
-                if (!EnvValues.parseBool(value).orElse(true)) continue;
-                said.add("<" + p.element() + "> " + value);
+                if (value == null && !p.property().isEmpty())
+                    value = PluginFacts.usable(model.getProperties().getProperty(p.property()));
+                if (value == null) continue;
+                if (!p.isSwitch()) out.addAll(List.of(p.argument(), value.trim()));
+                else if (EnvValues.parseBool(value).orElse(false)) out.add(p.argument());
             }
         }
-        if (!said.isEmpty()) {
-            report.warning(KOTLIN + " compiler arguments " + String.join(" ", said)
-                    + ": not imported; jk.toml has no key for kotlinc's, so Kotlin compiles without them");
-        }
+        return out;
     }
 
     static final String GMAVENPLUS = "gmavenplus-plugin";

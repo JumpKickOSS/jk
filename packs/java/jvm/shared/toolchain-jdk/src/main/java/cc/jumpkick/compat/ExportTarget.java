@@ -237,6 +237,7 @@ public enum ExportTarget {
             out.add((nullness ? "[java.nullness]" : "[java.javac.plugins." + plugin + "]") + ": its checks are");
         }
         when.accept(b.javac().test() != null, "[java.javac.test]");
+        when.accept(b.kotlinc().test() != null, "[java.kotlinc.test]");
         for (String id : ExportKotlin.of(jk).unknown()) out.add("[[java.kotlin-plugins]] " + id);
         when.accept(!b.kspOptions().isEmpty(), "[java.build] ksp-options");
         when.accept(b.kspVersion() != null, "[java.build] ksp-version");

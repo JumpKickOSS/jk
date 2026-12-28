@@ -327,7 +327,7 @@ public final class GradleExporter {
                     .append(kEsc(GRADLE.version(scala, "scala", report)))
                     .append("\"\n}\n");
         }
-        if (kotlin) appendKotlin(sb, p, ExportKotlin.of(jk).javaParameters());
+        if (kotlin) appendKotlin(sb, p, ExportKotlin.of(jk));
         appendSourceSets(sb, layout, p);
         if (app) {
             sb.append("\napplication {\n    mainClass = \"")
@@ -638,15 +638,20 @@ public final class GradleExporter {
     }
 
     /** kotlinc's own options, when any is off its default. */
-    private static void appendKotlin(StringBuilder sb, Project p, boolean javaParameters) {
-        if (!older(p) && !javaParameters) return;
+    private static void appendKotlin(StringBuilder sb, Project p, ExportKotlin kotlinc) {
+        if (!older(p) && !kotlinc.javaParameters() && kotlinc.args().isEmpty()) return;
         sb.append("\nkotlin {\n    compilerOptions {\n");
         if (older(p)) {
             sb.append("        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(\"")
                     .append(ExportTarget.level(p.javaRelease()))
                     .append("\")\n");
         }
-        if (javaParameters) sb.append("        javaParameters = true\n");
+        if (kotlinc.javaParameters()) sb.append("        javaParameters = true\n");
+        if (!kotlinc.args().isEmpty()) {
+            sb.append("        freeCompilerArgs.addAll(")
+                    .append(strings(kotlinc.args()))
+                    .append(")\n");
+        }
         sb.append("    }\n}\n");
     }
 

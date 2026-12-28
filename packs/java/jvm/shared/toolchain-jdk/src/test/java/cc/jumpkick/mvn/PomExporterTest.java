@@ -371,6 +371,23 @@ class PomExporterTest {
         assertThat(xml).contains("<artifactId>native-maven-plugin</artifactId>");
     }
 
+    @Test
+    void kotlinc_s_arguments_are_the_plugin_s() {
+        String xml = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+                kotlin = "2.5.0"
+
+                [java.kotlinc]
+                args = ["-opt-in=a.B", "-Werror"]
+                """)).xml();
+        assertThat(xml.replaceAll(">\\s+<", "><")).contains("<args><arg>-opt-in=a.B</arg><arg>-Werror</arg></args>");
+    }
+
     /**
      * Regression: plugin executions must use Maven's OWN element vocabulary —
      * {@code <phase>}/{@code <goals>}/{@code <goal>}. A domain-vocabulary rename once rewrote

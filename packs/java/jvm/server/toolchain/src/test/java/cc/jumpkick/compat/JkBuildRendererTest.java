@@ -20,6 +20,7 @@ import cc.jumpkick.model.InstallDestination;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JavadocMode;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.PomMetadata;
@@ -454,9 +455,16 @@ class JkBuildRendererTest {
                         Map.of("postgres", new Feature("postgres", List.of("postgresql"), List.of())), List.of()))
                 .profiles(new Profiles(Map.of(
                         "preview",
-                        new Profile("preview", null, List.of("--enable-preview"), List.of("--enable-preview")))))
+                        new Profile(
+                                "preview",
+                                null,
+                                List.of("--enable-preview"),
+                                List.of("-Werror"),
+                                List.of("--enable-preview"),
+                                Map.of()))))
                 .build(BuildBlock.EMPTY
                         .withJavac(new JavacConfig(Map.of(), List.of("-parameters")))
+                        .withKotlinc(KotlincConfig.of(List.of("-opt-in=a.B"), List.of()))
                         .withExtraSrc(List.of("src/main/generated"))
                         .withTestExtraSrc(List.of("src/it/java")))
                 .build();
@@ -468,7 +476,10 @@ class JkBuildRendererTest {
                 .contains("[java.build]\nextra-src = [\"src/main/generated\"]")
                 .contains("[java.test]\nextra-src = [\"src/it/java\"]")
                 .contains("[java.javac]\nargs = [\"-parameters\"]")
-                .contains("[profiles.preview.java]\njavac = [\"--enable-preview\"]\njvm-args = [\"--enable-preview\"]")
+                .contains(
+                        "[profiles.preview.java]\njavac = [\"--enable-preview\"]\nkotlinc = [\"-Werror\"]\njvm-args = [\"--enable-preview\"]")
+                .contains("[java.kotlinc]\nargs = [\"-opt-in=a.B\"]")
+                .contains("[java.kotlinc.test]\nargs = []")
                 .contains("[java.features.postgres]\ndeps = [\"postgresql\"]")
                 .doesNotContain("[java.features]\n")
                 .contains("postgresql = { group = \"org.postgresql\", version = \"42.7.4\", optional = true }")
@@ -477,6 +488,8 @@ class JkBuildRendererTest {
         JkBuild reparsed = JkBuildParser.parse(out);
         assertThat(reparsed.project().sourcesMode()).isEqualTo(SourcesMode.ALWAYS);
         assertThat(reparsed.project().javadocMode()).isEqualTo(JavadocMode.STRICT);
+        assertThat(reparsed.build().kotlinc()).isEqualTo(model.build().kotlinc());
+        assertThat(reparsed.profiles()).isEqualTo(model.profiles());
         assertThat(reparsed.build().extraSrc()).containsExactly("src/main/generated");
         assertThat(reparsed.build().testExtraSrc()).containsExactly("src/it/java");
         assertThat(reparsed.build().javac().args()).containsExactly("-parameters");

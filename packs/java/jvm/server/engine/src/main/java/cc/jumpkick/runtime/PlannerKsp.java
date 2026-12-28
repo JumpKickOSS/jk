@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime;
 
+import cc.jumpkick.config.KotlincArgs;
 import cc.jumpkick.engine.plugin.JvmOptions;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.runtime.base.KspResolver;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * What the KSP rounds and their readers derive alike: the output dirs and generated-source
@@ -56,7 +58,8 @@ public final class PlannerKsp {
 
     /**
      * The command of a KSP round, from plain values: {@code java} runs KSP, {@code jvmTarget} is
-     * the Kotlin target, {@code jdkHome} the project's JDK, {@code options} its processor options.
+     * the Kotlin target, {@code jdkHome} the project's JDK, {@code language} the {@link #language}
+     * it reads the sources in, {@code options} its processor options.
      */
     public static List<String> command(
             Path java,
@@ -65,13 +68,12 @@ public final class PlannerKsp {
             List<Path> ktRoots,
             Path projectDir,
             Path outBase,
-            String kotlinVersion,
+            List<String> language,
             String jvmTarget,
             Path jdkHome,
             List<Path> libs,
             List<String> options,
             List<Path> processorCp) {
-        String languageVersion = majorMinor(kotlinVersion);
         List<String> cmd = new ArrayList<>();
         cmd.add(java.toString());
         cmd.addAll(JvmOptions.batchFlags(1));
@@ -88,8 +90,7 @@ public final class PlannerKsp {
         cmd.add("-kotlin-output-dir=" + outBase.resolve("kotlin").toAbsolutePath());
         cmd.add("-java-output-dir=" + outBase.resolve("java").toAbsolutePath());
         cmd.add("-resource-output-dir=" + outBase.resolve("resources").toAbsolutePath());
-        cmd.add("-language-version=" + languageVersion);
-        cmd.add("-api-version=" + languageVersion);
+        cmd.addAll(language);
         cmd.add("-jvm-target=" + jvmTarget);
         cmd.add("-jdk-home=" + jdkHome.toAbsolutePath());
         cmd.add("-libraries=" + Classpaths.join(libs));
@@ -102,6 +103,30 @@ public final class PlannerKsp {
         // closure — a provider jar (room-compiler) loads its own deps from it.
         cmd.add(Classpaths.join(processorCp));
         return cmd;
+    }
+
+    /** What KSP's {@code -jvm-default-mode} is where kotlinc has the deprecated {@code -Xjvm-default}. */
+    private static final Map<String, String> OLD_JVM_DEFAULT =
+            Map.of("all", "no-compatibility", "all-compatibility", "enable");
+
+    /**
+     * The language a round reads the sources in: the Kotlin compile's, at {@code kotlinVersion}
+     * unless its arguments {@code kotlinc} say another. KSP takes the versions and how an interface's
+     * default methods compile; it has no argument for a language feature or an opt-in, and resolves
+     * code that needs one without.
+     */
+    public static List<String> language(String kotlinVersion, List<String> kotlinc) {
+        String said = KotlincArgs.value(kotlinc, "-language-version");
+        String language = said == null ? majorMinor(kotlinVersion) : said;
+        String api = KotlincArgs.value(kotlinc, "-api-version");
+        List<String> out = new ArrayList<>();
+        out.add("-language-version=" + language);
+        out.add("-api-version=" + (api == null ? language : api));
+        String jvmDefault = KotlincArgs.value(kotlinc, "-jvm-default");
+        String old = KotlincArgs.value(kotlinc, "-Xjvm-default");
+        if (jvmDefault == null && old != null) jvmDefault = OLD_JVM_DEFAULT.getOrDefault(old, old);
+        if (jvmDefault != null) out.add("-jvm-default-mode=" + jvmDefault);
+        return out;
     }
 
     /** {@link #kspDiagnostics} as severity and message pairs, for a caller outside this package. */

@@ -51,11 +51,13 @@ public record Profiles(Map<String, Profile> byName) {
         Profile parent = resolveInternal(current.inherits(), visiting);
         List<String> mergedJavac = new ArrayList<>(parent.javacArgs());
         mergedJavac.addAll(current.javacArgs());
+        List<String> mergedKotlinc = new ArrayList<>(parent.kotlincArgs());
+        mergedKotlinc.addAll(current.kotlincArgs());
         List<String> mergedJvm = new ArrayList<>(parent.jvmArgs());
         mergedJvm.addAll(current.jvmArgs());
         Map<String, String> mergedEnv = new LinkedHashMap<>(parent.env());
         mergedEnv.putAll(current.env());
-        return new Profile(name, null, mergedJavac, mergedJvm, mergedEnv);
+        return new Profile(name, null, mergedJavac, mergedKotlinc, mergedJvm, mergedEnv);
     }
 
     /** The profile {@code requested} names outright: null when blank or absent. */

@@ -24,6 +24,11 @@ public final class KotlinResolver {
      */
     public static final String OLDEST_API = "2.0";
 
+    /** The oldest {@code -language-version} and {@code -api-version} a compiler of {@code compiler} takes. */
+    public static String oldestLanguage(String compiler) {
+        return "2.4".equals(majorMinor(compiler)) ? OLDEST_API : "2.2";
+    }
+
     /** The stdlib of {@link #OLDEST_API}: what an import raises older {@code org.jetbrains.kotlin} pins to. */
     public static final String OLDEST_API_STDLIB = "2.0.21";
 

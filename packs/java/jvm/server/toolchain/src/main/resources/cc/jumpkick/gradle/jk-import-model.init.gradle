@@ -1164,27 +1164,46 @@ def expands(Project p, Object d, Map properties, Map r) {
     }
 }
 
-// The arguments the Kotlin compiles are given beyond the level, in kotlinc's own spelling.
+// Per source set, the arguments its Kotlin compile is given beyond the level, in kotlinc's own
+// spelling: the task's options, and the source set's languageSettings, which older Kotlin plugins
+// keep out of the task's.
 def kotlinArgs(Project p) {
-    def out = [] as LinkedHashSet
-    for (String name : ['compileKotlin', 'compileTestKotlin']) {
-        def t = p.tasks.findByName(name)
-        if (t == null) continue
-        def o = answers(t, 'getCompilerOptions') ? t.compilerOptions : t.kotlinOptions
-        def given = { String k ->
+    def out = [:]
+    sourceSetsOf(p)?.each { s ->
+        def t = p.tasks.findByName(s.getCompileTaskName('kotlin'))
+        if (t == null) return
+        def kotlinSets = p.extensions.findByName('kotlin')
+        def of = { o -> { String k ->
             def is = 'is' + k.capitalize()
             answers(o, 'get' + k.capitalize()) ? plain(o."$k") : answers(o, is) ? plain(o."$is"()) : null
-        }
-        (given('freeCompilerArgs') ?: []).each { out << it.toString() }
-        if (given('javaParameters') == true) out << '-java-parameters'
-        if (given('allWarningsAsErrors') == true) out << '-Werror'
-        if (given('progressiveMode') == true) out << '-progressive'
-        (given('optIn') ?: []).each { out << '-opt-in=' + it }
+        } }
+        def given = of(answers(t, 'getCompilerOptions') ? t.compilerOptions : t.kotlinOptions)
+        def set = answers(kotlinSets, 'getSourceSets') ? kotlinSets.sourceSets.findByName(s.name) : null
+        def language = of(answers(set, 'getLanguageSettings') ? set.languageSettings : null)
         def dotted = { v -> answers(v, 'getVersion') ? v.version : v.toString() }
-        if (given('languageVersion')) out << '-language-version ' + dotted(given('languageVersion'))
-        if (given('apiVersion')) out << '-api-version ' + dotted(given('apiVersion'))
+        def args = []
+        // Kotlin's plugin puts explicitApi() among a task's arguments when that task runs.
+        def explicit = s.name == 'main' && answers(kotlinSets, 'getExplicitApi') ? plain(kotlinSets.explicitApi) : null
+        if (explicit != null && explicit.name() != 'Disabled') args << '-Xexplicit-api=' + explicit.name().toLowerCase()
+        args.addAll((given('freeCompilerArgs') ?: []).collect { it.toString() })
+        if (given('javaParameters') == true) args << '-java-parameters'
+        if (given('allWarningsAsErrors') == true) args << '-Werror'
+        if (given('extraWarnings') == true) args << '-Wextra'
+        if (given('suppressWarnings') == true) args << '-nowarn'
+        if (given('progressiveMode') == true || language('progressiveMode') == true) args << '-progressive'
+        def optIns = [] as LinkedHashSet
+        [given('optIn'), language('optInAnnotationsInUse')].each { l -> (l ?: []).each { optIns << it.toString() } }
+        optIns.each { args << '-opt-in=' + it }
+        (language('enabledLanguageFeatures') ?: []).each { args << '-XXLanguage:+' + it }
+        def jvmDefault = given('jvmDefault')
+        if (jvmDefault != null) args << '-jvm-default=' + (answers(jvmDefault, 'getCompilerArgument') ? jvmDefault.compilerArgument : jvmDefault.toString().toLowerCase().replace('_', '-'))
+        def level = given('languageVersion') ?: language('languageVersion')
+        if (level) args.addAll(['-language-version', dotted(level)])
+        def api = given('apiVersion') ?: language('apiVersion')
+        if (api) args.addAll(['-api-version', dotted(api)])
+        out[s.name] = args.collect { it.toString() }
     }
-    return out as List
+    return out
 }
 
 // The options of the Kotlin compiler plugins the build configures (allOpen { annotation(…) },
