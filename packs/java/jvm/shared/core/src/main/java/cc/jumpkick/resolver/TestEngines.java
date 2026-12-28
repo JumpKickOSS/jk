@@ -16,7 +16,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,9 +27,11 @@ import org.jspecify.annotations.Nullable;
  * of its own on the classpath is a suite the launcher cannot see. As Maven Surefire does, the
  * solved test classpath decides — the test graph and the module's main and provided dependencies
  * alike: a Jupiter API it reaches without an engine gets the engine at the API's version, and
- * the launcher rides the resolved Jupiter's Platform line. Unlike Surefire, the Vintage engine
- * follows a declared {@code junit:junit} only, never one a test library brings in; each {@link
- * Row} names such a declared framework and the engine that runs it.
+ * the launcher rides the resolved Jupiter's Platform line. JUnit 4 and TestNG have no engine of
+ * their own: each {@link Row} names such a framework and the engine that runs it. The engine joins
+ * when the module declares the framework, or kotlin-test's library for it, and when something it
+ * declares brings the framework and the classpath holds no other ({@link #wants}): the tests of
+ * a module with kotlin-test-junit, or with a library that hands on {@code junit:junit}, are JUnit 4's.
  *
  * <p>An engine the JUnit team releases with the Platform (Vintage) is injected on the resolved
  * Jupiter's version line — the line the launcher rides too ({@link JupiterLine}) — and {@code
@@ -55,17 +59,21 @@ public final class TestEngines {
             new Dependency("org.junit.jupiter:junit-jupiter", VersionSelector.parse("latest"));
 
     /**
-     * What a test graph holds when something the module declares brings a test framework: a Jupiter,
-     * the Platform's engine API, which every engine is written against (Spock, Kotest, Cucumber,
-     * jqwik, a declared Vintage), or TestNG. A reached {@code junit:junit} is none: test libraries
-     * (Testcontainers, MockWebServer) bring it for a rule of theirs, and no engine follows it.
+     * What a test graph holds when something the module declares brings a test framework the
+     * Platform runs as it is: a Jupiter, or the Platform's engine API, which every engine is written
+     * against (Spock, Kotest, Cucumber, jqwik, a declared Vintage).
      */
-    private static final Set<String> FRAMEWORKS = Set.of(
-            "org.junit.jupiter:junit-jupiter",
-            JupiterLine.API,
-            JupiterLine.ENGINE,
-            JupiterLine.PLATFORM_ENGINE,
-            "org.testng:testng");
+    private static final Set<String> ENGINED =
+            Set.of("org.junit.jupiter:junit-jupiter", JupiterLine.API, JupiterLine.ENGINE, JupiterLine.PLATFORM_ENGINE);
+
+    private static final String TESTNG_GA = "org.testng:testng";
+
+    /** Kotlin's test library, whose {@code kotlin.test.Test} is in the library of one framework. */
+    private static final String KOTLIN_TEST = "org.jetbrains.kotlin:kotlin-test";
+
+    private static final String KOTLIN_TEST_JUNIT4 = KOTLIN_TEST + "-junit";
+    private static final String KOTLIN_TEST_JUPITER = KOTLIN_TEST + "-junit5";
+    private static final String KOTLIN_TEST_TESTNG = KOTLIN_TEST + "-testng";
 
     /**
      * What {@code jk lock} first solves a module's test graph with beyond its declarations: the
@@ -81,7 +89,7 @@ public final class TestEngines {
         List<Dependency> roots = new ArrayList<>();
         roots.add(new Dependency(LAUNCHER.module(), JupiterLine.launcherSelector(project)));
         VersionSelector line = JupiterLine.engineSelector(project);
-        roots.addAll(frameworkRoots(project, declaresNoTests(project), line, line));
+        roots.addAll(frameworkRoots(project, declaresNoTests(project), row -> row.namedIn(project), line, line));
         return roots;
     }
 
@@ -93,18 +101,32 @@ public final class TestEngines {
      * Jupiter (engine, else API), else of the resolved {@code junit-platform-engine} a Vintage or
      * TestNG engine carries, else {@code latest}; Jupiter joins when the module brings no test
      * framework of its own ({@link #addsJupiter}), on the line of a Jupiter its main or provided dependencies reach, else at
-     * {@code latest}; a declared framework's engine joins on the resolved Jupiter's line. Anything
+     * {@code latest}; the engine of a framework that has none joins ({@link #wants}) on the resolved
+     * Jupiter's line, but not one of a framework the main graph holds only through others, below what the
+     * engine runs: no test root moves main's version. A declared kotlin-test gets its library for the
+     * framework ({@link #kotlinTest}). Anything
      * the module declares itself, in any scope on its test classpath, is its own and is not added.
      *
      * @param reach the package keys the module's main and test graphs reach from the given package keys
      * @param resolved the version the module's test classpath resolved for a {@code group:artifact}, or null
+     * @param inMain the version the module's main graph resolved for a {@code group:artifact}, or null
      */
     public static List<Dependency> injectedRoots(
-            JkBuild project, Function<Set<String>, Set<String>> reach, Function<String, @Nullable String> resolved) {
+            JkBuild project,
+            Function<Set<String>, Set<String>> reach,
+            Function<String, @Nullable String> resolved,
+            Function<String, @Nullable String> inMain) {
         Set<String> declared = declaredTestKeys(project);
         Set<String> classpath = declaredClasspathKeys(project);
-        boolean adds = addsJupiter(project, union(declared, classpath), reach);
-        Set<String> start = walkStart(project, declared, adds);
+        Set<String> own = union(declared, classpath);
+        boolean adds = addsJupiter(project, own, reach);
+        Predicate<Row> wanted = row -> {
+            if (row.namedIn(project)) return true;
+            String held = inMain.apply(row.trigger());
+            return wants(row, own, reach) && (held == null || Versions.compare(held, row.floor()) >= 0);
+        };
+        String kotlinTest = kotlinTest(project, own, adds, wanted, reach);
+        Set<String> start = walkStart(project, declared, adds, wanted, kotlinTest);
         start.addAll(classpath);
         Set<String> reached = gas(reach.apply(start));
         String api = reached.contains(JupiterLine.API) ? resolved.apply(JupiterLine.API) : null;
@@ -119,8 +141,13 @@ public final class TestEngines {
         roots.addAll(frameworkRoots(
                 project,
                 adds,
+                wanted,
                 inherited == null ? seeded : exact(inherited),
                 jupiter == null ? seeded : exact(jupiter)));
+        if (kotlinTest != null) {
+            String version = resolved.apply(KOTLIN_TEST);
+            roots.add(new Dependency(kotlinTest, version == null ? LAUNCHER.version() : exact(version)));
+        }
         if (api != null) roots.add(new Dependency(JupiterLine.ENGINE, exact(engine != null ? engine : api)));
         roots.removeIf(root -> declared.contains(root.packageKey()) || classpath.contains(root.packageKey()));
         return roots;
@@ -144,17 +171,19 @@ public final class TestEngines {
     /**
      * The package keys of the roots jk adds to a module's test graph ({@link #injectedRoots(JkBuild,
      * Function, Function)}), for a reader that walks the lock's rows rather than a solve: the
-     * launcher, Jupiter when the module brings no framework of its own, each declared framework's
-     * engine, and the Jupiter engine when the walk from the rest and from the module's main and
+     * launcher, Jupiter when the module brings no framework of its own, the engine of each
+     * framework that has none, kotlin-test's library for the framework, and the Jupiter engine when
+     * the walk from the rest and from the module's main and
      * provided declarations reaches a Jupiter API. A key the module declares itself is not added.
+     * One the lock holds no row for (an engine whose framework main holds too old for it) is named
+     * all the same, and leads nowhere.
      *
      * @param declared the package keys the module's {@code [java.test-dependencies]} and {@code
      *     [java.test-dev-dependencies]} stand for in the graph walked
      * @param classpath the package keys the module's other declarations on its test classpath
      *     ({@link #CLASSPATH_SCOPES}) stand for in the graph walked
      * @param siblings the package keys the workspace siblings the module depends on pass on to its
-     *     test classpath, asked only when it may decide; empty where {@code project} has them
-     *     folded in, as the lock's solves do
+     *     test classpath; empty where {@code project} has them folded in, as the lock's solves do
      * @param reach the package keys the graph reaches from the given package keys
      */
     public static List<String> injectedKeys(
@@ -163,15 +192,16 @@ public final class TestEngines {
             Set<String> classpath,
             Supplier<Set<String>> siblings,
             Function<Set<String>, Set<String>> reach) {
-        boolean adds =
-                addsJupiter(project, union(declared, classpath), reach) && addsJupiter(project, siblings.get(), reach);
-        Set<String> start = walkStart(project, declared, adds);
+        Set<String> own = union(union(declared, classpath), siblings.get());
+        boolean adds = addsJupiter(project, own, reach);
+        Predicate<Row> wanted = row -> row.namedIn(project) || wants(row, own, reach);
+        Set<String> start = walkStart(project, declared, adds, wanted, kotlinTest(project, own, adds, wanted, reach));
         List<String> keys = new ArrayList<>(start);
         keys.removeAll(declared);
         keys.removeAll(classpath);
-        start.addAll(classpath);
+        start.addAll(own);
         String engine = new Dependency(JupiterLine.ENGINE, LAUNCHER.version()).packageKey();
-        if (gas(reach.apply(start)).contains(JupiterLine.API) && !classpath.contains(engine)) keys.add(engine);
+        if (gas(reach.apply(start)).contains(JupiterLine.API) && !own.contains(engine)) keys.add(engine);
         return keys;
     }
 
@@ -201,23 +231,96 @@ public final class TestEngines {
 
     /**
      * Where the walk that asks whether the module reaches a Jupiter API starts: its declared test
-     * roots plus every root jk adds whatever the graph holds (launcher, Jupiter, framework engines).
+     * roots plus every other root jk adds (launcher, Jupiter, framework engines, {@code kotlinTest}).
      */
-    private static Set<String> walkStart(JkBuild project, Set<String> declared, boolean addsJupiter) {
+    private static Set<String> walkStart(
+            JkBuild project,
+            Set<String> declared,
+            boolean addsJupiter,
+            Predicate<Row> wanted,
+            @Nullable String kotlinTest) {
         Set<String> start = new LinkedHashSet<>(declared);
         start.add(LAUNCHER.packageKey());
-        for (Dependency d : frameworkRoots(project, addsJupiter, LAUNCHER.version(), LAUNCHER.version())) {
+        for (Dependency d : frameworkRoots(project, addsJupiter, wanted, LAUNCHER.version(), LAUNCHER.version())) {
             start.add(d.packageKey());
         }
+        if (kotlinTest != null) start.add(new Dependency(kotlinTest, LAUNCHER.version()).packageKey());
+        return start;
+    }
+
+    /**
+     * Whether what {@code own} stands for, and not the module's own word for the framework ({@link
+     * Row#namedIn}), calls for {@code row}'s engine: a sibling names the framework, or something brings
+     * it and nothing brings one the Platform runs as it is. As Surefire picks its JUnit 4 or TestNG
+     * provider: a JUnit 4 that comes with Testcontainers beside a Jupiter of the module's is a rule's,
+     * not the tests'.
+     */
+    private static boolean wants(Row row, Set<String> own, Function<Set<String>, Set<String>> reach) {
+        Set<String> named = gas(own);
+        if (named.contains(row.trigger()) || named.contains(row.kotlinTest())) return true;
+        Set<String> reached = gas(reach.apply(withoutLauncher(own)));
+        return reached.contains(row.trigger()) && Collections.disjoint(reached, ENGINED);
+    }
+
+    /**
+     * The library of kotlin-test that holds {@code kotlin.test.Test} for the framework of {@code
+     * project}'s tests, or null: for a module whose test dependencies declare {@code kotlin-test} and
+     * bring none of the three. The Kotlin Gradle plugin adds it the same way, and Maven's metadata,
+     * which jk reads, names none of them. Jupiter's where there is a Jupiter, else the one framework's that
+     * needs an engine; none beside Kotest or another engine, whose tests are not annotated.
+     */
+    private static @Nullable String kotlinTest(
+            JkBuild project,
+            Set<String> own,
+            boolean addsJupiter,
+            Predicate<Row> wanted,
+            Function<Set<String>, Set<String>> reach) {
+        boolean declares = Stream.of(Scope.TEST, Scope.TEST_DEV)
+                .flatMap(scope -> project.dependencies().of(scope).stream())
+                .anyMatch(d -> d.module().equals(KOTLIN_TEST) && !d.isFile());
+        if (!declares) return null;
+        Set<String> reached = gas(reach.apply(withoutLauncher(own)));
+        if (Stream.of(KOTLIN_TEST_JUPITER, KOTLIN_TEST_JUNIT4, KOTLIN_TEST_TESTNG)
+                .anyMatch(reached::contains)) {
+            return null;
+        }
+        if (addsJupiter || reached.contains(JupiterLine.API)) return KOTLIN_TEST_JUPITER;
+        return ROWS.stream().filter(wanted).map(Row::kotlinTest).findFirst().orElse(null);
+    }
+
+    /**
+     * The engines, beyond those the module's own declarations name, that what {@code own} stands for
+     * calls for ({@link #wants}): what a member of a workspace needs of a solve that holds other members' frameworks.
+     */
+    public static List<Dependency> reachedEngines(
+            JkBuild project, Set<String> own, Function<Set<String>, Set<String>> reach) {
+        return ROWS.stream()
+                .filter(row -> !row.namedIn(project) && wants(row, own, reach))
+                .map(Row::engine)
+                .toList();
+    }
+
+    /** Whether {@code key} is a package jk adds that the tests themselves compile against: Jupiter, or kotlin-test's. */
+    public static boolean testsOwn(String key) {
+        if (!PackageId.isMavenPackageKey(key)) return false;
+        String ga = PackageId.parse(key).ga();
+        return ga.equals(JUPITER.module()) || ga.startsWith(KOTLIN_TEST + "-");
+    }
+
+    private static Set<String> withoutLauncher(Set<String> keys) {
+        Set<String> start = new LinkedHashSet<>(keys);
+        start.remove(LAUNCHER.packageKey());
         return start;
     }
 
     /**
      * Whether jk adds {@link #JUPITER} to {@code project}'s test graph: it declares no test
-     * dependencies, or nothing it declares is or reaches a test framework ({@link #FRAMEWORKS}). So
+     * dependencies, or nothing it declares is or reaches a test framework ({@link #ENGINED}, TestNG,
+     * a JUnit 4 it names). So
      * the first {@code jk add mockito-core --test} leaves a new module's tests as they were, and a
-     * module that brings its own JUnit never meets a second one. A launcher the module declares runs
-     * tests and is no framework.
+     * module that brings its own JUnit never meets a second one. A JUnit 4 that only comes with a
+     * library (Testcontainers) does not say what the tests are written with: they may be either's. A
+     * launcher the module declares runs tests and is no framework.
      *
      * @param own the package keys the declarations on the module's test classpath stand for in the
      *     graph walked
@@ -225,10 +328,11 @@ public final class TestEngines {
      */
     public static boolean addsJupiter(JkBuild project, Set<String> own, Function<Set<String>, Set<String>> reach) {
         if (declaresNoTests(project)) return true;
-        if (ROWS.stream().anyMatch(row -> row.declaredIn(project) != null)) return false;
-        Set<String> start = new LinkedHashSet<>(own);
-        start.remove(LAUNCHER.packageKey());
-        return Collections.disjoint(gas(reach.apply(start)), FRAMEWORKS);
+        if (ROWS.stream().anyMatch(row -> row.namedIn(project))) return false;
+        Set<String> named = gas(own);
+        if (named.contains(JUNIT4.trigger()) || named.contains(JUNIT4.kotlinTest())) return false;
+        Set<String> reached = gas(reach.apply(withoutLauncher(own)));
+        return !reached.contains(TESTNG_GA) && Collections.disjoint(reached, ENGINED);
     }
 
     private static boolean declaresNoTests(JkBuild project) {
@@ -242,15 +346,26 @@ public final class TestEngines {
     }
 
     /**
-     * Jupiter at {@code jupiter} when {@code addsJupiter}, then the engine of each declared
-     * framework that has none of its own: a Platform-line engine at {@code line}, another at its own
+     * Jupiter at {@code jupiter} when {@code addsJupiter}, then the engine of each {@code wanted}
+     * framework: a Platform-line engine at {@code line}, another at its own
      * selector. Refuses a declared exact framework pin below its engine's floor.
      */
     private static List<Dependency> frameworkRoots(
-            JkBuild project, boolean addsJupiter, VersionSelector jupiter, VersionSelector line) {
+            JkBuild project,
+            boolean addsJupiter,
+            Predicate<Row> wanted,
+            VersionSelector jupiter,
+            VersionSelector line) {
         List<Dependency> roots = new ArrayList<>();
         if (addsJupiter) roots.add(new Dependency(JUPITER.module(), jupiter));
-        roots.addAll(injected(project, line));
+        for (Row row : ROWS) {
+            Dependency declared = row.declaredIn(project);
+            if (declared != null) row.checkFloor(declared);
+            if (!wanted.test(row)) continue;
+            roots.add(new Dependency(
+                    row.engine().module(),
+                    row.platformLine() ? line : row.engine().version()));
+        }
         return roots;
     }
 
@@ -270,8 +385,9 @@ public final class TestEngines {
     /**
      * One framework the launcher needs an engine for.
      *
-     * @param trigger the framework's {@code group:artifact}; declaring it in a test scope injects
-     *     {@code engine}
+     * @param trigger the framework's {@code group:artifact}; declaring it in a scope on the test
+     *     classpath injects {@code engine}
+     * @param kotlinTest kotlin-test's library for the framework, which says as much
      * @param engine the Platform engine that runs the framework; with {@code platformLine} its
      *     selector is replaced by the declared Jupiter's line at injection, else it is the selector
      *     the lock solves
@@ -281,7 +397,18 @@ public final class TestEngines {
      *     below it is refused at lock time
      * @param suggested the framework version the refusal and the importer point at
      */
-    public record Row(String trigger, Dependency engine, boolean platformLine, String floor, String suggested) {
+    public record Row(
+            String trigger,
+            String kotlinTest,
+            Dependency engine,
+            boolean platformLine,
+            String floor,
+            String suggested) {
+
+        /** Whether the module declares the framework, or kotlin-test's library for it, on its test classpath. */
+        boolean namedIn(JkBuild project) {
+            return declaredIn(project) != null || declared(project, kotlinTest) != null;
+        }
 
         /**
          * The module's own dependency on this row's framework, in a test scope or any other on the
@@ -291,11 +418,15 @@ public final class TestEngines {
          */
         @Nullable
         Dependency declaredIn(JkBuild project) {
+            return declared(project, trigger);
+        }
+
+        private static @Nullable Dependency declared(JkBuild project, String module) {
             List<Scope> scopes = new ArrayList<>(List.of(Scope.TEST, Scope.TEST_DEV));
             scopes.addAll(CLASSPATH_SCOPES);
             for (Scope scope : scopes) {
                 for (Dependency d : project.dependencies().of(scope)) {
-                    if (d.module().equals(trigger) && !d.isFile()) return d;
+                    if (d.module().equals(module) && !d.isFile()) return d;
                 }
             }
             return null;
@@ -349,6 +480,7 @@ public final class TestEngines {
      */
     public static final Row JUNIT4 = new Row(
             "junit:junit",
+            KOTLIN_TEST_JUNIT4,
             new Dependency("org.junit.vintage:junit-vintage-engine", VersionSelector.parse("latest")),
             true,
             "4.12",
@@ -360,7 +492,8 @@ public final class TestEngines {
      * classes directory the way Jupiter's are, and a suite XML is not read.
      */
     public static final Row TESTNG = new Row(
-            "org.testng:testng",
+            TESTNG_GA,
+            KOTLIN_TEST_TESTNG,
             new Dependency("org.junit.support:testng-engine", VersionSelector.parse("latest")),
             false,
             "6.14.3",
@@ -368,25 +501,6 @@ public final class TestEngines {
 
     /** Every framework the lock injects an engine for; a new framework is one more row. */
     public static final List<Row> ROWS = List.of(JUNIT4, TESTNG);
-
-    /**
-     * The engines {@code project}'s declared test dependencies call for, in row order — a
-     * Platform-line engine at {@code line}, another at its own selector. Refuses a declared exact
-     * framework pin below its engine's floor.
-     */
-    private static List<Dependency> injected(JkBuild project, VersionSelector line) {
-        return ROWS.stream()
-                .filter(row -> {
-                    Dependency declared = row.declaredIn(project);
-                    if (declared == null) return false;
-                    row.checkFloor(declared);
-                    return true;
-                })
-                .map(row -> new Dependency(
-                        row.engine().module(),
-                        row.platformLine() ? line : row.engine().version()))
-                .toList();
-    }
 
     /**
      * {@code group:artifact -> version} for every trigger the project pins exactly: the constraint

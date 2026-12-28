@@ -38,7 +38,7 @@ public final class TestClassMatch {
     /** The failure line: the patterns, so the typo is on the screen; "tests" when one names a method. */
     public static String noMatchMessage(List<String> patterns) {
         boolean method = patterns.stream().anyMatch(p -> p.indexOf('#') >= 0);
-        return "no test " + (method ? "methods" : "classes") + " matched --class " + String.join(", ", patterns);
+        return "no test " + (method ? "methods" : "classes") + " matched -S " + String.join(", ", patterns);
     }
 
     /**

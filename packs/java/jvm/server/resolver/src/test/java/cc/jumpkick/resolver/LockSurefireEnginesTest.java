@@ -378,13 +378,83 @@ class LockSurefireEnginesTest {
     }
 
     @Test
-    void a_junit4_only_a_test_library_brings_in_injects_no_engine(@TempDir Path tempDir) throws Exception {
+    void a_junit4_only_a_test_library_brings_in_gets_vintage_beside_the_jupiter_jk_adds(@TempDir Path tempDir)
+            throws Exception {
         Lockfile lock = lock(tempDir, project(test("org.testcontainers:testcontainers", "=1.21.3")));
 
         assertThat(versions(lock, "junit:junit:jar:")).containsExactly("4.13.2");
-        assertThat(versions(lock, VINTAGE))
-                .as("unlike Surefire: a transitive JUnit 4 is no suite")
-                .isEmpty();
+        assertThat(versions(lock, VINTAGE)).as("the tests may be either's").containsExactly("6.1.0");
+        assertThat(versions(lock, ENGINE)).containsExactly("6.1.0");
+    }
+
+    @Test
+    void kotlin_tests_library_for_junit4_gets_vintage_alone(@TempDir Path tempDir) throws Exception {
+        kotlinTest();
+        Lockfile lock = lock(tempDir, project(test(KOTLIN_TEST + "-junit", "=2.5.0")));
+
+        assertThat(versions(lock, "junit:junit:jar:")).containsExactly("4.13.2");
+        assertThat(versions(lock, VINTAGE)).containsExactly("6.1.0");
+        assertThat(versions(lock, LAUNCHER)).containsExactly("6.1.0");
+        assertThat(versions(lock, ENGINE)).isEmpty();
+    }
+
+    @Test
+    void kotlin_test_alone_gets_its_library_for_the_framework_of_the_tests(@TempDir Path tempDir) throws Exception {
+        kotlinTest();
+        Dependency kotlinTest = test(KOTLIN_TEST, "=2.5.0");
+
+        Lockfile beside = lock(tempDir, project(kotlinTest, test("junit:junit", "=4.13.2")));
+        assertThat(versions(beside, KOTLIN_TEST + "-junit:jar:")).containsExactly("2.5.0");
+        assertThat(versions(beside, VINTAGE)).containsExactly("6.1.0");
+        assertThat(versions(beside, KOTLIN_TEST + "-junit5:jar:")).isEmpty();
+
+        Lockfile alone = lock(tempDir, project(kotlinTest));
+        assertThat(versions(alone, KOTLIN_TEST + "-junit5:jar:")).containsExactly("2.5.0");
+        assertThat(versions(alone, ENGINE)).containsExactly("6.1.0");
+        assertThat(versions(alone, VINTAGE)).isEmpty();
+    }
+
+    @Test
+    void a_member_whose_library_brings_junit4_gets_the_vintage_its_siblings_do_not(@TempDir Path tempDir)
+            throws Exception {
+        Dependency old = test("org.testcontainers:testcontainers", "=1.21.3");
+        Dependency api = test("org.junit.jupiter:junit-jupiter-api", "=6.1.0");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .withMembers(List.of(
+                        new LockOrchestrator.Member("old", manifest("old", old)),
+                        new LockOrchestrator.Member("new", manifest("new", api))))
+                .lock(manifest("root", old, api));
+
+        assertThat(versions(lock.forMember("old"), VINTAGE))
+                .as("the workspace's one graph holds a Jupiter, and would add none")
+                .containsExactly("6.1.0");
+        assertThat(versions(lock.forMember("new"), VINTAGE)).isEmpty();
+        assertThat(versions(lock.forMember("new"), ENGINE)).containsExactly("6.1.0");
+    }
+
+    private static final String KOTLIN_TEST = "org.jetbrains.kotlin:kotlin-test";
+
+    private void kotlinTest() {
+        String kotlin = "org.jetbrains.kotlin";
+        upstream.metadata(kotlin, "kotlin-test", "2.5.0");
+        upstream.leaf(kotlin, "kotlin-test", "2.5.0");
+        upstream.metadata(kotlin, "kotlin-test-junit", "2.5.0");
+        upstream.pom(
+                kotlin,
+                "kotlin-test-junit",
+                "2.5.0",
+                pom(kotlin, "kotlin-test-junit", "2.5.0", KOTLIN_TEST + ":2.5.0", "junit:junit:4.13.2"));
+        upstream.metadata(kotlin, "kotlin-test-junit5", "2.5.0");
+        upstream.pom(
+                kotlin,
+                "kotlin-test-junit5",
+                "2.5.0",
+                pom(
+                        kotlin,
+                        "kotlin-test-junit5",
+                        "2.5.0",
+                        KOTLIN_TEST + ":2.5.0",
+                        "org.junit.jupiter:junit-jupiter-api:5.12.2"));
     }
 
     @Test

@@ -19,7 +19,7 @@ class TestClassMatchTest {
         assertThat(TestClassMatch.noMatchMessage(excluded, TAG_EXCLUDED, null)).isEqualTo(TAG_EXCLUDED);
         assertThat(TestClassMatch.noMatchMessage(excluded, null, null))
                 .as("the runner dropped nothing: the patterns matched no class, and that is all it says")
-                .isEqualTo("no test classes matched --class FormatThreadsBenchTest");
+                .isEqualTo("no test classes matched -S FormatThreadsBenchTest");
     }
 
     @Test
@@ -33,7 +33,7 @@ class TestClassMatchTest {
         assertThat(TestClassMatch.namesClasses(TestSelection.DEFAULT)).isFalse();
     }
 
-    private static final String TAG_EXCLUDED = "--class named 1 class the tag filter excluded:"
+    private static final String TAG_EXCLUDED = "the tags leave out 1 class -S names:"
             + " a.FormatThreadsBenchTest [bench]; drop --exclude-tags bench"
             + " to run it";
 

@@ -347,6 +347,14 @@ final class MemberPartitions {
                     && !unionCarries(TestEngines.JUPITER.module())) {
                 flagged.add(TestEngines.JUPITER.module());
             }
+            // The engine of a JUnit 4 or TestNG that comes with a library likewise: the workspace's
+            // solve adds none where a sibling brings a Jupiter.
+            for (TestEngines.Row row : TestEngines.ROWS) {
+                if (reach.declared().test().containsKey(row.engine().packageKey())
+                        && !unionCarries(row.engine().module())) {
+                    flagged.add(row.engine().module());
+                }
+            }
             if (flagged.isEmpty() && !prunes && !joinsUnmet(reach.declared())) continue;
             out.add(new Flagged(member, manifest, own, flagged, graphOnly));
         }
@@ -410,6 +418,9 @@ final class MemberPartitions {
         own.addAll(TestEngines.declaredClasspathKeys(manifest));
         if (TestEngines.addsJupiter(manifest, own, this::reached)) {
             declared.test().putIfAbsent(TestEngines.JUPITER.packageKey(), TestEngines.JUPITER);
+        }
+        for (Dependency engine : TestEngines.reachedEngines(manifest, own, this::reached)) {
+            declared.test().putIfAbsent(engine.packageKey(), engine);
         }
         List<Dependency> roots = new ArrayList<>();
         roots.addAll(declared.main().values());

@@ -42,8 +42,8 @@ final class ExportView {
 
     /**
      * {@code build} (the root itself, or one of its {@code members}) at {@code dir}, with {@code
-     * locked} (package id to version) the versions its lock pins and {@code jupiter} whether that
-     * lock added Jupiter to its tests.
+     * locked} (package id to version) the versions its lock pins and {@code tests} the
+     * {@code group:artifact}s that lock added to its tests.
      */
     static JkBuild of(
             Path dir,
@@ -51,7 +51,7 @@ final class ExportView {
             JkBuild build,
             Collection<JkBuild> members,
             Map<String, String> locked,
-            boolean jupiter) {
+            Set<String> tests) {
         JkBuild own = WorkspaceMerge.resolveSiblingCoordinates(root, build, members);
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         own.dependencies().byScope().forEach((scope, deps) -> scopes.put(scope, new ArrayList<>(deps)));
@@ -80,11 +80,16 @@ final class ExportView {
         boolean aggregator = own.isWorkspaceRoot() && !Files.isDirectory(dir.resolve("src"));
         if (!aggregator) {
             for (Dependency d : TestEngines.seedRoots(own)) add(scopes, Scope.TEST, TESTS, d);
-            if (jupiter) add(scopes, Scope.TEST, TESTS, TestEngines.JUPITER);
+            for (String ga : tests) {
+                // The Jupiter engine is written below, where no aggregate brings it.
+                if (!ga.equals(JupiterLine.ENGINE)) {
+                    add(scopes, Scope.TEST, TESTS, new Dependency(ga, TestEngines.LAUNCHER.version()));
+                }
+            }
             VersionSelector engine = pinned(JupiterLine.ENGINE, locked);
             // The aggregate artifact brings the engine itself.
-            Set<Dependency> tests = Set.copyOf(scopes.getOrDefault(Scope.TEST, List.of()));
-            boolean aggregate = tests.stream().anyMatch(d -> d.module().equals(TestEngines.JUPITER.module()));
+            boolean aggregate = scopes.getOrDefault(Scope.TEST, List.of()).stream()
+                    .anyMatch(d -> d.module().equals(TestEngines.JUPITER.module()));
             if (engine != null && !aggregate)
                 add(scopes, Scope.TEST, TESTS, new Dependency(JupiterLine.ENGINE, engine));
         }

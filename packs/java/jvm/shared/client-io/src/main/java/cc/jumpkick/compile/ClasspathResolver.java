@@ -219,7 +219,8 @@ public final class ClasspathResolver {
      * bring, never a row the module's own declarations or a sibling's pass on. What Surefire's
      * JUnit 4 and TestNG providers never put before the tests (a TestNG suite asserts {@code
      * org.opentest4j} is absent; the TestNG engine brings it). The Jupiter added to a module that
-     * brings no test framework is the tests' own: they compile against it.
+     * brings no test framework, and kotlin-test's library for its framework, are the tests' own: they
+     * compile against them.
      */
     public static Set<String> testRunnerOnlyRows(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
         List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
@@ -230,7 +231,7 @@ public final class ClasspathResolver {
         // too: a suite that starts a launcher of its own finds its engines on its class path.
         Set<String> declared = TestEngines.declaredTestKeys(module);
         for (String root : platform) {
-            if (isAddedJupiter(root) || declared.contains(root)) continue;
+            if (TestEngines.testsOwn(root) || declared.contains(root)) continue;
             runner.add(root);
             own.remove(root);
         }
@@ -250,15 +251,18 @@ public final class ClasspathResolver {
         return out;
     }
 
-    /** Whether {@code jk lock} added Jupiter to {@code module}'s test graph ({@link TestEngines#addsJupiter}). */
-    public static boolean addsJupiter(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
-        return ModuleRoots.testPlatform(module, moduleDir, lock.artifacts()).stream()
-                .anyMatch(ClasspathResolver::isAddedJupiter);
-    }
-
-    /** Whether {@code root} is the Jupiter {@code jk lock} adds to a module that brings no test framework. */
-    private static boolean isAddedJupiter(String root) {
-        return PackageId.isMavenPackageKey(root) && PackageId.parse(root).ga().equals(TestEngines.JUPITER.module());
+    /**
+     * The {@code group:artifact}s {@code jk lock} added to {@code module}'s test graph and has a row
+     * for: the launcher, Jupiter, engines ({@link TestEngines#injectedKeys}).
+     */
+    public static Set<String> addedTests(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
+        Set<String> held = new HashSet<>();
+        for (Lockfile.Artifact row : lock.artifacts()) held.add(row.packageKey());
+        Set<String> added = new LinkedHashSet<>();
+        for (String root : ModuleRoots.testPlatform(module, moduleDir, lock.artifacts())) {
+            if (held.contains(root)) added.add(PackageId.parse(root).ga());
+        }
+        return added;
     }
 
     /**

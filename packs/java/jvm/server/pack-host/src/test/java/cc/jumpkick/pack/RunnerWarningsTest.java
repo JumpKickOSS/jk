@@ -24,14 +24,19 @@ class RunnerWarningsTest {
     @Test
     void anyOtherWarningIsSaidOnceAndFailsNothing() {
         for (int jvm = 0; jvm < 2; jvm++) {
-            warnings.event(J.obj("code", "tag-excluded", "message", "--class named 1 class"));
+            warnings.event(J.obj("code", "tag-excluded", "message", "the tags leave out 1 class -S names"));
             warnings.event(J.obj("code", "no-test-classes", "message", "no test classes: a.Main"));
         }
         assertThat(warnings.refusal()).isFalse();
         assertThat(said).containsExactly("info java:no-test-classes no test classes: a.Main");
         assertThat(warnings.reported())
                 .as("in the report, which a cached run reads again")
-                .containsExactly(
-                        J.obj("severity", "warning", "code", "java:tag-excluded", "message", "--class named 1 class"));
+                .containsExactly(J.obj(
+                        "severity",
+                        "warning",
+                        "code",
+                        "java:tag-excluded",
+                        "message",
+                        "the tags leave out 1 class -S names"));
     }
 }

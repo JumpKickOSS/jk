@@ -61,7 +61,8 @@ class SuitesLeftTest {
                 List.of(),
                 List.of("integration"),
                 List.of(),
-                List.of(raw).stream().map(SuitesLeft.Left::parse).toList());
+                List.of(raw).stream().map(SuitesLeft.Left::parse).toList(),
+                false);
         return new SuitesLeft(tags);
     }
 

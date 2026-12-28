@@ -140,7 +140,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.warnTagExcluded(
                 named(TagExcludedFixture.class),
-                new TagFilters(List.of(), List.of("slow"), List.of()),
+                new TagFilters(List.of(), List.of("slow"), List.of(), List.of(), true),
                 filtered(TagExcludedFixture.class, TagFilter.excludeTags("slow")),
                 events,
                 0);
@@ -148,7 +148,7 @@ class LauncherPathTest {
             assertThat(w.get("code")).isEqualTo("tag-excluded");
             assertThat(String.valueOf(w.get("message")))
                     .contains(TagExcludedFixture.class.getName() + " [slow]")
-                    .contains("drop --exclude-tags slow");
+                    .contains("drop -E slow");
         });
     }
 
@@ -157,7 +157,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.warnTagExcluded(
                 named(TagExcludedFixture.class),
-                new TagFilters(List.of("slow"), List.of(), List.of()),
+                new TagFilters(List.of("slow"), List.of(), List.of(), List.of(), true),
                 filtered(TagExcludedFixture.class, TagFilter.includeTags("slow")),
                 events,
                 0);
@@ -173,7 +173,7 @@ class LauncherPathTest {
                     discoveries[0]++;
                     return named(TagExcludedFixture.class).get();
                 },
-                new TagFilters(List.of(), List.of(), List.of()),
+                new TagFilters(List.of(), List.of(), List.of(), List.of(), true),
                 filtered(TagExcludedFixture.class),
                 events,
                 0);
@@ -184,9 +184,23 @@ class LauncherPathTest {
     }
 
     @Test
+    void a_class_filter_nobody_wrote_names_no_class() {
+        var events = new Recorder();
+        LauncherPath.warnTagExcluded(
+                named(TagExcludedFixture.class),
+                new TagFilters(List.of("fast"), List.of(), List.of()),
+                filtered(TagExcludedFixture.class, TagFilter.includeTags("fast")),
+                events,
+                0);
+        assertThat(events.warnings())
+                .as("the filter is a suite's own, or leaves out what passed before")
+                .isEmpty();
+    }
+
+    @Test
     void the_message_names_an_untagged_class_an_include_filter_dropped() {
         String msg = LauncherPath.tagExcludedMessage(Map.of("a.Plain", Set.of()), List.of("integration"), List.of());
-        assertThat(msg).contains("a.Plain (untagged)").contains("drop --include-tags integration to run");
+        assertThat(msg).contains("a.Plain (untagged)").contains("drop -I integration to run");
     }
 
     /** What {@code --class} names: a fresh request for exactly {@code c} on every call. */
@@ -266,7 +280,10 @@ class LauncherPathTest {
                 root, null, List.of(), new TagFilters(List.of("integration"), List.of(), List.of()), 0, events);
         assertThat(events.warnings()).singleElement().satisfies(w -> {
             assertThat(w.get("code")).isEqualTo(LauncherPath.NO_TESTS_DISCOVERED);
-            assertThat(String.valueOf(w.get("message"))).contains("no tests discovered in 2 classes");
+            assertThat(String.valueOf(w.get("message")))
+                    .contains("no tests discovered in 1 test class under")
+                    .contains(TestableOnlyFixture.class.getName()
+                            + ": add the engine of the framework to [java.test-dependencies]");
         });
     }
 
@@ -302,9 +319,14 @@ class LauncherPathTest {
         });
 
         Path declared = classpathRootOf(tmp.resolve("declared"), TestableOnlyFixture.class);
-        assertThat(LauncherPath.emptyRunWithoutEngine(noEngine, declared, null, new Recorder(), 0))
-                .as("a declared test keeps the missing engine a failure")
-                .isFalse();
+        var broken = new Recorder();
+        assertThat(LauncherPath.emptyRunWithoutEngine(noEngine, declared, null, broken, 0))
+                .isTrue();
+        assertThat(broken.warnings())
+                .singleElement()
+                .satisfies(w -> assertThat(w.get("code"))
+                        .as("a declared test keeps the missing engine a failure")
+                        .isEqualTo(LauncherPath.NO_TESTS_DISCOVERED));
         assertThat(LauncherPath.emptyRunWithoutEngine(noEngine, root, "com.example.Named", new Recorder(), 0))
                 .as("a class filter is judged by the engine across the run")
                 .isFalse();

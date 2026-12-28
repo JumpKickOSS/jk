@@ -115,7 +115,7 @@ class TestRunnerOnlyRowsTest {
         assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, build, app))
                 .extracting(Lockfile.Artifact::name)
                 .contains(JUPITER, JUPITER_API, "org.mockito:mockito-core:jar:");
-        assertThat(ClasspathResolver.addsJupiter(lock, build, app)).isTrue();
+        assertThat(ClasspathResolver.addedTests(lock, build, app)).contains("org.junit.jupiter:junit-jupiter");
     }
 
     @Test
@@ -145,7 +145,7 @@ class TestRunnerOnlyRowsTest {
         JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
         Lockfile lock = lock(row(JUPITER_API, COMMONS), row(JUPITER, JUPITER_API), row(COMMONS));
 
-        assertThat(ClasspathResolver.addsJupiter(lock, build, app)).isFalse();
+        assertThat(ClasspathResolver.addedTests(lock, build, app)).doesNotContain("org.junit.jupiter:junit-jupiter");
     }
 
     @Test

@@ -2,6 +2,7 @@
 package cc.jumpkick.resolver;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -16,7 +17,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The roots jk adds to a test graph are read off the solved graph the way Maven Surefire reads the
@@ -177,16 +183,115 @@ class TestEnginesTest {
         assertThat(keys(testlib, alone)).containsExactly(LAUNCHER, VINTAGE);
     }
 
-    @Test
-    void a_junit4_only_a_test_library_brings_in_is_no_framework_and_injects_no_engine() {
-        JkBuild project = project(Map.of(Scope.TEST, List.of(dep("org.testcontainers:testcontainers", "1.21.3"))));
-        Graph graph = new Graph().edge(key("org.testcontainers:testcontainers"), key("junit:junit"));
+    /**
+     * What each test classpath needs, in the words of the lock and of the reader of its rows: the
+     * declared dependencies, what each brings, and what jk adds beside the launcher.
+     */
+    static Stream<Arguments> frameworks() {
+        String core = "org.jetbrains.kotlin:kotlin-test";
+        String testng = "org.testng:testng";
+        String vintage = "org.junit.vintage:junit-vintage-engine";
+        String testngEngine = "org.junit.support:testng-engine";
+        String jupiter = "org.junit.jupiter:junit-jupiter";
+        Map<String, List<String>> brings = Map.of(
+                core + "-junit",
+                List.of(core, "junit:junit"),
+                core + "-junit5",
+                List.of(core, JupiterLine.API),
+                core + "-testng",
+                List.of(core, testng),
+                jupiter,
+                List.of(JupiterLine.API, JupiterLine.ENGINE),
+                "org.spockframework:spock-core",
+                List.of(JupiterLine.PLATFORM_ENGINE),
+                "org.spockframework:spock-core-1",
+                List.of("junit:junit"),
+                "io.kotest:kotest-runner-junit5",
+                List.of(JupiterLine.PLATFORM_ENGINE),
+                "com.example:rules",
+                List.of("junit:junit"),
+                "com.example:ngrules",
+                List.of(testng));
+        return Stream.of(
+                // Gradle's kotlin("test") without useJUnitPlatform(), and the same by hand or in a POM.
+                arguments(List.of(core + "-junit"), brings, List.of(vintage)),
+                arguments(List.of(core + "-junit", core), brings, List.of(vintage)),
+                arguments(List.of(core + "-testng"), brings, List.of(testngEngine)),
+                arguments(List.of(core + "-junit5"), brings, List.of(JupiterLine.ENGINE)),
+                // kotlin.test.Test is in the library of the framework beside it.
+                arguments(List.of(core), brings, List.of(jupiter, core + "-junit5", JupiterLine.ENGINE)),
+                arguments(List.of(core, "junit:junit"), brings, List.of(vintage, core + "-junit")),
+                arguments(List.of(core, testng), brings, List.of(testngEngine, core + "-testng")),
+                arguments(List.of(core, jupiter), brings, List.of(core + "-junit5", JupiterLine.ENGINE)),
+                arguments(List.of(core, "io.kotest:kotest-runner-junit5"), brings, List.of()),
+                // A framework that comes with a library alone; the tests may be Jupiter's as well.
+                arguments(List.of("com.example:rules"), brings, List.of(jupiter, vintage, JupiterLine.ENGINE)),
+                arguments(List.of("com.example:ngrules"), brings, List.of(testngEngine)),
+                arguments(
+                        List.of("org.spockframework:spock-core-1"),
+                        brings,
+                        List.of(jupiter, vintage, JupiterLine.ENGINE)),
+                // Beside a framework of the module's own it is a rule's, not the tests'.
+                arguments(List.of("com.example:rules", jupiter), brings, List.of(JupiterLine.ENGINE)),
+                arguments(List.of("com.example:rules", "org.spockframework:spock-core"), brings, List.of()),
+                // Named beside another framework, both run.
+                arguments(List.of(core + "-junit", jupiter), brings, List.of(vintage, JupiterLine.ENGINE)),
+                arguments(List.of("junit:junit", testng), brings, List.of(vintage, testngEngine)));
+    }
 
-        assertThat(roots(project, graph))
-                .as("no Vintage, and Jupiter as before the library was added")
-                .containsExactly(
-                        "org.junit.platform:junit-platform-launcher latest", "org.junit.jupiter:junit-jupiter latest");
-        assertThat(keys(project, graph)).containsExactly(LAUNCHER, JUPITER);
+    @ParameterizedTest
+    @MethodSource("frameworks")
+    void every_framework_of_the_test_classpath_has_what_runs_it(
+            List<String> declared, Map<String, List<String>> brings, List<String> added) {
+        JkBuild project = project(
+                Map.of(Scope.TEST, declared.stream().map(ga -> dep(ga, "7.5.1")).toList()));
+        Graph graph = new Graph()
+                .edge(key(JupiterLine.ENGINE), key(JupiterLine.API), PLATFORM_ENGINE)
+                .edge(VINTAGE, key("junit:junit"), PLATFORM_ENGINE)
+                .at(JupiterLine.API, "6.1.0")
+                .at("org.jetbrains.kotlin:kotlin-test", "7.5.1");
+        brings.forEach((from, to) ->
+                graph.edge(key(from), to.stream().map(TestEnginesTest::key).toArray(String[]::new)));
+
+        Set<String> wanted = Stream.concat(Stream.of(LAUNCHER), added.stream().map(TestEnginesTest::key))
+                .collect(Collectors.toSet());
+        assertThat(TestEngines.injectedRoots(project, graph::reach, graph.versions::get, ga -> null))
+                .extracting(Dependency::packageKey)
+                .containsExactlyInAnyOrderElementsOf(wanted);
+        assertThat(keys(project, graph)).containsExactlyInAnyOrderElementsOf(wanted);
+
+        // The same when a workspace sibling passes the dependencies on: its rows are read apart.
+        JkBuild member = project(Map.of(Scope.TEST, List.of(dep("com.example:fixtures", "1"))));
+        Set<String> passed = declared.stream().map(TestEnginesTest::key).collect(Collectors.toSet());
+        Set<String> kotlinTest = Set.of(key("org.jetbrains.kotlin:kotlin-test"));
+        if (!passed.containsAll(kotlinTest)) {
+            assertThat(TestEngines.injectedKeys(
+                            member, TestEngines.declaredTestKeys(member), Set.of(), () -> passed, graph::reach))
+                    .containsExactlyInAnyOrderElementsOf(wanted);
+        }
+    }
+
+    @Test
+    void kotlin_tests_library_for_the_framework_is_at_kotlin_tests_version() {
+        JkBuild project = project(Map.of(Scope.TEST, List.of(dep("org.jetbrains.kotlin:kotlin-test", "2.4.20"))));
+        Graph graph = new Graph().at("org.jetbrains.kotlin:kotlin-test", "2.4.20");
+        assertThat(roots(project, graph)).contains("org.jetbrains.kotlin:kotlin-test-junit5 =2.4.20");
+    }
+
+    @Test
+    void a_junit4_too_old_for_vintage_that_main_holds_through_a_library_adds_no_engine() {
+        // json-simple 1.1.1 brings junit 4.10 to the program: no test root moves main's version.
+        JkBuild project = project(Map.of(Scope.MAIN, List.of(dep("com.googlecode.json-simple:json-simple", "1.1.1"))));
+        Graph graph = new Graph()
+                .edge(key("com.googlecode.json-simple:json-simple"), key("junit:junit"))
+                .at("junit:junit", "4.10");
+        assertThat(TestEngines.injectedRoots(project, graph::reach, graph.versions::get, graph.versions::get))
+                .extracting(Dependency::module)
+                .doesNotContain("org.junit.vintage:junit-vintage-engine");
+        assertThat(TestEngines.injectedRoots(project, graph::reach, graph.versions::get, ga -> null))
+                .as("a test library's old JUnit gives way to the one the engine needs")
+                .extracting(Dependency::module)
+                .contains("org.junit.vintage:junit-vintage-engine");
     }
 
     @Test
@@ -220,10 +325,6 @@ class TestEnginesTest {
                 new Graph().edge(key("org.springframework.boot:test"), API).at(JupiterLine.API, "5.12.2");
         assertThat(roots(starter, jupiter))
                 .containsExactly("org.junit.platform:junit-platform-launcher =1.12.2", JupiterLine.ENGINE + " =5.12.2");
-
-        JkBuild kotlin = project(Map.of(Scope.TEST, List.of(dep("org.jetbrains.kotlin:kotlin-test-testng", "2.4.0"))));
-        Graph testng = new Graph().edge(key("org.jetbrains.kotlin:kotlin-test-testng"), key("org.testng:testng"));
-        assertThat(keys(kotlin, testng)).containsExactly(LAUNCHER);
     }
 
     @Test
@@ -237,7 +338,8 @@ class TestEnginesTest {
                         TestEngines.declaredClasspathKeys(member),
                         () -> Set.of(support),
                         new Graph()::reach))
-                .containsExactly(LAUNCHER);
+                .as("and the API it passes on gets the engine the lock has for it")
+                .containsExactly(LAUNCHER, ENGINE);
     }
 
     @Test
@@ -255,7 +357,7 @@ class TestEnginesTest {
 
     /** Each injected root as {@code group:artifact selector}. */
     private static List<String> roots(JkBuild project, Graph graph) {
-        return TestEngines.injectedRoots(project, graph::reach, graph.versions::get).stream()
+        return TestEngines.injectedRoots(project, graph::reach, graph.versions::get, ga -> null).stream()
                 .map(d -> d.module() + " " + d.version().raw())
                 .toList();
     }

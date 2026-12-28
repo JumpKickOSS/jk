@@ -7,6 +7,15 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **Tests of a framework that a library brings run.** `kotlin-test-junit` or any other library that needs
+  `junit:junit` or TestNG left the tests without an engine: "no tests discovered". `jk lock` now adds the
+  engine from what the test class path holds, in imported and hand-written projects, and `kotlin-test`
+  gets the library of the module's framework. Run `jk lock` in a project whose tests were not found.
+- **Test classes no engine runs are said with the command that fixes it**, by framework:
+  `Kotest (com.acme.CartSpec): jk add io.kotest:kotest-runner-junit5@5.9.1 --test`. A ScalaTest class no engine
+  runs now fails the run, which was green.
+- **`jk test -I fast` no longer warns that `-S` named a class the tags leave out when nothing was named.**
+  Where `-S` did name one, the warning says which class and what to do.
 - **Secrets a build prints are masked in every file jk keeps, before it is written.** A test that printed a
   value of `.env` or a proxy's password left it in the test report under `target` or the jk home, in the
   cache and in jkd's log, where the terminal showed `***`. Captured output, the test runners' reports,
