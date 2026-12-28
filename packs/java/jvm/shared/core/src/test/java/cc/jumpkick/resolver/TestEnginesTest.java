@@ -27,6 +27,7 @@ class TestEnginesTest {
 
     private static final String API = key(JupiterLine.API);
     private static final String ENGINE = key(JupiterLine.ENGINE);
+    private static final String JUPITER = key("org.junit.jupiter:junit-jupiter");
     private static final String LAUNCHER = key(JupiterLine.LAUNCHER);
     private static final String PLATFORM_ENGINE = key(JupiterLine.PLATFORM_ENGINE);
     private static final String VINTAGE = key("org.junit.vintage:junit-vintage-engine");
@@ -177,12 +178,66 @@ class TestEnginesTest {
     }
 
     @Test
-    void a_junit4_only_a_test_library_brings_in_injects_no_engine() {
+    void a_junit4_only_a_test_library_brings_in_is_no_framework_and_injects_no_engine() {
         JkBuild project = project(Map.of(Scope.TEST, List.of(dep("org.testcontainers:testcontainers", "1.21.3"))));
         Graph graph = new Graph().edge(key("org.testcontainers:testcontainers"), key("junit:junit"));
 
-        assertThat(roots(project, graph)).containsExactly("org.junit.platform:junit-platform-launcher latest");
-        assertThat(keys(project, graph)).containsExactly(LAUNCHER);
+        assertThat(roots(project, graph))
+                .as("no Vintage, and Jupiter as before the library was added")
+                .containsExactly(
+                        "org.junit.platform:junit-platform-launcher latest", "org.junit.jupiter:junit-jupiter latest");
+        assertThat(keys(project, graph)).containsExactly(LAUNCHER, JUPITER);
+    }
+
+    @Test
+    void a_module_whose_test_dependencies_bring_no_framework_keeps_the_jupiter_it_had_with_none() {
+        JkBuild project = project(Map.of(
+                Scope.MAIN, List.of(dep("com.google.guava:guava", "33.5.0")),
+                Scope.TEST, List.of(dep("org.mockito:mockito-core", "5.20.0"), dep(JupiterLine.LAUNCHER, "6.1.0"))));
+        Graph graph = new Graph()
+                .edge(key("org.mockito:mockito-core"), key("net.bytebuddy:byte-buddy"))
+                .edge(LAUNCHER, PLATFORM_ENGINE)
+                .edge(JUPITER, API, ENGINE);
+
+        assertThat(seeds(project))
+                .as("what declared dependencies bring only their graph says")
+                .containsExactly("org.junit.platform:junit-platform-launcher latest");
+        assertThat(roots(project, graph))
+                .as("a declared launcher is no framework")
+                .contains("org.junit.jupiter:junit-jupiter latest");
+        assertThat(keys(project, graph)).containsExactly(JUPITER, ENGINE);
+    }
+
+    @Test
+    void a_framework_the_test_dependencies_reach_is_the_modules_own() {
+        // Spock, Kotest, Cucumber: an engine of their own, written against the Platform's API.
+        JkBuild spock = project(Map.of(Scope.TEST, List.of(dep("org.spockframework:spock-core", "2.4"))));
+        Graph engine = new Graph().edge(key("org.spockframework:spock-core"), PLATFORM_ENGINE);
+        assertThat(keys(spock, engine)).containsExactly(LAUNCHER);
+
+        JkBuild starter = project(Map.of(Scope.TEST, List.of(dep("org.springframework.boot:test", "4.0.0"))));
+        Graph jupiter =
+                new Graph().edge(key("org.springframework.boot:test"), API).at(JupiterLine.API, "5.12.2");
+        assertThat(roots(starter, jupiter))
+                .containsExactly("org.junit.platform:junit-platform-launcher =1.12.2", JupiterLine.ENGINE + " =5.12.2");
+
+        JkBuild kotlin = project(Map.of(Scope.TEST, List.of(dep("org.jetbrains.kotlin:kotlin-test-testng", "2.4.0"))));
+        Graph testng = new Graph().edge(key("org.jetbrains.kotlin:kotlin-test-testng"), key("org.testng:testng"));
+        assertThat(keys(kotlin, testng)).containsExactly(LAUNCHER);
+    }
+
+    @Test
+    void a_framework_a_workspace_sibling_passes_on_is_the_modules_own() {
+        JkBuild member = project(Map.of(Scope.TEST, List.of(dep("org.mockito:mockito-core", "5.20.0"))));
+        String support = key("org.junit.jupiter:junit-jupiter-api");
+
+        assertThat(TestEngines.injectedKeys(
+                        member,
+                        TestEngines.declaredTestKeys(member),
+                        TestEngines.declaredClasspathKeys(member),
+                        () -> Set.of(support),
+                        new Graph()::reach))
+                .containsExactly(LAUNCHER);
     }
 
     @Test
@@ -218,6 +273,7 @@ class TestEnginesTest {
                 project,
                 TestEngines.declaredTestKeys(project),
                 TestEngines.declaredClasspathKeys(project),
+                Set::of,
                 graph::reach);
     }
 

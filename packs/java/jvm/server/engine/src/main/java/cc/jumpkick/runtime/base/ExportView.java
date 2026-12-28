@@ -31,9 +31,16 @@ final class ExportView {
 
     /**
      * {@code build} (the root itself, or one of its {@code members}) at {@code dir}, with {@code
-     * locked} (package id to version) the versions its lock pins.
+     * locked} (package id to version) the versions its lock pins and {@code jupiter} whether that
+     * lock added Jupiter to its tests.
      */
-    static JkBuild of(Path dir, JkBuild root, JkBuild build, Collection<JkBuild> members, Map<String, String> locked) {
+    static JkBuild of(
+            Path dir,
+            JkBuild root,
+            JkBuild build,
+            Collection<JkBuild> members,
+            Map<String, String> locked,
+            boolean jupiter) {
         JkBuild own = WorkspaceMerge.resolveSiblingCoordinates(root, build, members);
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         own.dependencies().byScope().forEach((scope, deps) -> scopes.put(scope, new ArrayList<>(deps)));
@@ -58,6 +65,7 @@ final class ExportView {
         boolean aggregator = own.isWorkspaceRoot() && !Files.isDirectory(dir.resolve("src"));
         if (!aggregator) {
             for (Dependency d : TestEngines.seedRoots(own)) add(scopes, Scope.TEST, TESTS, d);
+            if (jupiter) add(scopes, Scope.TEST, TESTS, TestEngines.JUPITER);
             VersionSelector engine = pinned(JupiterLine.ENGINE, locked);
             // The aggregate artifact brings the engine itself.
             Set<Dependency> tests = Set.copyOf(scopes.getOrDefault(Scope.TEST, List.of()));

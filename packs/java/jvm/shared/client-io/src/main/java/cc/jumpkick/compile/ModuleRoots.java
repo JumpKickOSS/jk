@@ -23,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -81,7 +82,8 @@ final class ModuleRoots {
         for (Lockfile.Artifact row : rows) {
             if (row.inAnyScope(ClasspathResolver.TEST)) testRows.add(row);
         }
-        return TestEngines.injectedKeys(module, declared, classpath, keys -> {
+        Supplier<Set<String>> siblings = () -> inherited(module, moduleDir, ClasspathResolver.TEST, rows);
+        return TestEngines.injectedKeys(module, declared, classpath, siblings, keys -> {
             Set<String> reached = new HashSet<>();
             for (Lockfile.Artifact row : ClasspathResolver.reachableArtifacts(testRows, keys)) {
                 reached.add(row.packageKey());

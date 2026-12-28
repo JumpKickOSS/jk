@@ -5,6 +5,16 @@ is left out. Each suite runs in JVMs of its own on the member's JDK, with jk's t
 sandbox (private homes under the jk home, `[test] env`, `[java.test] jvm-args` and system
 properties).
 
+## The test framework
+
+A module with no test framework of its own gets JUnit Jupiter: `jk lock` adds `junit-jupiter`, at the
+version the module's platforms manage or else the latest, and pins it. It stays while the test
+dependencies bring no framework, so `jk add mockito-core --test` changes no test. It goes once one of
+them, or anything they need, is Jupiter, TestNG or another JUnit Platform engine (Spock, Kotest,
+`spring-boot-starter-test`), or `junit:junit` is declared: that framework and its version are then the
+module's. A declared `junit:junit` gets the Vintage engine and a declared `testng` its engine. A
+`junit:junit` that only a library brings (Testcontainers does) is no framework of the module.
+
 ## Selecting tests
 
 | Shell | MCP | What |

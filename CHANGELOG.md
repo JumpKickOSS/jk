@@ -7,6 +7,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **The first test dependency no longer takes JUnit away.** In a new Java, Kotlin, Groovy or Scala project
+  `jk add mockito-core --test` broke every test: jk added Jupiter only while there were no test
+  dependencies. It now stays until they bring a test framework of their own, at the version a BOM
+  manages. The next `jk lock` adds Jupiter to a module with test libraries and no framework; other
+  locks do not change.
 - **`jk` just updated no longer answers "text file busy" now and then**, nor does a tool jk just
   installed: a process started while the program was written still held it for a moment.
 - **"Failed to store" a dependency says why**, in place of advice about disk space.

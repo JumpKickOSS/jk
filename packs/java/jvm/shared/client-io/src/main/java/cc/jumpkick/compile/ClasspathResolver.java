@@ -212,7 +212,7 @@ public final class ClasspathResolver {
      * bring, never a row the module's own declarations or a sibling's pass on. What Surefire's
      * JUnit 4 and TestNG providers never put before the tests (a TestNG suite asserts {@code
      * org.opentest4j} is absent; the TestNG engine brings it). The Jupiter added to a module that
-     * declares no test dependency is the tests' own: they compile against it.
+     * brings no test framework is the tests' own: they compile against it.
      */
     public static Set<String> testRunnerOnlyRows(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
         List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
@@ -243,7 +243,13 @@ public final class ClasspathResolver {
         return out;
     }
 
-    /** Whether {@code root} is the Jupiter {@code jk lock} adds to a module that declares no test dependency. */
+    /** Whether {@code jk lock} added Jupiter to {@code module}'s test graph ({@link TestEngines#addsJupiter}). */
+    public static boolean addsJupiter(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
+        return ModuleRoots.testPlatform(module, moduleDir, lock.artifacts()).stream()
+                .anyMatch(ClasspathResolver::isAddedJupiter);
+    }
+
+    /** Whether {@code root} is the Jupiter {@code jk lock} adds to a module that brings no test framework. */
     private static boolean isAddedJupiter(String root) {
         return PackageId.isMavenPackageKey(root) && PackageId.parse(root).ga().equals(TestEngines.JUPITER.module());
     }

@@ -60,9 +60,14 @@ class LockDownloadsOnceTest {
         assertThat(requested).contains(MavenStub.path("com.foo", "shared", "1.0", ".jar"));
     }
 
-    /** The paths {@code requested} holds at least {@code times} times, each once, in first-asked order. */
+    /**
+     * The files {@code requested} holds at least {@code times} times, each once, in first-asked order.
+     * A version list is not among them: a loopback repository's is read anew by each solve, and the
+     * test graph is solved again for the Jupiter jk adds beside {@code com.foo:shared}.
+     */
     private static List<String> asked(List<String> requested, int times) {
         return requested.stream()
+                .filter(path -> !path.endsWith("/maven-metadata.xml"))
                 .filter(path -> Collections.frequency(requested, path) >= times)
                 .distinct()
                 .toList();
