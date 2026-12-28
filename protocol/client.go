@@ -564,6 +564,10 @@ type SuiteLeft struct {
 // CodeSuiteLeft is the code of the diagnostic that carries a SuiteLeft.
 const CodeSuiteLeft = "core:suite-left"
 
+// NoTestRanSuffix ends the code of a pack's warning that a test container the tool passed ran no test
+// (go:no-test-ran): what sums the run up does not count the container as passed.
+const NoTestRanSuffix = ":no-test-ran"
+
 // FileWrite is one project file a job changed: its absolute path, and the SHA-256 (hex) of its
 // bytes right before the write and of those written, absent for no file. A caller that has to take
 // the job's writes back (jk release) knows by them what is the job's and what a person's.

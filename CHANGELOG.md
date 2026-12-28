@@ -468,6 +468,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   Windows deletes no program that runs. jk now ends it when it has been idle for two seconds.
 - **A malformed `package.json` is named with its line and column**, not `rpc error -32000 (request-failed)`.
 - **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
+- **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
+  "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
 
 ## 0.75.0
 

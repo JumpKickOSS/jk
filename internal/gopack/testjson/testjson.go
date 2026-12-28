@@ -59,6 +59,9 @@ type Event struct {
 // package runs past its bound, before it stops the package's test binary.
 const CutAction = "jk-cut"
 
+// CodeNoTestRan is the warning of a package that go test calls ok with no test of it run.
+const CodeNoTestRan = "go" + protocol.NoTestRanSuffix
+
 // Result is a stream translated into the neutral model.
 type Result struct {
 	Cases       []protocol.TestResult
@@ -301,8 +304,8 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 		}
 		if p.action == "pass" && len(p.roots) == 0 && !p.noTests && !strings.Contains(p.output.String(), "PASS\n") {
 			// testing prints it when it has run what there is: this TestMain never called m.Run.
-			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Key: "go:test:" + p.path,
-				Message: "package " + p.path + " ran no test: its TestMain ended the program without a call of m.Run", Test: &protocol.TestID{Container: []string{p.path}}})
+			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Key: "go:test:" + p.path, Code: CodeNoTestRan,
+				Message: "no test of " + p.path + " ran: its TestMain ended the program without a call of m.Run", Test: &protocol.TestID{Container: []string{p.path}}})
 		}
 		c.FromCache = p.cached
 		res.Containers = append(res.Containers, c)

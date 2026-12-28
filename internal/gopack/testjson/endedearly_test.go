@@ -79,6 +79,11 @@ func BenchmarkGroup(b *testing.B) { b.Run("sub", func(b *testing.B) { syscall.Ex
 			if (len(r.Diagnostics) == 1) != c.warns {
 				t.Errorf("diagnostics %+v", r.Diagnostics)
 			}
+			for _, d := range r.Diagnostics {
+				if d.Code != CodeNoTestRan || d.Severity != protocol.SeverityWarning || !strings.HasPrefix(d.Message, "no test of example.com/x ran: its TestMain ended the program") {
+					t.Errorf("diagnostic %+v", d)
+				}
+			}
 		})
 	}
 }

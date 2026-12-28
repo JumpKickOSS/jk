@@ -35,7 +35,7 @@ const ReportTests = "node-tests"
 const codeNoReport = "node:cases-unknown"
 
 // codeNoTestRan is the diagnostic of a file of node:test that node passed with no test run.
-const codeNoTestRan = "node:no-test-ran"
+const codeNoTestRan = "node" + protocol.NoTestRanSuffix
 
 // placement is how the script's runner is given jk's reporter and jk test -S's selection.
 type placement string

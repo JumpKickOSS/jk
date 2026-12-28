@@ -380,9 +380,11 @@ func (r *Run) testTail(t Theme, level int) string {
 	}
 	n, served, total, kept, skipped, rerun := 0, 0, 0, 0, 0, 0
 	stepsRan, stepsKept, mixed := 0, 0, false
+	none := 0 // test containers that ran no test, though their tool passed them
 	for _, id := range r.finishOrder() {
 		m := r.members[id]
-		if !m.hasTests {
+		none += m.ranNone
+		if !m.hasTests || m.noTestRan() {
 			continue
 		}
 		n++
@@ -399,7 +401,10 @@ func (r *Run) testTail(t Theme, level int) string {
 		skipped += m.testsSkipped
 		rerun += m.testsRerun
 	}
-	if n == 0 {
+	switch {
+	case n == 0 && none > 0: // the warning says why
+		return "No test ran " + r.took(t)
+	case n == 0:
 		return "No tests to run"
 	}
 	skips := ""
@@ -448,6 +453,13 @@ func (r *Run) testTail(t Theme, level int) string {
 			skips = fmt.Sprintf("; %d flaky", rerun) // the skipped are on the member lines
 		}
 	}
+	if none > 0 {
+		if level == 0 {
+			skips += "; " + plural(none, "test container") + " ran no test"
+		} else {
+			skips += fmt.Sprintf("; %d ran no test", none)
+		}
+	}
 	return lead + skips + " " + r.took(t)
 }
 
@@ -470,11 +482,14 @@ func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
 		if m.hasTests && m.testsServed() && !m.didWork {
-			none := "passed before, same inputs"
-			if m.testsTotal > 0 {
-				none = fmt.Sprintf("%d %s", m.testsTotal, none)
+			before := "passed before, same inputs"
+			switch {
+			case m.noTestRan():
+				before = "no test ran, same inputs as before"
+			case m.testsTotal > 0:
+				before = fmt.Sprintf("%d %s", m.testsTotal, before)
 			}
-			b.WriteString(t.Paint(none, t.midGray()) + " ")
+			b.WriteString(t.Paint(before, t.midGray()) + " ")
 		}
 		wait := m.waitMs
 		if wait < 1000 {
@@ -525,7 +540,7 @@ func (b *blocks) diagnostic(t Theme, name, member, step string, d protocol.Diagn
 			}
 		}
 	}
-	if d.Code == "test-failure" || d.Test != nil {
+	if testFailure(d) {
 		b.addTestFail(member, d)
 		return
 	}

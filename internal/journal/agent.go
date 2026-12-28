@@ -54,6 +54,8 @@ const (
 	// and runs again (bench series t6).
 	agentProven    = "passed before on identical inputs"
 	agentAllProven = "all " + agentProven
+	// agentNoneAgain says that of a run whose tests did not run then either.
+	agentNoneAgain = "as before on identical inputs"
 )
 
 // agentNext is what the line past the cap points at.
@@ -272,7 +274,7 @@ func (v *agentView) headline() string {
 	if w := v.work(); w != "" {
 		sb.WriteString(" · " + w)
 	} else if r.Noop != "" {
-		sb.WriteString(" · " + agentAllProven)
+		sb.WriteString(" · " + v.allBefore())
 	}
 	if r.DurationMs > 0 {
 		sb.WriteString(" · " + fmtDuration(max(0, r.DurationMs-r.SuspendedMs)))
@@ -376,6 +378,12 @@ func (v *agentView) holds() string {
 		}
 		sb.WriteString(strconv.Itoa(skipped) + " skipped")
 	}
+	if v.noTestRan() {
+		if sb.Len() > 0 {
+			sb.WriteString(", ")
+		}
+		sb.WriteString("no test ran")
+	}
 	return sb.String()
 }
 
@@ -413,7 +421,7 @@ func (v *agentView) work() string {
 	}
 	switch {
 	case len(ran) == 0 && (fresh > 0 || replayed > 0):
-		return agentAllProven
+		return v.allBefore()
 	case replayed > 0 && total > replayed:
 		return fmt.Sprintf("%d ran now; %d %s", total-replayed, replayed, agentProven)
 	case len(ran) == 0:
@@ -470,6 +478,14 @@ func (v *agentView) reason() (reason string, decided int) {
 	return "", -1
 }
 
+// noticeCodes and noticeSuffixes are the diagnostics a verdict carries that are no problem of its run:
+// whole codes, and the ends of a pack's.
+var (
+	noticeCodes    = []string{"notice", inputChangedCode, quarantineAddedCode, formCode, snapshotCode, imageCode}
+	noticeSuffixes = []string{testNotCachedSuffix, guardsNotRunSuffix, suiteUnreadableSuffix, casesUnknownSuffix, testRanAgainSuffix,
+		protocol.NoTestRanSuffix}
+)
+
 // notices are the run's notes that say it went without something, on every verdict.
 func (v *agentView) notices(reason string) []string {
 	var out []string
@@ -480,8 +496,8 @@ func (v *agentView) notices(reason string) []string {
 				continue
 			}
 		}
-		if d.Diagnostic.Code != "notice" && d.Diagnostic.Code != inputChangedCode && d.Diagnostic.Code != quarantineAddedCode && d.Diagnostic.Code != formCode && d.Diagnostic.Code != snapshotCode && d.Diagnostic.Code != imageCode &&
-			!strings.HasSuffix(d.Diagnostic.Code, testNotCachedSuffix) && !strings.HasSuffix(d.Diagnostic.Code, guardsNotRunSuffix) && !strings.HasSuffix(d.Diagnostic.Code, suiteUnreadableSuffix) && !strings.HasSuffix(d.Diagnostic.Code, casesUnknownSuffix) && !strings.HasSuffix(d.Diagnostic.Code, testRanAgainSuffix) {
+		code := d.Diagnostic.Code
+		if !slices.Contains(noticeCodes, code) && !slices.ContainsFunc(noticeSuffixes, func(s string) bool { return strings.HasSuffix(code, s) }) {
 			continue
 		}
 		line := strings.TrimSpace(firstLine(d.Diagnostic.Message))

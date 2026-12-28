@@ -59,3 +59,39 @@ func TestContainersThatDidNotRun(t *testing.T) {
 		})
 	}
 }
+
+// A container the tool passed with no test of it run is a warning in the verdict and the results,
+// which say of the run that no test ran, a replay too, and count it beside the tests that did.
+func TestContainersThatRanNoTest(t *testing.T) {
+	const s, text = "go:test", "no test of p/idle ran: it ended first"
+	passed := &TestReport{Cases: []CaseRecord{{Member: ".", Step: s, Result: tc("p/a", "T1", protocol.TestPassed, 1)}}}
+	for _, c := range []struct {
+		name          string
+		tr            *TestReport
+		noop          string
+		verdict, md   []string
+		never, neverM []string
+	}{
+		{"nothing ran", &TestReport{}, "", []string{"no test ran", text}, []string{"**none ran**", text}, []string{agentAllProven, "FAIL"}, []string{agentAllProven}},
+		{"nothing ran, replayed", &TestReport{}, "up to date", []string{"no test ran", agentNoneAgain, text}, []string{"**none ran**", agentNoneAgain, text}, []string{agentAllProven, "FAIL"}, []string{agentAllProven}},
+		{"beside one that ran", passed, "", []string{"1 test passes", text}, []string{"**1 test container ran no test**", text}, []string{"no test ran", "FAIL"}, []string{"none ran"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := diag(protocol.SeverityWarning, ".", s, "go"+protocol.NoTestRanSuffix, text)
+			w.Diagnostic.Test = &protocol.TestID{Container: []string{"p/idle"}}
+			status := "succeeded"
+			if c.noop != "" {
+				status = "cached"
+			}
+			r := record(protocol.JobSucceeded, []MemberRecord{member(".", "succeeded", 5, StepRecord{Step: s, Status: status, Tests: true})}, []DiagRecord{w})
+			r.Verb, r.Noop = "test", c.noop
+			r.Tests = (&accumulator{cases: c.tr.Cases}).totals()
+			v := AgentVerdict(r, c.tr, callform.CLI)
+			mustContain(t, v, c.verdict...)
+			mustNotContain(t, v, c.never...)
+			md := render(r, c.tr)
+			mustContain(t, md, c.md...)
+			mustNotContain(t, md, c.neverM...)
+		})
+	}
+}
