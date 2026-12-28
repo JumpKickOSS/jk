@@ -1761,12 +1761,11 @@ type WorkerRun struct {
 	Spec json.RawMessage `json:"spec"`
 }
 
-// Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack},
-// ${memoryBytes}, ${memoryMiB}, ${output:<name>}, ${quotedOutput:<name>} (the path in double
-// quotes, its backslashes and quotes escaped with a backslash, for a variable or a file whose
-// reader splits it at spaces and reads quotes so), ${input:<name>}, for an action that asks for state, ${state}, and for an action that runs tests, ${testTimes}: the path of a TestTimes
-// file of what the member's test containers took before, written for the run and removed after
-// it, for the pack's runner to bound a hung test with (Go: jk gotest).
+// Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack}, ${memoryBytes},
+// ${memoryMiB}, ${output:<name>}, ${input:<name>}, for an action that asks for state, ${state},
+// and for an action that runs tests, ${testTimes}: the path of a TestTimes file of what the
+// member's test containers took before, written for the run and removed after it, for the pack's
+// runner to bound a hung test with (Go: jk gotest).
 type Exec struct {
 	Argv        []string          `json:"argv"`
 	Env         map[string]string `json:"env,omitempty"`

@@ -2089,8 +2089,6 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 				return stateDir
 			case "output":
 				return outs[g[2]].Path
-			case "quotedOutput":
-				return quotedWord(outs[g[2]].Path)
 			case "input":
 				return strings.Join(p.inputPaths(g[2]), string(os.PathListSeparator))
 			}
@@ -2227,12 +2225,6 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 		}
 		return out, nil
 	}
-}
-
-// quotedWord is s in double quotes, its backslashes and quotes escaped with a backslash
-// (${quotedOutput}).
-func quotedWord(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
 // callJob is the job an execution's registry requests are answered for (a publish's fetch/put).
