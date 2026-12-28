@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * The located lines in a tool's output: {@code path:line[:col]: message}, the shape compilers
  * and most generators print. A line that carries no location is log, not a diagnostic.
  */
-final class ToolDiagnostics {
+public final class ToolDiagnostics {
 
     /** A path token without whitespace, a line, an optional column, a separator, the message. */
     private static final Pattern LOCATED = Pattern.compile("^\\s*(\\S+?):(\\d+)(?::(\\d+))?:?\\s+(.*)$");
@@ -25,7 +25,8 @@ final class ToolDiagnostics {
      * One located finding. {@code severity} is {@code error} or {@code warning} when the message
      * itself says so, else null — the caller decides from the tool's exit.
      */
-    record Located(String file, int line, int col, @Nullable String severity, String message) {}
+    public record Located(
+            String file, int line, int col, @Nullable String severity, String message) {}
 
     static Optional<Located> parse(String line) {
         Matcher m = LOCATED.matcher(line);

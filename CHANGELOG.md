@@ -18,6 +18,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   `[java.spring-boot] include-tools = false` leaves them out.
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.
+- **A tool can change the classes after the compile**: a `[java.transform.<name>]` table runs a bytecode
+  weaver or a class of the module itself, on the main or the test classes, cached
+  (`docs/user/java/plugins.md`). `jk import` writes it for `exec-maven-plugin` where it understands the whole
+  execution, so HikariCP's and Joda-Time's tests run as under Maven, and `jk export maven` writes it back.
+  A class that only such an execution runs is no longer taken for the application's `main`.
 
 ## Unreleased
 

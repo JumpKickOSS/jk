@@ -30,6 +30,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
 | `[java.nullness]` | Null checks at compile time (JSpecify, Error Prone, NullAway). Sources a build step wrote are not checked, so a generator needs no `exclude` |
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
+| `[java.generate.<name>]`, `[java.transform.<name>]` | A command-line tool run before the compile, whose sources compile, or after it, over the classes ([plugins.md](plugins.md)) |
 | `[java.build-info]` | Writes `git.properties` (branch, commit, version, nearest tag) into the jar, and in a Spring Boot member `META-INF/build-info.properties`. `file` names the first otherwise. The times are the commit's, so one commit's builds are the same; a member outside a checkout gets no time |
 | `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
 | `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` (with it `lib-versions = false`, file names without versions, and `lib-exclude`) |

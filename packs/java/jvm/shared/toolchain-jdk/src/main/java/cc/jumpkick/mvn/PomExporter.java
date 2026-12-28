@@ -265,6 +265,7 @@ public final class PomExporter {
                         report);
                 appendSurefirePlugin(sb, ExportTests.of(jkBuild, report));
             }
+            if (compiler) PomTransforms.append(sb, jkBuild, report);
             if (toolchain) appendToolchainsPlugin(sb, p);
             if (jarManifest) appendJarPlugin(sb, jkBuild.mainClass(), jkBuild.manifest());
             if (packaging(jkBuild).equals("war")) sb.append(WAR);

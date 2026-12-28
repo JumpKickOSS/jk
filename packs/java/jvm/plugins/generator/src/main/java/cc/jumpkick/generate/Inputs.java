@@ -15,7 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 /** Module-relative input patterns: a plain path names one file, a glob names every match under its base. */
-final class Inputs {
+public final class Inputs {
 
     private Inputs() {}
 
@@ -25,7 +25,7 @@ final class Inputs {
      * **&#47;*.avsc} named the copies under {@code target/} beside the schemas. A pattern whose fixed
      * part leads into one means it.
      */
-    static List<Path> expand(Path moduleDir, List<String> patterns) throws IOException {
+    public static List<Path> expand(Path moduleDir, List<String> patterns) throws IOException {
         LinkedHashSet<Path> out = new LinkedHashSet<>();
         for (String pattern : patterns) {
             if (!isGlob(pattern)) {
@@ -94,7 +94,7 @@ final class Inputs {
      * anchored under, or the pattern itself when it has none. {@code "."} for a pattern whose
      * first segment already globs.
      */
-    static String globBase(String pattern) {
+    public static String globBase(String pattern) {
         if (!isGlob(pattern)) return pattern;
         StringBuilder base = new StringBuilder();
         for (String segment : pattern.split("/")) {

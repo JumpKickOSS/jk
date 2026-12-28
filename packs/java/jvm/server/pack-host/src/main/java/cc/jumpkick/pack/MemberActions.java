@@ -84,14 +84,23 @@ final class MemberActions {
     final String code;
     final String compile;
     /**
-     * The action whose {@code classes} output the member runs and ships from: a plugin step that
-     * replaces the compiled classes ({@link ClassesTransform}) when one is planned, else {@link
-     * #compile}.
+     * The action whose {@code classes} output the member runs and ships from: the last plugin step
+     * planned that replaces the compiled classes ({@link ClassesTransform}), else {@link #compile}.
      */
     String classes;
 
+    /** The action whose {@code classes} output what compiles against the member reads, by interface. */
+    private String compiled;
+
     final String compileFixtures;
     final String compileTest;
+
+    /** The action whose {@code test-classes} output the tests run from. */
+    String testClasses;
+
+    /** Whether the member has tests this plan compiles. */
+    private boolean testsHere;
+
     final List<Object> diags;
     /** What plugin steps generate for the test compile alone (test protos), from {@link #pluginSteps}. */
     private final List<Object> testGenerated = new ArrayList<>();
@@ -139,8 +148,10 @@ final class MemberActions {
         this.code = seams.code();
         this.compile = prefix + "java:compile";
         this.classes = compile;
-        this.compileFixtures = prefix + "java:compile-fixtures";
+        this.compiled = compile;
+        this.compileFixtures = prefix + FIXTURES;
         this.compileTest = prefix + "java:compile-test";
+        this.testClasses = compileTest;
         this.diags = seams.diags();
     }
 
@@ -173,7 +184,7 @@ final class MemberActions {
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
         suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
-        boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
+        testsHere = want.tests() && compilesTests(m, suiteRoots);
         boolean fixtures = want.tests() && hasFixtures(m);
         if (want.tests() && !fixtures) missingFixtures();
         // A module without main sources still compiles (to an empty tree) when a sibling or its
@@ -339,7 +350,7 @@ final class MemberActions {
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
         for (Planner.SiblingOutput s : seams.graph().siblings(m, ClasspathResolver.COMPILE_MAIN, false)) {
-            Planner.classpath(ins, s.action(), s.output(), s.classes());
+            Planner.classpath(ins, s.action(), s.output(), s.compile());
             siblingClasspath.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         Planner.addPackages(ins, r.compileMain(), "classpath");
@@ -506,6 +517,7 @@ final class MemberActions {
                             seams.picked(),
                             siblingClasspath,
                             want.tests(),
+                            testsHere,
                             want.runTests(),
                             packaging != null,
                             new LintVerb.Checks(want.jar() && !want.program(), seams.judged()),
@@ -530,7 +542,11 @@ final class MemberActions {
         testJvmInputs.addAll(steps.testJvmInputs());
         testJvmTools = steps.testJvmTools();
         oneTestJvm |= steps.oneTestJvm();
-        if (steps.classesAction() != null) classes = steps.classesAction();
+        if (steps.view() != null) {
+            classes = steps.view().classes();
+            compiled = steps.view().compiled();
+            testClasses = steps.view().testClasses();
+        }
         for (String error : steps.errors()) {
             diags.add(diagnostic("error", "java:plugin", m.name() + ": " + error));
         }
@@ -572,11 +588,11 @@ final class MemberActions {
         ins.add(J.obj("role", "source", "glob", Planner.sourceGlob(roots.sources())));
         Resources resources = Resources.fixtures(roots);
         resources.addInputs(ins);
-        Planner.classpath(ins, compile, "classes", true);
-        for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.classes());
+        Planner.classpath(ins, compiled, "classes", compile);
+        for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.compile());
         Planner.addPackages(ins, r.compileTest(), "classpath");
         processors(ins, r.processors(), false);
-        Langs.Tool scala = langs(Part.FIXTURES, release, ins, compile, out);
+        Langs.Tool scala = langs(Part.FIXTURES, release, ins, compiled, out);
         Map<String, Object> action = J.obj(
                 "id",
                 compileFixtures,
@@ -660,13 +676,13 @@ final class MemberActions {
         sayNoneTaken(l.testRoot(), beside, true);
         Resources testRes = Resources.test(m, l);
         testRes.addInputs(ins);
-        Planner.classpath(ins, compile, "classes", true);
-        for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.classes());
-        if (fixtures) Planner.classpath(ins, compileFixtures, "classes", true);
+        Planner.classpath(ins, compiled, "classes", compile);
+        for (Planner.SiblingOutput s : testSiblings) Planner.classpath(ins, s.action(), s.output(), s.compile());
+        if (fixtures) Planner.classpath(ins, compileFixtures, "classes", compileFixtures);
         Planner.addPackages(ins, r.compileTest(), "classpath");
         ins.addAll(provided.testCompile().inputs());
         processors(ins, r.testProcessors(), true);
-        Langs.Tool scalaTest = langs(Part.TESTS, testRelease, ins, compile, out);
+        Langs.Tool scalaTest = langs(Part.TESTS, testRelease, ins, compiled, out);
         String moduleVersion = Versions.moduleVersion(m, List.of(l.testRoot()), testArgs, seams.picked());
         Map<String, Object> compileTestAction = J.obj(
                 "id",
@@ -762,11 +778,9 @@ final class MemberActions {
     List<Planner.SiblingOutput> withCompiledTests(List<Planner.SiblingOutput> siblings) {
         List<Planner.SiblingOutput> out = new ArrayList<>(siblings.size());
         for (Planner.SiblingOutput o : siblings) {
-            Members.Member s =
-                    o.action().endsWith(":java:compile-test") ? ownerOf(o.action(), "java:compile-test") : null;
+            Members.Member s = o.output().equals(ClassesTransform.TESTS) ? ownerOfTests(o.action()) : null;
             if (s != null && !compilesTests(s, extraSuiteRoots(s))) continue;
-            Members.Member f =
-                    o.action().endsWith(":java:compile-fixtures") ? ownerOf(o.action(), "java:compile-fixtures") : null;
+            Members.Member f = o.action().endsWith(FIXTURES) ? ownerOfFixtures(o.action()) : null;
             if (f != null && !hasFixtures(f)) continue;
             out.add(o);
         }
@@ -829,7 +843,7 @@ final class MemberActions {
                     List.of(Objects.requireNonNull(seams.members().get(id))));
             trees.addAll(seams.members().closure(id, ClasspathResolver.RUNTIME));
             for (Members.Member t : trees) {
-                String action = ClassesTransform.classesAction(t);
+                String action = ClassesTransform.View.of(t).classes();
                 if (seen.add(action)) {
                     ins.add(J.obj("role", "processorpath", "action", action, "output", "classes"));
                 }
@@ -846,10 +860,20 @@ final class MemberActions {
         return seams.picked().suiteRoots(s, seams.picked().pick()::extraSuiteRoots);
     }
 
-    /** The member whose action {@code action} is ({@code <prefix>kind}), or null. */
-    private Members.@Nullable Member ownerOf(String action, String kind) {
+    private static final String FIXTURES = "java:compile-fixtures";
+
+    /** The member whose compiled fixtures {@code action} writes, or null. */
+    private Members.@Nullable Member ownerOfFixtures(String action) {
         for (Members.Member s : seams.members().all().values()) {
-            if (action.equals(Planner.prefix(s) + kind)) return s;
+            if (action.equals(Planner.prefix(s) + FIXTURES)) return s;
+        }
+        return null;
+    }
+
+    /** The member whose test classes {@code action} writes, or null. */
+    private Members.@Nullable Member ownerOfTests(String action) {
+        for (Members.Member s : seams.members().all().values()) {
+            if (action.equals(ClassesTransform.View.of(s).testClasses())) return s;
         }
         return null;
     }

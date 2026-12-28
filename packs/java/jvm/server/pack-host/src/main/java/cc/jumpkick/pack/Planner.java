@@ -863,7 +863,7 @@ final class Planner {
                 toolchain,
                 jdk,
                 codeDigest(),
-                ClassesTransform.classesAction(m),
+                ClassesTransform.View.of(m).classes(),
                 jar,
                 Shipping.readsRuntime(m.build())
                                 || picked.natives.contains(m.id())
@@ -920,25 +920,31 @@ final class Planner {
         return (m.id().equals(".") ? m.name() : m.id()) + ":";
     }
 
-    /** An output of a sibling's action, as a classpath input names it. */
-    record SiblingOutput(String action, String output, boolean classes) {}
+    /**
+     * An output of a sibling's action, as a classpath input names it; {@code compile} is the compile
+     * its classes come from when a compile reads them, by interface ({@link #classpath}), else null.
+     */
+    record SiblingOutput(
+            String action, String output, @Nullable String compile) {}
 
     /** The role of a compile's producer-state inputs: the state of the compile behind a classpath entry. */
     static final String ROLE_PRODUCER_STATE = "producer-state";
 
     /**
      * A compile classpath entry from another action's output. A classes tree is read by interface,
-     * and comes with its producer's state (an unkeyed hint, under the same name): the compile gives
-     * Zinc the producer's analysis, so an API change recompiles the sources that read the changed
-     * classes rather than every source that read the tree (jk's {@code ProducerAnalyses}).
+     * and comes with the state of the {@code compile} that wrote its classes (an unkeyed hint, under
+     * the same name): the compile gives Zinc that producer's analysis, so an API change recompiles
+     * the sources that read the changed classes rather than every source that read the tree (jk's
+     * {@code ProducerAnalyses}). An analysis a transform of the classes made wrong describes them no
+     * longer, and is not used. {@code compile} is null for any other output.
      */
-    static void classpath(List<Object> ins, String action, String output, boolean classes) {
-        if (!classes) {
+    static void classpath(List<Object> ins, String action, String output, @Nullable String compile) {
+        if (compile == null) {
             ins.add(J.obj("role", "classpath", "action", action, "output", output));
             return;
         }
         ins.add(J.obj("role", "classpath", "name", action, "action", action, "output", output, "interface", true));
-        ins.add(J.obj("role", ROLE_PRODUCER_STATE, "name", action, "action", action, "state", true));
+        ins.add(J.obj("role", ROLE_PRODUCER_STATE, "name", action, "action", compile, "state", true));
     }
 
     /** The siblings' outputs {@code m}'s main compile reads, as classpath inputs. */

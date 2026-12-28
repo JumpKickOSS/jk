@@ -1988,7 +1988,8 @@ tree again, is planned where the jar is, and its output is the member's classes 
 that runs or ships them (the jar or a plugin's packager, the member's test JVMs and those of the
 members that depend on it, the fat jar, the war, the minified jar, the coverage report), while
 compiles against the member read javac's classes by interface and the graph facts stay the
-compile's; one such step per member. A plugin's JVM modules (`[contribute.jvm-modules]`,
+compile's; several run in their order, and one that says it changes the API (`changesApi`, each
+`[java.transform]` entry) is what compiles against the member read too. A plugin's JVM modules (`[contribute.jvm-modules]`,
 `PH/JvmModules.java`): the plan carries the prefix and the modules to add, the test worker puts
 every classpath jar that declares a module under the prefix on each test JVM's module path with
 `--add-modules` (`StepJvmArgs`), and `jk run`'s launch layout copies those jars into `modules/`

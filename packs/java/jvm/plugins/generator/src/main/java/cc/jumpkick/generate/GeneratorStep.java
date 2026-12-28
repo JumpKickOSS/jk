@@ -16,12 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.jar.JarFile;
-import java.util.jar.Manifest;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.lang.model.SourceVersion;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The generate step's body: expand the entry's inputs, extract the jar it unpacks, fork
@@ -36,9 +31,6 @@ final class GeneratorStep {
 
     /** The extra holding the schemas the module's {@code [java.schema-registry]} table pins for this tool. */
     static final String REGISTRY_SCHEMAS = "schema-registry";
-
-    /** How many trailing output lines a failure message carries. */
-    private static final int TAIL = 40;
 
     private GeneratorStep() {}
 
@@ -67,13 +59,15 @@ final class GeneratorStep {
         List<Path> classpath = new ArrayList<>(entry.classpath());
         String toolArtifact = entry.toolArtifact();
         if (toolArtifact != null) classpath.addAll(ToolJars.classpath(exec.requireExtra(toolArtifact)));
-        String main = entry.main() != null ? entry.main() : mainClass(classpath, entry);
+        String main = entry.main() != null
+                ? entry.main()
+                : ToolFork.mainClass(
+                        classpath,
+                        Objects.requireNonNull(entry.toolCoordinate(), "tool"),
+                        "[java.generate." + entry.name() + "]");
         exec.label(entry.name() + " (" + describe(inputs, entry) + ")");
 
-        Map<String, String> env = new LinkedHashMap<>(entry.env());
-        for (Map.Entry<String, String> variable : entry.secretEnv().entrySet()) {
-            exec.secret(variable.getValue()).ifPresent(value -> env.put(variable.getKey(), value));
-        }
+        Map<String, String> env = ToolFork.environment(exec, entry.env(), entry.secretEnv());
         if (!entry.eachInput()) {
             fork(
                     exec,
@@ -152,57 +146,11 @@ final class GeneratorStep {
             Map<String, String> env,
             Arguments.Scope scope)
             throws Exception {
-        List<String> args = Arguments.expand(entry.args(), scope);
-        List<String> output = new ArrayList<>();
-        int exit = exec.java().classpath(classpath).mainClass(main).args(args).env(env).cwd(scope.out()).stream(
-                output::add);
-        for (String line : output) {
-            ToolDiagnostics.parse(line)
-                    .ifPresent(d -> exec.diagnostic(
-                            d.severity() != null ? d.severity() : exit == 0 ? "warning" : "error",
-                            d.file(),
-                            d.line(),
-                            d.col(),
-                            d.message()));
-        }
-        if (exit != 0) {
-            List<String> tail = output.subList(Math.max(0, output.size() - TAIL), output.size());
-            String cause = failureCause(output);
-            throw new IllegalStateException(main + " failed (exit " + exit + ")" + (cause == null ? "" : ": " + cause)
-                    + (tail.isEmpty() ? "" : "\n" + String.join("\n", tail)));
-        }
+        new ToolFork(main, classpath)
+                .args(Arguments.expand(entry.args(), scope))
+                .env(env)
+                .run(exec, scope.out());
         discard(scope.out(), entry.discard());
-    }
-
-    private static final Pattern UNCAUGHT = Pattern.compile("^Exception in thread \"[^\"]*\" (.+)$");
-    private static final Pattern LOGGED_ERROR =
-            Pattern.compile("^(?:\\[[^\\]]*\\]\\s*)?(?:ERROR|FATAL|SEVERE)\\b\\s*(.+)$");
-
-    /**
-     * The line that says why the tool failed, for the head of the failure message, which is what a
-     * terminal shows when it shows one line: the uncaught exception (its last {@code Caused by:}
-     * when there is one), else the last error-level log line; null when the output has neither.
-     */
-    static @Nullable String failureCause(List<String> output) {
-        String uncaught = null;
-        String causedBy = null;
-        String logged = null;
-        for (String raw : output) {
-            String line = raw.strip();
-            Matcher m = UNCAUGHT.matcher(line);
-            if (m.matches()) {
-                uncaught = m.group(1);
-                causedBy = null;
-            } else if (line.startsWith("Caused by: ") && uncaught != null) {
-                causedBy = line.substring("Caused by: ".length());
-            } else {
-                Matcher e = LOGGED_ERROR.matcher(line);
-                if (e.matches()) logged = e.group(1);
-            }
-        }
-        if (causedBy != null) return causedBy;
-        if (uncaught != null) return uncaught;
-        return logged;
     }
 
     /**
@@ -249,36 +197,5 @@ final class GeneratorStep {
     private static String describe(List<Path> inputs, GeneratorEntry entry) {
         if (inputs.isEmpty()) return entry.unpack() != null ? "unpacked " + entry.unpack() : "live input";
         return inputs.size() + (inputs.size() == 1 ? " input" : " inputs");
-    }
-
-    /**
-     * The {@code Main-Class} of the tool's own jar — the one named after the coordinate's
-     * artifact — when the entry names no {@code main}.
-     */
-    static String mainClass(List<Path> classpath, GeneratorEntry entry) throws IOException {
-        String artifact = artifactOf(Objects.requireNonNull(entry.toolCoordinate(), "tool"));
-        Path own = classpath.size() == 1
-                ? classpath.getFirst()
-                : classpath.stream()
-                        .filter(jar -> jar.getFileName().toString().startsWith(artifact + "-"))
-                        .findFirst()
-                        .orElseThrow(() -> new IllegalStateException(
-                                "[java.generate." + entry.name() + "] no " + artifact + "-*.jar among the jars of "
-                                        + entry.toolCoordinate() + "; set main = \"<class>\""));
-        @Nullable String main;
-        try (JarFile jar = new JarFile(own.toFile())) {
-            Manifest manifest = jar.getManifest();
-            main = manifest == null ? null : manifest.getMainAttributes().getValue("Main-Class");
-        }
-        if (main == null || main.isBlank()) {
-            throw new IllegalStateException("[java.generate." + entry.name() + "] " + own.getFileName()
-                    + " declares no Main-Class; set main = \"<class>\"");
-        }
-        return main;
-    }
-
-    private static String artifactOf(String coordinate) {
-        String[] parts = coordinate.split(":");
-        return parts.length >= 2 ? parts[1] : coordinate;
     }
 }

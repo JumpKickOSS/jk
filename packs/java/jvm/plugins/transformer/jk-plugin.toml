@@ -1,0 +1,37 @@
+# The built-in transformer plugin's declarative manifest. Owns [java.transform]: each
+# [java.transform.<name>] entry is one command-line tool run over the compiled classes, which it
+# changes or adds to; everything after the compile reads what it left.
+
+[plugin]
+id        = "transformer"
+table     = "transform"
+version   = "0.1.0"
+jk-compat = ">=0.10"
+
+[code]
+worker          = "jk-transformer"
+protocol-prefix = "##JKTRF:"
+
+# [java.transform] carries no keys of its own: every sub-table is one step, run in the order written.
+[entries]
+schema = "transformer"
+
+[sub-schema.transformer]
+tool       = { type = "string", example = "org.aspectj:aspectjtools:1.9.24", hint = "the tool's Maven coordinate; left out, main is a class of the module or of its class path" }
+main       = { type = "string", example = "com.example.build.ProxyWriter", hint = "the class to run; omitted, the tool jar's Main-Class" }
+classes    = { type = "string", default = "main", one-of = ["main", "test"], hint = "the classes the step changes" }
+classpath  = { type = "string", one-of = ["compile", "runtime", "test"], example = "compile", hint = "the module's own class path on the run, its classes first: compile or runtime for the main classes, test for the test classes; without a tool runtime (or test), with one none" }
+jvm-args   = { type = "string-list", default = [], example = "[\"-Xmx256m\"]" }
+args       = { type = "string-list", default = [] } # ${classes} ${classpath} ${in} ${inputs} ${module.dir} expand
+inputs     = { type = "string-list", default = [], example = "[\"src/main/tz/**\"]", hint = "module-relative files or globs the tool reads beside the classes, laid at the same paths in the folder it runs in; the step's cache key" }
+env        = { type = "string-map", default = {}, example = "{ GEN_PROFILE = \"ci\" }", hint = "variables laid on the tool's environment, never on its command line; they key the step" }
+secret-env = { type = "string-map", secret = true, default = {}, example = "{ LICENSE_KEY = \"env:LICENSE_KEY\" }", hint = "secret variables laid on the tool's environment; env:NAME reads the caller's shell or .env, and the value stays out of the step's key" }
+
+# One tool per entry: its full runtime closure, read only by the step that runs it. An entry without
+# `tool` runs a class of the module and declares none.
+[[contribute.step-dependency]]
+per-entry  = true
+artifact   = "${entry.name}"
+coordinate = "${entry.tool}"
+transitive = true
+for-step   = "transform-${entry.name}"

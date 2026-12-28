@@ -44,11 +44,16 @@ final class SiblingGraph {
     List<Planner.SiblingOutput> siblings(Members.Member m, Set<Scope> scopes, boolean jars, boolean packaged) {
         List<Planner.SiblingOutput> out = new ArrayList<>();
         for (Members.Member s : members.closure(m.id(), scopes)) {
-            if (jars && packaged)
-                out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
-            // A test run reads the classes the sibling runs from (ClassesTransform); a compile, its own.
-            else if (jars) out.add(new Planner.SiblingOutput(ClassesTransform.classesAction(s), "classes", false));
-            else out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", true));
+            if (jars && packaged) out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", null));
+            else {
+                // A test run reads the classes the sibling runs from, a compile what compiles read of it.
+                ClassesTransform.View v = ClassesTransform.View.of(s);
+                out.add(
+                        jars
+                                ? new Planner.SiblingOutput(v.classes(), "classes", null)
+                                : new Planner.SiblingOutput(
+                                        v.compiled(), "classes", Planner.prefix(s) + Planner.KIND_COMPILE));
+            }
         }
         // kind = "tests": the sibling's test classes too (MemberActions drops the edge to a
         // sibling that has no tests to compile).
@@ -56,7 +61,8 @@ final class SiblingGraph {
             for (String id : m.testOutputSiblings()) {
                 Members.Member s = members.all().get(id);
                 if (s != null)
-                    out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile-test", "test-classes", false));
+                    out.add(new Planner.SiblingOutput(
+                            ClassesTransform.View.of(s).testClasses(), "test-classes", null));
             }
             // fixtures = true: the sibling's compiled test fixtures, as jk's WorkspaceClasspath
             // puts its fixtures directory on the test classpaths (MemberActions drops the edge to
@@ -64,7 +70,7 @@ final class SiblingGraph {
             for (String id : m.fixtureSiblings()) {
                 Members.Member s = members.all().get(id);
                 if (s != null)
-                    out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile-fixtures", "classes", false));
+                    out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile-fixtures", "classes", null));
             }
         }
         return out;

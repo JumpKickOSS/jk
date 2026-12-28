@@ -34,6 +34,7 @@ public final class TaskSpec {
     private boolean oneTestJvm;
     private @Nullable KeyProbe keyProbe;
     private @Nullable String transformsClasses;
+    private boolean changesApi;
     /**
      * Optional product stage wire name ({@code generate}, {@code compile}, {@code test}, …). Null
      * means the engine infers from task name / contributions.
@@ -121,6 +122,12 @@ public final class TaskSpec {
         return this;
     }
 
+    /** See {@link TaskContribution#changesApi}. */
+    public TaskSpec changesApi() {
+        this.changesApi = true;
+        return this;
+    }
+
     /**
      * Product stage for UI fold / ETA ({@code generate}, {@code compile}, {@code test},
      * {@code package}, …). Omit to let the engine infer.
@@ -186,6 +193,11 @@ public final class TaskSpec {
 
     public List<String> testJvmArgsContributions() {
         return List.copyOf(contributesTestJvmArgs);
+    }
+
+    /** Whether what compiles against the module reads what this step writes ({@link #changesApi()}). */
+    public boolean apiChanged() {
+        return changesApi;
     }
 
     /** Whether the module's tests run in one JVM ({@link #oneTestJvm()}). */

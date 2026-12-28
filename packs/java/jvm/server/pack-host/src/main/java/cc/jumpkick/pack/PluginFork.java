@@ -60,6 +60,9 @@ final class PluginFork {
     /** The worker op that runs a plugin step. */
     static final String OP = "plugin-step";
 
+    /** The key of a step's spec that names the output, a classes tree, whose interface the step reports. */
+    static final String SPEC_INTERFACE = "interfaceOf";
+
     /** The worker op that runs a plugin's packager in place of the plain jar. */
     static final String OP_PACKAGE = "plugin-package";
 
@@ -442,6 +445,8 @@ final class PluginFork {
         for (Map.Entry<String, Object> e : J.map(spec, "extras").entrySet()) {
             w.extra(e.getKey(), Path.of(String.valueOf(e.getValue())));
         }
+        List<Path> testClasses = x.inputs(ClassesTransform.TESTS);
+        if (!testClasses.isEmpty()) w.testClasses(testClasses.getFirst());
         entries(w, x, spec);
         repositories(w, spec);
         chained(w, x, spec);
@@ -543,7 +548,12 @@ final class PluginFork {
         if (r.error() != null || r.exit() != 0)
             return failed(x, "plugin " + id + " step " + stepName + ": " + r.failure());
         List<Object> outs = new ArrayList<>();
-        for (String out : outputs) outs.add(J.obj("name", Plugins.outputName(out)));
+        String declares = J.str(spec, SPEC_INTERFACE);
+        for (String out : outputs) {
+            String name = Plugins.outputName(out);
+            String digest = out.equals(declares) ? PackWorkerMain.interfaceDigest(x.output(name)) : null;
+            outs.add(J.obj("name", name, "interfaceDigest", digest));
+        }
         return new PackWorkerMain.Outcome("succeeded", 0, outs, 0);
     }
 

@@ -84,7 +84,7 @@ final class CaseLaunches {
         }
         if (launches.isEmpty()) return;
         List<Object> common = new ArrayList<>();
-        common.add(J.obj("role", "test-classes", "action", a.compileTest, "output", "test-classes"));
+        common.add(J.obj("role", "test-classes", "action", a.testClasses, "output", "test-classes"));
         // [java.test] on-jar: the tests read the module's jar, as the build's own test classpath holds it
         // (Gradle's java-test-fixtures): what the jar leaves out ([java.jar] exclude) is not there.
         if (a.b.build().testScan().onJar() && a.want.jar())

@@ -157,6 +157,7 @@ class NativesTest {
             List.of(),
             List.of(),
             null,
+            false,
             null,
             false,
             null);
@@ -302,6 +303,7 @@ class NativesTest {
                         List.of(),
                         List.of(),
                         null,
+                        false,
                         null,
                         false,
                         null)))

@@ -69,13 +69,13 @@ final class RootLogic {
             List<String> deps = new ArrayList<>();
             String toolchain = null;
             for (Members.Member m : e.getValue()) {
+                String built = ClassesTransform.View.of(m).compiled();
                 for (Map<String, Object> a : byMember.getOrDefault(m.id(), List.of())) {
                     String id = J.str(a, "id", "");
                     deps.add(id);
                     if (m == owner && toolchain == null) toolchain = J.str(a, "toolchain");
                     String prefix = Planner.prefix(m);
-                    if (id.equals(prefix + "java:compile"))
-                        ins.add(J.obj("role", "built", "action", id, "output", "classes"));
+                    if (id.equals(built)) ins.add(J.obj("role", "built", "action", id, "output", "classes"));
                     if (id.equals(prefix + Planner.KIND_JAR))
                         ins.add(J.obj("role", "built", "action", id, "output", "jar"));
                 }

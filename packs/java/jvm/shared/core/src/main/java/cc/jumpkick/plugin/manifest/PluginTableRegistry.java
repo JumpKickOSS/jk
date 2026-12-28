@@ -74,6 +74,7 @@ public final class PluginTableRegistry {
             new BuiltIn("android", "android"),
             new BuiltIn("protobuf", "protobuf"),
             new BuiltIn("generator", "generate"),
+            new BuiltIn("transformer", "transform"),
             new BuiltIn("openapi", "openapi"),
             new BuiltIn("localizer", "localizer"),
             new BuiltIn("antlr", "antlr"),

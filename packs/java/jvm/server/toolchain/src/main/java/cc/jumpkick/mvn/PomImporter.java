@@ -309,6 +309,8 @@ public final class PomImporter {
         // hibernate-maven-plugin is the table only when it enhances; its other goals keep the row.
         PluginConfig hibernate = HibernateEnhancePlugin.map(em.model(), report);
         if (hibernate != null) consumedPlugins.add(HibernateEnhancePlugin.MAVEN_PLUGIN);
+        PluginConfig transforms = ExecPlugin.map(em.model(), report);
+        if (ExecPlugin.consumed(em.model())) consumedPlugins.add(ExecPlugin.ARTIFACT);
         LibDirPlugins.Mapped libDir = LibDirPlugins.map(em.model(), PluginFacts.mainClass(em.model()), report);
         if (libDir.consumed()) consumedPlugins.add(LibDirPlugins.DEPENDENCY_PLUGIN);
         HelidonPlugins.Helidon helidon =
@@ -389,6 +391,7 @@ public final class PomImporter {
                 .pluginConfig(packaging.quarkus())
                 .pluginConfig(helidon == null ? null : helidon.table())
                 .pluginConfig(hibernate)
+                .pluginConfig(transforms)
                 .pluginConfig(JavafxMavenPlugin.map(em.model(), report))
                 .pluginConfig(LintPlugins.map(em, report, inherited, resolver.repos()));
         for (PluginConfig table : generators.tables()) builder.pluginConfig(table);

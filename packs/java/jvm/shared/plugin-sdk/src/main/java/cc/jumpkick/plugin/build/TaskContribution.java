@@ -85,8 +85,22 @@ public interface TaskContribution {
      */
     TaskContribution oneTestJvm();
 
-    /** Declare a declared output dir as the module's classes-dir replacement (at most one per build). */
+    /**
+     * Declare a declared output dir as the module's classes-dir replacement: the step reads {@link
+     * In#classes()} and writes the whole tree again, and every later step reads what it wrote.
+     * Several such steps chain in the order they are declared, each reading the one before it. A
+     * step that also reads {@link In#testClasses()} replaces the test classes instead.
+     */
     TaskContribution transformsClasses(String relDir);
+
+    /**
+     * The classes {@link #transformsClasses} writes may declare other types and members than the
+     * compiler's do (a step that adds classes): what compiles against the module, its own tests
+     * included, then compiles against them, and the step runs for {@code jk compile} too. Without
+     * it a compile reads the compiler's own classes, and the step runs only where classes are run
+     * or packaged.
+     */
+    TaskContribution changesApi();
 
     /** Provide the implicit task's body and register it. Calling this twice is an error. */
     void run(TaskSpec.Body body);

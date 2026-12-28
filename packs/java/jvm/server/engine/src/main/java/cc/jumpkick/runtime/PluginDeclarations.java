@@ -50,6 +50,7 @@ public record PluginDeclarations(
                             Jsonl.strArray(line, "contributesTestClasspath"),
                             Jsonl.strArray(line, "contributesTestJvmArgs"),
                             Jsonl.str(line, "transformsClasses"),
+                            Jsonl.bool(line, "changesApi", false),
                             blankToNull(Jsonl.str(line, "stage")),
                             Jsonl.bool(line, "oneTestJvm", false),
                             keyProbe(line)));

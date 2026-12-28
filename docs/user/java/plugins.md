@@ -29,6 +29,49 @@ args = ["-OUTPUT_DIRECTORY=${out}/com/acme", "${in}"]
 
 Protobuf, ANTLR 4, OpenAPI, Avro, jOOQ, JAXB and JSON Schema have tables of their own.
 
+## Changing the classes after the compile
+
+A `[java.transform.<name>]` table runs a command-line tool over the classes the compiler wrote: a
+bytecode weaver or enhancer, or a class of the module itself, as HikariCP writes the bodies of its
+proxies and Joda-Time its time zones:
+
+```toml
+[java.transform.proxies]
+main = "com.zaxxer.hikari.util.JavassistProxyFactory"
+classpath = "compile"
+args = ["${module.dir}"]
+
+[java.transform.aspects]
+tool = "org.aspectj:aspectjtools:1.9.24"
+main = "org.aspectj.tools.ajc.Main"
+classpath = "compile"
+args = ["-inpath", "${classes}", "-d", "${classes}", "-classpath", "${classpath}"]
+```
+
+What the step leaves is the member's classes for everything that follows: the tests, the jar, the
+image, `jk run`, and the members that depend on it, which may compile against a class the step
+added. It is cached: it runs again when the classes, its inputs, its class path or its table change.
+
+- `main` is the class to run. `tool` is the coordinate of a tool, pinned by `jk lock`; without it the
+  class is the module's own or one of its dependencies'.
+- `classes = "test"` changes the test classes, before the tests run. The default is `main`.
+- `classpath` puts the module's class path on the run: `compile` or `runtime` for the main classes,
+  `test` for the test classes. Without a `tool` it is `runtime` (or `test`), with one it is empty.
+- **The tool runs in a folder of its own**, laid out like the module: the classes are at
+  `target/classes` (`target/test-classes`), and of the module's other files only those that `inputs`
+  lists (files or globs) are there, at the same paths. What it writes anywhere but among the classes is
+  dropped. Resources are not in the folder unless `inputs` lists them.
+- In `args` and `jvm-args`, `${classes}` is the folder of the classes to change, `${module.dir}` the
+  folder the tool runs in, `${classpath}` the class path, `${in}` the first input and `${inputs}` all
+  of them. `env` and `secret-env` set variables.
+- Several tables run in the order they are written, each on what the one before it left.
+- `jk guard`, the code graph and `target/classes` keep the classes as the compiler wrote them.
+
+`jk import` writes the table for `exec-maven-plugin` executions of Java in the phases `compile`,
+`process-classes`, `test-compile` and `process-test-classes`, when it understands all they say. Other Maven
+steps (antrun, weavers' plugins) and Gradle's tasks are reported and left to you. `jk export maven` writes
+a step without a `tool` for that plugin; the others, and all of them for Gradle, are named as dropped.
+
 ## Declaring a plugin
 
 ```toml
@@ -164,8 +207,8 @@ runs it; `e2e/testdata/javaplugin` has a small one.
 ## What is missing
 
 - A declared plugin may generate sources and resources and run checks. A packager, a step that
-  replaces the compiled classes or feeds the test JVMs, lock closures and plugin commands are
-  refused, or warned for commands.
+  replaces the compiled classes (use a `[java.transform]` table) or feeds the test JVMs, lock
+  closures and plugin commands are refused, or warned for commands.
 - A declared plugin may not take the id, table or alias of one of jk's own plugins (`quarkus`,
   `lint`, `generate`, … in any case). The member is refused as its manifest is read, before its lock
   is resolved and before anything runs: rename the alias, and the plugin's `[plugin] id` and

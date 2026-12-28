@@ -101,6 +101,8 @@ final class Plugins {
             "json-schema",
             "asyncapi",
             "generator",
+            // Its command-line tools over the compiled classes (ClassesTransform).
+            "transformer",
             "localizer",
             "taglib",
             // Its boot-jar packager (and -parameters, its BOM); its AOT step for jk native ({@link
@@ -116,7 +118,7 @@ final class Plugins {
             // resolver reads are pinned in the lock (Resolutions). Dev mode and its native build
             // are not run, and say so.
             "quarkus",
-            // Its bytecode enhancer, a step that replaces the compiled classes (ClassesTransform).
+            // Its bytecode enhancer (ClassesTransform).
             "hibernate",
             // No step: its manifest's JVM modules ride the test JVMs and jk run (JvmModules).
             "javafx",
@@ -312,7 +314,6 @@ final class Plugins {
 
     // ---- planning ----------------------------------------------------------------------------
 
-    /** A member's plugin steps as actions, and what the compile reads of them. */
     /**
      * A member's plugin steps as actions, what the compile reads of them, what is built without
      * (a step the bridge does not run, or runs for {@code jk native} only: warnings, the latter
@@ -327,7 +328,7 @@ final class Plugins {
             List<Object> testJvmInputs,
             StepJvmArgs.Tools testJvmTools,
             boolean oneTestJvm,
-            @Nullable String classesAction,
+            ClassesTransform.@Nullable View view,
             List<String> problems,
             List<String> nativeOnly,
             List<String> errors) {
@@ -371,11 +372,13 @@ final class Plugins {
     /**
      * The plugin steps of {@code m}: one {@code java:plugin-step} action per source-generating
      * step its active plugins declare, in declaration order; a step only the test compile reads
-     * (test protos) only when {@code tests} are planned, one that feeds the test JVMs only when
-     * they also run ({@code runsTests}), a product the packager reads only when the jar is
+     * (test protos) only when {@code tests} are planned, one that replaces the test classes only when
+     * the member has some ({@code testClasses}), one that feeds the test JVMs only when
+     * the tests also run ({@code runsTests}), a product the packager reads only when the jar is
      * {@code packaged}, a check after the compile only where {@code checks} place it ({@link
      * LintVerb}), and a step that
-     * replaces the compiled classes ({@link ClassesTransform}) only where the {@code jar} is.
+     * replaces the compiled classes where the {@code jar} is, or a compile reads what it writes
+     * ({@link ClassesTransform.Chain#planned}).
      */
     static Planned plan(
             Members.Member m,
@@ -389,6 +392,7 @@ final class Plugins {
             Planner.Picked picked,
             List<Object> compileClasspathInputs,
             boolean tests,
+            boolean testClasses,
             boolean runsTests,
             boolean packaged,
             LintVerb.Checks checks,
@@ -405,7 +409,8 @@ final class Plugins {
         List<Object> testJvmIns = new ArrayList<>();
         StepJvmArgs.Tools testJvmTools = new StepJvmArgs.Tools();
         boolean oneTestJvm = false;
-        String classesAction = null;
+        ClassesTransform.Chain transforms = new ClassesTransform.Chain(m, ClassesTransform.steps(m), jar);
+        ClassesTransform.View view = transforms.view();
         List<String> problems = new ArrayList<>();
         List<String> nativeOnly = new ArrayList<>();
         List<String> errors = new ArrayList<>();
@@ -438,13 +443,7 @@ final class Plugins {
                 }
                 if (!tests && testsOnly(step)) continue;
                 boolean transform = ClassesTransform.runs(step);
-                if (transform && !jar) continue;
-                if (transform && classesAction != null) {
-                    errors.add("[" + a.manifest().path() + "] step " + step.name()
-                            + " replaces the compiled classes, and so does " + classesAction
-                            + "; only one step may");
-                    continue;
-                }
+                if (transform && !(ClassesTransform.tests(step) ? testClasses : transforms.planned(step))) continue;
                 // A step that feeds the test JVMs runs only where they do.
                 if (feedsTestJvm(step) && !(tests && runsTests)) continue;
                 // A product of the compiled classes the packager reads (Quarkus's augmentation):
@@ -455,7 +454,6 @@ final class Plugins {
                 // jk compile or jk run, so its tools are fetched only then.
                 if (!product && check(step) && !LintVerb.planned(a, checks)) continue;
                 String stepId = prefix + "java:plugin:" + step.name();
-                if (transform) classesAction = stepId;
                 StepInputs in = stepInputs(
                         m,
                         r,
@@ -463,11 +461,17 @@ final class Plugins {
                         a,
                         decls,
                         step,
-                        new StepClasses(prefix + Planner.KIND_COMPILE, () -> {
-                            List<Object> runtime = new ArrayList<>(compileClasspathInputs);
-                            Planner.addPackages(runtime, r.runtime(), "runtime-classpath");
-                            return runtime;
-                        }),
+                        new StepClasses(
+                                transform
+                                        ? transforms.before(step, false)
+                                        // A check runs without the jar, so on what a compile reads.
+                                        : product || feedsTestJvm(step) ? view.classes() : view.compiled(),
+                                transform ? transforms.before(step, true) : null,
+                                () -> {
+                                    List<Object> runtime = new ArrayList<>(compileClasspathInputs);
+                                    Planner.addPackages(runtime, r.runtime(), "runtime-classpath");
+                                    return runtime;
+                                }),
                         compileClasspathInputs,
                         repos);
                 List<String> keyed = new ArrayList<>(in.keyed());
@@ -529,7 +533,7 @@ final class Plugins {
                 testJvmIns,
                 testJvmTools,
                 oneTestJvm,
-                classesAction,
+                view,
                 problems,
                 nativeOnly,
                 errors);
@@ -634,7 +638,7 @@ final class Plugins {
                 a,
                 decls,
                 step,
-                new StepClasses(c.compile(), c::runtimeDeps),
+                new StepClasses(c.compile(), null, c::runtimeDeps),
                 c.siblingClasspath(),
                 repos);
         List<String> keyed = new ArrayList<>(in.keyed());
@@ -749,9 +753,9 @@ final class Plugins {
 
     /**
      * Where a step finds the member's compiled classes (the action whose {@code classes} output
-     * they are) and its runtime class path.
+     * they are), its test classes when the step may read them, and its runtime class path.
      */
-    private record StepClasses(String action, Supplier<List<Object>> runtime) {}
+    private record StepClasses(String action, @Nullable String tests, Supplier<List<Object>> runtime) {}
 
     /**
      * What {@code step} reads, by its declared inputs: the member's files, sibling members' trees,
@@ -806,6 +810,8 @@ final class Plugins {
                 chained.put(other, names);
             } else if (input.equals("classes")) {
                 ins.add(J.obj("role", "classes", "action", compiled.action(), "output", "classes"));
+            } else if (input.equals(ClassesTransform.TESTS)) {
+                ins.add(J.obj("role", ClassesTransform.TESTS, "action", compiled.tests(), "output", input));
             } else if (input.equals("compile-classpath")) {
                 for (Object o : compileClasspathInputs) ins.add(withRole(o, "compile-classpath"));
                 Planner.addPackages(ins, r.compileMain(), "compile-classpath");
@@ -894,7 +900,10 @@ final class Plugins {
         String id = a.manifest().id();
         List<Object> outs = new ArrayList<>();
         for (String out : step.outputs()) {
-            outs.add(J.obj("name", outputName(out), "path", outputPath(step, out), "kind", "dir"));
+            Map<String, Object> dir = J.obj("name", outputName(out), "path", outputPath(step, out), "kind", "dir");
+            // What compiles against the member reads it by interface, as it reads a compile's classes.
+            if (reportsInterface(step, out)) dir.put("interface", J.obj("from", "reported"));
+            outs.add(dir);
         }
         // A step's findings (a check's every one) go to a report jkd reads after the run and on a
         // cache hit, as a compile's do, so a warning below the step's threshold is said again.
@@ -922,6 +931,11 @@ final class Plugins {
                 m.dir().toString(),
                 "outputs",
                 new ArrayList<Object>(step.outputs()),
+                PluginFork.SPEC_INTERFACE,
+                step.outputs().stream()
+                        .filter(out -> reportsInterface(step, out))
+                        .findFirst()
+                        .orElse(null),
                 "extras",
                 extras,
                 "chained",
@@ -982,6 +996,11 @@ final class Plugins {
                 J.obj("worker", J.obj("pool", PackWorkerMain.POOL_JAVAC, "spec", spec)));
     }
 
+    /** Whether {@code out} of {@code step} is the classes tree compiles read by its interface. */
+    private static boolean reportsInterface(TaskDecl step, String out) {
+        return step.changesApi() && out.equals(step.transformsClasses());
+    }
+
     /** The output a step's diagnostics report is written to. */
     static final String DIAGNOSTICS = "diagnostics";
 
@@ -1032,6 +1051,7 @@ final class Plugins {
         for (String input : step.inputs()) {
             boolean ok = input.equals("config")
                     || (classes && input.equals("classes"))
+                    || (ClassesTransform.tests(step) && input.equals(ClassesTransform.TESTS))
                     || input.startsWith("project:")
                     || input.startsWith("sibling:")
                     || input.startsWith("step:")

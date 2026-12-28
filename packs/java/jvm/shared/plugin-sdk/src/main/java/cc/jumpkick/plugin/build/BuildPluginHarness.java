@@ -229,6 +229,7 @@ public final class BuildPluginHarness {
                     .array("contributesTestJvmArgs", step.testJvmArgsContributions())
                     .bool("oneTestJvm", step.runsTestsInOneJvm())
                     .string("transformsClasses", classesTransform, "")
+                    .bool("changesApi", step.apiChanged())
                     .string("stage", stage, "");
             @Nullable KeyProbe probe = step.keyProbe();
             if (probe != null) {
