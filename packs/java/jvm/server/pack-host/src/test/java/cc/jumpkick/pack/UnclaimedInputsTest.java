@@ -28,12 +28,13 @@ class UnclaimedInputsTest {
         PackWorkerMain.Exec x = given("resource", "res/a.txt", "stray/b.txt");
         Path classes = dir.resolve("classes");
 
-        assertThatThrownBy(() -> PackWorkerMain.copyResources(x, J.obj("resourceRoots", J.list("res")), classes))
+        assertThatThrownBy(() ->
+                        PackWorkerMain.copyResources(x, J.obj("resourceRoots", J.list("res")), classes, f -> true))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining(dir.resolve("stray/b.txt").toString())
                 .hasMessageContaining("[res]");
         PackWorkerMain.copyResources(
-                x, J.obj("resourceRoots", J.list("res"), "rootFiles", J.list("stray/b.txt")), classes);
+                x, J.obj("resourceRoots", J.list("res"), "rootFiles", J.list("stray/b.txt")), classes, f -> true);
         assertThat(classes.resolve("a.txt")).exists();
         assertThat(classes.resolve("stray/b.txt")).exists();
     }

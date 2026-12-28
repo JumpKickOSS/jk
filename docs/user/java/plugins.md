@@ -6,6 +6,29 @@ plugins** a project declares by a jar it pins, by path or by Maven coordinate
 (`PH/ThirdPartyPlugins.java`). A third-party plugin's code never runs until you have trusted that
 jar on your machine.
 
+## Running a code generator jk has no table for
+
+A `[java.generate.<name>]` table runs a generator's own command-line tool before the compile and
+compiles what it writes with the module. JavaCC, for one, which `jk import` reports and leaves to you:
+
+```toml
+[java.generate.javacc]
+tool = "net.java.dev.javacc:javacc:7.0.13"
+main = "javacc"
+inputs = ["src/main/javacc/com/acme/Calc.jj"]
+args = ["-OUTPUT_DIRECTORY=${out}/com/acme", "${in}"]
+```
+
+- `tool` is the tool's coordinate, fetched with what it depends on and pinned by `jk lock`; `main` is
+  the class to run, for a jar that names none.
+- `inputs` lists the files or globs the tool reads: a change to one of them runs it again. In `args`,
+  `${in}` is the first input, `${inputs}` all of them, `${out}` the folder the sources go to and
+  `${module.dir}` the module's own.
+- A generator that reads another's output (JJTree before JavaCC) needs one tool that runs both, or
+  the generated sources kept in the tree.
+
+Protobuf, ANTLR 4, OpenAPI, Avro, jOOQ, JAXB and JSON Schema have tables of their own.
+
 ## Declaring a plugin
 
 ```toml

@@ -38,10 +38,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The import-time check of every exact pin a POM wrote: a version no repository the lock reads
- * lists is a Tier-3 row here, where the POM is still in front of the user, rather than a refusal
+ * has is a Tier-3 row here, where the POM is still in front of the user, rather than a refusal
  * at {@code jk lock}. One catalog walk per pinned {@code group:artifact} — however many versions
  * of it the reactor's modules pin — over the same {@code maven-metadata.xml} the lock reads and in
- * the lock's repository order, stopping at the first repository that lists every version asked; a
+ * the lock's repository order, stopping at the first repository that lists every version asked, or
+ * serves the POM of one it does not list; a
  * repository that cannot be reached makes the pin a note, because an absent answer is not an
  * absent version. A pin whose POM one of those repositories' stores already mirrors — a lock
  * fetched it before — is not walked at all: the mirrored POM is the repository's own word that the
@@ -266,6 +267,12 @@ public final class DeclaredPins {
                         remaining.remove(version);
                     }
                 }
+                // Central lists some old releases nowhere and serves them (simple-jndi 0.11.4.1).
+                for (String version : List.copyOf(remaining)) {
+                    if (!served(Coordinate.ofModule(ga, version), repo)) continue;
+                    out.put(version, Verdict.LISTED);
+                    remaining.remove(version);
+                }
                 if (!catalog.isEmpty()) listed.add(repo.name() + " lists " + named(catalog));
             } catch (IOException transport) {
                 refusals.record(repo.name(), summary(transport));
@@ -277,6 +284,18 @@ public final class DeclaredPins {
         Verdict unlisted = new Verdict(false, List.copyOf(asked), List.copyOf(listed), List.copyOf(unreachable));
         for (String version : remaining) out.put(version, unlisted);
         return new Walked(out);
+    }
+
+    /** Whether {@code repo}, whose version list does not name {@code coord}, holds its POM all the same. */
+    private static boolean served(Coordinate coord, MavenRepo repo) throws IOException, InterruptedException {
+        try {
+            repo.fetchPom(coord);
+            return true;
+        } catch (MavenRepo.NotAskedException offline) {
+            throw offline;
+        } catch (MavenRepo.ArtifactNotFoundException absent) {
+            return false;
+        }
     }
 
     /** Whether a release repository the lock asks for {@code coord} holds its POM in the local store, no network read. */

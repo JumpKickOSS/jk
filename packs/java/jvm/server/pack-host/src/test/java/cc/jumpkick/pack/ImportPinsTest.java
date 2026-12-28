@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+package cc.jumpkick.pack;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cc.jumpkick.cache.Cas;
+import cc.jumpkick.compat.ImportProgress;
+import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.repo.MavenRepo;
+import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.LanguageRuntimeInject;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** An imported pin below what the graph needs is raised where it is written; a project that locks is left alone. */
+class ImportPinsTest {
+
+    @TempDir
+    Path dir;
+
+    private int solves;
+
+    @BeforeEach
+    void repository() throws Exception {
+        // What the lock adds to run tests.
+        ResolutionsTest.put(
+                dir.resolve("repo"), "org.junit.jupiter", "junit-jupiter", "6.1.0", List.of(), List.of(), "jar", null);
+        ResolutionsTest.put(
+                dir.resolve("repo"),
+                "org.junit.platform",
+                "junit-platform-launcher",
+                "6.1.0",
+                List.of(),
+                List.of(),
+                "jar",
+                null);
+        publish("leaf", "1.0");
+        publish("leaf", "1.5");
+        publish("leaf", "2.0");
+        publish("middle", "1.0", "org.demo:leaf:2.0");
+        publish("deep", "1.0", "org.demo:middle:1.0");
+        publish("half", "1.0", "org.demo:leaf:1.5");
+        publish("closed", "1.0", "org.demo:leaf:[1.0]");
+    }
+
+    private void publish(String artifact, String version, String... deps) throws Exception {
+        ResolutionsTest.put(dir.resolve("repo"), "org.demo", artifact, version, List.of(deps), List.of(), "jar", null);
+    }
+
+    private List<String> raise(Path root) throws Exception {
+        RepoGroup.clearProcessFetchCache();
+        RepoGroup repos = RepoGroup.of(new MavenRepo(
+                "fx",
+                dir.resolve("repo").toUri(),
+                new Http(),
+                new Cas(dir.resolve("cas")),
+                RepoCredential.ANONYMOUS,
+                false));
+        return new ImportPins(members -> {
+                    Resolutions resolutions = new Resolutions(members);
+                    return new ImportPins.Solves() {
+                        @Override
+                        public Lockfile solve(Members.Member m, boolean floors) throws Exception {
+                            solves++;
+                            WorkspaceMerge.Applied applied = resolutions.applied(m);
+                            return MemberSolve.orchestrator(
+                                            repos,
+                                            m,
+                                            applied,
+                                            resolutions.siblingModules(m),
+                                            MemberSolve.settings(applied.manifest(), m.dir()),
+                                            LanguageRuntimeInject.ToolVersions.NONE)
+                                    .withPinsAsFloors(floors)
+                                    .lock(applied.manifest());
+                        }
+
+                        @Override
+                        public RepoGroup repositories(Members.Member m) {
+                            return repos;
+                        }
+                    };
+                })
+                .raise(root, ImportProgress.NONE);
+    }
+
+    private Path manifest(String at, String tables) throws Exception {
+        Path d = Files.createDirectories(dir.resolve("p").resolve(at).normalize());
+        String name = at.equals(".") ? "root" : at;
+        return Files.writeString(
+                d.resolve("jk.toml"),
+                "name = \"" + name + "\"\nversion = \"1\"\n\n[java]\nversion = 25\ngroup = \"x\"\n\n" + tables);
+    }
+
+    /** HikariCP pins commons-compress 1.27.1 and a library three steps down asks for 1.28.0. */
+    @ParameterizedTest
+    @CsvSource({
+        "middle, dependencies, dependencies",
+        "deep, dependencies, dependencies",
+        "deep, test-dependencies, test-dependencies",
+        "deep, provided-dependencies, dependencies",
+    })
+    void a_pin_below_what_the_graph_needs_is_raised_and_said(String by, String byTable, String table) throws Exception {
+        String other = by + " = \"org.demo:" + by + ":1.0\"\n";
+        String leaf = "leaf = \"org.demo:leaf:1.0\"\n";
+        Path toml = manifest(
+                ".",
+                byTable.equals(table)
+                        ? "[java." + table + "]\n" + other + leaf
+                        : "[java." + byTable + "]\n" + other + "\n[java." + table + "]\n" + leaf);
+
+        assertThat(raise(toml.getParent()))
+                .containsExactly("org.demo:leaf 1.0 raised to 2.0: org.demo:middle 1.0 needs it. Maven runs on the"
+                        + " older one, jk on the highest that is asked for");
+        assertThat(Files.readString(toml))
+                .contains("leaf = \"org.demo:leaf:2.0\"")
+                .contains(other);
+        assertThat(raise(toml.getParent())).as("it locks now").isEmpty();
+    }
+
+    @Test
+    void a_project_that_locks_is_solved_once_and_left_alone() throws Exception {
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nleaf = \"org.demo:leaf:1.0\" # kept\n"
+                        + "middle = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:leaf\"] }\n");
+        String before = Files.readString(toml);
+
+        assertThat(raise(toml.getParent())).isEmpty();
+        assertThat(Files.readString(toml)).isEqualTo(before);
+        assertThat(solves).isEqualTo(1);
+    }
+
+    /** A version the workspace shares rises once, to what the member that needs most asks for. */
+    @Test
+    void a_shared_version_and_a_members_own_are_raised_where_they_are_written() throws Exception {
+        Path root = manifest(
+                ".",
+                "[workspace]\nmembers = [\"one\", \"two\", \"three\", \"web\"]\n\n"
+                        + "[workspace.java.dependencies]\nleaf = \"org.demo:leaf:1.0\"\n");
+        Path one = manifest("one", "[java.dependencies]\nhalf = \"org.demo:half:1.0\"\nleaf.workspace = true\n");
+        manifest("two", "[java.dependencies]\ndeep = \"org.demo:deep:1.0\"\nleaf.workspace = true\n");
+        Path three =
+                manifest("three", "[java.dependencies]\nhalf = \"org.demo:half:1.0\"\nleaf = \"org.demo:leaf:1.0\"\n");
+        Files.createDirectories(dir.resolve("p/web"));
+        Files.writeString(dir.resolve("p/web/jk.toml"), "name = \"web\"\npack = \"node\"\n");
+        String before = Files.readString(one);
+
+        assertThat(raise(root.getParent()))
+                .satisfiesExactlyInAnyOrder(
+                        l -> assertThat(l).startsWith("org.demo:leaf 1.0 raised to 2.0: org.demo:middle 1.0 needs it."),
+                        l -> assertThat(l)
+                                .startsWith("org.demo:leaf 1.0 raised to 1.5 in three: org.demo:half 1.0 needs it."));
+        assertThat(Files.readString(root)).contains("leaf = \"org.demo:leaf:2.0\"");
+        assertThat(Files.readString(one)).isEqualTo(before);
+        assertThat(Files.readString(three)).contains("leaf = \"org.demo:leaf:1.5\"");
+    }
+
+    @Test
+    void what_no_raise_settles_is_said_and_nothing_changes() throws Exception {
+        Path toml = manifest(
+                ".", "[java.dependencies]\nclosed = \"org.demo:closed:1.0\"\nmiddle = \"org.demo:middle:1.0\"\n");
+        String before = Files.readString(toml);
+
+        assertThat(raise(toml.getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("root: jk lock will find no versions that fit, change them in jk.toml: org.demo:")
+                .contains("org.demo:closed 1.0 depends on org.demo:leaf")
+                .doesNotContain("\n");
+        assertThat(Files.readString(toml)).isEqualTo(before);
+    }
+}

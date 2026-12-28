@@ -747,6 +747,41 @@ class GradleModelQueryNetworkTest {
         assertThat(rows).noneMatch(r -> r.contains("ScsMultiApi") || r.contains("scs-multiapi-gradle-plugin"));
     }
 
+    /**
+     * Tasks that write sources for a compile, whether into a source root or as an input of the compile
+     * alone, as JavaCC's plugin does; a task that writes something else for it is no generator.
+     */
+    @Test
+    void a_task_that_generates_sources_for_the_compile_alone_is_said(@TempDir Path tmp) throws Exception {
+        Path root = Files.createDirectories(tmp.resolve("parser"));
+        Files.createDirectories(root.resolve("gradle/wrapper"));
+        Files.writeString(
+                root.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-" + GradleResolver.DEFAULT_VERSION
+                        + "-bin.zip\n");
+        Files.writeString(root.resolve("settings.gradle"), "rootProject.name = 'parser'\n");
+        Files.writeString(root.resolve("build.gradle"), """
+                plugins { id 'java' }
+                def parser = tasks.register('genParser') { outputs.dir layout.buildDirectory.dir('generated/parser') }
+                def keywords = tasks.register('genKeywords') { outputs.dir layout.buildDirectory.dir('generated/keywords') }
+                def notes = tasks.register('notes') { outputs.dir layout.buildDirectory.dir('notes') }
+                sourceSets.main.java.srcDir keywords
+                compileJava { source parser; dependsOn notes }
+                """);
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
+
+        List<String> rows =
+                gradle.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE).report().issues().stream()
+                        .filter(i -> i.severity() == ImportReport.Severity.ERROR)
+                        .map(ImportReport.Issue::message)
+                        .toList();
+
+        assertThat(rows)
+                .singleElement()
+                .asString()
+                .startsWith("Gradle's tasks genKeywords, genParser generate sources that the main classes need");
+    }
+
     private static JkBuild module(GradleBuildImport.Result result, String path) {
         return Objects.requireNonNull(result.modules().get(path), path);
     }

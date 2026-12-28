@@ -1126,6 +1126,7 @@ final class GradleModelImporter {
     }
 
     private void reportSourceSets(GradleModel.Project p, ImportReport.Builder local) {
+        GradleGenerators generators = new GradleGenerators(p, dir -> writtenByMapped(p, dir));
         for (GradleModel.SourceSet s : p.sourceSets()) {
             if (s.name().equals("testFixtures")) {
                 Path dir = buildRoot.resolve(p.dir());
@@ -1156,8 +1157,11 @@ final class GradleModelImporter {
             String avroOut = avro == null || avro.buildDir() == null
                     ? null
                     : avro.buildDir() + "/generated-" + s.name() + "-avro-java";
-            for (String dir : s.java())
-                if (!dir.equals(prefix + "java") && !dir.equals(avroOut) && !writtenByMapped(p, dir)) odd.add(dir);
+            Set<String> generated = generators.report(s, local);
+            for (String dir : s.java()) {
+                if (dir.equals(prefix + "java") || dir.equals(avroOut) || generated.contains(dir)) continue;
+                if (!writtenByMapped(p, dir)) odd.add(dir);
+            }
             for (String dir : s.kotlin())
                 if (!dir.equals(prefix + "kotlin") && !dir.equals(prefix + "java")) odd.add(dir);
             for (LanguageCompiler language : List.of(LanguageCompiler.GROOVY, LanguageCompiler.SCALA)) {
@@ -1178,7 +1182,9 @@ final class GradleModelImporter {
     /** Whether a task of a plugin an import rule maps writes {@code dir}: that table generates it. */
     private boolean writtenByMapped(GradleModel.Project p, String dir) {
         for (GradleModel.Producer w : p.producers().getOrDefault(dir, List.of())) {
-            if (w.plugin() != null && importRules.containsKey(w.plugin())) return true;
+            if (w.plugin() != null && (importRules.containsKey(w.plugin()) || SILENT_PLUGINS.contains(w.plugin())))
+                return true;
+            if (MAPPED_PLUGIN_CLASSES.stream().anyMatch(w.type()::startsWith)) return true;
         }
         return false;
     }

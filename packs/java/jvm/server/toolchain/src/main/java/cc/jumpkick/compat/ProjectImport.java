@@ -15,7 +15,6 @@ import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.mvn.DeclaredPins;
 import cc.jumpkick.mvn.FrontendCollector;
 import cc.jumpkick.mvn.FrontendFiles;
-import cc.jumpkick.mvn.PinFloors;
 import cc.jumpkick.mvn.PomImporter;
 import cc.jumpkick.util.MarkdownReports;
 import java.io.IOException;
@@ -25,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -145,7 +145,6 @@ public final class ProjectImport {
                 Map<String, JkBuild> modules = new LinkedHashMap<>(result.modules());
                 progress.detail("checking declared pins");
                 ImportReport report = DeclaredPins.check(result.root(), modules, result.report(), poms);
-                report = PinFloors.check(result.root(), modules, report, poms);
                 return Staged.of(IntegrationTag.kept(
                         new Converted(
                                 result.root(), modules, report, frontends.files(), result.machineCredentials(), false),
@@ -355,7 +354,9 @@ public final class ProjectImport {
                 if (rDir != null) OwnerOnlyFiles.createDirectories(rDir);
                 MarkdownReports.write(reportTarget, importReport.renderMarkdown(source.toString()));
             }
+            // What stops the build comes before what may only differ.
             List<String> issues = importReport.issues().stream()
+                    .sorted(Comparator.comparing(i -> i.severity() != ImportReport.Severity.ERROR))
                     .map(ImportReport.Issue::message)
                     .toList();
             return new Outcome(0, issues, null, w.wrote(), reportTarget);
@@ -397,9 +398,9 @@ public final class ProjectImport {
     }
 
     /**
-     * Raises the written project's exact pins that a floors solve needs higher, returning one
-     * line per raise; {@code progress} hears its solves. The engine supplies it; the import alone
-     * cannot solve.
+     * Raises the written project's exact pins that {@code jk lock} would refuse, returning one line
+     * per raise; {@code progress} hears its solves. The pack host supplies it; the import alone cannot
+     * solve.
      */
     @FunctionalInterface
     public interface PinRaise {

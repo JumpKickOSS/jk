@@ -712,6 +712,8 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 def outs = outputDirs(p, s)
                 if (outs) r.outputs = outs
             }
+            def generated = generatedFor(p, s)
+            if (generated) r.generated = generated
             r
         }
     }
@@ -1178,7 +1180,7 @@ def producers(Project p, Map m) {
     def build = buildDirOf(p).toPath()
     def dirs = [] as LinkedHashSet
     (m.avro?.sources ?: []).each { dirs << it }
-    (m.sourceSets ?: []).each { s -> (s.java + s.resources + s.kotlin + s.groovy + s.scala).each { dirs << it } }
+    (m.sourceSets ?: []).each { s -> (s.java + s.resources + s.kotlin + s.groovy + s.scala + (s.generated ?: [])).each { dirs << it } }
     def wanted = dirs.findAll { p.projectDir.toPath().resolve(it).normalize().startsWith(build) }
     if (!wanted) return [:]
     // A task writing the directory or inside it; one writing a parent of it only when none does.
@@ -1204,6 +1206,25 @@ def producers(Project p, Map m) {
         if (rows) out[dir] = rows
     }
     return out
+}
+
+// The directories of generated sources that tasks write for the source set's Java compile, those of its source roots
+// left out: a generator's plugin may hand its output to the compile alone (JavaCC's does).
+def generatedFor(Project p, Object s) {
+    def compile = p.tasks.findByName(s.compileJavaTaskName)
+    if (compile == null) return []
+    def build = buildDirOf(p).toPath()
+    def roots = s.java.srcDirs.collect { it.toPath().normalize() }
+    // What a compile depends on may not be known before other projects are: then the compile's own row says nothing.
+    def before = attempt({ compile.taskDependencies.getDependencies(compile) }) { [] }
+    def dirs = [] as LinkedHashSet
+    before.findAll { it.project == p && !(taskType(it) =~ /^org\.(gradle\.(api|language)|jetbrains\.kotlin)\./ && !isScriptTask(it)) }.each { task ->
+        writtenBy(p, task).each { out ->
+            if (!out.startsWith(build) || roots.any { it.startsWith(out) || out.startsWith(it) }) return
+            if (build.relativize(out).any { it.toString().contains('generated') }) dirs << relPath(p, out.toFile())
+        }
+    }
+    return dirs as List
 }
 
 // The id of the applied plugin loaded from the same jar as the task's class, or null.
