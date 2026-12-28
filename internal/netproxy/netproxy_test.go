@@ -65,10 +65,11 @@ func TestFor(t *testing.T) {
 }
 
 func TestForWorkNobodyAskedFor(t *testing.T) {
-	t.Setenv("HTTPS_PROXY", "http://own:1")
+	// The empty spelling first: on Windows the two are one variable.
 	t.Setenv("https_proxy", "")
-	t.Setenv("NO_PROXY", "")
+	t.Setenv("HTTPS_PROXY", "http://own:1")
 	t.Setenv("no_proxy", "")
+	t.Setenv("NO_PROXY", "")
 	got, err := For(request(t, With(t.Context(), nil), "https://repo.example.com/a"))
 	if err != nil || got == nil || got.Host != "own:1" {
 		t.Fatalf("%v, %v: want the process's own", got, err)
