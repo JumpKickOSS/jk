@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -67,8 +68,8 @@ func undelivered(plan *pack.Plan, verb string, asked []string) (why string, left
 		for _, pk := range packs {
 			said = append(said, fmt.Sprintf("the %s pack plans none for %s", pk, someMembers(none[pk])))
 		}
-		return fmt.Sprintf("nothing to %s: %s; nothing was run (the build verb builds what they have)",
-			verbWords[verb], strings.Join(said, ", ")), nil
+		return fmt.Sprintf("nothing to %s: %s; nothing was run (%s)",
+			verbWords[verb], strings.Join(said, ", "), cmp.Or(verbRemedies[verb], "the build verb builds what they have")), nil
 	}
 	for _, pk := range packs {
 		d := protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: DeliverCode, Data: membersData(none[pk]),
@@ -114,6 +115,11 @@ func leftOut(why string, left []protocol.Diagnostic, asked []string) *buildFirst
 var verbWords = map[string]string{
 	"install": "install", "publish": "publish", "native": "build as a native executable",
 	"docs": "document", "assemble": "assemble", "image": "build as an image",
+}
+
+// verbRemedies are how a verb with nothing to make gets something, where a flag of its own does it.
+var verbRemedies = map[string]string{
+	"assemble": "--fat or --minified bundles them for this run, a manifest's own setting for every run",
 }
 
 // someMembers names ids, sorted, at most maxMembersSaid of them.

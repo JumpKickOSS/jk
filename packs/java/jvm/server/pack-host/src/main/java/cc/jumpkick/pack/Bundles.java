@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The bundles a member ships beside its jar that the {@link Shipping} actions do not cover, each
@@ -59,18 +58,6 @@ final class Bundles {
         if (o.minified()) Plugins.bundled(); // the [java.minified] table's manifest, which the override adds
         JkBuild b = JkBuildParser.withArtifactOverride(m.build(), o);
         return m.withBuild(b);
-    }
-
-    /**
-     * {@code jk assemble} with nothing to assemble: jk's refusal, with its two ways out. Null when
-     * the member has a bundle (or the verb is another).
-     */
-    static @Nullable String nothingToAssemble(Members.Member m, String verb) {
-        if (!"assemble".equals(verb)) return null;
-        JkBuild b = m.build();
-        if (b.assembly() || b.minified()) return null;
-        return m.name() + ": no bundled artifact is configured; pass --fat or --minified, or set"
-                + " [java.application] assembly = true (or minified = true) in jk.toml";
     }
 
     /** Whether {@code b} asks for jk's minified jar and the plugin that builds it lies beside the pack. */
