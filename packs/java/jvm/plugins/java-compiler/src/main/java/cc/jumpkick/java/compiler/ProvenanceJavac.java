@@ -109,11 +109,30 @@ final class ProvenanceJavac implements JavaCompiler {
         if (javac == null) throw new IllegalStateException("no system javac (run under a JDK)");
         CollectedDiagnostics diags = new CollectedDiagnostics();
         Path classOut = output.getSingleOutputAsPath().orElseThrow();
+        List<Path> srcPaths = new ArrayList<>();
+        for (VirtualFile vf : sources) {
+            // Every source this worker compiles is a real file, because the converter Zinc is set
+            // up with is PlainVirtualFileConverter. Refusing anything else is deliberate: this
+            // path can only compile what it can name as a path, and dropping a source silently
+            // would ship a jar with a class missing and no diagnostic to explain it.
+            if (!(vf instanceof PathBasedFile pathFile)) {
+                throw new IllegalStateException("source is not a file on disk: " + vf.id());
+            }
+            srcPaths.add(pathFile.toPath());
+        }
+        // A compile given no source path takes the class path for one, and javac compiles the newer of a
+        // class and a source it finds there: a dependency's jar that carries its sources would put its
+        // classes into this output. So the source path is there and empty. In a named module javac
+        // refuses a source outside the source path it was given, so there it stays unset, on a manager
+        // no compile set it on, and the class path answers for classes alone.
+        Set<StandardLocation> locations = declaredLocations(options);
+        boolean named = inNamedModule(srcPaths, locations, classOut);
+        boolean emptySourcePath = !named && locations.add(StandardLocation.SOURCE_PATH);
         // This path reads sources through the file manager, and the charset given here is what
         // decides: it outranks -encoding, which BaseFileManager.getDecoder only falls back to.
         // Same constant as the flag, so the two spellings of the charset cannot drift apart.
         try (ReusedJavacFileManager.Lease lease = ReusedJavacFileManager.acquire(
-                javac, encoding, diags, declaredLocations(options), pathEntriesNamed(options), releaseOf(options))) {
+                javac, encoding, diags, locations, pathEntriesNamed(options), releaseOf(options))) {
             StandardJavaFileManager fm = lease.manager();
             Files.createDirectories(classOut);
             fm.setLocationFromPaths(StandardLocation.CLASS_OUTPUT, List.of(classOut));
@@ -129,17 +148,7 @@ final class ProvenanceJavac implements JavaCompiler {
                 Files.createDirectories(srcOut);
                 fm.setLocationFromPaths(StandardLocation.SOURCE_OUTPUT, List.of(srcOut));
             }
-            List<Path> srcPaths = new ArrayList<>();
-            for (VirtualFile vf : sources) {
-                // Every source this worker compiles is a real file, because the converter Zinc is set
-                // up with is PlainVirtualFileConverter. Refusing anything else is deliberate: this
-                // path can only compile what it can name as a path, and dropping a source silently
-                // would ship a jar with a class missing and no diagnostic to explain it.
-                if (!(vf instanceof PathBasedFile pathFile)) {
-                    throw new IllegalStateException("source is not a file on disk: " + vf.id());
-                }
-                srcPaths.add(pathFile.toPath());
-            }
+            if (emptySourcePath) fm.setLocationFromPaths(StandardLocation.SOURCE_PATH, List.of());
             FileOps fileOps = FileOps.open();
             Iterable<? extends JavaFileObject> units = fileOps.wrapUnits(fm.getJavaFileObjectsFromPaths(srcPaths));
             // javac's own writer: what a plugin or javac itself prints rather than reports lands
@@ -149,12 +158,13 @@ final class ProvenanceJavac implements JavaCompiler {
             // meets the file manager instead, see ProvenanceFileManager. With processing turned on
             // and no processor path, javac finds the processors on the classpath itself.
             boolean processorsMayRun = loader != null || ZincWorkdir.processingAsked(Arrays.asList(options));
-            JavaFileManager manager = processorsMayRun
-                    ? provenance.manager(
-                            fileOps.wrap(fm),
-                            descriptorRoot(srcPaths),
-                            path -> fm.getJavaFileObjects(path).iterator().next())
-                    : fileOps.wrap(fm);
+            JavaFileManager manager = named ? new ClassesOnlyPath(fileOps.wrap(fm)) : fileOps.wrap(fm);
+            if (processorsMayRun) {
+                manager = provenance.manager(
+                        manager,
+                        descriptorRoot(srcPaths),
+                        path -> fm.getJavaFileObjects(path).iterator().next());
+            }
             if (pathLoader != null) manager = new SharedProcessorPath(manager, pathLoader);
             JavacTask task = (JavacTask) javac.getTask(written, manager, diags, Arrays.asList(options), null, units);
             List<Processor> processors = loader != null ? ProcessorLoaders.freshProcessors(loader) : List.of();
@@ -201,6 +211,17 @@ final class ProvenanceJavac implements JavaCompiler {
         } catch (IOException | RuntimeException failed) {
             System.err.println("jk: the reference index was not written: " + failed);
         }
+    }
+
+    /**
+     * Whether javac compiles {@code sources} into a named module: one they declare, one a {@code
+     * --patch-module} names, or one the output already holds the descriptor of.
+     */
+    private static boolean inNamedModule(List<Path> sources, Set<StandardLocation> declared, Path classOut) {
+        return descriptorRoot(sources) != null
+                || declared.contains(StandardLocation.PATCH_MODULE_PATH)
+                || declared.contains(StandardLocation.MODULE_SOURCE_PATH)
+                || Files.exists(classOut.resolve("module-info.class"));
     }
 
     /** The directory of the compile's {@code module-info.java}, its main source root; null without one. */

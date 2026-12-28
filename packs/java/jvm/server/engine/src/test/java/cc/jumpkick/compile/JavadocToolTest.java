@@ -3,11 +3,18 @@ package cc.jumpkick.compile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.host.Processes;
+import cc.jumpkick.jdk.JdkFingerprint;
 import cc.jumpkick.model.JavadocMode;
 import cc.jumpkick.testing.ShortTempDirs;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class JavadocToolTest {
 
@@ -70,6 +77,33 @@ class JavadocToolTest {
                         "src/com/example/One.java:12: warning: reference not found: Missing");
         assertThat(r.errors()).containsExactly("src/com/example/Two.java:3: error: malformed HTML");
         assertThat(r.output()).isEqualTo(output);
+    }
+
+    /** A dependency's jar may carry its sources, and they need not compile here. */
+    @Test
+    void a_source_on_the_classpath_is_not_read(@TempDir Path dir) throws Exception {
+        Path jdk = Path.of(System.getProperty("java.home"));
+        Path dep = Files.createDirectories(dir.resolve("dep/x"));
+        Path type = Files.writeString(dep.resolve("D.java"), "package x; public class D { }");
+        Path javac = JdkFingerprint.tool(jdk, "javac");
+        assertThat(Processes.capture(List.of(javac.toString(), type.toString()), Duration.ofMinutes(1))
+                        .ok())
+                .isTrue();
+        Files.writeString(type, "package x; public class D { missing.Type t; }");
+        Files.setLastModifiedTime(type, FileTime.from(Instant.now().plusSeconds(60)));
+        Path source = Files.writeString(
+                Files.createDirectories(dir.resolve("src/a")).resolve("A.java"),
+                "package a; public class A extends x.D { }");
+
+        JavadocTool.Result r = JavadocTool.run(
+                jdk,
+                Files.createDirectories(dir.resolve("out")),
+                List.of(source),
+                List.of(dir.resolve("dep")),
+                List.of("-quiet", "-Xdoclint:none"),
+                dir);
+
+        assertThat(r.success()).as(r.output()).isTrue();
     }
 
     @Test
