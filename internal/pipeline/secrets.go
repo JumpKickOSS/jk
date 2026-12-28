@@ -20,7 +20,7 @@ import (
 // loaded at submit (declaredSecrets). The run adds what it learns of the workspace later: a manifest
 // edited while it waited, a project a member includes. A job in no workspace has none.
 func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
-	set := secrets.New()
+	set := p.cfg.Held.Part()
 	set.Add(netproxy.Logins(j.Request.Env))
 	if !isPlannable(j.Verb) && j.Verb != protocol.VerbDev {
 		return set
@@ -37,7 +37,7 @@ func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
 // client's environment env in dir: the packs' answers that hold a value of it are kept in memory only, as
 // a job's are. grow adds what a workspace it widens to declares.
 func (p *Pipeline) questionSecrets(ctx context.Context, w *workspace.Workspace, dir string, env map[string]string) (_ context.Context, grow func(*workspace.Workspace)) {
-	set, lookup := secrets.New(), newJobEnv(env, p.cfg.Env()).lookup
+	set, lookup := p.cfg.Held.Part(), newJobEnv(env, p.cfg.Env()).lookup
 	grow = func(w *workspace.Workspace) { set.Add(p.declaredSecrets(w, dir, lookup)) }
 	grow(w)
 	set.Add(netproxy.Logins(env))

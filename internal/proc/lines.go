@@ -16,6 +16,20 @@ const DefaultMaxLine = 1 << 20
 // until a line needs it.
 const readBuffer = 64 << 10
 
+// cutWindow is how far before its bound a line may be cut at a space or a quote.
+const cutWindow = 4 << 10
+
+// CutLine is where to cut text, longer than bound, into a piece of at most bound bytes: after the last
+// space or quote near the end, so that a word (a secret, which a reader of the pieces looks for) is
+// whole in one of them; at bound when there is none.
+func CutLine(text []byte, bound int) int {
+	from := bound - min(bound/2, cutWindow)
+	if i := bytes.LastIndexAny(text[from:bound], " \t\"'"); i >= 0 {
+		return from + i + 1
+	}
+	return bound
+}
+
 // keepGathered is the largest gathering buffer kept between lines; one grown past it for a long
 // line is dropped after that line.
 const keepGathered = 1 << 20
@@ -31,8 +45,9 @@ func readLines(r io.Reader, maxLine int, emit func(string)) error {
 	split := false // a full piece was delivered and nothing of the line is left over
 	pieces := func() {
 		for len(buf) >= maxLine {
-			emit(string(buf[:maxLine]))
-			buf = append(buf[:0], buf[maxLine:]...)
+			n := CutLine(buf, maxLine)
+			emit(string(buf[:n]))
+			buf = append(buf[:0], buf[n:]...)
 			split = len(buf) == 0
 		}
 	}
@@ -47,8 +62,9 @@ func readLines(r io.Reader, maxLine int, emit func(string)) error {
 			}
 			line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte{'\n'}), []byte{'\r'})
 			for len(line) > maxLine {
-				emit(string(line[:maxLine]))
-				line = line[maxLine:]
+				n := CutLine(line, maxLine)
+				emit(string(line[:n]))
+				line = line[n:]
 				split = false
 			}
 			// A line exactly as long as a piece leaves only its newline for this read: that is

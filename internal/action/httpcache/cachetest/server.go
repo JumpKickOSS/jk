@@ -84,6 +84,9 @@ func (s *Server) BlobHashes() []string {
 	return out
 }
 
+// Blob is the blob the service holds under hash.
+func (s *Server) Blob(hash string) []byte { s.mu.Lock(); defer s.mu.Unlock(); return s.blobs[hash] }
+
 // SetBlob replaces the bytes held under hash, which then no longer match it.
 func (s *Server) SetBlob(hash string, data []byte) {
 	s.mu.Lock()

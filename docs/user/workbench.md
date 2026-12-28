@@ -16,7 +16,7 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
 - `JK_OFFLINE`, `JK_TOOLCHAIN_DOWNLOAD`, the remote cache's variables (`JK_CACHE_REMOTE`…), the
   proxies (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`) and the other variables that set how a command runs
   count for the command that has them, never for a later one, whichever command started the daemon.
-  A password in a proxy's URL is masked in what jk prints and written nowhere. For every
+  A password in a proxy's URL is masked in what jk prints and keeps ([Secrets](#secrets)). For every
   command, write the setting in `[config]` of `<home>/config.toml` (`[cache] remote` for the cache). A daemon given one on purpose (a
   line you add to its service, or the shell you run `jk daemon run` in) follows it only in work no
   command asked for, such as a build from the dashboard.
@@ -55,6 +55,43 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
 
   The daemon's memory limit is `--memory-limit`, `GOMEMLIMIT`, else a sixteenth of the machine's
   memory within 768 MiB..2 GiB.
+
+
+## Secrets
+
+What a build prints may hold a password. jk writes `***` in its place, on the terminal and in every file
+it keeps, before the file is written.
+
+Masked are the values your project declares:
+
+- those of the names a `.env` file in the workspace's root or a member declares, where the name or the value
+  looks like a secret; when your shell has the name too, its value counts and not the file's;
+- those of the variables `[env] require` and `optional` list, where the name reads as a credential, and what a
+  setting with such a name takes from your shell (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`);
+- the password in a proxy's URL (`HTTPS_PROXY`, `HTTP_PROXY`), and that URL.
+
+They are masked in:
+
+- the history, `jk details` and `jk-results.md`;
+- the output jk captures of a step, and the report files of the test runners it starts (Go, Java, Node, Maven's
+  surefire), in `target`, in the cache, and on a remote cache;
+- jkd's log, from the command on that brought the value.
+
+A value is found as it is and as JSON or XML writes it, and when a program printed a line in parts. These files
+are readable by you alone. A cached result whose report holds what is a secret now is not used: the step runs again.
+
+Not masked, so keep secrets out of them:
+
+- a value of fewer than 6 characters, and one a program changed (base64, a URL's `%26`, one letter a line);
+- any other variable of your shell, such as one no file of the project names;
+- what a program writes to a file of its own: an archive, a generated source, a log, a crash report
+  (`hs_err_pid*.log`, a core dump). A step's outputs are cached and shared as they are;
+- a test runner's report while the run still goes on: Node's, Java's and Maven's runners write it, and jk masks
+  it when they end;
+- Gradle's reports in `build/`, which are Gradle's own. A result that holds a secret in one is not cached;
+- other tools' caches and logs: go's build cache (in jk's under `JK_GO_CACHEPROG=1`), where `go test`
+  keeps what a passing test printed, `~/.npm/_logs`,
+  Maven's and Gradle's homes.
 
 ## The verify loop
 

@@ -42,6 +42,9 @@ type Options struct {
 	Holds         func() []string // see Config.Holds
 	History       HistoryReader   // see Config.History
 	Packs         []string
+	// Held, when set, is what every job and question declared secret so far (pipeline.Config.Held):
+	// jkd's log is written with it masked, a pack host's stderr and a warning's text among it.
+	Held *secrets.Set
 	// Services, when set, is called once this process has won the election (so a jkd that loses
 	// never opens the stores another daemon owns) to supply the fields above; its Close runs
 	// after Serve returns, as the drain's last step.
@@ -121,13 +124,13 @@ func Main(ctx context.Context, o Options) (err error) {
 		return err
 	}
 	defer logFile.Close()
-	var h slog.Handler = slog.NewJSONHandler(logFile, &slog.HandlerOptions{Level: slog.LevelInfo})
+	var h slog.Handler = slog.NewJSONHandler(o.Held.Writer(logFile), &slog.HandlerOptions{Level: slog.LevelInfo})
 	stderr := o.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
 	}
 	if f, ok := stderr.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		h = teeHandler{h, slog.NewTextHandler(stderr, nil)}
+		h = teeHandler{h, slog.NewTextHandler(o.Held.Writer(stderr), nil)}
 	}
 	log := slog.New(h)
 	defer func() {

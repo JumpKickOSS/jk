@@ -47,6 +47,7 @@ import (
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/pipeline"
 	"jumpkick.build/jk/internal/proc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 )
 
@@ -158,8 +159,9 @@ func run(args []string, version string, stderr io.Writer) int {
 	graphBase := graphMemoryBase(limit, proc.ReadHostMemory().Total)
 	var pl *pipeline.Pipeline
 	var up *updates
+	held := secrets.New()
 	err = daemon.Main(context.Background(), daemon.Options{
-		Home: h, Version: version, BuildID: buildstamp.Commit(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
+		Held: held, Home: h, Version: version, BuildID: buildstamp.Commit(), IdleTimeout: *idle, MaintainAfter: maintainAfter,
 		Services: func(log *slog.Logger) (daemon.Services, error) {
 			var err error
 			startDiagnostics(log, h)
@@ -184,7 +186,7 @@ func run(args []string, version string, stderr io.Writer) int {
 			// pressure, inside a capped cgroup where this host delegates one.
 			contain := proc.InstallContainment(func(s string) { log.Info(s) })
 			log.Info("containment", "mode", contain.Report().String())
-			pl, err = pipeline.New(pipeline.Config{Home: h, Version: version, Logger: log, Packs: dirs,
+			pl, err = pipeline.New(pipeline.Config{Held: held, Home: h, Version: version, Logger: log, Packs: dirs,
 				Containment: contain, HeapLimit: limit, InProcess: builtinPacks(version)})
 			if err != nil {
 				return daemon.Services{}, err

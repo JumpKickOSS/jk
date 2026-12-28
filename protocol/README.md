@@ -339,7 +339,8 @@ runner takes a test for hung when its container runs far longer, stops it, and n
 still running, each such case marked `cut` (never a pass, never cached, never timed). `${pack}` is the pack's directory (where
 its `pack.json` is, or for a pack hosted inside jkd the directory of jkd's executable, where its
 helpers ship). An exec may send its standard output and error to a declared file output
-(`stdout`, `stderr`; one name for both interleaves them); a captured stream does not reach the
+(`stdout`, `stderr`; one name for both interleaves them), the job's secrets masked in it as in every
+report the action writes to jk's output tree, once it ran; a captured stream does not reach the
 client as output lines. Any action may declare reports (`reports`: an output and its format). The format `jk:jsonl` is
 neutral and read by jkd itself: one `ReportLine` per line (a `worker/event` payload of type
 `test-case`, `test-container` or `diagnostic`, without `exec`); an exec's `jk:jsonl` file report is

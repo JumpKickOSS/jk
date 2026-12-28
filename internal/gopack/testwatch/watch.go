@@ -2,8 +2,9 @@
 // and takes a package's test binary for hung when it runs far longer than the package took before.
 //
 // The stream is kept as the run's result and may be read in another checkout or on another machine,
-// so the one thing changed in it is the file a testing.T line starts with under -fullpath
-// (testjson.Portable).
+// so the file a testing.T line starts with under -fullpath is written portable (testjson.Portable).
+// And a line of a test's output is one event: go gives one longer than 4 KiB in pieces, and jkd, which
+// masks the secrets in the stream event by event, would not know one that lies in two (joined).
 //
 // go test is run as the caller wrote it: no -timeout is added, so go's own test cache keeps the
 // key a plain go test run has (it keys a package's cached result on -timeout), and a -timeout the
@@ -54,6 +55,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -198,6 +200,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	close(done)
+	w.finish()
 	err = cmd.Wait()
 	var exit *exec.ExitError
 	switch {
@@ -238,6 +241,8 @@ type watch struct {
 	ended  bool
 	exeExt string
 	dirs   *testjson.Dirs // nil: files as go names them
+	// part is, by package, the output of a line still without its end.
+	part map[string]*testjson.Event
 }
 
 type pkgRun struct {
@@ -258,26 +263,81 @@ func newWatch(out io.Writer, times map[string]protocol.ContainerTimes, floor tim
 		ext = ".exe"
 	}
 	return &watch{out: out, now: time.Now, times: times, floor: floor, procs: p, dumps: quitDumps,
-		pkgs: map[string]*pkgRun{}, exeExt: ext}
+		pkgs: map[string]*pkgRun{}, exeExt: ext, part: map[string]*testjson.Event{}}
 }
 
-// event is what the watch reads of a line of the stream.
-type event struct {
-	Action  string
-	Package string
-	Test    string
-	Output  string
+// longestEvent bounds the output one event is joined to: a longer line without an end is several, cut
+// between words. Its JSON stays under the longest line jkd reads (proc.DefaultMaxLine).
+const longestEvent = 128 << 10
+
+// joined passes b, the event ev of the stream, through, unless it is a part of a line: that waits for the
+// rest, which is any next event of its package but more output of its test and kind.
+func (w *watch) joined(b []byte, ev *testjson.Event) {
+	was := w.part[ev.Package]
+	ends := ev.Action != "output" || strings.HasSuffix(ev.Output, "\n")
+	if was == nil && ends {
+		w.write(b)
+		return
+	}
+	if was != nil {
+		if ev.Action != "output" || was.Test != ev.Test || was.OutputType != ev.OutputType {
+			w.flush(ev.Package)
+			w.joined(b, ev)
+			return
+		}
+		was.Output += ev.Output
+	} else {
+		was = ev
+		w.part[ev.Package] = ev
+	}
+	for len(was.Output) > longestEvent {
+		head := *was
+		n := proc.CutLine([]byte(was.Output), longestEvent)
+		head.Output, was.Output = was.Output[:n], was.Output[n:]
+		w.encode(&head)
+	}
+	if ends {
+		w.flush(ev.Package)
+	}
 }
 
-// line passes one line of the stream through (its files portable: dirs) and follows it.
+// flush passes on what waits of pkg's output.
+func (w *watch) flush(pkg string) {
+	if ev := w.part[pkg]; ev != nil {
+		delete(w.part, pkg)
+		w.encode(ev)
+	}
+}
+
+// finish passes on what waits of any package's, once the stream has ended.
+func (w *watch) finish() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, pkg := range slices.Sorted(maps.Keys(w.part)) {
+		w.flush(pkg)
+	}
+}
+
+func (w *watch) encode(ev *testjson.Event) {
+	if b, err := json.Marshal(ev); err == nil {
+		w.write(append(b, '\n'))
+	}
+}
+
+// write writes one line of the stream, its files portable (dirs).
+func (w *watch) write(b []byte) { _, _ = w.out.Write(w.dirs.Portable(b)) }
+
+// line passes one line of the stream through and follows it.
 func (w *watch) line(b []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_, _ = w.out.Write(w.dirs.Portable(b))
-	var ev event
+	var ev testjson.Event
 	if len(b) == 0 || b[0] != '{' || json.Unmarshal(b, &ev) != nil || ev.Package == "" {
+		w.write(b)
 		return
 	}
+	pass := ev // joined may keep it
+	w.joined(b, &pass)
 	now := w.now()
 	p := w.pkgs[ev.Package]
 	if p == nil {
@@ -360,9 +420,8 @@ func (w *watch) cut(name string, p *pkgRun, now time.Time) {
 	}
 	ev := testjson.Event{Action: testjson.CutAction, Package: name, BoundMs: p.bound.Milliseconds(), Running: running}
 	ev.Time = &now
-	if b, err := json.Marshal(ev); err == nil {
-		_, _ = w.out.Write(append(b, '\n'))
-	}
+	w.flush(name)
+	w.encode(&ev)
 	if err != nil || len(pids) != 1 {
 		w.ended = true
 		w.procs.endAll()

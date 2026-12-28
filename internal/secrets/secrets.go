@@ -1,5 +1,6 @@
 // Package secrets masks secret values in text that leaves jkd: job events, and through them the
-// journal (details transcript, record, results file) and every client stream.
+// journal (details transcript, record, results file) and every client stream; and what processes
+// print and report, before jk keeps it (Set.Line): captured streams, test reports, jkd's log.
 //
 // Only what the project declares is looked at, never the rest of the environment nor the text itself. A
 // variable a .env file declares holds a secret when its name reads as a credential (LooksSecret), or
@@ -44,12 +45,15 @@ const MinLength = 6
 type Set struct {
 	add  sync.Mutex
 	held atomic.Pointer[held]
+	all  *Set // what it learns, this one learns too (Part)
 }
 
 // held is a Set at one moment, never changed.
 type held struct {
 	values  []string // longest first, then by value
 	escaped [][]byte // each value as it appears inside a JSON string
+	raw     [][]byte // each value
+	special []bool   // whether a format may write the value another way
 	vars    []string
 }
 
@@ -60,36 +64,49 @@ func New(values ...string) *Set {
 	return s
 }
 
+// Part is an empty set whose values s gets as well: a job's, of what jkd as a whole holds secret. A
+// part of the nil *Set is a set of its own.
+func (s *Set) Part() *Set { return &Set{all: s} }
+
 // Add puts into the set the values at least MinLength long, and vars, the names of variables a
 // credential is taken from. A value of several lines is masked whole and by each of its lines:
 // output is recorded a line at a time.
 func (s *Set) Add(values, vars []string) {
+	if s.all != nil {
+		s.all.Add(values, vars)
+	}
 	s.add.Lock()
 	defer s.add.Unlock()
 	h := &held{}
 	if was := s.held.Load(); was != nil {
 		h.values, h.vars = slices.Clone(was.values), slices.Clone(was.vars)
 	}
-	for _, v := range values {
-		if len(v) >= MinLength {
+	known := len(h.values)
+	take := func(v string) {
+		if len(v) >= MinLength && !slices.Contains(h.values, v) {
 			h.values = append(h.values, v)
 		}
+	}
+	for _, v := range values {
+		take(v)
 		if !strings.ContainsAny(v, "\r\n") {
 			continue
 		}
 		for line := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == '\r' || r == '\n' }) {
-			if line = strings.TrimSpace(line); len(line) >= MinLength {
-				h.values = append(h.values, line)
-			}
+			take(strings.TrimSpace(line))
 		}
+	}
+	if len(h.values) == known && !slices.ContainsFunc(vars, func(v string) bool { return !slices.Contains(h.vars, v) }) {
+		return // nothing new
 	}
 	slices.SortFunc(h.values, func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b))
 	})
-	h.values = slices.Compact(h.values)
 	for _, v := range h.values {
 		enc, _ := json.Marshal(v)
 		h.escaped = append(h.escaped, enc[1:len(enc)-1])
+		h.raw = append(h.raw, []byte(v))
+		h.special = append(h.special, special(v))
 	}
 	h.vars = append(h.vars, vars...)
 	slices.Sort(h.vars)
@@ -121,6 +138,15 @@ func (s *Set) Credential(variable string) bool {
 func (s *Set) String(text string) string { return s.now().mask(text) }
 
 func (h *held) mask(text string) string {
+	spans := h.spans(text)
+	if len(spans) == 0 {
+		return text
+	}
+	return replaced(text, spans)
+}
+
+// spans are where text holds a secret, one after the other for each.
+func (h *held) spans(text string) [][2]int {
 	var spans [][2]int
 	for _, v := range h.values {
 		for from := 0; ; {
@@ -132,23 +158,7 @@ func (h *held) mask(text string) string {
 			from += i + 1
 		}
 	}
-	if len(spans) == 0 {
-		return text
-	}
-	slices.SortFunc(spans, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
-	var b strings.Builder
-	at := 0
-	for i := 0; i < len(spans); {
-		start, end := spans[i][0], spans[i][1]
-		for i++; i < len(spans) && spans[i][0] <= end; i++ {
-			end = max(end, spans[i][1])
-		}
-		b.WriteString(text[at:start])
-		b.WriteString(Mask)
-		at = end
-	}
-	b.WriteString(text[at:])
-	return b.String()
+	return spans
 }
 
 // JSON masks every secret inside the string values of a JSON document (a label, an output line, a

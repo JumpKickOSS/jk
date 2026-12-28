@@ -4,6 +4,13 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+- **Secrets a build prints are masked in every file jk keeps, before it is written.** A test that printed a
+  value of `.env` or a proxy's password left it in the test report under `target` or the jk home, in the
+  cache and in jkd's log, where the terminal showed `***`. Captured output, the test runners' reports,
+  the record of passed tests and the log now hold `***` too, and only you can read them, `jk-results.md`
+  among them. A cached result whose report holds what is a secret now runs again. Delete `~/.jk/cache`
+  and the projects' `target` to be rid of what was kept before; `docs/user/workbench.md` ("Secrets") says
+  what is not covered.
 - **Uploads to a remote cache go on after a failure.** Three in a row that failed ended them for as long as
   the daemon lived. They now pause for a minute, and the next command says so, once.
 - **A failed `jk daemon install-service` leaves nothing behind**: its unit file is removed, or the one that was
