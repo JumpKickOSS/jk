@@ -12,6 +12,7 @@ import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DenyPolicy;
+import cc.jumpkick.model.Scope;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,6 +20,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,7 +61,8 @@ final class Quality {
         Lockfile base = members.getFirst().lock();
         for (Locked l : members) {
             for (Lockfile.Artifact a : l.lock().artifacts()) {
-                rows.putIfAbsent(a.moduleGroup() + ":" + a.moduleArtifact() + ":" + a.version(), a);
+                // One question for a release, asked for every class path of every member that has it.
+                rows.merge(a.moduleGroup() + ":" + a.moduleArtifact() + ":" + a.version(), a, Quality::withScopesOf);
             }
             for (BuildBlock.AuditIgnore i : l.m().build().build().auditIgnores()) {
                 if (!seenIgnores.add(i.id())) continue;
@@ -115,6 +118,11 @@ final class Quality {
                         owner.group() + ":" + owner.name() + ":" + owner.version(),
                         "today",
                         today(request)))));
+    }
+
+    private static Lockfile.Artifact withScopesOf(Lockfile.Artifact row, Lockfile.Artifact other) {
+        Set<Scope> scopes = EnumSet.copyOf(row.scopes());
+        return scopes.addAll(other.scopes()) ? row.withScopes(List.copyOf(scopes)) : row;
     }
 
     /** {@code jk deny}: one action per member that declares a policy, keyed on its rows and policy. */

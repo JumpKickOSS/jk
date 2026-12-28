@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
-import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
@@ -39,10 +34,6 @@ final class FamilyLines {
 
     private FamilyLines() {}
 
-    /** The scopes whose rows reach a JVM the member runs — its main, run and test classpaths. */
-    private static final List<Scope> CLASSPATH_SCOPES =
-            List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED, Scope.DEV, Scope.TEST, Scope.TEST_DEV);
-
     /**
      * One warning per member per family whose rows in {@code lock}, as that member reads them,
      * resolve to more than one version; members that declare a platform table are skipped.
@@ -60,40 +51,13 @@ final class FamilyLines {
         return out;
     }
 
-    /** The rows the member's declared dependencies reach, walking the lock's edges. */
+    /** The rows of the member's class paths its declared dependencies reach; what its processors run on is apart. */
     private static List<Lockfile.Artifact> closure(Lockfile lock, JkBuild manifest) {
-        Map<String, Lockfile.Artifact> byKey = new LinkedHashMap<>();
-        Map<String, List<Lockfile.Artifact>> byGa = new LinkedHashMap<>();
-        for (Lockfile.Artifact row : lock.artifacts()) {
-            byKey.putIfAbsent(row.packageKey(), row);
-            byGa.computeIfAbsent(row.moduleGroup() + ":" + row.moduleArtifact(), k -> new ArrayList<>())
-                    .add(row);
+        List<String> roots = new ArrayList<>();
+        for (Scope scope : LockView.TEST) {
+            for (Dependency d : manifest.dependencies().of(scope)) roots.add(d.module());
         }
-        Deque<Lockfile.Artifact> queue = new ArrayDeque<>();
-        for (Scope scope : CLASSPATH_SCOPES) {
-            for (Dependency d : manifest.dependencies().of(scope)) {
-                queue.addAll(byGa.getOrDefault(d.module(), List.of()));
-            }
-        }
-        Set<String> seen = new LinkedHashSet<>();
-        List<Lockfile.Artifact> out = new ArrayList<>();
-        while (!queue.isEmpty()) {
-            Lockfile.Artifact row = queue.poll();
-            if (!seen.add(row.packageKey() + "@" + row.version())) continue;
-            out.add(row);
-            for (String edge : row.deps()) {
-                Lockfile.Artifact next = byKey.get(edgeKey(edge));
-                if (next != null) queue.add(next);
-            }
-        }
-        return out;
-    }
-
-    /** The package key of a {@code deps} edge: {@code g:a:jar:@1.0} names {@code g:a:jar:}. */
-    private static String edgeKey(String edge) {
-        int at = edge.lastIndexOf('@');
-        String key = at < 0 ? edge : edge.substring(0, at);
-        return PackageId.isMavenPackageKey(key) ? PackageId.parse(key).key() : key;
+        return lock.on(LockView.TEST).reachable(roots);
     }
 
     /**

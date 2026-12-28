@@ -1,6 +1,9 @@
 package protocol
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestDepUpdateMove(t *testing.T) {
 	pin := DepUpdate{Package: "maven:g:a", Current: "1.0", Selector: "1.0", Compatible: "1.1", Latest: "2.0", Direct: true}
@@ -28,5 +31,22 @@ func TestDepUpdateMove(t *testing.T) {
 		if got := c.u.Move(c.names, c.major); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// A package resolved at two versions moves in each role by itself, and a change says which of the
+// member's declarations it is of, whole.
+func TestMovesNameEveryRole(t *testing.T) {
+	members := []MemberDeps{{Member: "app", Updates: []DepUpdate{
+		{Package: "m:g:a", Current: "1.0", Selector: "1.0", Compatible: "1.1", Direct: true, Scope: "main,test"},
+		{Package: "m:g:a", Current: "2.0", Selector: "2.0", Compatible: "2.4", Direct: true, Scope: "processor"},
+	}}}
+	got := Moves(members, []string{"g:a"}, false)
+	want := []MemberChange{{Member: "app", Add: []DepChange{
+		{Package: "m:g:a", Version: "1.1", Scope: "main,test"},
+		{Package: "m:g:a", Version: "2.4", Scope: "processor"},
+	}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("moves %+v, want %+v", got, want)
 	}
 }

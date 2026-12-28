@@ -87,7 +87,7 @@ cannot be stopped alone and runs on, and the next run of that action waits for i
 | Source layout | `SourceLayout.isSimpleLayout` (`shared/core`) |
 | Workspace siblings | `WorkspaceMerge.applyToModule` over the members jkd read: a member's effective manifest with its siblings' non-optional dependencies folded in and sibling edges dropped |
 | Resolution + lock | `LockOrchestrator.lock` / `lockConservative` over `RepoGroup`/`MavenRepo` (`server/resolver`, `server/io`); `LockSection` (`shared/core`), the section of `jk-lock.toml` as data; offline via `SessionContext.installConfig(JkConfig…withOffline)` |
-| Classpaths per scope | `ClasspathResolver.moduleRows(lock, COMPILE_MAIN / COMPILE_TEST / TEST / PROCESSOR_PATH, …)`: lock rows, which become package files jkd fetches |
+| Classpaths per scope | `ClasspathResolver.moduleRows(lock, COMPILE_MAIN / COMPILE_TEST / TEST / PROCESSOR, …)`: lock rows, which become package files jkd fetches |
 | Compile | `ZincJavaCompiler.compileJava(JavaCompileJob)` (`plugins/java-compiler`), in the `javac` worker; `ClasspathProcessors.discover` for processor discovery |
 | Interface digest | `ClasspathAbi.token(classesDir)` (`server/engine`): the JVM ABI of every class |
 | Tests | `plugins/test-runner` (`TestRunner`, `--scan-classpath`), in a forked test JVM; the events it writes to a file of the run's scratch (`--results`), which no test can reach through its output streams, are read as they come (`ResultsTail`) and must add up to the count it ends with |

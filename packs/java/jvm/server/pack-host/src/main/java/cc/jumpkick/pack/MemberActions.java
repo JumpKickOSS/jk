@@ -15,6 +15,7 @@ import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Profile;
@@ -205,7 +206,8 @@ final class MemberActions {
         boolean plugged = Plugins.anyActive(b, m.dir());
         if (plugged) {
             mainArgs = new ArrayList<>(mainArgs);
-            for (String a : PluginContributions.javacArgs(b, m.dir(), r.lock().classpathModules())) {
+            for (String a : PluginContributions.javacArgs(
+                    b, m.dir(), r.lock().on(LockView.TEST).modules())) {
                 if (!mainArgs.contains(a)) mainArgs.add(a);
             }
         }

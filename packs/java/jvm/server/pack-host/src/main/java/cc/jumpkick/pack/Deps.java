@@ -8,6 +8,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.OfflineException;
 import cc.jumpkick.library.LibraryCatalog;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.FeatureSelection;
@@ -101,14 +102,43 @@ final class Deps {
         for (String id : J.strs(p, "members")) {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
-            LockGraph g = LockGraph.of(resolutions.effective(m), r.lock(), m.dir(), features(p));
-            List<Object> roots = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            for (String root : new TreeSet<>(g.declaredRoots()))
-                roots.add(node(g, root, g.rootSelector(root), seen, 0));
-            out.add(J.obj("member", id, "pack", "java", "tree", roots));
+            List<LockGraph> paths = LockGraph.classPaths(resolutions.effective(m), r.lock(), m.dir(), features(p));
+            out.add(J.obj("member", id, "pack", "java", "tree", tree(paths)));
         }
         return J.obj("members", out);
+    }
+
+    /**
+     * Every declared root with what it brings on its own class path: one that main and the processors
+     * have at two versions is there twice, each with its scope.
+     */
+    static List<Object> tree(List<LockGraph> paths) {
+        List<Object> roots = new ArrayList<>();
+        // The test class path has main's rows; the processors' path may bring others under the same package.
+        Set<String> seen = new HashSet<>();
+        Set<String> seenByProcessors = new HashSet<>();
+        eachRoot(paths, (g, root) -> {
+            Set<String> above = g.rootedIn(Scope.PROCESSOR) ? seenByProcessors : seen;
+            roots.add(node(g, root, g.rootSelector(root), above, 0));
+        });
+        return roots;
+    }
+
+    /** What is done with one declared root on the class path {@code graph} is of. */
+    private interface RootReader<E extends Exception> {
+        void read(LockGraph graph, String root) throws E;
+    }
+
+    /** Each declared root by name, once for every version its class paths have it at, main's first. */
+    private static <E extends Exception> void eachRoot(List<LockGraph> paths, RootReader<E> reader) throws E {
+        Set<String> names = new TreeSet<>();
+        for (LockGraph g : paths) names.addAll(g.declaredRoots());
+        for (String root : names) {
+            Set<Lockfile.@Nullable Artifact> read = new HashSet<>();
+            for (LockGraph g : paths) {
+                if (g.declaredRoots().contains(root) && read.add(g.artifact(root))) reader.read(g, root);
+            }
+        }
     }
 
     private static Map<String, Object> node(
@@ -126,7 +156,7 @@ final class Deps {
                 scopes(a));
         List<String> kids = g.forwardSorted(module);
         if (kids.isEmpty()) return n;
-        if (!seen.add(LockGraph.stripVersion(module)) || depth > 64) {
+        if (!seen.add(module + "@" + version) || depth > 64) {
             n.put("note", "seen above");
             return n;
         }
@@ -146,21 +176,41 @@ final class Deps {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
             JkBuild eff = resolutions.effective(m);
-            LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
             EdgeSelectors edges = null;
             List<Object> paths = new ArrayList<>();
-            for (Lockfile.Artifact a : r.lock().artifacts()) {
-                if (!matches(a, query)) continue;
-                for (Provenance.Path path : Provenance.pathsTo(g, a.name())) {
-                    List<Object> chain = new ArrayList<>();
-                    for (Provenance.Task t : path.steps()) chain.add(pkg(t.module()) + "@" + t.version());
-                    if (edges == null) edges = new EdgeSelectors(resolutions.repositories(m), r.lock());
-                    paths.add(J.obj("chain", chain, "scope", scopes(a), "rule", rule(g, edges, path, a)));
-                }
+            for (Reached reached : reached(LockGraph.classPaths(eff, r.lock(), m.dir(), features(p)), query)) {
+                if (edges == null) edges = new EdgeSelectors(resolutions.repositories(m), r.lock());
+                String rule = rule(reached.graph(), edges, reached.path(), reached.row());
+                paths.add(J.obj("chain", reached.chain(), "scope", scopes(reached.row()), "rule", rule));
             }
             if (!paths.isEmpty()) out.add(J.obj("member", id, "pack", "java", "paths", paths));
         }
         return J.obj("members", out);
+    }
+
+    /** One way a class path comes to {@code row}. */
+    record Reached(LockGraph graph, Lockfile.Artifact row, Provenance.Path path) {
+        List<Object> chain() {
+            List<Object> chain = new ArrayList<>();
+            for (Provenance.Task t : path.steps()) chain.add(pkg(t.module()) + "@" + t.version());
+            return chain;
+        }
+    }
+
+    /** Every way the class paths come to what {@code query} names, one they share told once. */
+    static List<Reached> reached(List<LockGraph> paths, String query) {
+        List<Reached> out = new ArrayList<>();
+        Set<List<Object>> told = new HashSet<>();
+        for (LockGraph g : paths) {
+            for (Lockfile.Artifact a : g.rows()) {
+                if (!matches(a, query)) continue;
+                for (Provenance.Path path : Provenance.pathsTo(g, a.name())) {
+                    Reached reached = new Reached(g, a, path);
+                    if (told.add(reached.chain())) out.add(reached);
+                }
+            }
+        }
+        return out;
     }
 
     /** Whether lock row {@code a} is what {@code query} names: maven:g:a, g:a, or the artifact alone. */
@@ -213,11 +263,11 @@ final class Deps {
             Members.Member m = member(id);
             Resolutions.Resolved r = resolved(m, p);
             JkBuild eff = resolutions.effective(m);
-            LockGraph g = LockGraph.of(eff, r.lock(), m.dir(), features(p));
+            List<LockGraph> paths = LockGraph.classPaths(eff, r.lock(), m.dir(), features(p));
             Map<String, IOException> stale = Collections.synchronizedMap(new LinkedHashMap<>());
             RepoGroup repos = resolutions.repositories(
                     m, (realm, refused, kept) -> stale.putIfAbsent(realm, new IOException(older(refused, kept))));
-            List<Object> updates = updates(m, g, repos, only, stale, unasked);
+            List<Object> updates = updates(m, paths, repos, only, stale, unasked);
             out.add(J.obj("member", id, "pack", "java", "updates", updates));
             if (!unknown.isEmpty()) {
                 List<DeclaredPlaces.Place> places = new DeclaredPlaces(m).all();
@@ -250,10 +300,13 @@ final class Deps {
                 .anyMatch(d -> (d.isGit() || d.isPath() || d.isWorkspace()) && query.equals(d.library()));
     }
 
-    /** What {@code m} declares that has a newer release, {@code only} those named (none: all). */
+    /**
+     * What {@code m} declares that has a newer release, {@code only} those named (none: all). One that
+     * the processors have at a version of their own is judged by that too, in a row of its own scope.
+     */
     static List<Object> updates(
             Members.Member m,
-            LockGraph g,
+            List<LockGraph> paths,
             RepoGroup repos,
             List<String> only,
             Map<String, IOException> stale,
@@ -262,16 +315,19 @@ final class Deps {
         List<Object> updates = new ArrayList<>();
         List<DeclaredPlaces.Place> places = new DeclaredPlaces(m).all();
         Set<String> asked = new HashSet<>();
-        for (String root : new TreeSet<>(g.declaredRoots())) {
+        RootReader<InterruptedException> judge = (g, root) -> {
             Lockfile.Artifact a = g.artifact(root);
-            if (a == null || !only.isEmpty() && only.stream().noneMatch(q -> matches(a, q))) continue;
+            if (a == null || !only.isEmpty() && only.stream().noneMatch(q -> matches(a, q))) return;
             asked.add(LockGraph.ga(root));
             Coordinate at = Coordinate.of(a.moduleGroup(), a.moduleArtifact(), a.version());
             Newer newer = newer(repos, at, stale, unasked);
             // What the manifests write no version for (a git source, a BOM's own) has none to move.
-            boolean written = places.stream().anyMatch(q -> q.module().equals(LockGraph.ga(root)));
+            boolean written = places.stream()
+                    .anyMatch(q -> q.module().equals(LockGraph.ga(root))
+                            && (q.scope() == Scope.MANAGED || g.rootedIn(q.scope())));
             if (newer != null) updates.add(update(at, newer, scopes(a), written ? g.rootSelector(root) : null, null));
-        }
+        };
+        eachRoot(paths, judge);
         // A platform is no row of the lock: its version is the one written, where it is exact.
         for (DeclaredPlaces.Place q : places) {
             if (!(q.selector() instanceof VersionSelector.Exact exact) || !asked.add(q.module())) continue;
@@ -539,10 +595,16 @@ final class Deps {
         return J.obj("edits", J.list(J.obj("file", toml.toString(), "text", content)), "declared", declared);
     }
 
+    private static boolean processors(Scope scope) {
+        return LockView.PROCESSOR.contains(scope);
+    }
+
     /**
      * An update's edits: each package's version where it is written for {@code m}, its own manifest,
      * the workspace's or a plugin's table. An exact version alone is a pin; a range moves on the relock.
-     * A version already there changes nothing and is not said to have moved.
+     * A version already there changes nothing and is not said to have moved. A change names the scopes of
+     * the row it is about ({@code processor}, {@code main,test}): the processors' version of a package
+     * and that of the other class paths move apart.
      */
     private static Map<String, Object> move(Members.Member m, List<Map<String, Object>> moves) throws IOException {
         DeclaredPlaces places = new DeclaredPlaces(m);
@@ -553,8 +615,11 @@ final class Deps {
         for (Map<String, Object> move : moves) {
             String pkg = J.str(move, "package", "");
             String version = J.str(move, "version", "");
+            Set<Boolean> sides = new HashSet<>();
+            for (String scope : J.str(move, "scope", "").split(",")) sides.add(processors(scope(scope)));
             for (DeclaredPlaces.Place at : all) {
                 if (!pkg.equals("maven:" + at.module()) || !(at.selector() instanceof VersionSelector.Exact)) continue;
+                if (at.scope() != Scope.MANAGED && !sides.contains(processors(at.scope()))) continue;
                 String before = places.text(at.file());
                 String after = JkBuildEditor.setDependencyVersion(before, at.table(), at.key(), version);
                 if (after.equals(before)) continue;

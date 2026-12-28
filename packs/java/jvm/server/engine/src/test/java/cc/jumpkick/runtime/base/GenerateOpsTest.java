@@ -470,4 +470,53 @@ class GenerateOpsTest {
                 List.of(scope),
                 List.of());
     }
+
+    /** Each dependency has the version of its own class path: a processor's from the processors', the rest from main's. */
+    @Test
+    void an_export_pins_each_class_path_at_its_own_versions() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.dependencies]
+                guava = "com.google.guava:guava:^32"
+
+                [java.test-dependencies]
+                truth = "com.google.truth:truth:^1"
+
+                [java.processor-dependencies]
+                tools = "com.google.guava:guava:^33"
+                """);
+        write("src/main/java/A.java", "class A {}\n");
+        List<Lockfile.Artifact> rows = List.of(
+                row("com.google.guava:guava", "32.1.3-jre", Scope.MAIN),
+                row("com.google.guava:guava", "33.4.0-jre", Scope.PROCESSOR),
+                row("com.google.truth:truth", "1.4.0", Scope.TEST),
+                row("com.google.truth:truth", "1.9.0", Scope.TEST_PROCESSOR));
+        for (List<Lockfile.Artifact> order : List.of(rows, rows.reversed())) {
+            Lockfile held = new Lockfile(order);
+            String pom = GenerateOps.generate(dir, "export-maven", Map.of(), d -> held)
+                    .contents()
+                    .getFirst();
+            int processors = pom.indexOf("<annotationProcessorPaths>");
+            assertThat(pom.substring(0, processors))
+                    .contains("<version>32.1.3-jre</version>", "<version>1.4.0</version>")
+                    .doesNotContain("33.4.0", "1.9.0");
+            assertThat(pom.substring(processors))
+                    .contains("<version>33.4.0-jre</version>")
+                    .doesNotContain("32.1.3");
+            String gradle = GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held)
+                    .contents()
+                    .get(1);
+            assertThat(gradle)
+                    .contains(
+                            "implementation(\"com.google.guava:guava:32.1.3-jre\")",
+                            "annotationProcessor(\"com.google.guava:guava:33.4.0-jre\")",
+                            "testImplementation(\"com.google.truth:truth:1.4.0\")");
+        }
+    }
 }

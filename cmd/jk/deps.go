@@ -209,7 +209,11 @@ func (c *client) cmdDepsOutdated(ctx context.Context, inv *args.Invocation) int 
 		for _, m := range r.Members {
 			for _, u := range m.Updates {
 				n++
-				line := fmt.Sprintf("%s: %s %s → %s", m.Member, u.Package, u.Current, u.Latest)
+				pkg := u.Package
+				if slices.ContainsFunc(m.Updates, func(o protocol.DepUpdate) bool { return o.Package == pkg && o.Scope != u.Scope }) {
+					pkg += " [" + u.Scope + "]" // resolved at a version for each
+				}
+				line := fmt.Sprintf("%s: %s %s → %s", m.Member, pkg, u.Current, u.Latest)
 				if u.Compatible != "" && u.Compatible != u.Latest {
 					line += " (" + u.Compatible + " on its major)"
 				}

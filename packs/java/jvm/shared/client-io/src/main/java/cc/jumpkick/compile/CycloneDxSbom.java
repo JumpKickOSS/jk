@@ -3,6 +3,7 @@ package cc.jumpkick.compile;
 
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.jsonl.Jsonl;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -138,12 +139,12 @@ public final class CycloneDxSbom {
      * not its siblings', with the lock's {@code deps} edges between them. POM-only rows (no
      * checksum) ship nothing; an edge through one lands on the rows it stands for.
      *
-     * @param lock the lock as the module reads it ({@code MemberRows.narrow})
+     * @param lock the lock as the module reads it ({@link Lockfile#forMember})
      * @param moduleDir the module's directory, which places it in its workspace
      */
     public static Closure closure(Lockfile lock, JkBuild module, Path moduleDir) {
         List<Lockfile.Artifact> rows = ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, module, moduleDir);
-        Map<String, Lockfile.Artifact> byKey = ClasspathResolver.indexArtifacts(rows);
+        LockView byKey = lock.withArtifacts(rows).on(ClasspathResolver.RUNTIME);
         List<Component> components = new ArrayList<>();
         Map<String, List<String>> edges = new HashMap<>();
         for (Lockfile.Artifact row : rows) {
@@ -153,18 +154,16 @@ public final class CycloneDxSbom {
             List<String> to = edges.computeIfAbsent(c.purl(), k -> new ArrayList<>());
             for (String dep : row.deps()) shipped(byKey, dep, to, new HashSet<>());
         }
-        Set<String> roots =
-                new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, ClasspathResolver.RUNTIME, lock.artifacts()));
-        roots.addAll(ModuleRoots.inherited(module, moduleDir, ClasspathResolver.RUNTIME, lock.artifacts()));
+        Set<String> roots = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, ClasspathResolver.RUNTIME, lock));
+        roots.addAll(ModuleRoots.inherited(module, moduleDir, ClasspathResolver.RUNTIME, lock));
         List<String> direct = new ArrayList<>();
         for (String root : roots) shipped(byKey, root, direct, new HashSet<>());
         return new Closure(components, direct, edges);
     }
 
     /** Adds the purls of the shipped rows {@code ref} stands for: its own row, or a POM-only row's edges. */
-    private static void shipped(
-            Map<String, Lockfile.Artifact> byKey, String ref, List<String> out, Set<Lockfile.Artifact> seen) {
-        Lockfile.Artifact row = ClasspathResolver.lookup(byKey, ClasspathResolver.stripVersion(ref));
+    private static void shipped(LockView byKey, String ref, List<String> out, Set<Lockfile.Artifact> seen) {
+        Lockfile.Artifact row = byKey.row(LockView.module(ref));
         if (row == null || !seen.add(row)) return;
         if (row.checksum() != null) {
             out.add(Component.of(row).purl());

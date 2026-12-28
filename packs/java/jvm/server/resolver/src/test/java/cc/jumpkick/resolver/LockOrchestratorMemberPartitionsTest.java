@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.lock.MemberRows;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Feature;
 import cc.jumpkick.model.Features;
@@ -126,7 +127,7 @@ class LockOrchestratorMemberPartitionsTest {
         assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::pinnedBy)
                 .containsExactly(tuple("1.1", "org.example:the-bom:1.0"));
-        assertThat(rows(lock.forMember("lib"), "com.foo:leaf:jar:"))
+        assertThat(rows(readBy(lock, "lib"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::members)
                 .containsExactly(tuple("1.0", List.of("lib")));
     }
@@ -153,10 +154,10 @@ class LockOrchestratorMemberPartitionsTest {
                         List.of(new LockOrchestrator.Member("server", server), new LockOrchestrator.Member("lib", lib)))
                 .lock(merged);
 
-        assertThat(rows(lock.forMember("server"), "com.foo:leaf:jar:"))
+        assertThat(rows(readBy(lock, "server"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::pinnedBy, Lockfile.Artifact::members)
                 .containsExactly(tuple("2.0", "org.example:the-bom:1.0", List.of("server")));
-        assertThat(rows(lock.forMember("lib"), "com.foo:leaf:jar:"))
+        assertThat(rows(readBy(lock, "lib"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::pinnedBy, Lockfile.Artifact::members)
                 .containsExactly(tuple("1.0", null, List.of()));
     }
@@ -191,7 +192,7 @@ class LockOrchestratorMemberPartitionsTest {
         assertThat(rows(lock.forMember("server"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version)
                 .containsExactly("2.0");
-        assertThat(rows(lock.forMember("lib"), "com.foo:leaf:jar:"))
+        assertThat(rows(readBy(lock, "lib"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::members)
                 .containsExactly(tuple("1.0", List.of("lib")));
     }
@@ -297,7 +298,7 @@ class LockOrchestratorMemberPartitionsTest {
                 .orElseThrow();
         assertThat(workspace.version()).isEqualTo("1.0");
         assertThat(workspace.deps()).contains(deepRef);
-        assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:"))
+        assertThat(rows(readBy(lock, "app"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::deps, Lockfile.Artifact::members)
                 .containsExactly(tuple("1.0", List.of(), List.of("app")));
         assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:").getFirst().excludedBy())
@@ -358,7 +359,7 @@ class LockOrchestratorMemberPartitionsTest {
         assertThat(rows(lock.forMember("lib"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::deps)
                 .containsExactly(List.of(deepRef));
-        assertThat(rows(lock.forMember("app"), "com.foo:leaf:jar:"))
+        assertThat(rows(readBy(lock, "app"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::deps, Lockfile.Artifact::members)
                 .containsExactly(tuple("1.0", List.of(), List.of("app")));
     }
@@ -390,7 +391,7 @@ class LockOrchestratorMemberPartitionsTest {
         assertThat(rows(lock.forMember("lib"), "com.foo:leaf:jar:"))
                 .extracting(Lockfile.Artifact::deps)
                 .containsExactly(List.of(deepRef));
-        List<Lockfile.Artifact> appLeaf = rows(lock.forMember("app"), "com.foo:leaf:jar:");
+        List<Lockfile.Artifact> appLeaf = rows(readBy(lock, "app"), "com.foo:leaf:jar:");
         assertThat(appLeaf)
                 .extracting(Lockfile.Artifact::version, Lockfile.Artifact::deps, Lockfile.Artifact::members)
                 .containsExactly(tuple("1.0", List.of(), List.of("app")));
@@ -1019,5 +1020,10 @@ class LockOrchestratorMemberPartitionsTest {
     private RepoGroup repoGroup(Path tempDir) {
         Cas cas = new Cas(tempDir.resolve("cache"));
         return RepoGroup.of(new MavenRepo("local", http.base(), new Http(), cas));
+    }
+
+    /** The rows {@code member} reads, each still naming the members it is of. */
+    private static Lockfile readBy(Lockfile lock, String member) {
+        return lock.withArtifacts(MemberRows.narrow(lock.artifacts(), member));
     }
 }

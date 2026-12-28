@@ -9,6 +9,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.VersionSelector;
@@ -60,16 +61,15 @@ public final class CompileToolchain {
         return null;
     }
 
-    /** The {@code org.apache.groovy:groovy} {@code lock} holds, null when it holds none. */
+    /** The {@code org.apache.groovy:groovy} on the member's class path, null when it has none. */
     public static @Nullable String groovyRuntime(@Nullable Lockfile lock) {
-        if (lock == null) return null;
-        for (Lockfile.Artifact a : lock.artifacts()) {
-            String name = a.name();
-            if (name.equals("org.apache.groovy:groovy") || name.startsWith("org.apache.groovy:groovy:")) {
-                return a.version();
-            }
-        }
-        return null;
+        return onClassPath(lock, "org.apache.groovy:groovy");
+    }
+
+    /** The version of {@code module} the member compiles and runs with; a processor's own is none of it. */
+    private static @Nullable String onClassPath(@Nullable Lockfile lock, String module) {
+        Lockfile.Artifact row = lock == null ? null : lock.on(LockView.TEST).row(module);
+        return row == null ? null : row.version();
     }
 
     /**
@@ -80,15 +80,8 @@ public final class CompileToolchain {
         if (lock != null && lock.scala() != null && !lock.scala().isBlank()) {
             return lock.scala();
         }
-        if (lock != null) {
-            for (Lockfile.Artifact a : lock.artifacts()) {
-                String name = a.name();
-                if (name.equals("org.scala-lang:scala3-library_3")
-                        || name.startsWith("org.scala-lang:scala3-library_3:")) {
-                    return a.version();
-                }
-            }
-        }
+        String library = onClassPath(lock, "org.scala-lang:scala3-library_3");
+        if (library != null) return library;
         if (project != null && project.project().scala() instanceof VersionSelector.Exact exact) {
             return exact.version();
         }

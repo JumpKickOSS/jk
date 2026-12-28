@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.http.Http;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -181,7 +182,7 @@ class LockOrchestratorWorkspaceSubstitutionTest {
                 .filteredOn(a -> a.packageKey().equals("com.foo:published-only:jar:"))
                 .extracting(Lockfile.Artifact::scopes)
                 .containsExactly(List.of(Scope.PROCESSOR));
-        assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.PROCESSOR_PATH, lib, tempDir))
+        assertThat(ClasspathResolver.moduleRows(lock, LockView.PROCESSOR, lib, tempDir))
                 .extracting(Lockfile.Artifact::packageKey)
                 .contains("com.foo:middle:jar:", "com.example:lib:jar:", "com.foo:published-only:jar:");
         assertThat(ClasspathResolver.moduleRows(lock, Set.of(Scope.MAIN), lib, tempDir))

@@ -6,8 +6,8 @@ import cc.jumpkick.cache.ExplodedArchives;
 import cc.jumpkick.config.JkM2Config;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
-import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
@@ -17,20 +17,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
@@ -195,22 +190,17 @@ public final class ClasspathResolver {
      */
     public static List<Lockfile.Artifact> moduleRows(Lockfile lock, Set<Scope> scopes, JkBuild module, Path moduleDir) {
         Map<String, Lockfile.Artifact> rows = new LinkedHashMap<>();
-        Set<String> left = ModuleRoots.left(module, moduleDir, scopes, lock.artifacts());
-        for (Lockfile.Artifact row : reachableArtifacts(
-                without(left, selected(lock, scopes)), ModuleRoots.own(module, moduleDir, scopes, lock.artifacts()))) {
+        Set<String> left = ModuleRoots.left(module, moduleDir, scopes, lock);
+        for (Lockfile.Artifact row :
+                selected(lock, scopes).reachable(ModuleRoots.own(module, moduleDir, scopes, lock), left)) {
             rows.putIfAbsent(row.name(), row);
         }
-        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, scopes, lock.artifacts());
+        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, scopes, lock);
         if (!inherited.isEmpty()) {
-            List<Lockfile.Artifact> passed = without(left, selected(lock, ModuleRoots.inheritedRowScopes(scopes)));
-            for (Lockfile.Artifact row : reachableArtifacts(passed, inherited)) rows.putIfAbsent(row.name(), row);
+            LockView passed = selected(lock, ModuleRoots.inheritedRowScopes(scopes));
+            for (Lockfile.Artifact row : passed.reachable(inherited, left)) rows.putIfAbsent(row.name(), row);
         }
         return new ArrayList<>(rows.values());
-    }
-
-    private static List<Lockfile.Artifact> without(Set<String> left, List<Lockfile.Artifact> rows) {
-        if (left.isEmpty()) return rows;
-        return rows.stream().filter(row -> !left.contains(row.packageKey())).toList();
     }
 
     /**
@@ -222,10 +212,10 @@ public final class ClasspathResolver {
      * brings no test framework is the tests' own: they compile against it.
      */
     public static Set<String> testRunnerOnlyRows(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
-        List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock.artifacts());
+        List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock);
         if (platform.isEmpty()) return Set.of();
         Set<String> runner = new LinkedHashSet<>();
-        Set<String> own = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, TEST, lock.artifacts()));
+        Set<String> own = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, TEST, lock));
         // A launcher or engine the module declares itself is the tests' as well, though jk adds it
         // too: a suite that starts a launcher of its own finds its engines on its class path.
         Set<String> declared = TestEngines.declaredTestKeys(module);
@@ -235,16 +225,16 @@ public final class ClasspathResolver {
             own.remove(root);
         }
         if (runner.isEmpty()) return Set.of();
-        List<Lockfile.Artifact> rows = selected(lock, TEST);
+        LockView rows = selected(lock, TEST);
         Set<String> kept = new HashSet<>();
-        for (Lockfile.Artifact row : reachableArtifacts(rows, own)) kept.add(row.name());
-        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, TEST, lock.artifacts());
+        for (Lockfile.Artifact row : rows.reachable(own)) kept.add(row.name());
+        Set<String> inherited = ModuleRoots.inherited(module, moduleDir, TEST, lock);
         if (!inherited.isEmpty()) {
-            List<Lockfile.Artifact> passed = selected(lock, ModuleRoots.inheritedRowScopes(TEST));
-            for (Lockfile.Artifact row : reachableArtifacts(passed, inherited)) kept.add(row.name());
+            LockView passed = selected(lock, ModuleRoots.inheritedRowScopes(TEST));
+            for (Lockfile.Artifact row : passed.reachable(inherited)) kept.add(row.name());
         }
         Set<String> out = new LinkedHashSet<>();
-        for (Lockfile.Artifact row : reachableArtifacts(rows, runner)) {
+        for (Lockfile.Artifact row : rows.reachable(runner)) {
             if (!kept.contains(row.name())) out.add(row.name());
         }
         return out;
@@ -252,8 +242,7 @@ public final class ClasspathResolver {
 
     /** Whether {@code jk lock} added Jupiter to {@code module}'s test graph ({@link TestEngines#addsJupiter}). */
     public static boolean addsJupiter(Lockfile lock, JkBuild module, @Nullable Path moduleDir) {
-        return ModuleRoots.testPlatform(module, moduleDir, lock.artifacts()).stream()
-                .anyMatch(ClasspathResolver::isAddedJupiter);
+        return ModuleRoots.testPlatform(module, moduleDir, lock).stream().anyMatch(ClasspathResolver::isAddedJupiter);
     }
 
     /** Whether {@code root} is the Jupiter {@code jk lock} adds to a module that brings no test framework. */
@@ -280,7 +269,7 @@ public final class ClasspathResolver {
 
     /** The entries of {@code lock} in {@code scopes}, with optional post-sync presence enforcement. */
     public List<Entry> entriesFor(Lockfile lock, Set<Scope> scopes, boolean requirePresent) {
-        return resolveEntries(lock, selected(lock, scopes), Missing.of(requirePresent));
+        return resolveEntries(lock, selected(lock, scopes).rows(), Missing.of(requirePresent));
     }
 
     /** What a checksummed row the store lacks does to the resolve. */
@@ -298,93 +287,12 @@ public final class ClasspathResolver {
     }
 
     /**
-     * Matches first, then dual-version rows collapsed (R5/R6 per-scope locks can emit the same
-     * module at different versions for main vs test vs processor). A row of another platform's
-     * artifact ({@link Lockfile.Artifact#platforms}) is never on this host's classpath.
+     * The rows of {@code lock} on the class path of {@code scopes}. A row of another platform's
+     * artifact ({@link Lockfile.Artifact#platforms}) is never on this host's.
      */
-    private static List<Lockfile.Artifact> selected(Lockfile lock, Set<Scope> scopes) {
+    private static LockView selected(Lockfile lock, Set<Scope> scopes) {
         Platform host = Platform.host();
-        String platform = host == null ? null : host.word();
-        List<Lockfile.Artifact> matched = new ArrayList<>();
-        for (Lockfile.Artifact pkg : lock.artifacts()) {
-            if (pkg.inAnyScope(scopes) && pkg.takenOn(platform)) matched.add(pkg);
-        }
-        return selectPerModule(matched, scopes);
-    }
-
-    /**
-     * BFS from {@code rootModules} through the {@code deps} edges of {@code rows}: the roots in the
-     * order given, then each row's edges by name, so the walk is the same however a row's edges
-     * were listed. A root or edge with no row among {@code rows} is skipped (caller may still
-     * surface missing-dep diagnostics elsewhere).
-     */
-    static List<Lockfile.Artifact> reachableArtifacts(List<Lockfile.Artifact> rows, Collection<String> rootModules) {
-        if (rootModules.isEmpty()) return List.of();
-        Map<String, Lockfile.Artifact> byKey = indexArtifacts(rows);
-        LinkedHashSet<Lockfile.Artifact> visited = new LinkedHashSet<>();
-        Queue<String> queue = new ArrayDeque<>();
-        Set<String> enqueued = new HashSet<>();
-        for (String root : rootModules) {
-            if (root == null || root.isBlank()) continue;
-            if (Dependency.isWorkspaceRef(root)
-                    || root.startsWith(Dependency.GIT_PREFIX)
-                    || root.startsWith(Dependency.PATH_PREFIX)) {
-                continue;
-            }
-            if (enqueued.add(root)) queue.add(root);
-        }
-        while (!queue.isEmpty()) {
-            String key = queue.poll();
-            Lockfile.Artifact pkg = lookup(byKey, key);
-            if (pkg == null || !visited.add(pkg)) continue;
-            List<String> edges = new ArrayList<>(pkg.deps());
-            edges.sort(Comparator.naturalOrder());
-            for (String depRef : edges) {
-                String child = stripVersion(depRef);
-                if (child.isBlank()) continue;
-                if (enqueued.add(child)) queue.add(child);
-            }
-        }
-        return new ArrayList<>(visited);
-    }
-
-    /** Index lock rows by package key, bare name, and default-jar GA for declared-root lookup. */
-    static Map<String, Lockfile.Artifact> indexArtifacts(List<Lockfile.Artifact> rows) {
-        Map<String, Lockfile.Artifact> result = new HashMap<>();
-        for (Lockfile.Artifact pkg : rows) {
-            result.put(pkg.name(), pkg);
-            result.put(pkg.packageKey(), pkg);
-            if (PackageId.isMavenPackageKey(pkg.name())) {
-                PackageId id = PackageId.parse(pkg.name());
-                if (id.isDefaultJar()) {
-                    result.put(id.ga(), pkg);
-                } else {
-                    result.putIfAbsent(id.ga(), pkg);
-                }
-            }
-        }
-        return result;
-    }
-
-    static Lockfile.@Nullable Artifact lookup(Map<String, Lockfile.Artifact> byKey, String moduleOrKey) {
-        Lockfile.Artifact direct = byKey.get(moduleOrKey);
-        if (direct != null) return direct;
-        if (!PackageId.isMavenPackageKey(moduleOrKey)) return null;
-        try {
-            PackageId id = PackageId.parse(moduleOrKey);
-            Lockfile.Artifact byKeyHit = byKey.get(id.key());
-            if (byKeyHit != null) return byKeyHit;
-            return byKey.get(id.ga());
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
-    /** {@code g:a:jar:@1.2.3} / {@code g:a@1.2.3} → package key or GA without version pin. */
-    static String stripVersion(String depRef) {
-        if (depRef == null) return "";
-        int at = depRef.indexOf('@');
-        return at > 0 ? depRef.substring(0, at) : depRef;
+        return lock.takenOn(host == null ? null : host.word()).on(scopes);
     }
 
     private List<Entry> resolveEntries(Lockfile lock, List<Lockfile.Artifact> selected, Missing missing) {
@@ -466,50 +374,5 @@ public final class ClasspathResolver {
         Path found = locator.locate(pkg).orElse(null);
         if (found != null) resolved.put(key, found);
         return found;
-    }
-
-    /** The processor-path scopes: a filter of these alone prefers the processor graph's rows. */
-    public static final Set<Scope> PROCESSOR_PATH =
-            Collections.unmodifiableSet(EnumSet.of(Scope.PROCESSOR, Scope.TEST_PROCESSOR));
-
-    /** One jar per module when dual-scoped; prefer processor, then test dual, else main/runtime. */
-    static List<Lockfile.Artifact> selectPerModule(List<Lockfile.Artifact> matched, Set<Scope> scopes) {
-        Map<String, Lockfile.Artifact> best = new LinkedHashMap<>();
-        Map<String, Integer> bestScore = new HashMap<>();
-        boolean processorOnlyFilter = !scopes.isEmpty() && PROCESSOR_PATH.containsAll(scopes);
-        boolean wantsTest = scopes.contains(Scope.TEST) || scopes.contains(Scope.TEST_DEV);
-        for (Lockfile.Artifact pkg : matched) {
-            int score = scopePreferenceScore(pkg, processorOnlyFilter, wantsTest);
-            Integer prev = bestScore.get(pkg.name());
-            if (prev == null || score > prev) {
-                best.put(pkg.name(), pkg);
-                bestScore.put(pkg.name(), score);
-            }
-        }
-        return new ArrayList<>(best.values());
-    }
-
-    private static int scopePreferenceScore(Lockfile.Artifact pkg, boolean processorOnlyFilter, boolean wantsTest) {
-        List<Scope> sc = pkg.scopes();
-        boolean hasMain = sc.contains(Scope.MAIN)
-                || sc.contains(Scope.EXPORT)
-                || sc.contains(Scope.RUNTIME)
-                || sc.contains(Scope.PROVIDED)
-                || sc.contains(Scope.DEV);
-        boolean hasTest = sc.contains(Scope.TEST) || sc.contains(Scope.TEST_DEV);
-        boolean hasProc = sc.contains(Scope.PROCESSOR) || sc.contains(Scope.TEST_PROCESSOR);
-        boolean procOnly = hasProc && !hasMain && !hasTest;
-        boolean testOnly = hasTest && !hasMain && !hasProc;
-
-        if (processorOnlyFilter && procOnly) return 300;
-        if (processorOnlyFilter && hasProc) return 200;
-        // Main-scoped row wins over a test dual of the same module on mixed classpaths
-        // (test compile uses the version main was built against). Test-only modules still win
-        // when no main row exists (score 80 > 0).
-        if (hasMain) return 100;
-        if (wantsTest && testOnly) return 80;
-        if (hasTest) return 50;
-        if (hasProc) return 25;
-        return 0;
     }
 }

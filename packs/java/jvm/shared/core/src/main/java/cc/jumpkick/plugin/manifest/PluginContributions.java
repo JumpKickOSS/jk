@@ -796,7 +796,7 @@ public final class PluginContributions {
      * The active plugins' {@code [[contribute.packager-dependency]]} entries with conditions
      * evaluated and coordinates interpolated — the engine fetches these (never into the project's
      * dependency graph) and hands them to the packager worker by name. {@code pins} is
-     * the lock's {@link cc.jumpkick.lock.Lockfile#versionPins()} — see {@link #toolConfig}. An entry
+     * the lock's {@link cc.jumpkick.lock.Lockfile#versionPins} — see {@link #toolConfig}. An entry
      * versioned by a module the lock does not resolve is left out: there is nothing to match it to.
      */
     public static List<PackagerDep> packagerDependencies(JkBuild build, Path moduleDir, Map<String, String> pins) {

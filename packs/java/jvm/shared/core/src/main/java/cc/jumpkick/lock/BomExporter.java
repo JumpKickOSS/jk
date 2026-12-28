@@ -4,14 +4,11 @@ package cc.jumpkick.lock;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
-import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -24,16 +21,12 @@ public final class BomExporter {
 
     private BomExporter() {}
 
-    /** Scopes included when {@code scope=main} (default). */
-    public static final Set<Scope> MAIN_SCOPES =
-            Collections.unmodifiableSet(EnumSet.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME, Scope.PROVIDED, Scope.DEV));
-
     /** Scopes included when {@code scope=test}. */
     public static final Set<Scope> TEST_SCOPES = Collections.unmodifiableSet(EnumSet.of(Scope.TEST, Scope.TEST_DEV));
 
     public static Set<Scope> scopesFor(String scopeName) {
         if (scopeName == null || scopeName.isBlank() || "main".equalsIgnoreCase(scopeName)) {
-            return MAIN_SCOPES;
+            return LockView.MAIN;
         }
         if ("test".equalsIgnoreCase(scopeName)) {
             return TEST_SCOPES;
@@ -46,7 +39,7 @@ public final class BomExporter {
 
     /**
      * @param project coordinates for the BOM GAV ({@code name}-bom)
-     * @param lock resolved lock
+     * @param lock the project's own resolved lock ({@link Lockfile#forMember})
      * @param scopes which artifact scopes to include
      */
     public static String render(JkBuild project, Lockfile lock, Set<Scope> scopes) {
@@ -57,35 +50,16 @@ public final class BomExporter {
         String name = project.project().name() + "-bom";
         String version = project.project().version() != null ? project.project().version() : "0.1.0";
 
-        List<Lockfile.Artifact> selected = new ArrayList<>();
-        for (Lockfile.Artifact a : lock.artifacts()) {
-            if (a.inAnyScope(scopes)) selected.add(a);
+        // One dependencyManagement entry per module, at the version its class path has: main's where the
+        // tests or a processor have another.
+        LockView classPath = lock.on(LockView.TEST);
+        List<Lockfile.Artifact> selected = new ArrayList<>(classPath.rows());
+        Set<String> held = classPath.versions().keySet();
+        for (Lockfile.Artifact a : lock.on(LockView.PROCESSOR).rows()) {
+            if (!held.contains(a.name())) selected.add(a);
         }
-        selected.sort(Comparator.comparing(Lockfile.Artifact::name)
-                .thenComparing(Lockfile.Artifact::version, Versions::compare));
-        // One dependencyManagement entry per module: the lock can carry main/test duals of the
-        // same G:A at different versions, and Maven consumers warn on duplicate managed entries
-        // then keep one arbitrarily. The workspace's plain row outranks a member's partition of
-        // the module (a member's own export is already narrowed to its rows); MAIN-scoped rows
-        // outrank test duals; same-priority collisions keep the higher version (the later row
-        // after the sort, which orders versions as Maven versions, so 1.10.0 follows 1.9.0).
-        Map<String, Lockfile.Artifact> byModule = new LinkedHashMap<>();
-        for (Lockfile.Artifact a : selected) {
-            Lockfile.Artifact prev = byModule.get(a.name());
-            if (prev == null) {
-                byModule.put(a.name(), a);
-                continue;
-            }
-            if (prev.isPartition() != a.isPartition()) {
-                if (prev.isPartition()) byModule.put(a.name(), a);
-                continue;
-            }
-            boolean prevMain = prev.scopes().contains(Scope.MAIN);
-            boolean curMain = a.scopes().contains(Scope.MAIN);
-            if (curMain && !prevMain) byModule.put(a.name(), a);
-            else if (curMain == prevMain) byModule.put(a.name(), a); // sorted ascending — keep higher
-        }
-        selected = new ArrayList<>(byModule.values());
+        selected.removeIf(a -> !a.inAnyScope(scopes));
+        selected.sort(Comparator.comparing(Lockfile.Artifact::name));
 
         StringBuilder sb = new StringBuilder(512);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");

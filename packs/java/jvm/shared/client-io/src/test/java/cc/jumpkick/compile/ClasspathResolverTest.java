@@ -257,28 +257,6 @@ class ClasspathResolverTest {
     }
 
     @Test
-    void reachable_artifacts_bfs_and_strip_version_pins() {
-        Lockfile lock = new Lockfile(List.of(
-                pkg("a:root:jar:", "1", "sha256:aa", List.of("a:mid:jar:@2", "a:other:jar:@1")),
-                pkg("a:mid:jar:", "2", "sha256:bb", List.of("a:leaf:jar:@3")),
-                pkg("a:leaf:jar:", "3", "sha256:cc", List.of()),
-                pkg("a:other:jar:", "1", "sha256:dd", List.of()),
-                pkg("z:unrelated:jar:", "1", "sha256:ee", List.of())));
-
-        List<Lockfile.Artifact> reached = ClasspathResolver.reachableArtifacts(lock.artifacts(), List.of("a:root"));
-        assertThat(reached)
-                .extracting(Lockfile.Artifact::packageKey)
-                .containsExactlyInAnyOrder("a:root:jar:", "a:mid:jar:", "a:leaf:jar:", "a:other:jar:");
-    }
-
-    @Test
-    void strip_version_handles_package_key_pins() {
-        assertThat(ClasspathResolver.stripVersion("g:a:jar:@1.2.3")).isEqualTo("g:a:jar:");
-        assertThat(ClasspathResolver.stripVersion("g:a@1.2.3")).isEqualTo("g:a");
-        assertThat(ClasspathResolver.stripVersion("g:a:jar:")).isEqualTo("g:a:jar:");
-    }
-
-    @Test
     void a_direct_dependency_precedes_the_transitive_that_shares_its_package(@TempDir Path tempDir) throws Exception {
         String split = "com/caucho/hessian/io/SerializerFactory.class";
         Path fork = putJarWithEntry(tempDir, "com/alipay/sofa/hessian/3.5.5/hessian-3.5.5.jar", split, "fork");

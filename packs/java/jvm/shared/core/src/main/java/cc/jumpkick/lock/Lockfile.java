@@ -8,7 +8,6 @@ import cc.jumpkick.model.Scope;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -167,10 +166,42 @@ public record Lockfile(
     /**
      * This lock, one held for a whole workspace, as the member at {@code memberPath} reads it: for
      * every coordinate a partition row lists the member on, that row alone; for every other
-     * coordinate, the workspace's plain row alone. See {@link MemberRows}.
+     * coordinate, the workspace's plain row alone. See {@link MemberRows}. Its rows are the member's
+     * own and name no member.
      */
     public Lockfile forMember(String memberPath) {
-        return withArtifacts(MemberRows.narrow(artifacts, memberPath));
+        if (artifacts.stream().noneMatch(Artifact::isPartition)) return this;
+        return withArtifacts(MemberRows.narrow(artifacts, memberPath).stream()
+                .map(row -> row.isPartition() ? row.withMembers(List.of()) : row)
+                .toList());
+    }
+
+    /** This lock with the rows a build for {@code platform} takes ({@link Artifact#takenOn}). */
+    public Lockfile takenOn(@Nullable String platform) {
+        return artifacts.stream().allMatch(row -> row.takenOn(platform))
+                ? this
+                : withArtifacts(
+                        artifacts.stream().filter(row -> row.takenOn(platform)).toList());
+    }
+
+    /**
+     * The rows of one class path, a package to a row: the only way to look a package up by its name,
+     * since the lock may hold it at one version for main, another for the tests and another for the
+     * annotation processors ({@link LockView}). A lock that still holds several members' rows is
+     * narrowed to one of them first.
+     *
+     * @param classPath the scopes whose rows are on it: {@link LockView#MAIN}, {@link LockView#TEST},
+     *     {@link LockView#PROCESSOR}, or a narrower set
+     * @throws IllegalStateException when rows are a member's own and no member was named
+     */
+    public LockView on(Set<Scope> classPath) {
+        for (Artifact row : artifacts) {
+            if (row.isPartition()) {
+                throw new IllegalStateException("the lock row of " + row.displayCoord() + " is of "
+                        + String.join(", ", row.members()) + ": name the member (Lockfile.forMember)");
+            }
+        }
+        return new LockView(artifacts, classPath);
     }
 
     /**
@@ -192,25 +223,13 @@ public record Lockfile(
     }
 
     /**
-     * What a plugin's tools are versioned by: every {@code group:artifact} this lock resolves, and its
-     * {@link #platformPins}, each with its version.
+     * What a plugin's tools are versioned by: every {@code group:artifact} on {@code classPath}, and
+     * this lock's {@link #platformPins}, each with its version.
      */
-    public Map<String, String> versionPins() {
+    public Map<String, String> versionPins(Set<Scope> classPath) {
         Map<String, String> out = platformPins();
-        for (Artifact a : artifacts) out.putIfAbsent(a.moduleGroup() + ":" + a.moduleArtifact(), a.version());
-        return out;
-    }
-
-    /**
-     * Every {@code group:artifact} this lock resolves, beside each row's full package key: what a
-     * {@code classpath-has} condition and the processor-dependency check read. Rows are keyed by
-     * package id ({@code g:a:type:classifier}), and those readers speak plain {@code group:artifact}.
-     */
-    public Set<String> classpathModules() {
-        Set<String> out = new HashSet<>();
-        for (Artifact a : artifacts) {
-            out.add(a.name());
-            out.add(a.moduleGroup() + ":" + a.moduleArtifact());
+        for (Artifact a : on(classPath).rows()) {
+            out.putIfAbsent(a.moduleGroup() + ":" + a.moduleArtifact(), a.version());
         }
         return out;
     }

@@ -4,6 +4,7 @@ package cc.jumpkick.compile;
 import cc.jumpkick.config.PathTargets;
 import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.layout.LanguageRuntimes;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -16,7 +17,6 @@ import cc.jumpkick.resolver.TestEngines;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -42,19 +42,19 @@ final class ModuleRoots {
      * The module's own roots over {@code scopes}, as lock row names in declaration order: every
      * declaration but a workspace edge ({@link #addDeclared}), the optional dependencies its path
      * dependencies' feature selections activate, then its language runtime when the scopes hold
-     * {@code main}, then the test platform jk adds when they hold {@code test}. {@code rows} is the
+     * {@code main}, then the test platform jk adds when they hold {@code test}. {@code lock} is the
      * lock the roots are looked up in.
      */
-    static Set<String> own(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, List<Lockfile.Artifact> rows) {
+    static Set<String> own(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, Lockfile lock) {
         Set<String> roots = new LinkedHashSet<>();
         for (Scope scope : scopes) {
-            for (Dependency dep : module.dependencies().of(scope)) addDeclared(roots, dep, moduleDir, rows);
+            for (Dependency dep : module.dependencies().of(scope)) addDeclared(roots, dep, moduleDir, lock);
         }
         if (scopes.contains(Scope.MAIN)) {
-            addFeatureExtras(roots, module.dependencies().of(Scope.MAIN), moduleDir, rows);
+            addFeatureExtras(roots, module.dependencies().of(Scope.MAIN), moduleDir, lock);
             roots.addAll(LanguageRuntimes.of(module, moduleDir).modules());
         }
-        if (scopes.contains(Scope.TEST)) roots.addAll(testPlatform(module, moduleDir, rows));
+        if (scopes.contains(Scope.TEST)) roots.addAll(testPlatform(module, moduleDir, lock));
         return roots;
     }
 
@@ -65,23 +65,20 @@ final class ModuleRoots {
      * the module's test declarations and its main and provided ones stand for, as Surefire reads a
      * Jupiter off the whole test classpath.
      */
-    static List<String> testPlatform(JkBuild module, @Nullable Path moduleDir, List<Lockfile.Artifact> rows) {
+    static List<String> testPlatform(JkBuild module, @Nullable Path moduleDir, Lockfile lock) {
         Set<String> declared = new LinkedHashSet<>();
         for (Scope scope : TEST_SCOPES) {
-            for (Dependency dep : module.dependencies().of(scope)) addDeclared(declared, dep, moduleDir, rows);
+            for (Dependency dep : module.dependencies().of(scope)) addDeclared(declared, dep, moduleDir, lock);
         }
         Set<String> classpath = new LinkedHashSet<>();
         for (Scope scope : TestEngines.CLASSPATH_SCOPES) {
-            for (Dependency dep : module.dependencies().of(scope)) addDeclared(classpath, dep, moduleDir, rows);
+            for (Dependency dep : module.dependencies().of(scope)) addDeclared(classpath, dep, moduleDir, lock);
         }
-        List<Lockfile.Artifact> testRows = new ArrayList<>();
-        for (Lockfile.Artifact row : rows) {
-            if (row.inAnyScope(ClasspathResolver.TEST)) testRows.add(row);
-        }
-        Supplier<Set<String>> siblings = () -> inherited(module, moduleDir, ClasspathResolver.TEST, rows);
+        LockView testRows = lock.on(ClasspathResolver.TEST);
+        Supplier<Set<String>> siblings = () -> inherited(module, moduleDir, ClasspathResolver.TEST, lock);
         return TestEngines.injectedKeys(module, declared, classpath, siblings, keys -> {
             Set<String> reached = new HashSet<>();
-            for (Lockfile.Artifact row : ClasspathResolver.reachableArtifacts(testRows, keys)) {
+            for (Lockfile.Artifact row : testRows.reachable(keys)) {
                 reached.add(row.packageKey());
             }
             return reached;
@@ -93,8 +90,7 @@ final class ModuleRoots {
      * ({@link WorkspaceClasspath#siblings}): their packages, the optional dependencies their path
      * dependencies' features activate, and their language runtimes. Empty outside a workspace.
      */
-    static Set<String> inherited(
-            JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, List<Lockfile.Artifact> rows) {
+    static Set<String> inherited(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, Lockfile lock) {
         if (moduleDir == null) return Set.of();
         WorkspaceClasspath.Siblings siblings;
         try {
@@ -103,9 +99,9 @@ final class ModuleRoots {
             throw new UncheckedIOException("cannot read the workspace of " + moduleDir + ": " + e.getMessage(), e);
         }
         Set<String> roots = new LinkedHashSet<>();
-        for (MemberPaths.Held<Path> held : siblings.packages()) addDeclared(roots, held.declared(), held.by(), rows);
+        for (MemberPaths.Held<Path> held : siblings.packages()) addDeclared(roots, held.declared(), held.by(), lock);
         siblings.members().forEach((dir, build) -> {
-            addFeatureExtras(roots, build.dependencies().of(Scope.MAIN), dir, rows);
+            addFeatureExtras(roots, build.dependencies().of(Scope.MAIN), dir, lock);
             roots.addAll(LanguageRuntimes.of(build, dir).modules());
         });
         return roots;
@@ -117,14 +113,14 @@ final class ModuleRoots {
      * the module says is there where it runs is off it, with what it alone brings, whatever else
      * brings it.
      */
-    static Set<String> left(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, List<Lockfile.Artifact> rows) {
+    static Set<String> left(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, Lockfile lock) {
         if (!MemberPaths.withoutProvided(scopes)) return Set.of();
         Set<String> out = new LinkedHashSet<>();
-        for (Dependency dep : module.dependencies().of(Scope.PROVIDED)) addDeclared(out, dep, moduleDir, rows);
+        for (Dependency dep : module.dependencies().of(Scope.PROVIDED)) addDeclared(out, dep, moduleDir, lock);
         if (out.isEmpty()) return out;
         Set<String> kept = new LinkedHashSet<>();
         for (Scope scope : scopes) {
-            for (Dependency dep : module.dependencies().of(scope)) addDeclared(kept, dep, moduleDir, rows);
+            for (Dependency dep : module.dependencies().of(scope)) addDeclared(kept, dep, moduleDir, lock);
         }
         out.removeAll(kept);
         return out;
@@ -135,7 +131,7 @@ final class ModuleRoots {
      * scopes}: main's, runtime's where the class path runs, and the test rows too in a test view. A sibling
      * only the module's tests reach is in the module's test graph, so where the module has rows of
      * its own for that sibling's dependencies they are test rows; where a main row of the same
-     * module is in the view, it is still the one read ({@link ClasspathResolver#selectPerModule}).
+     * module is in the view, it is still the one read ({@link LockView}).
      * The provided and development rows likewise in a view with those scopes: what such a sibling
      * brings is locked in the scope that names it.
      */
@@ -155,8 +151,7 @@ final class ModuleRoots {
      * when the target is a Maven or Gradle project. A workspace edge is not a lock row, nor is a git
      * dependency: its checkout is built as a member.
      */
-    private static void addDeclared(
-            Set<String> roots, Dependency dep, @Nullable Path baseDir, List<Lockfile.Artifact> rows) {
+    private static void addDeclared(Set<String> roots, Dependency dep, @Nullable Path baseDir, Lockfile lock) {
         if (dep.isWorkspace() || dep.gitSource() != null) return;
         if (dep.isFile()) {
             roots.add(dep.module());
@@ -168,7 +163,7 @@ final class ModuleRoots {
             if (coordinate != null) {
                 roots.add(coordinate);
             } else {
-                for (Lockfile.Artifact row : rows) {
+                for (Lockfile.Artifact row : lock.artifacts()) {
                     if (row.source().startsWith(RepoArtifactResolver.GIT_SOURCE_PREFIX)) {
                         roots.add(row.name());
                     }
@@ -185,10 +180,10 @@ final class ModuleRoots {
      * which {@code jk lock} roots in the consumer's main graph.
      */
     private static void addFeatureExtras(
-            Set<String> roots, List<Dependency> main, @Nullable Path baseDir, List<Lockfile.Artifact> rows) {
+            Set<String> roots, List<Dependency> main, @Nullable Path baseDir, Lockfile lock) {
         if (baseDir == null || main.stream().noneMatch(Dependency::hasFeatureSelection)) return;
         for (Dependency extra : CrossPackageFeatures.expand(baseDir, main).extrasList()) {
-            addDeclared(roots, extra, baseDir, rows);
+            addDeclared(roots, extra, baseDir, lock);
         }
     }
 

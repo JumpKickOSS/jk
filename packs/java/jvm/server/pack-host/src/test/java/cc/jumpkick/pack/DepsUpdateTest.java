@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
@@ -28,6 +29,7 @@ class DepsUpdateTest {
     @TempDir
     Path dir;
 
+    private Lockfile lock = Lockfile.EMPTY;
     private final Members members = new Members(() -> "s");
 
     private Members.Member member(String name, String tables) throws Exception {
@@ -53,8 +55,9 @@ class DepsUpdateTest {
                 new Cas(dir.resolve("cas")),
                 RepoCredential.ANONYMOUS,
                 false));
-        LockGraph g = LockGraph.of(m.build(), Lockfile.EMPTY, m.dir(), FeatureSelection.DEFAULTS);
-        List<Object> rows = Deps.updates(m, g, repos, List.of(only), new LinkedHashMap<>(), new Deps.Unasked(false));
+        List<LockGraph> paths = LockGraph.classPaths(m.build(), lock, m.dir(), FeatureSelection.DEFAULTS);
+        List<Object> rows =
+                Deps.updates(m, paths, repos, List.of(only), new LinkedHashMap<>(), new Deps.Unasked(false));
         return J.maps(J.obj("rows", rows), "rows");
     }
 
@@ -179,5 +182,101 @@ class DepsUpdateTest {
             assertThat(Deps.known(q, m.build(), lock, places)).as(q).isTrue();
         for (String q : List.of("nosuch", "org.demo:nosuch", "z"))
             assertThat(Deps.known(q, m.build(), lock, places)).as(q).isFalse();
+    }
+
+    private static Lockfile.Artifact row(String ga, String version, String dep, Scope... scopes) {
+        return LockRows.jar(ga, version, "a".repeat(64), scopes[0])
+                .withScopes(List.of(scopes))
+                .withDeps(dep.isEmpty() ? List.of() : List.of(dep));
+    }
+
+    /** {@code guava} at 32 for main, at 30 for the processor that asks for it, each order of the rows. */
+    private static List<Lockfile> locksWithAProcessorsOwn() {
+        List<Lockfile.Artifact> rows = List.of(
+                row("org.demo:guava", "32.0", "", Scope.MAIN),
+                row("org.demo:guava", "30.0", "", Scope.PROCESSOR),
+                row("org.demo:proc", "1.0", "org.demo:guava:jar:@30.0", Scope.PROCESSOR));
+        return List.of(
+                LockRows.lock(rows.toArray(Lockfile.Artifact[]::new)),
+                LockRows.lock(rows.reversed().toArray(Lockfile.Artifact[]::new)));
+    }
+
+    /** outdated judges the version main has, and tells of the processors' own where they declare it. */
+    @Test
+    void a_processors_version_is_judged_apart_from_mains() throws Exception {
+        publish("org.demo", "guava", "30.0", "30.1", "32.0", "32.1");
+        publish("org.demo", "proc", "1.0");
+        String main = "[java.dependencies]\nguava = \"org.demo:guava:32.0\"\n";
+        String proc = "[java.processor-dependencies]\nproc = \"org.demo:proc:1.0\"\n";
+        for (Lockfile locked : locksWithAProcessorsOwn()) {
+            lock = locked;
+            assertThat(updates(member("app", main + proc)))
+                    .extracting(
+                            u -> u.get("current"),
+                            u -> u.get("compatible"),
+                            u -> u.get("scope"),
+                            u -> u.get("selector"))
+                    .containsExactly(tuple("32.0", "32.1", "main", "32.0"));
+            assertThat(updates(member("lib", main + proc + "guava = \"org.demo:guava:30.0\"\n")))
+                    .extracting(
+                            u -> u.get("current"),
+                            u -> u.get("compatible"),
+                            u -> u.get("scope"),
+                            u -> u.get("selector"))
+                    .containsExactly(tuple("32.0", "32.1", "main", "32.0"), tuple("30.0", "30.1", "processor", "30.0"));
+        }
+    }
+
+    /** Each side's version is written where that side declares it. */
+    @Test
+    void an_update_moves_the_declarations_of_its_own_scopes() throws Exception {
+        String tables = "[java.dependencies]\nguava = \"org.demo:guava:32.0\"\n\n"
+                + "[java.processor-dependencies]\nguava = \"org.demo:guava:30.0\"\n";
+        member("app", tables);
+        Map<String, Object> r = new Deps(members, new Resolutions(members))
+                .edit(J.obj(
+                        "member",
+                        "app",
+                        "update",
+                        true,
+                        "add",
+                        List.of(
+                                J.obj("package", "maven:org.demo:guava", "version", "32.1", "scope", "main,test"),
+                                J.obj("package", "maven:org.demo:guava", "version", "30.1", "scope", "processor"))));
+        assertThat(J.maps(r, "edits"))
+                .singleElement()
+                .satisfies(e -> assertThat(J.str(e, "text", ""))
+                        .contains("[java.dependencies]\nguava = \"org.demo:guava:32.1\"")
+                        .contains("[java.processor-dependencies]\nguava = \"org.demo:guava:30.1\""));
+    }
+
+    /** The tree shows what each declared package brings on its own class path, and why each version is there. */
+    @Test
+    void the_tree_and_why_follow_each_class_paths_own_rows() throws Exception {
+        Members.Member m = member("app", """
+                [java.dependencies]
+                guava = "org.demo:guava:32.0"
+                [java.processor-dependencies]
+                proc = "org.demo:proc:1.0"
+                """);
+        for (Lockfile locked : locksWithAProcessorsOwn()) {
+            List<LockGraph> paths = LockGraph.classPaths(m.build(), locked, m.dir(), FeatureSelection.DEFAULTS);
+            List<Map<String, Object>> tree = J.maps(J.obj("tree", Deps.tree(paths)), "tree");
+            assertThat(tree)
+                    .extracting(n -> n.get("package"), n -> n.get("version"), n -> n.get("scope"))
+                    .containsExactly(
+                            tuple("maven:org.demo:guava", "32.0", "main"),
+                            tuple("maven:org.demo:proc", "1.0", "processor"));
+            assertThat(J.maps(tree.get(1), "deps"))
+                    .singleElement()
+                    .satisfies(guava ->
+                            assertThat(guava).containsEntry("version", "30.0").doesNotContainKey("note"));
+
+            assertThat(Deps.reached(paths, "guava"))
+                    .extracting(Deps.Reached::chain)
+                    .containsExactly(
+                            List.of("maven:org.demo:guava@32.0"),
+                            List.of("maven:org.demo:proc@1.0", "maven:org.demo:guava@30.0"));
+        }
     }
 }

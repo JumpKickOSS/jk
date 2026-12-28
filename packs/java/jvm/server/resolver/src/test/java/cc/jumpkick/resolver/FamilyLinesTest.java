@@ -106,6 +106,26 @@ class FamilyLinesTest {
                 .isEmpty();
     }
 
+    /** A processor runs on a path of its own: its line of a family is not mixed with main's. */
+    @Test
+    void a_processors_line_of_a_family_is_not_the_members() {
+        JkBuild member = manifest(Map.of(
+                Scope.MAIN,
+                List.of(dep(RESOLVER + ":maven-resolver-api"), dep(RESOLVER + ":maven-resolver-impl")),
+                Scope.PROCESSOR,
+                List.of(dep(RESOLVER + ":maven-resolver-impl"))));
+        List<Lockfile.Artifact> rows = List.of(
+                row(RESOLVER + ":maven-resolver-api", "2.0.22"),
+                row(RESOLVER + ":maven-resolver-impl", "2.0.22"),
+                row(RESOLVER + ":maven-resolver-impl", "1.9.27").withScopes(List.of(Scope.PROCESSOR)));
+
+        for (List<Lockfile.Artifact> order : List.of(rows, rows.reversed())) {
+            assertThat(FamilyLines.warnings(
+                            Lockfile.EMPTY.withArtifacts(order), List.of(new LockOrchestrator.Member("lib", member))))
+                    .isEmpty();
+        }
+    }
+
     private static Lockfile lock(Lockfile.Artifact... rows) {
         return Lockfile.EMPTY.withArtifacts(List.of(rows));
     }

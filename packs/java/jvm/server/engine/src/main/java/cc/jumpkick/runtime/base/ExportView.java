@@ -3,6 +3,8 @@ package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.jdk.JdkLts;
 import cc.jumpkick.layout.LanguageRuntimes;
+import cc.jumpkick.lock.LockView;
+import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavacConfig;
@@ -23,12 +25,14 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -41,17 +45,47 @@ final class ExportView {
     private ExportView() {}
 
     /**
+     * The versions a lock pins, by package id: those of the test class path, which are main's for what
+     * main has, and the annotation processors', which run apart.
+     */
+    record Pins(Map<String, String> classPath, Map<String, String> processors) {
+
+        static Pins of(@Nullable Lockfile lock) {
+            return lock == null
+                    ? new Pins(Map.of(), Map.of())
+                    : new Pins(
+                            lock.on(LockView.TEST).versions(),
+                            lock.on(LockView.PROCESSOR).versions());
+        }
+
+        boolean isEmpty() {
+            return classPath.isEmpty() && processors.isEmpty();
+        }
+
+        /** These, and what {@code more} pins beside them. */
+        Pins or(Pins more) {
+            return new Pins(joined(classPath, more.classPath), joined(processors, more.processors));
+        }
+
+        private static Map<String, String> joined(Map<String, String> first, Map<String, String> more) {
+            Map<String, String> out = new LinkedHashMap<>(first);
+            more.forEach(out::putIfAbsent);
+            return out;
+        }
+
+        /** The versions a dependency of {@code scope} is at one of. */
+        Map<String, String> in(Scope scope) {
+            return LockView.PROCESSOR.contains(scope) ? processors : classPath;
+        }
+    }
+
+    /**
      * {@code build} (the root itself, or one of its {@code members}) at {@code dir}, with {@code
-     * locked} (package id to version) the versions its lock pins and {@code jupiter} whether that
+     * pins} the versions its lock pins and {@code jupiter} whether that
      * lock added Jupiter to its tests.
      */
-    static JkBuild of(
-            Path dir,
-            JkBuild root,
-            JkBuild build,
-            Collection<JkBuild> members,
-            Map<String, String> locked,
-            boolean jupiter) {
+    static JkBuild of(Path dir, JkBuild root, JkBuild build, Collection<JkBuild> members, Pins pins, boolean jupiter) {
+        Map<String, String> locked = pins.classPath();
         JkBuild own = WorkspaceMerge.resolveSiblingCoordinates(root, build, members);
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         own.dependencies().byScope().forEach((scope, deps) -> scopes.put(scope, new ArrayList<>(deps)));
@@ -91,12 +125,12 @@ final class ExportView {
 
         scopes.replaceAll((scope, deps) -> deps.stream()
                 .map(d -> {
-                    VersionSelector v = pinned(d, locked);
+                    VersionSelector v = pinned(d, pins.in(scope));
                     return v == null ? d : d.withVersion(v);
                 })
                 .collect(Collectors.toCollection(ArrayList::new)));
         return contributed(own, dir, kotlin, locked)
-                .withRepositories(repositories(root, build, locked))
+                .withRepositories(repositories(root, build, pins))
                 .withDependencyScopes(scopes)
                 .withProject(project.withCompilers(java, kotlin, groovy, scala));
     }
@@ -125,7 +159,8 @@ final class ExportView {
      * takes the nearest version, not the newest: the JUnit platform an engine names (Spock's 1.x)
      * would run under the lock's launcher, so its modules are managed at the lock's versions.
      */
-    static JkBuild forMaven(JkBuild view, Map<String, String> locked) {
+    static JkBuild forMaven(JkBuild view, Pins pins) {
+        Map<String, String> locked = pins.classPath();
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         view.dependencies()
                 .byScope()
@@ -134,8 +169,9 @@ final class ExportView {
                         deps.stream()
                                 .map(d -> {
                                     Dependency jvm = d.withModule(d.module() + "-jvm");
-                                    String version = locked.get(jvm.packageKey());
-                                    return version != null && version.equals(locked.get(d.packageKey())) ? jvm : d;
+                                    Map<String, String> its = pins.in(scope);
+                                    String version = its.get(jvm.packageKey());
+                                    return version != null && version.equals(its.get(d.packageKey())) ? jvm : d;
                                 })
                                 .toList()));
         if (!scopes.getOrDefault(Scope.TEST, List.of()).isEmpty()) {
@@ -157,13 +193,14 @@ final class ExportView {
      * The root's repositories and {@code build}'s own, and JumpKick's, which jk asks unasked, when the lock
      * holds something of it.
      */
-    private static List<RepositorySpec> repositories(JkBuild root, JkBuild build, Map<String, String> locked) {
+    private static List<RepositorySpec> repositories(JkBuild root, JkBuild build, Pins pins) {
         RepositorySpec official = RepositorySpec.JUMPKICK;
         List<Declares> declaring = new ArrayList<>(List.of(Declares.of(root, 0)));
         if (build != root) declaring.add(Declares.of(build, 1));
         List<RepositorySpec> out = new ArrayList<>(WorkspaceMerge.joinRepositories(declaring));
         if (out.stream().noneMatch(r -> r.name().equals(official.name()))
-                && locked.keySet().stream()
+                && Stream.of(pins.classPath(), pins.processors())
+                        .flatMap(locked -> locked.keySet().stream())
                         .anyMatch(id -> official.groups().contains(id.substring(0, id.indexOf(':'))))) {
             out.add(official);
         }

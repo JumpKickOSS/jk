@@ -5,6 +5,7 @@ import cc.jumpkick.cache.Cas;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
@@ -84,7 +85,7 @@ public final class PluginBuild {
             throws IOException, InterruptedException {
         Map<String, Path> out = new LinkedHashMap<>();
         List<PluginContributions.PackagerDep> deps =
-                PluginContributions.packagerDependencies(project, moduleDir, lock.versionPins());
+                PluginContributions.packagerDependencies(project, moduleDir, lock.versionPins(LockView.TEST));
         if (deps.isEmpty()) return out;
         for (PluginContributions.PackagerDep dep : deps) {
             out.put(

@@ -15,6 +15,7 @@ import cc.jumpkick.jdk.JdkVendor;
 import cc.jumpkick.jdk.StableJdkPointer;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.layout.Languages;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.DeclaredSuite;
 import cc.jumpkick.model.JkBuild;
@@ -27,7 +28,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -514,7 +514,9 @@ public final class IdeOps {
         if (lock == null) return;
         Set<String> siblingCoords = siblings.of(module);
 
-        for (Lockfile.Artifact pkg : lock.artifacts()) {
+        List<Lockfile.Artifact> rows = new ArrayList<>(lock.on(LockView.TEST).rows());
+        rows.addAll(lock.on(LockView.PROCESSOR).rows());
+        for (Lockfile.Artifact pkg : rows) {
             if (pkg.checksum() == null) continue; // path/git dep
             if (isSibling(siblingCoords, pkg)) continue; // workspace sibling → module dep
             if (allLibs.containsKey(pkg.name() + ":" + pkg.version())) continue;
@@ -545,11 +547,9 @@ public final class IdeOps {
         Set<String> siblingCoords = siblings.of(module);
 
         List<String[]> result = new ArrayList<>();
-        for (Lockfile.Artifact pkg : lock.artifacts()) {
+        for (Lockfile.Artifact pkg : lock.on(LockView.TEST).rows()) {
             if (pkg.checksum() == null) continue;
             if (isSibling(siblingCoords, pkg)) continue;
-            // Processor-only deps belong on the annotation-processor path, not the compile classpath.
-            if (processorOnly(pkg.scopes())) continue;
             String libName = pkg.name() + ":" + pkg.version();
             if (!allLibs.containsKey(libName)) continue;
             StringBuilder scopes = new StringBuilder();
@@ -568,25 +568,13 @@ public final class IdeOps {
         if (lock == null) return List.of();
         Set<String> siblingCoords = siblings.of(module);
         List<String> out = new ArrayList<>();
-        for (Lockfile.Artifact pkg : lock.artifacts()) {
+        for (Lockfile.Artifact pkg : lock.on(LockView.PROCESSOR).rows()) {
             if (pkg.checksum() == null) continue;
             if (isSibling(siblingCoords, pkg)) continue;
-            if (!pkg.inAnyScope(EnumSet.of(Scope.PROCESSOR, Scope.TEST_PROCESSOR))) continue;
             String[] def = allLibs.get(pkg.name() + ":" + pkg.version());
             if (def != null && def[1] != null) out.add(def[1]);
         }
         return out;
-    }
-
-    /** True when a processor scope is the only classpath-relevant one on a package. */
-    private static boolean processorOnly(List<Scope> scopes) {
-        if (!scopes.contains(Scope.PROCESSOR) && !scopes.contains(Scope.TEST_PROCESSOR)) return false;
-        for (Scope s : scopes) {
-            if (s == Scope.MAIN || s == Scope.EXPORT || s == Scope.PROVIDED || s == Scope.RUNTIME || s == Scope.TEST) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**

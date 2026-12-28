@@ -5,6 +5,7 @@ import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HeldOpen;
 import cc.jumpkick.layout.BuildLayout;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
@@ -15,15 +16,12 @@ import cc.jumpkick.publish.PublishablePom;
 import cc.jumpkick.repo.M2CompatWriter;
 import cc.jumpkick.repo.M2InstallMemo;
 import cc.jumpkick.repo.MavenLayout;
-import cc.jumpkick.resolver.LockGraph;
 import cc.jumpkick.wire.runtime.ModuleOutcome;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -163,62 +161,33 @@ public final class InstallPlans {
     }
 
     /**
-     * The POM a module installs with, its lock in hand: the lock's pins and runtime closure, with
-     * {@code siblings} ({@code group:artifact}) as the workspace's.
+     * The POM a module installs with, its own lock in hand: the versions its test class path has, which
+     * are main's for what main has, and its runtime closure, with {@code siblings} ({@code
+     * group:artifact}) as the workspace's. What only the annotation processors run on is not in it.
      */
     public static byte[] renderedPomBytes(JkBuild project, @Nullable Lockfile lock, Set<String> siblings) {
-        return PublishablePom.render(project, null, siblings, lockPins(lock), lockClosure(project, lock))
+        Map<String, String> pins =
+                lock == null ? Map.of() : lock.on(LockView.TEST).versions();
+        return PublishablePom.render(project, null, siblings, pins, lockClosure(project, lock))
                 .xml()
                 .getBytes(StandardCharsets.UTF_8);
     }
 
     /**
-     * The runtime closure the lock resolved for {@code forPom}: every artifact reachable from its
-     * MAIN / RUNTIME / EXPORT declarations along the lock's dependency edges, at the locked
-     * version. The installed POM manages these versions so a classpath rebuilt from it — a worker
-     * launch — is the closure the module was compiled and tested against, not whatever each
-     * transitive POM asks for. Empty when the module is unlocked or declares nothing the lock
-     * carries.
+     * The runtime closure the lock resolved for {@code forPom}: every artifact its MAIN / RUNTIME /
+     * EXPORT declarations reach on the main class path, at the version that has. The installed POM
+     * manages these versions so a classpath rebuilt from it — a worker launch — is the closure the
+     * module was compiled and tested against, not whatever each transitive POM asks for. Empty when
+     * the module is unlocked or declares nothing the lock carries.
      */
     static List<Coordinate> lockClosure(JkBuild forPom, @Nullable Lockfile lock) {
         if (lock == null) return List.of();
-        LockGraph graph = LockGraph.forLock(lock);
-        Map<String, Coordinate> out = new LinkedHashMap<>();
-        Deque<Lockfile.Artifact> queue = new ArrayDeque<>();
+        List<String> roots = new ArrayList<>();
         for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
-            for (Dependency d : forPom.dependencies().of(scope)) {
-                if (d.isWorkspace()) continue;
-                Lockfile.Artifact root = graph.artifact(d.packageKey());
-                if (root == null) root = graph.artifact(d.module());
-                if (root != null && !out.containsKey(root.name())) {
-                    out.put(root.name(), root.coordinate());
-                    queue.add(root);
-                }
-            }
+            for (Dependency d : forPom.dependencies().of(scope)) if (!d.isWorkspace()) roots.add(d.packageKey());
         }
-        while (!queue.isEmpty()) {
-            Lockfile.Artifact current = queue.poll();
-            for (String child : graph.forward(current.name())) {
-                Lockfile.Artifact next = graph.artifact(child);
-                if (next == null || out.containsKey(next.name())) continue;
-                out.put(next.name(), next.coordinate());
-                queue.add(next);
-            }
-        }
-        return List.copyOf(out.values());
-    }
-
-    static Map<String, String> lockPins(@Nullable Lockfile lock) {
-        if (lock == null) return Map.of();
-        Map<String, String> out = new LinkedHashMap<>();
-        for (Lockfile.Artifact a : lock.artifacts()) {
-            if (a.name() != null
-                    && !a.name().isBlank()
-                    && a.version() != null
-                    && !a.version().isBlank()) {
-                out.put(a.name(), a.version());
-            }
-        }
-        return out;
+        return lock.on(LockView.MAIN).reachable(roots).stream()
+                .map(Lockfile.Artifact::coordinate)
+                .toList();
     }
 }

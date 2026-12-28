@@ -34,6 +34,7 @@ final class DeclaredPlaces {
      * One version written in a manifest.
      *
      * @param module {@code group:artifact}
+     * @param scope the member's scope that reads it
      * @param plugin the plugin table whose key holds it, null in a dependency table
      */
     record Place(
@@ -42,6 +43,7 @@ final class DeclaredPlaces {
             String key,
             String module,
             VersionSelector selector,
+            Scope scope,
             @Nullable String plugin) {}
 
     private final Path own;
@@ -81,14 +83,15 @@ final class DeclaredPlaces {
         for (Map.Entry<Scope, List<Dependency>> e :
                 mine.dependencies().byScope().entrySet()) {
             for (Dependency d : e.getValue()) {
-                if (d.isWorkspace()) shared(top, d.library(), out);
+                if (d.isWorkspace()) shared(top, d.library(), e.getKey(), out);
                 else own(mine, e.getKey(), d, out);
             }
         }
         if (apart) {
             for (Scope scope : List.of(Scope.PLATFORM, Scope.MANAGED)) {
                 for (Dependency d : top.dependencies().of(scope)) {
-                    if (d.impliedBy() == null) add(root, scope.tomlTable(), d.library(), d.module(), d.version(), out);
+                    if (d.impliedBy() == null)
+                        add(root, scope.tomlTable(), d.library(), d.module(), d.version(), scope, out);
                 }
             }
         }
@@ -101,24 +104,30 @@ final class DeclaredPlaces {
             if (d.isGit() || d.isPath() || d.isFile() || d.isPlatformManaged()) return;
             // {@code x.workspace = true} of a shared coordinate is read as that coordinate.
             if (JkBuildEditor.versionWritten(text(own), scope.tomlTable(), d.library()))
-                add(own, scope.tomlTable(), d.library(), d.module(), d.version(), out);
-            else if (mine.workspace() != null) shared(mine, d.library(), out);
+                add(own, scope.tomlTable(), d.library(), d.module(), d.version(), scope, out);
+            else if (mine.workspace() != null) shared(mine, d.library(), scope, out);
             return;
         }
         String key = PluginContributions.platformVersionKey(mine, own.getParent(), table, d.module());
         if (key == null || !JkBuildEditor.versionWritten(text(own), "java." + table, key)) return;
-        out.add(new Place(own, "java." + table, key, d.module(), d.version(), table));
+        out.add(new Place(own, "java." + table, key, d.module(), d.version(), scope, table));
     }
 
-    private void shared(JkBuild top, String name, List<Place> out) {
+    private void shared(JkBuild top, String name, Scope scope, List<Place> out) {
         if (top.workspace() == null) return;
         WorkspaceDependency d = top.workspace().dependencies().get(name);
         VersionSelector version = d == null ? null : d.version();
-        if (version != null) add(root, SHARED, name, d.module(), version, out);
+        if (version != null) add(root, SHARED, name, d.module(), version, scope, out);
     }
 
     private static void add(
-            Path file, String table, String key, String module, VersionSelector selector, List<Place> out) {
-        out.add(new Place(file, table, key, module, selector, null));
+            Path file,
+            String table,
+            String key,
+            String module,
+            VersionSelector selector,
+            Scope scope,
+            List<Place> out) {
+        out.add(new Place(file, table, key, module, selector, scope, null));
     }
 }

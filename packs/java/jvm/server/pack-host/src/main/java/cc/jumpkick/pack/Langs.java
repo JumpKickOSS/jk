@@ -13,6 +13,7 @@ import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
@@ -189,8 +190,8 @@ final class Langs {
     static List<KotlinPluginUse> kotlinPluginUses(Members.Member m, Lockfile lock, String version) {
         JkBuild b = m.build();
         Map<String, KotlinPluginUse> out = new LinkedHashMap<>();
-        for (PluginContributions.KotlinPluginUse use :
-                PluginContributions.kotlinPlugins(b, m.dir(), version, lock.classpathModules())) {
+        for (PluginContributions.KotlinPluginUse use : PluginContributions.kotlinPlugins(
+                b, m.dir(), version, lock.on(LockView.TEST).modules())) {
             out.put(
                     use.id(),
                     new KotlinPluginUse(
@@ -600,13 +601,13 @@ final class Langs {
                 args.add("-api-version");
                 args.add(api);
             }
-            for (String a :
-                    PluginContributions.kotlinArgs(m.build(), m.dir(), r.lock().classpathModules())) {
+            for (String a : PluginContributions.kotlinArgs(
+                    m.build(), m.dir(), r.lock().on(LockView.TEST).modules())) {
                 if (!args.contains(a)) args.add(a);
             }
         } else {
-            for (String a :
-                    PluginContributions.groovyArgs(m.build(), m.dir(), r.lock().classpathModules())) {
+            for (String a : PluginContributions.groovyArgs(
+                    m.build(), m.dir(), r.lock().on(LockView.TEST).modules())) {
                 if (!args.contains(a)) args.add(a);
             }
         }
