@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static cc.jumpkick.compat.ExportTarget.MAVEN;
 
+import cc.jumpkick.compat.ExportTarget;
 import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.Dependency;
@@ -76,7 +77,7 @@ public final class PomExporter {
 
         Project p = jkBuild.project();
         appendCoords(sb, p, packaging(jkBuild));
-        appendProperties(sb, p);
+        appendProperties(sb, jkBuild);
         appendModules(sb, jkBuild);
         appendRepositories(sb, jkBuild.repositories());
         appendDependencyManagement(
@@ -110,12 +111,20 @@ public final class PomExporter {
         }
     }
 
-    private static void appendProperties(StringBuilder sb, Project p) {
+    private static void appendProperties(StringBuilder sb, JkBuild jkBuild) {
+        Project p = jkBuild.project();
         sb.append('\n');
         sb.append("  <properties>\n");
         sb.append("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n");
-        sb.append("    <maven.compiler.release>").append(p.javaRelease()).append("</maven.compiler.release>\n");
+        for (String key : level(jkBuild)) {
+            element(sb, "    ", "maven.compiler." + key, ExportTarget.level(p.javaRelease()));
+        }
         sb.append("  </properties>\n");
+    }
+
+    /** The compiler plugin's settings that hold the Java level: {@code release}, or {@code source} and {@code target}. */
+    private static List<String> level(JkBuild jkBuild) {
+        return ExportTarget.sourceTarget(jkBuild) ? List.of("source", "target") : List.of("release");
     }
 
     private static void appendModules(StringBuilder sb, JkBuild jkBuild) {
@@ -232,13 +241,14 @@ public final class PomExporter {
         }
         if (anyPlugin) {
             sb.append("    <plugins>\n");
-            if (kotlin && compiler) appendKotlinPlugin(sb, p, simple, report);
+            if (compiler) PomLanguages.append(sb, jkBuild, simple, report);
             if (compiler) {
                 appendCompilerPlugin(
                         sb,
                         processors,
                         testProcessors,
                         jkBuild.dependencies().testProcessorsInherit(),
+                        level(jkBuild),
                         p.javaRelease(),
                         jkBuild.build().javac().args(),
                         locked,
@@ -253,42 +263,6 @@ public final class PomExporter {
             sb.append("    </plugins>\n");
         }
         sb.append("  </build>\n");
-    }
-
-    /**
-     * The Kotlin compiler ahead of javac (its phases come before {@code compile} and {@code
-     * test-compile}), reading the Java sources beside its own, for the module's Java level.
-     */
-    private static void appendKotlinPlugin(StringBuilder sb, Project p, boolean simple, ImportReport.Builder report) {
-        String ver = MAVEN.version(Objects.requireNonNull(p.kotlin()), "kotlin", report);
-        sb.append("      <plugin>\n");
-        sb.append("        <groupId>org.jetbrains.kotlin</groupId>\n");
-        sb.append("        <artifactId>kotlin-maven-plugin</artifactId>\n");
-        sb.append("        <version>").append(PomXml.escape(ver)).append("</version>\n");
-        sb.append("        <executions>\n");
-        appendKotlinExecution(sb, "compile", "process-sources", simple ? List.of("src") : dirs("main"));
-        appendKotlinExecution(sb, "test-compile", "process-test-sources", simple ? List.of("test/src") : dirs("test"));
-        sb.append("        </executions>\n");
-        sb.append("        <configuration><jvmTarget>")
-                .append(p.javaRelease())
-                .append("</jvmTarget></configuration>\n");
-        sb.append("      </plugin>\n");
-    }
-
-    private static List<String> dirs(String set) {
-        return List.of("src/" + set + "/kotlin", "src/" + set + "/java");
-    }
-
-    private static void appendKotlinExecution(StringBuilder sb, String goal, String phase, List<String> dirs) {
-        sb.append("          <execution>\n            <id>").append(goal).append("</id>\n");
-        sb.append("            <phase>").append(phase).append("</phase>\n");
-        sb.append("            <goals><goal>").append(goal).append("</goal></goals>\n");
-        sb.append("            <configuration>\n              <sourceDirs>\n");
-        for (String dir : dirs) {
-            sb.append("                <sourceDir>").append(dir).append("</sourceDir>\n");
-        }
-        sb.append("              </sourceDirs>\n            </configuration>\n");
-        sb.append("          </execution>\n");
     }
 
     /**
@@ -331,7 +305,7 @@ public final class PomExporter {
         sb.append("          </").append(name).append(">\n");
     }
 
-    private static void element(StringBuilder sb, String indent, String name, String text) {
+    static void element(StringBuilder sb, String indent, String name, String text) {
         sb.append(indent).append('<').append(name).append('>').append(PomXml.escape(text));
         sb.append("</").append(name).append(">\n");
     }
@@ -350,6 +324,7 @@ public final class PomExporter {
             List<Dependency> processors,
             List<Dependency> testProcessors,
             boolean inherit,
+            List<String> level,
             int release,
             List<String> args,
             Map<String, String> locked,
@@ -359,7 +334,7 @@ public final class PomExporter {
         sb.append("        <artifactId>maven-compiler-plugin</artifactId>\n");
         sb.append("        <version>").append(COMPILER_PLUGIN).append("</version>\n");
         sb.append("        <configuration>\n");
-        sb.append("          <release>").append(release).append("</release>\n");
+        for (String key : level) element(sb, "          ", key, ExportTarget.level(release));
         if (!args.isEmpty()) {
             sb.append("          <compilerArgs>\n");
             for (String arg : args) element(sb, "            ", "arg", arg);

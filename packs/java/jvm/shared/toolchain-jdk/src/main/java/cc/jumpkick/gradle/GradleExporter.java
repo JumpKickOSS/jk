@@ -3,8 +3,11 @@ package cc.jumpkick.gradle;
 
 import static cc.jumpkick.compat.ExportTarget.GRADLE;
 
+import cc.jumpkick.compat.ExportKotlin;
+import cc.jumpkick.compat.ExportTarget;
 import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.jdk.JdkLts;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Layout;
@@ -14,13 +17,16 @@ import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,6 +46,10 @@ public final class GradleExporter {
     private static final String FOOJAY = "1.0.0"; // org.gradle.toolchains.foojay-resolver-convention
     private static final String SHADOW = "9.6.1"; // com.gradleup.shadow
     private static final String NATIVE = "1.1.21"; // org.graalvm.buildtools.native
+
+    private static final String QUARKUS_BOM = "io.quarkus.platform:quarkus-bom";
+
+    private static final int JUNIT_JAVA = 17; // the oldest Java JUnit 6 runs on
 
     /**
      * {@code settings} = settings.gradle.kts; {@code buildFiles} maps a project-relative dir ("" =
@@ -90,7 +100,8 @@ public final class GradleExporter {
                     .values()
                     .forEach(deps -> deps.forEach(d -> used.add(d.module())));
         }
-        Exporting exporting = new Exporting(projectPaths, used, locked, report);
+        Map<String, String> kotlin = kotlinPlugins(root, modulesByRelPath.values(), report);
+        Exporting exporting = new Exporting(projectPaths, used, kotlin, true, locked, report);
         buildFiles.put("", renderBuild(member(root, root, modulesByRelPath), layoutOf(layoutByRelPath, ""), exporting));
         for (Map.Entry<String, JkBuild> e : modulesByRelPath.entrySet()) {
             ImportReport.Builder own = ImportReport.builder();
@@ -99,7 +110,7 @@ public final class GradleExporter {
                     renderBuild(
                             member(root, e.getValue(), modulesByRelPath),
                             layoutOf(layoutByRelPath, e.getKey()),
-                            new Exporting(projectPaths, used, locked, own)));
+                            new Exporting(projectPaths, used, kotlin, false, locked, own)));
             for (ImportReport.Issue i : own.build().issues()) report.warning(e.getKey() + ": " + i.message());
         }
         return new Result(settings, buildFiles, report.build());
@@ -107,13 +118,51 @@ public final class GradleExporter {
 
     /**
      * What a build file reads: sibling {@code group:artifact} → Gradle project path, the {@code
-     * group:artifact}s some member depends on, the lock, the report.
+     * group:artifact}s some member depends on, the Kotlin plugins of the build at their version,
+     * whether the file is the root's, the lock, the report.
      */
     private record Exporting(
             Map<String, String> projectPaths,
             Set<String> used,
+            Map<String, String> kotlin,
+            boolean root,
             Map<String, String> locked,
             ImportReport.Builder report) {}
+
+    /**
+     * The Kotlin plugins the root and {@code members} apply, by {@code kotlin("…")} name. A Gradle
+     * build loads them once, in its root, so they have one version: the newest a member asks for.
+     */
+    private static Map<String, String> kotlinPlugins(
+            JkBuild root, Collection<JkBuild> members, ImportReport.Builder report) {
+        List<JkBuild> all = new ArrayList<>(List.of(root));
+        all.addAll(members);
+        TreeSet<String> versions = new TreeSet<>(Versions::compare);
+        Set<String> names = new LinkedHashSet<>();
+        for (JkBuild jk : all) {
+            VersionSelector kotlin = jk.project().kotlin();
+            if (kotlin == null) continue;
+            versions.add(GRADLE.version(kotlin, "kotlin", report));
+            names.addAll(kotlinNames(jk));
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        if (versions.isEmpty()) return out;
+        String newest = versions.last();
+        if (versions.size() > 1) {
+            report.warning("[java] kotlin: " + String.join(", ", versions) + " written as " + newest
+                    + "; a Gradle build has one Kotlin");
+        }
+        for (String name : names) out.put(name, newest);
+        return out;
+    }
+
+    /** The {@code kotlin("…")} plugins of {@code jk} itself, none without Kotlin. */
+    private static List<String> kotlinNames(JkBuild jk) {
+        if (jk.project().kotlin() == null) return List.of();
+        List<String> names = new ArrayList<>(List.of("jvm"));
+        for (ExportKotlin.Plugin plugin : ExportKotlin.of(jk).plugins()) names.add("plugin." + plugin.gradle());
+        return names;
+    }
 
     /** {@code build} with its {@code workspace = true} edges naming the sibling's or the shared entry's coordinate. */
     private static JkBuild member(JkBuild root, JkBuild build, Map<String, JkBuild> modulesByRelPath) {
@@ -149,8 +198,7 @@ public final class GradleExporter {
     private static String renderBuild(JkBuild jk, Layout layout, Exporting exporting) {
         ImportReport.Builder report = exporting.report();
         Project p = jk.project();
-        VersionSelector kotlinVersion = p.kotlin();
-        boolean kotlin = kotlinVersion != null;
+        boolean kotlin = p.kotlin() != null;
         boolean app = jk.mainClass() != null;
         boolean assembly = jk.assembly();
         boolean nativeImg = jk.nativeMode() == JkBuild.NativeMode.ALWAYS;
@@ -161,13 +209,28 @@ public final class GradleExporter {
         boolean api =
                 handsOut(jk, exporting) || !jk.dependencies().of(Scope.EXPORT).isEmpty();
         sb.append(api ? "    `java-library`\n" : "    java\n");
-        if (kotlin) {
-            sb.append("    kotlin(\"jvm\") version \"")
-                    .append(kEsc(GRADLE.version(Objects.requireNonNull(kotlinVersion), "kotlin", report)))
-                    .append("\"\n");
+        List<String> own = kotlinNames(jk);
+        for (String name : exporting.root() ? exporting.kotlin().keySet() : own) {
+            sb.append("    kotlin(\"").append(name).append("\")");
+            if (exporting.root()) {
+                sb.append(" version \"")
+                        .append(kEsc(exporting.kotlin().get(name)))
+                        .append('"');
+                if (!own.contains(name)) sb.append(" apply false");
+            }
+            sb.append('\n');
         }
+        if (p.isGroovy()) sb.append("    groovy\n");
+        if (p.isScala()) sb.append("    scala\n");
         if (jk.build().war() != null) sb.append("    war\n");
         if (app) sb.append("    application\n");
+        // Quarkus's test runner asks its Gradle plugin for the application; the two share the BOM's version.
+        for (Dependency d : jk.dependencies().of(Scope.PLATFORM)) {
+            if (!d.module().equals(QUARKUS_BOM)) continue;
+            sb.append("    id(\"io.quarkus\") version \"")
+                    .append(kEsc(GRADLE.version(d, exporting.locked(), ImportReport.builder())))
+                    .append("\"\n");
+        }
         // Map jk assemble packaging onto Gradle's Shadow plugin (export only).
         if (assembly)
             sb.append("    id(\"com.gradleup.shadow\") version \"")
@@ -185,8 +248,15 @@ public final class GradleExporter {
         appendRepositories(sb, jk.repositories());
         appendDependencies(sb, jk, exporting);
         appendToolchain(sb, p);
-        appendCompile(sb, p, kotlin, jk.build().javac().args());
-        appendSourceSets(sb, layout, kotlin);
+        appendCompile(sb, jk);
+        VersionSelector scala = p.scala();
+        if (scala != null) {
+            sb.append("\nscala {\n    scalaVersion = \"")
+                    .append(kEsc(GRADLE.version(scala, "scala", report)))
+                    .append("\"\n}\n");
+        }
+        if (kotlin) appendKotlin(sb, p, ExportKotlin.of(jk).javaParameters());
+        appendSourceSets(sb, layout, p);
         if (app) {
             sb.append("\napplication {\n    mainClass = \"")
                     .append(kEsc(jk.mainClass()))
@@ -199,9 +269,6 @@ public final class GradleExporter {
             sb.append("}\n");
         }
         appendTest(sb, ExportTests.of(jk, report));
-        if (kotlin && !jk.dependencies().of(Scope.PROCESSOR).isEmpty()) {
-            report.warning("[java.processor-dependencies] run on the Java sources alone; Kotlin's need kapt or KSP");
-        }
         appendManifest(sb, jk.manifest());
         GRADLE.warnDropped(jk, report);
         return sb.toString();
@@ -240,7 +307,13 @@ public final class GradleExporter {
                     .append("\"))\n");
         }
         for (Pair pr : order) {
-            for (Dependency d : jk.dependencies().of(pr.scope())) {
+            List<Dependency> declared = new ArrayList<>();
+            // Gradle keeps a processor path a compile; jk's tests run the main compile's processors too.
+            if (pr.scope() == Scope.TEST_PROCESSOR && jk.dependencies().testProcessorsInherit()) {
+                declared.addAll(jk.dependencies().of(Scope.PROCESSOR));
+            }
+            declared.addAll(jk.dependencies().of(pr.scope()));
+            for (Dependency d : declared) {
                 if (GRADLE.dropped(d, report)) continue;
                 String projectPath = exporting.projectPaths().get(d.module());
                 if (projectPath != null && (d.isTestsKind() || d.fixtures())) {
@@ -306,28 +379,52 @@ public final class GradleExporter {
      * {@code ./resources}, {@code ./test/resources}) where Gradle defaults to {@code src/main/java}.
      * Remap the source sets so the exported build compiles the same files.
      */
-    private static void appendSourceSets(StringBuilder sb, Layout layout, boolean kotlin) {
+    private static void appendSourceSets(StringBuilder sb, Layout layout, Project p) {
         if (layout != Layout.SIMPLE) return;
         sb.append("\nsourceSets {\n");
-        sb.append("    main {\n");
-        sb.append("        java.setSrcDirs(listOf(\"src\"))\n");
-        if (kotlin) sb.append("        kotlin.setSrcDirs(listOf(\"src\"))\n");
-        sb.append("        resources.setSrcDirs(listOf(\"resources\"))\n");
-        sb.append("    }\n");
-        sb.append("    test {\n");
-        sb.append("        java.setSrcDirs(listOf(\"test/src\"))\n");
-        if (kotlin) sb.append("        kotlin.setSrcDirs(listOf(\"test/src\"))\n");
-        sb.append("        resources.setSrcDirs(listOf(\"test/resources\"))\n");
-        sb.append("    }\n");
+        appendSourceSet(sb, "main", "src", "resources", p);
+        appendSourceSet(sb, "test", "test/src", "test/resources", p);
         sb.append("}\n");
     }
 
+    private static void appendSourceSet(StringBuilder sb, String set, String sources, String resources, Project p) {
+        sb.append("    ").append(set).append(" {\n");
+        sb.append("        java.setSrcDirs(listOf(\"").append(sources).append("\"))\n");
+        List<String> joint = new ArrayList<>();
+        if (p.isGroovy()) joint.add("groovy");
+        if (p.isScala()) joint.add("scala");
+        if (p.kotlin() != null) {
+            sb.append("        kotlin.setSrcDirs(listOf(\"").append(sources).append("\"))\n");
+        }
+        for (String language : joint) {
+            sb.append("        ").append(language).append(".setSrcDirs(listOf(\"");
+            sb.append(sources).append("\"))\n");
+            // Its compiler takes the Java files of its directories too, which compileJava has.
+            sb.append("        ").append(language).append(".exclude(\"**/*.java\")\n");
+        }
+        sb.append("        resources.setSrcDirs(listOf(\"").append(resources).append("\"))\n");
+        sb.append("    }\n");
+    }
+
+    /**
+     * The JDK Gradle compiles and tests with: the one {@code p} names, else its Java level's. A level
+     * JUnit does not run on is compiled for by the current LTS, as jk does.
+     */
+    private static int toolchain(Project p) {
+        if (p.jdkMajor() > 0) return p.jdkMajor();
+        boolean old = p.javaRelease() > 0 && p.javaRelease() < JUNIT_JAVA;
+        return old ? JdkLts.OFFLINE_LATEST_LTS : p.javaRelease();
+    }
+
     private static void appendToolchain(StringBuilder sb, Project p) {
-        int major = p.jdkMajor() > 0 ? p.jdkMajor() : p.javaRelease();
+        int major = toolchain(p);
         if (major <= 0) return;
         sb.append("\njava {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(")
                 .append(major)
-                .append(")\n    }\n}\n");
+                .append(")\n    }\n");
+        // Gradle refuses a library newer than the Java level; jk asks what the JDK that runs it can load.
+        if (older(p)) sb.append("    disableAutoTargetJvm()\n");
+        sb.append("}\n");
     }
 
     /** Whether another member compiles against {@code jk}. */
@@ -337,25 +434,53 @@ public final class GradleExporter {
                 .contains(jk.project().group() + ":" + jk.project().name());
     }
 
-    /** The Java level, when the toolchain is a newer JDK, and {@code [java.javac] args}. */
-    private static void appendCompile(StringBuilder sb, Project p, boolean kotlin, List<String> args) {
-        int level = p.javaRelease();
-        boolean older = level > 0 && p.jdkMajor() > level;
-        if (older || !args.isEmpty()) {
-            sb.append("\ntasks.withType<JavaCompile>().configureEach {\n");
-            if (older) sb.append("    options.release = ").append(level).append('\n');
-            if (!args.isEmpty())
+    /** The Java level, when the toolchain is a newer JDK, and {@code [java.javac] args}, for each compiler of Java. */
+    private static void appendCompile(StringBuilder sb, JkBuild jk) {
+        Project p = jk.project();
+        List<String> args = jk.build().javac().args();
+        boolean older = older(p);
+        if (!older && args.isEmpty()) return;
+        List<String> tasks = new ArrayList<>(List.of("JavaCompile"));
+        if (p.isGroovy()) tasks.add("GroovyCompile");
+        if (p.isScala()) tasks.add("ScalaCompile");
+        for (String task : tasks) {
+            boolean java = task.equals("JavaCompile");
+            sb.append("\ntasks.withType<").append(task).append(">().configureEach {\n");
+            if (older && java && !ExportTarget.sourceTarget(jk)) {
+                sb.append("    options.release = ").append(p.javaRelease()).append('\n');
+            } else if (older) {
+                String level = ExportTarget.level(p.javaRelease());
+                sb.append("    sourceCompatibility = \"").append(level).append("\"\n");
+                sb.append("    targetCompatibility = \"").append(level).append("\"\n");
+            }
+            if (!args.isEmpty()) {
                 sb.append("    options.compilerArgs.addAll(")
                         .append(listOf(args))
                         .append(")\n");
+            }
+            if (task.equals("GroovyCompile") && args.contains("-parameters")) {
+                sb.append("    groovyOptions.isParameters = true\n");
+            }
             sb.append("}\n");
         }
-        if (older && kotlin) {
-            sb.append("\nkotlin {\n    compilerOptions {\n        jvmTarget = "
-                            + "org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(\"")
-                    .append(level)
-                    .append("\")\n    }\n}\n");
+    }
+
+    /** Whether {@code p} compiles for a Java older than its JDK's. */
+    private static boolean older(Project p) {
+        return p.javaRelease() > 0 && toolchain(p) > p.javaRelease();
+    }
+
+    /** kotlinc's own options, when any is off its default. */
+    private static void appendKotlin(StringBuilder sb, Project p, boolean javaParameters) {
+        if (!older(p) && !javaParameters) return;
+        sb.append("\nkotlin {\n    compilerOptions {\n");
+        if (older(p)) {
+            sb.append("        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(\"")
+                    .append(ExportTarget.level(p.javaRelease()))
+                    .append("\")\n");
         }
+        if (javaParameters) sb.append("        javaParameters = true\n");
+        sb.append("    }\n}\n");
     }
 
     /** The test task on the JUnit Platform, over the classes and tags of jk's default suite. */

@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime.base;
 
+import cc.jumpkick.jdk.JdkLts;
 import cc.jumpkick.layout.LanguageRuntimes;
+import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Project;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.WorkspaceMerge;
+import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.resolver.JupiterLine;
 import cc.jumpkick.resolver.TestEngines;
+import cc.jumpkick.version.LanguageCompiler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,17 +53,22 @@ final class ExportView {
             }
         }
 
-        LanguageRuntimes langs = LanguageRuntimes.of(own, dir);
-        VersionSelector kotlin = null;
-        if (langs.kotlin()) {
-            // The runtime is locked at its compiler's version, which is the one to compile with.
-            kotlin = pinned(LanguageRuntimes.KOTLIN, locked);
-            if (kotlin == null) kotlin = own.project().kotlin();
-            if (kotlin != null) {
-                add(scopes, Scope.MAIN, MAIN, new Dependency(LanguageRuntimes.KOTLIN, kotlin));
-            }
-        }
+        LanguageRuntimes declared = LanguageRuntimes.of(own, dir);
+        LanguageRuntimes sources = LanguageRuntimes.sources(dir);
+        Project project = own.project();
+        Runtimes runtimes = new Runtimes(locked, scopes);
+        VersionSelector kotlin = !sources.kotlin()
+                ? null
+                : runtimes.of(LanguageRuntimes.KOTLIN, declared.kotlin(), project.kotlin(), LanguageCompiler.KOTLIN);
+        VersionSelector groovy = !sources.groovy()
+                ? null
+                : runtimes.of(LanguageRuntimes.GROOVY, declared.groovy(), project.groovy(), LanguageCompiler.GROOVY);
+        VersionSelector scala = !sources.scala()
+                ? null
+                : runtimes.of(LanguageRuntimes.SCALA, declared.scala(), project.scala(), LanguageCompiler.SCALA);
 
+        // With no level of its own a module compiles for the JDK jk picks, which no other tool knows.
+        int java = project.javaRelease() > 0 ? project.java() : JdkLts.OFFLINE_LATEST_LTS;
         boolean aggregator = own.isWorkspaceRoot() && !Files.isDirectory(dir.resolve("src"));
         if (!aggregator) {
             for (Dependency d : TestEngines.seedRoots(own)) add(scopes, Scope.TEST, TESTS, d);
@@ -72,7 +86,85 @@ final class ExportView {
                     return v == null ? d : d.withVersion(v);
                 })
                 .collect(Collectors.toCollection(ArrayList::new)));
-        return own.withDependencyScopes(scopes).withProject(own.project().withKotlin(kotlin));
+        return contributed(own, dir, kotlin, locked)
+                .withRepositories(repositories(own, locked))
+                .withDependencyScopes(scopes)
+                .withProject(project.withCompilers(java, kotlin, groovy, scala));
+    }
+
+    /** The language runtimes of a module, added to its {@code scopes} at the versions it has {@code locked}. */
+    private record Runtimes(Map<String, String> locked, Map<Scope, List<Dependency>> scopes) {
+
+        /**
+         * The version of a language's compiler, which is the one its {@code runtime} is locked at,
+         * once that is a dependency: of the module when {@code jk.toml} declares the language, of its
+         * tests when only their sources and libraries say so (Spock).
+         */
+        VersionSelector of(
+                String runtime, boolean declared, @Nullable VersionSelector version, LanguageCompiler compiler) {
+            VersionSelector v = pinned(runtime, locked);
+            if (v == null) v = version;
+            if (v == null) v = VersionSelector.parse("=" + compiler.standard());
+            add(scopes, declared ? Scope.MAIN : Scope.TEST, declared ? MAIN : TESTS, new Dependency(runtime, v));
+            return v;
+        }
+    }
+
+    /**
+     * {@code view} for a tool that reads no Gradle module metadata: a multiplatform library's own
+     * artifact has no classes, and the lock holds the {@code -jvm} one its metadata points at.
+     */
+    static JkBuild onJvm(JkBuild view, Map<String, String> locked) {
+        Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
+        view.dependencies()
+                .byScope()
+                .forEach((scope, deps) -> scopes.put(
+                        scope,
+                        deps.stream()
+                                .map(d -> {
+                                    Dependency jvm = d.withModule(d.module() + "-jvm");
+                                    String version = locked.get(jvm.packageKey());
+                                    return version != null && version.equals(locked.get(d.packageKey())) ? jvm : d;
+                                })
+                                .toList()));
+        return view.withDependencyScopes(scopes);
+    }
+
+    /** {@code own}'s repositories, and JumpKick's, which jk asks unasked, when the lock holds something of it. */
+    private static List<RepositorySpec> repositories(JkBuild own, Map<String, String> locked) {
+        RepositorySpec official = RepositorySpec.JUMPKICK;
+        List<RepositorySpec> out = new ArrayList<>(own.repositories());
+        if (out.stream().noneMatch(r -> r.name().equals(official.name()))
+                && locked.keySet().stream()
+                        .anyMatch(id -> official.groups().contains(id.substring(0, id.indexOf(':'))))) {
+            out.add(official);
+        }
+        return out;
+    }
+
+    /** {@code own} with what the plugins whose tables it has add to its compiles: Spring Boot's {@code -parameters}. */
+    private static JkBuild contributed(
+            JkBuild own, Path dir, @Nullable VersionSelector compiler, Map<String, String> locked) {
+        Set<String> modules = new HashSet<>();
+        for (String id : locked.keySet()) {
+            String[] parts = id.split(":");
+            if (parts.length > 1) modules.add(parts[0] + ":" + parts[1]);
+        }
+        JavacConfig javac = own.build().javac();
+        Set<String> args = new LinkedHashSet<>(javac.args());
+        args.addAll(PluginContributions.javacArgs(own, dir, modules));
+        List<BuildBlock.KotlinPluginDecl> kotlin = new ArrayList<>();
+        if (compiler != null) {
+            for (var use : PluginContributions.kotlinPlugins(own, dir, compiler.raw(), modules)) {
+                kotlin.add(
+                        new BuildBlock.KotlinPluginDecl(use.id(), use.group() + ":" + use.artifact(), use.options()));
+            }
+        }
+        kotlin.addAll(own.build().kotlinPlugins());
+        return own.withBuild(own.build()
+                .withKotlinPlugins(kotlin)
+                .withJavac(new JavacConfig(
+                        javac.plugins(), List.copyOf(args), javac.test(), javac.release(), javac.sourceTarget())));
     }
 
     private static final Set<Scope> MAIN = Set.of(Scope.EXPORT, Scope.MAIN);

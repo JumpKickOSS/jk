@@ -41,6 +41,65 @@ class PomExporterTest {
                 .contains("<scope>test</scope>");
     }
 
+    /** Without a compiler for them the sources are skipped, and the build is green with no tests. */
+    @Test
+    void groovy_and_scala_sources_have_their_compilers() {
+        String groovy = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 17
+                jdk = { version = "25" }
+                groovy = "6.0.2"
+
+                [java.javac]
+                args = ["-parameters"]
+                """)).xml();
+        assertThat(groovy)
+                .contains("<artifactId>gmavenplus-plugin</artifactId>")
+                .contains("<goal>compileTests</goal>")
+                .contains("<targetBytecode>17</targetBytecode>")
+                .contains("<parameters>true</parameters>");
+
+        String scala = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+                scala = "3.10.1"
+                """)).xml();
+        assertThat(scala)
+                .contains("<artifactId>scala-maven-plugin</artifactId>")
+                .contains("<scalaVersion>3.10.1</scalaVersion>")
+                .contains("<goal>testCompile</goal>");
+    }
+
+    /** javac refuses to open a package of the JDK beside --release. */
+    @Test
+    void options_that_open_the_jdk_are_compiled_by_source_and_target() {
+        String built = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 8
+                jdk = { version = "25" }
+
+                [java.javac]
+                args = ["--add-exports", "java.base/sun.reflect.annotation=ALL-UNNAMED"]
+                """)).xml();
+        assertThat(built)
+                .contains("<source>1.8</source>")
+                .contains("<target>1.8</target>")
+                .contains("<maven.compiler.source>1.8</maven.compiler.source>")
+                .doesNotContain("release>");
+    }
+
     @Test
     void managed_dependencies_export_as_plain_dependency_management_entries() {
         JkBuild b = parse("""

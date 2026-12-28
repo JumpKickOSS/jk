@@ -39,6 +39,15 @@ public record LanguageRuntimes(boolean groovy, boolean kotlin, boolean scala) {
                 langs.scala() && hasSources(projectDir, ".scala"));
     }
 
+    /** The languages the module at {@code projectDir} has sources of, its tests' included, declared or not. */
+    public static LanguageRuntimes sources(Path projectDir) {
+        Path compactTests = projectDir.resolve("test");
+        return new LanguageRuntimes(
+                hasSources(projectDir, ".groovy") || Languages.anySourceUnder(compactTests, ".groovy"),
+                hasSources(projectDir, ".kt") || Languages.anySourceUnder(compactTests, ".kt"),
+                hasSources(projectDir, ".scala") || Languages.anySourceUnder(compactTests, ".scala"));
+    }
+
     /** The runtime modules as {@code group:artifact}, Scala's stub and its stdlib both. */
     public List<String> modules() {
         List<String> out = new ArrayList<>(4);

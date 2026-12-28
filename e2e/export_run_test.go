@@ -123,8 +123,169 @@ class GreetSpec {
 }
 `
 
+// Spring reads the parameter's name from the class file, which holds it under -parameters alone: the
+// [java.spring-boot] table's doing, not a key of the manifest's own. Kotlin beside it is open to
+// Spring's proxies through a compiler plugin the table brings too.
+const exportedSpring = `name = "web"
+version = "1.0.0"
+
+[java]
+version = 25
+group = "com.acme"
+kotlin = "2.5.0"
+
+[java.spring-boot]
+version = "4.2.1"
+
+[java.application]
+main = "com.acme.web.Application"
+
+[java.dependencies]
+starter-webmvc = { group = "org.springframework.boot", name = "spring-boot-starter-webmvc" }
+
+[java.test-dependencies]
+starter-test = { group = "org.springframework.boot", name = "spring-boot-starter-test" }
+`
+
+const exportedSpringMain = `package com.acme.web;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+@SpringBootApplication
+@RestController
+public class Application {
+    @GetMapping("/hello/{name}")
+    String hello(@PathVariable String name) {
+        return "Hello, " + name;
+    }
+
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+`
+
+const exportedSpringKotlin = `package com.acme.web
+
+import org.springframework.stereotype.Service
+
+@Service
+class Names {
+    fun of(id: Int): String = "n" + id
+}
+`
+
+const exportedSpringTest = `package com.acme.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.lang.reflect.Modifier;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ApplicationTest {
+    @Autowired
+    private Environment env;
+
+    @Test
+    void readsTheNameFromThePath() throws Exception {
+        URI uri = URI.create("http://localhost:" + env.getProperty("local.server.port") + "/hello/jk");
+        HttpResponse<String> answer = HttpClient.newHttpClient()
+                .send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals("Hello, jk", answer.body());
+    }
+
+    @Test
+    void kotlinIsOpenAndNamesItsParameters() throws Exception {
+        assertFalse(Modifier.isFinal(Names.class.getModifiers()));
+        assertEquals("id", Names.class.getMethod("of", int.class).getParameters()[0].getName());
+    }
+}
+`
+
+// Java 8 sources with Spock specs, by a Groovy only the dependencies name: without its compiler a
+// build is green with no tests. The options open a package of the JDK, which --release refuses.
+const exportedSpock = `name = "spock"
+version = "1.0.0"
+
+[java]
+version = 8
+group = "com.acme"
+
+[java.javac]
+args = ["--add-exports", "java.base/sun.reflect.annotation=ALL-UNNAMED"]
+
+[java.test-dependencies]
+spock-core = "org.spockframework:spock-core:2.4-groovy-5.0"
+`
+
+const exportedSpockMain = `package com.acme.spock;
+
+public final class Mark {
+    private Mark() {}
+
+    public static String of(String s) {
+        return s + "!";
+    }
+
+    static Class<?> parser() {
+        return sun.reflect.annotation.AnnotationParser.class;
+    }
+}
+`
+
+const exportedSpockSpec = `package com.acme.spock
+
+import spock.lang.Specification
+
+class MarkSpec extends Specification {
+    def "marks"() {
+        expect:
+        Mark.of("a") == "a!"
+    }
+}
+`
+
+const exportedScala = `name = "scala"
+version = "1.0.0"
+
+[java]
+version = 25
+group = "com.acme"
+scala = "3.10.1"
+`
+
+const exportedScalaMain = `package com.acme.scala
+
+object Greeter:
+  def greet(name: String): String = s"Hello, $name"
+`
+
+const exportedScalaTest = `package com.acme.scala
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+
+class GreeterTest:
+  @Test def greets(): Unit = assertEquals("Hello, jk", Greeter.greet("jk"))
+`
+
 // TestJavaExportRunsTheSameCases: what jk export maven and gradle write builds with the real tool
-// and runs the test cases jk test runs: a Java project, a Kotlin one, and a workspace of both.
+// and runs the test cases jk test runs: a Java project, a Kotlin one, a workspace of both, a Spring
+// Boot one that needs what its table adds to the compiles, Spock specs, a Scala one, and the Micronaut template, whose tests
+// need the main compile's processors. An export warns of what it leaves out and of nothing else.
 // Maven and Gradle fetch their plugins, so it runs under JK_E2E_NETWORK=1 alone.
 func TestJavaExportRunsTheSameCases(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
@@ -152,18 +313,48 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 		files  map[string]string
 		member string // the program's directory
 		cases  []string
+		out    []string // what the export says it leaves out
 	}{
-		{"java", with(core, "", map[string]string{"jk.toml": exportedCore}), "", coreCases},
-		{"kotlin", with(app, "", map[string]string{"jk.toml": exportedApp + shared + "commons-lang3 = \"3.21.0\"\n"}), "", appCases},
+		{"java", with(core, "", map[string]string{"jk.toml": exportedCore}), "", coreCases, nil},
+		{"kotlin", with(app, "", map[string]string{"jk.toml": exportedApp + shared + "commons-lang3 = \"3.21.0\"\n"}), "", appCases, nil},
 		{"workspace", with(core, "core/", with(app, "app/", map[string]string{
 			"jk.toml": exportedWorkspace, "core/jk.toml": exportedCore, "app/jk.toml": exportedApp + shared + "core.workspace = true\n",
-		})), "app", slices.Concat(coreCases, appCases)},
+		})), "app", slices.Concat(coreCases, appCases), nil},
+		{"spring-boot", map[string]string{
+			"jk.toml": exportedSpring,
+			"src/main/java/com/acme/web/Application.java":     exportedSpringMain,
+			"src/main/kotlin/com/acme/web/Names.kt":           exportedSpringKotlin,
+			"src/test/java/com/acme/web/ApplicationTest.java": exportedSpringTest,
+		}, "", []string{
+			"com.acme.web.ApplicationTest readsTheNameFromThePath",
+			"com.acme.web.ApplicationTest kotlinIsOpenAndNamesItsParameters",
+		}, []string{"[java.spring-boot]"}},
+		{"spock", map[string]string{
+			"jk.toml":                                exportedSpock,
+			"src/main/java/com/acme/spock/Mark.java": exportedSpockMain,
+			"src/test/groovy/com/acme/spock/MarkSpec.groovy": exportedSpockSpec,
+		}, "", []string{"com.acme.spock.MarkSpec marks"}, nil},
+		{"scala", map[string]string{
+			"jk.toml": exportedScala,
+			"src/main/scala/com/acme/scala/Greeter.scala":     exportedScalaMain,
+			"src/test/scala/com/acme/scala/GreeterTest.scala": exportedScalaTest,
+		}, "", []string{"com.acme.scala.GreeterTest greets"}, nil},
+		{"micronaut", nil, "", []string{
+			"com.example.GreetingControllerTest serviceGreets",
+			"com.example.GreetingControllerTest endpointResponds",
+		}, []string{"[java.micronaut]", "[test.suites.", "[image]"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := e.sub(t)
 			dir := t.TempDir()
 			for name, text := range c.files {
 				writeAll(t, filepath.Join(dir, filepath.FromSlash(name)), text)
+			}
+			if c.files == nil {
+				dir = filepath.Join(dir, "app")
+				if r := e.jk(filepath.Dir(dir), "new", "-t", "java/"+c.name+"/hello", "app"); r.code != 0 {
+					t.Fatalf("jk new: %s", r)
+				}
 			}
 			r := e.jk(dir, "-O", "jsonl", "test")
 			if r.code != 0 {
@@ -172,9 +363,21 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 			if got := ranCases(t, r.stdout); !slices.Equal(got, sorted(c.cases)) {
 				t.Fatalf("jk test ran %q, want %q", got, c.cases)
 			}
+			// Maven would run the classes jk left in target, whatever it compiled itself.
+			for _, m := range []string{"", "core", "app"} {
+				if err := os.RemoveAll(filepath.Join(dir, m, "target")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for _, tool := range []string{"maven", "gradle"} {
-				if r := e.jk(dir, "export", tool); r.code != 0 || strings.Contains(r.stderr, "warning") {
+				r := e.jk(dir, "export", tool)
+				if r.code != 0 {
 					t.Fatalf("jk export %s: %s", tool, r)
+				}
+				for line := range strings.Lines(r.stderr) {
+					if strings.Contains(line, "warning") && !slices.ContainsFunc(c.out, func(s string) bool { return strings.Contains(line, s) }) {
+						t.Errorf("jk export %s says %q", tool, line)
+					}
 				}
 			}
 			runTool(t, e, dir, filepath.Join(mvn, "bin", mvnLauncher()), "-B", "-q", "-Dkotlin.compiler.daemon=false", "package")
@@ -185,7 +388,7 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 			if got := junitCases(t, dir, filepath.Join("build", "test-results")); !slices.Equal(got, sorted(c.cases)) {
 				t.Errorf("gradle build ran %q, want %q", got, c.cases)
 			}
-			if c.name == "java" {
+			if c.name != "kotlin" && c.name != "workspace" {
 				return
 			}
 			jars, _ := filepath.Glob(filepath.Join(dir, c.member, "target", "app-*.jar"))

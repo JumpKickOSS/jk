@@ -253,16 +253,19 @@ public record Project(
                 nodeSpec);
     }
 
-    /** Same project compiled with Kotlin {@code selector}; null for a project with no Kotlin. */
-    public Project withKotlin(@Nullable VersionSelector selector) {
-        if (Objects.equals(selector, kotlin)) return this;
+    /** Same project compiled for Java {@code java} with these compilers; null for a language it has no sources of. */
+    public Project withCompilers(
+            int java,
+            @Nullable VersionSelector kotlin,
+            @Nullable VersionSelector groovy,
+            @Nullable VersionSelector scala) {
         return new Project(
                 group,
                 name,
                 version,
                 jdk,
                 java,
-                selector,
+                kotlin,
                 groovy,
                 scala,
                 sourcesMode,
