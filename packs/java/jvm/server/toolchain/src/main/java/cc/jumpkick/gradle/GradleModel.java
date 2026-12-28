@@ -6,9 +6,11 @@ import cc.jumpkick.jsonl.Jsonl;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -113,7 +115,15 @@ record GradleModel(
             /** The project-relative directory Gradle builds into, {@code build} unless the build moves it. */
             String buildDir,
             /** The {@code group:artifact} of each library an included build's project stands in for. */
-            List<String> fromIncluded) {
+            List<String> fromIncluded,
+            /** The {@code Test} tasks beside {@code test}. */
+            List<OtherTests> otherTests,
+            /** What fills the resources and the jar beside the source sets' own files. */
+            List<Contents> contents,
+            /** The arguments the Kotlin compiles are given, in kotlinc's spelling. */
+            List<String> kotlinArgs,
+            /** Per Kotlin compiler plugin id, the options the build gives it, {@code key=value}. */
+            Map<String, List<String>> kotlinPlugins) {
 
         boolean isRoot() {
             return dir.isEmpty();
@@ -146,6 +156,9 @@ record GradleModel(
             return false;
         }
     }
+
+    /** The plugin of a project that is only versions. */
+    static final String JAVA_PLATFORM = "java-platform";
 
     /** The plugins whose application makes a project a compiled module. */
     static final List<String> JVM_PLUGINS = List.of(
@@ -392,6 +405,8 @@ record GradleModel(
     static final String SPRING_BOOT_BOM = "springBootBom";
     static final String STRICT = "strict";
     static final String TARGET_COMPATIBILITY = "targetCompatibility";
+    static final String INCLUDE_TAGS = "includeTags";
+    static final String EXCLUDE_TAGS = "excludeTags";
     static final String TASKS = "tasks";
     static final String TASK = "task";
     static final String OUTPUTS = "outputs";
@@ -437,7 +452,34 @@ record GradleModel(
              * Whether the task's classpath holds the project's own jar and not its main classes
              * (the {@code java-test-fixtures} plugin's test runtime classpath).
              */
-            boolean readsJar) {}
+            boolean readsJar,
+            /** The JUnit Platform tags or TestNG groups the task runs alone. */
+            List<String> includeTags,
+            /** The tags or groups the task leaves out. */
+            List<String> excludeTags,
+            /** What else narrows it (engines, JUnit 4 categories, TestNG suite files), in the build's words. */
+            List<String> selectors,
+            /** The environment variables the task sets. */
+            Map<String, String> env,
+            /** Those whose value is not the import's to write, each with why. */
+            List<String> envUnwritten,
+            boolean ignoreFailures) {}
+
+    /** A {@code Test} task beside {@code test}, over {@code sourceSet}'s classes, and the tags it selects. */
+    record OtherTests(String name, String sourceSet, List<String> includeTags, List<String> excludeTags) {}
+
+    /**
+     * What {@code task} ({@code processResources}, {@code processTestResources}, {@code jar}) does
+     * beside copying {@code sourceSet}'s own files: the files whose text it expands and the values
+     * they read, what it copies in, and what else it does to them.
+     */
+    record Contents(
+            String task,
+            String sourceSet,
+            Map<String, String> expand,
+            List<String> expanded,
+            List<String> adds,
+            List<String> other) {}
 
     /** A {@code MavenPublication}: its coordinates and the POM metadata it sets. */
     record Publication(
@@ -450,8 +492,13 @@ record GradleModel(
 
     /** Parse the JSON the init script wrote. */
     static GradleModel parse(String json) {
+        List<String> described = Jsonl.objectArray(json, PROJECTS);
+        Map<String, String> platforms = new LinkedHashMap<>();
+        for (String p : described) {
+            if (Jsonl.strArray(p, PLUGINS).contains(JAVA_PLATFORM)) platforms.put(str(p, "path"), p);
+        }
         List<Project> projects = new ArrayList<>();
-        for (String p : Jsonl.objectArray(json, PROJECTS)) projects.add(parseProject(p));
+        for (String p : described) projects.add(parseProject(p, platforms));
         List<IncludedBuild> included = new ArrayList<>();
         for (String b : Jsonl.objectArray(json, INCLUDED_BUILDS))
             included.add(new IncludedBuild(str(b, NAME), str(b, DIR)));
@@ -485,7 +532,7 @@ record GradleModel(
         return out;
     }
 
-    private static Project parseProject(String p) {
+    private static Project parseProject(String p, Map<String, String> platforms) {
         List<SourceSet> sourceSets = new ArrayList<>();
         for (String s : Jsonl.objectArray(p, SOURCE_SETS)) {
             List<OutputDir> outputs = new ArrayList<>();
@@ -515,11 +562,8 @@ record GradleModel(
         List<Configuration> configurations = new ArrayList<>();
         for (String c : Jsonl.objectArray(p, CONFIGURATIONS)) {
             List<Dependency> deps = new ArrayList<>();
-            for (String d : Jsonl.objectArray(c, DEPENDENCIES)) deps.add(parseDependency(d));
             List<Constraint> constraints = new ArrayList<>();
-            for (String k : Jsonl.objectArray(c, CONSTRAINTS)) {
-                constraints.add(new Constraint(str(k, "module"), str(k, "version")));
-            }
+            declared(c, platforms, new HashSet<>(), deps, constraints);
             configurations.add(new Configuration(str(c, "name"), Jsonl.str(c, FEEDS), deps, constraints));
         }
         List<Task> tasks = new ArrayList<>();
@@ -599,7 +643,86 @@ record GradleModel(
                 asyncApiSpecs(p),
                 Jsonl.has(p, JAR_EXCLUDES) ? Jsonl.strArray(p, JAR_EXCLUDES) : List.of(),
                 Jsonl.str(p, BUILD_DIR) == null ? "build" : str(p, BUILD_DIR),
-                Jsonl.has(p, FROM_INCLUDED) ? Jsonl.strArray(p, FROM_INCLUDED) : List.of());
+                strings(p, FROM_INCLUDED),
+                otherTests(p),
+                contents(p),
+                strings(p, "kotlinArgs"),
+                kotlinPlugins(Jsonl.nested(p, "kotlinPlugins")));
+    }
+
+    private static List<String> strings(String json, String key) {
+        return Jsonl.has(json, key) ? Jsonl.strArray(json, key) : List.of();
+    }
+
+    private static Map<String, String> strings(@Nullable String json) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (json != null && MiniJson.parse(json) instanceof Map<?, ?> m) {
+            m.forEach((k, v) -> out.put(String.valueOf(k), String.valueOf(v)));
+        }
+        return out;
+    }
+
+    private static List<OtherTests> otherTests(String project) {
+        List<OtherTests> out = new ArrayList<>();
+        for (String t : Jsonl.objectArray(project, "testTasks")) {
+            out.add(new OtherTests(
+                    str(t, NAME), str(t, "sourceSet"), strings(t, INCLUDE_TAGS), strings(t, EXCLUDE_TAGS)));
+        }
+        return out;
+    }
+
+    private static List<Contents> contents(String project) {
+        List<Contents> out = new ArrayList<>();
+        for (String c : Jsonl.objectArray(project, "copies")) {
+            out.add(new Contents(
+                    str(c, TASK),
+                    str(c, "sourceSet"),
+                    strings(Jsonl.nested(c, "expand")),
+                    strings(c, "expanded"),
+                    strings(c, "adds"),
+                    strings(c, "other")));
+        }
+        return out;
+    }
+
+    private static Map<String, List<String>> kotlinPlugins(@Nullable String json) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        if (json != null && MiniJson.parse(json) instanceof Map<?, ?> byId) {
+            byId.forEach((id, options) -> out.put(
+                    String.valueOf(id),
+                    options instanceof List<?> l
+                            ? l.stream().map(String::valueOf).toList()
+                            : List.of()));
+        }
+        return out;
+    }
+
+    /**
+     * What {@code configuration} declares, a {@code platform(project(…))} of the build's own as what
+     * that {@code java-platform} project declares: its constraints, and the platforms it takes in
+     * turn. jk has no module that is only versions, so each module that takes them says them.
+     */
+    private static void declared(
+            String configuration,
+            Map<String, String> platforms,
+            Set<String> taken,
+            List<Dependency> deps,
+            List<Constraint> constraints) {
+        for (String d : Jsonl.objectArray(configuration, DEPENDENCIES)) {
+            Dependency dep = parseDependency(d);
+            String platform = dep.kind().equals("project") ? platforms.get(dep.projectPath()) : null;
+            if (platform == null) {
+                if (!deps.contains(dep)) deps.add(dep);
+            } else if (taken.add(dep.projectPath())) {
+                for (String c : Jsonl.objectArray(platform, CONFIGURATIONS)) {
+                    declared(c, platforms, taken, deps, constraints);
+                }
+            }
+        }
+        for (String k : Jsonl.objectArray(configuration, CONSTRAINTS)) {
+            Constraint constraint = new Constraint(str(k, "module"), str(k, "version"));
+            if (!constraints.contains(constraint)) constraints.add(constraint);
+        }
     }
 
     /** The {@code test} task's settings; null without the task. */
@@ -613,7 +736,13 @@ record GradleModel(
                 Jsonl.has(testJson, INCLUDES) ? Jsonl.strArray(testJson, INCLUDES) : List.of(),
                 Jsonl.has(testJson, EXCLUDES) ? Jsonl.strArray(testJson, EXCLUDES) : List.of(),
                 Jsonl.has(testJson, FILTERS) ? Jsonl.strArray(testJson, FILTERS) : List.of(),
-                Jsonl.bool(testJson, READS_JAR, false));
+                Jsonl.bool(testJson, READS_JAR, false),
+                strings(testJson, INCLUDE_TAGS),
+                strings(testJson, EXCLUDE_TAGS),
+                strings(testJson, "selectors"),
+                strings(Jsonl.nested(testJson, "env")),
+                strings(testJson, "envUnwritten"),
+                Jsonl.bool(testJson, "ignoreFailures", false));
     }
 
     private static List<AsyncApiSpec> asyncApiSpecs(String project) {

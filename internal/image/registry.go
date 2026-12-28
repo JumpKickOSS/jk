@@ -20,6 +20,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"jumpkick.build/jk/internal/creds"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/webreq"
 )
 
@@ -29,7 +30,7 @@ import (
 type Client struct {
 	// Login is the login for a registry's host, or ok false; asked once a host.
 	Login func(ctx context.Context, host string) (Login, bool, error)
-	// Transport is the HTTP transport; http.DefaultTransport when nil.
+	// Transport is the HTTP transport; netproxy.Transport (the asker's proxy) when nil.
 	Transport http.RoundTripper
 	// Wait pauses before a retry; a timer when nil.
 	Wait func(ctx context.Context, d time.Duration) error
@@ -135,7 +136,7 @@ func (c *Client) transport() http.RoundTripper {
 	if c.Transport != nil {
 		return c.Transport
 	}
-	return http.DefaultTransport
+	return netproxy.Transport()
 }
 
 func (c *Client) wait(ctx context.Context, d time.Duration) error {

@@ -215,13 +215,13 @@ class ApplicationTest {
 }
 `
 
-// Java 8 sources with Spock specs, by a Groovy only the dependencies name: without its compiler a
+// Java 11 sources with Spock specs, by a Groovy only the dependencies name: without its compiler a
 // build is green with no tests. The options open a package of the JDK, which --release refuses.
 const exportedSpock = `name = "spock"
 version = "1.0.0"
 
 [java]
-version = 8
+version = 11
 group = "com.acme"
 
 [java.javac]
@@ -246,8 +246,8 @@ public final class Mark {
 }
 `
 
-const exportedSpockSpec = `package com.acme.spock
-
+// In no package: Surefire reports a spec by its display name, which leaves the package out.
+const exportedSpockSpec = `import com.acme.spock.Mark
 import spock.lang.Specification
 
 class MarkSpec extends Specification {
@@ -332,8 +332,8 @@ func TestJavaExportRunsTheSameCases(t *testing.T) {
 		{"spock", map[string]string{
 			"jk.toml":                                exportedSpock,
 			"src/main/java/com/acme/spock/Mark.java": exportedSpockMain,
-			"src/test/groovy/com/acme/spock/MarkSpec.groovy": exportedSpockSpec,
-		}, "", []string{"com.acme.spock.MarkSpec marks"}, nil},
+			"src/test/groovy/MarkSpec.groovy":        exportedSpockSpec,
+		}, "", []string{"MarkSpec marks"}, nil},
 		{"scala", map[string]string{
 			"jk.toml": exportedScala,
 			"src/main/scala/com/acme/scala/Greeter.scala":     exportedScalaMain,

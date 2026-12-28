@@ -48,6 +48,7 @@ type run struct {
 	sourceErrs map[string]bool
 	testFails  map[string]int // action -> failed test cases
 	testCases  int
+	left       suitesLeft
 	testsRan   bool    // a test case ran (ranTest), here or in a replay from the cache
 	skipped    *string // why the first skipped case was (skippedTest)
 	hits, ran  int
@@ -178,7 +179,7 @@ func (r *run) schedEvent(e sched.Event) {
 		r.mu.Unlock()
 		msg := ""
 		if e.Err != nil {
-			msg = e.Err.Error()
+			msg = osfile.Plain(e.Err).Error()
 		}
 		if !reported && msg != "" {
 			r.diagnostic(ref.member, ref.step, protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:step"})
@@ -283,6 +284,9 @@ func (r *run) packEvent(e protocol.JobEvent) {
 		ev.Member, ev.Step = ref.Member, ref.Step
 	case *protocol.DiagnosticEvent:
 		ref := r.ref(protocol.StepRef{Member: ev.Member, Step: ev.Step})
+		if ev.Diagnostic.Code == protocol.CodeSuiteLeft && r.suiteLeft(ref.Member, ev.Diagnostic) {
+			return // the outcome says it, summed over the members
+		}
 		r.mu.Lock()
 		if ev.Diagnostic.Severity == protocol.SeverityError {
 			r.errorSteps[ev.Step] = true
@@ -398,7 +402,7 @@ func (r *run) locate(member string, l *protocol.Location) {
 func (r *run) outcome(ctx context.Context, res *sched.Result) protocol.JobOutcome {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := protocol.JobOutcome{Errors: r.errors, Checks: r.checks()}
+	out := protocol.JobOutcome{Errors: r.errors, Checks: r.checks(), SuitesLeft: r.left.sorted()}
 	switch {
 	case res.Cancelled || ctx.Err() != nil:
 		out.Status = protocol.JobCancelled

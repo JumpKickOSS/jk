@@ -119,6 +119,7 @@ func TestDetectManager(t *testing.T) {
 		{"no lock, [node] names pnpm", map[string]string{}, "", Config{PackageManager: "pnpm"}, Manager{Name: "pnpm"}},
 		{"no lock, packageManager pins pnpm", map[string]string{}, "pnpm@12.28.0+sha512.abc", Config{}, Manager{Name: "pnpm", Pin: "12.28.0"}},
 		{"a pin of another manager is not this one's", map[string]string{"package-lock.json": "{}"}, "pnpm@12.28.0", Config{}, Manager{Name: "npm", Lock: "package-lock.json"}},
+		{"a manager jk does not drive, beside a lock", map[string]string{"pnpm-lock.yaml": ""}, "nub@0.11.6", Config{}, Manager{Name: "pnpm", Lock: "pnpm-lock.yaml", Unknown: "nub"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

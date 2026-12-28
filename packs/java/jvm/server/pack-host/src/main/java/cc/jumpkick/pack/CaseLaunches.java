@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.TestSuites;
@@ -96,7 +96,7 @@ final class CaseLaunches {
         // the classes trees, ready before a jar is written.
         boolean modular = TestModules.declared(m.dir().resolve(a.l.testRoot()));
         for (Planner.SiblingOutput s :
-                a.withCompiledTests(a.seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, true, modular))) {
+                a.withCompiledTests(a.seams.graph().siblings(m, ClasspathResolver.TEST, true, modular))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         // What the project's tests see is its own test classpath; the launcher and engines jk adds,
@@ -248,6 +248,7 @@ final class CaseLaunches {
         // whatever call it made. Build output, VCS and tool directories are left out.
         ins.add(J.obj("role", ROLE_NAMES, "path", ".", "names", true, "exclude", new ArrayList<>(NAMES_EXCLUDED)));
         Jvms jvms = jvms(a, launch, reads);
+        StepJvmArgs.jars(ins, m.name(), jvms.moduleJvm(), a.r.testRuntime());
         return J.obj(
                 "id",
                 testId,
@@ -323,10 +324,10 @@ final class CaseLaunches {
                 a.code,
                 "excludeTags",
                 String.join(",", Planner.defaultSuiteExcludes(a.b)),
-                // A selection's runner arguments and suites; absent for the default suite,
-                // whose key is what it was before selections were read.
+                // The suites and the runner's arguments: which tests run, and which suites the
+                // results say were left out.
                 "selection",
-                pick.given ? String.join(",", launch.suites()) + " " + String.join(" ", launch.runnerArgs()) : null,
+                String.join(",", launch.suites()) + " " + String.join(" ", launch.runnerArgs()),
                 "jvm",
                 MiniJson.write(new ArrayList<Object>(jvms.moduleJvm())),
                 "jvmModules",

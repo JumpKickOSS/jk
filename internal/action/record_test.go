@@ -332,6 +332,7 @@ func TestTheSharedFormKeepsWhatTheRecordSaysAboutItselfAndNothingOfTheMachine(t 
 	r.Inputs["source:"+filepath.ToSlash(home)+"/x"] = "1"
 	r.Inputs["toolhome"] = "C:/tools/x"
 	r.Inputs["rel"] = home + "/inside"
+	r.Inputs["value:javaRoots"] = `value:["/opt/ws/app/src/main/java"]`
 	shared, err := r.Shared(javaNS)
 	if err != nil {
 		t.Fatal(err)
@@ -366,6 +367,48 @@ func TestTheSharedFormKeepsWhatTheRecordSaysAboutItselfAndNothingOfTheMachine(t 
 	r.HostOnly = true
 	if _, err := r.Shared(javaNS); !errors.Is(err, ErrRefused) {
 		t.Fatalf("a host-only record left: %v", err)
+	}
+}
+
+func TestNamesMachinePath(t *testing.T) {
+	for _, home := range []string{"/home/ann", `C:\Users\ann`} {
+		for text, want := range map[string]bool{
+			"/opt/x":                            true,
+			"cp:/opt/x":                         true,
+			`["/srv/ws/app/src/main/java"]`:     true,
+			`{"roots":["src","/srv/ws/app"]}`:   true,
+			"-Dx=/srv/ws":                       true,
+			"-I/usr/include":                    true,
+			"-cp a.jar:/srv/ws/b.jar":           true,
+			"a\n/srv/ws":                        true,
+			`"a\n/srv/ws"`:                      true,
+			"a\x00/srv/ws":                      true,
+			"jar:file:///srv/ws/a.jar!/x":       true,
+			`D:\work\app`:                       true,
+			`["D:\\work\\app"]`:                 true,
+			"C:/tools/x":                        true,
+			`["\\\\server\\share\\x"]`:          true,
+			`\\server\share`:                    true,
+			"home is " + home + "/x":            true,
+			"src/main/java":                     false,
+			`["src/main/java","src/main/kt"]`:   false,
+			"../lib/x":                          false,
+			"https://repo.example.com/m2/a.jar": false,
+			`["https://repo.example.com/m2"]`:   false,
+			"**/*.java":                         false,
+			"a / b":                             false,
+			"toolchain:go:1.25.1":               false,
+			"github.com/a/b@v1.2.3":             false,
+			"sha256:0a1b":                       false,
+			"-Xlint:all,-Werror":                false,
+			"@scope/name":                       false,
+			"${dir}/x":                          false,
+			"text/html; charset=utf-8":          false,
+		} {
+			if got := namesMachinePath(text, home); got != want {
+				t.Errorf("namesMachinePath(%q, %q) = %v, want %v", text, home, got, want)
+			}
+		}
 	}
 }
 

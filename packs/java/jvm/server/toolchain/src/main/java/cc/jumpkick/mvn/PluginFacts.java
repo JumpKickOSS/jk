@@ -13,7 +13,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -184,22 +183,28 @@ final class PluginFacts {
     /** A declared compiler level and the key that declared it ({@code maven.compiler.source}, {@code <release>}). */
     record CompilerLevel(int release, String origin) {}
 
-    /** The Java level: {@code maven.compiler.*} properties, else the compiler plugin's configuration. */
+    /**
+     * The Java level: {@code maven.compiler.*} properties, else the highest the compiler plugin's
+     * configuration compiles the shipped classes at ({@link CompilerRuns#shipping}).
+     */
     static Optional<CompilerLevel> compilerLevel(Model model) {
         Properties props = model.getProperties();
         for (String key : COMPILER_PROPERTIES) {
             Optional<Integer> level = javaLevel(props.getProperty(key));
             if (level.isPresent()) return Optional.of(new CompilerLevel(level.get(), key));
         }
-        Optional<Plugin> compiler = lifecycleBoundPlugin(model, COMPILER);
-        if (compiler.isEmpty()) return Optional.empty();
-        for (Xpp3Dom config : lifecycleCompiles(compiler.get())) {
+        CompilerLevel highest = null;
+        for (CompilerRuns.Run run : CompilerRuns.shipping(model, false)) {
+            if (run.config() == null) continue;
             for (String key : COMPILER_CONFIG) {
-                Optional<Integer> level = javaLevel(text(config.getChild(key)));
-                if (level.isPresent()) return Optional.of(new CompilerLevel(level.get(), "<" + key + ">"));
+                Optional<Integer> level = javaLevel(text(run.config().getChild(key)));
+                if (level.isEmpty()) continue;
+                if (highest == null || level.get() > highest.release())
+                    highest = new CompilerLevel(level.get(), "<" + key + ">");
+                break;
             }
         }
-        return Optional.empty();
+        return Optional.ofNullable(highest);
     }
 
     /**
@@ -285,7 +290,7 @@ final class PluginFacts {
         for (PluginExecution execution : compiler.get().getExecutions()) {
             if (!(execution.getConfiguration() instanceof Xpp3Dom config)) continue;
             // Its arguments (guava's -sourcepath <its root>, --add-reads) are not the main compile's.
-            if (compilesApart(execution)) continue;
+            if (compilesApart(execution) || !CompilerRuns.runs(execution)) continue;
             CompileStep step = compileStep(execution);
             if (step != CompileStep.TEST) {
                 collectCompilerArgs(config, main);
@@ -299,41 +304,23 @@ final class PluginFacts {
         List<String> granted = new ArrayList<>();
         for (String arg : main) if (JdkCompilerAccess.grants(arg) && !granted.contains(arg)) granted.add(arg);
         for (String arg : test) if (JdkCompilerAccess.grants(arg) && !granted.contains(arg)) granted.add(arg);
+        // One run without processors (the processor's own, before the classes it processes) is not all.
+        if (!CompilerRuns.shipping(model, false).stream().allMatch(CompilerRuns::withoutProcessors))
+            main.remove(CompilerRuns.NO_PROCESSORS);
+        if (!CompilerRuns.shipping(model, true).stream().allMatch(CompilerRuns::withoutProcessors))
+            test.remove(CompilerRuns.NO_PROCESSORS);
         main.removeIf(JdkCompilerAccess::grants);
         test.removeIf(JdkCompilerAccess::grants);
         return new CompilerArgs(main, test, granted);
     }
 
     /**
-     * The compiler plugin's {@code <element>} globs ({@code testExcludes}, {@code excludes}, …) from
-     * its own configuration and every execution reaching the step: {@code test} is compile-test,
-     * else compile-main. Declaration order, no repeats.
+     * Whether a compiler execution writes {@code META-INF/versions/} ({@code <multiReleaseOutput>}, or
+     * its {@code <outputDirectory>} there): a [java.multi-release] entry.
      */
-    static List<String> compilerSourceGlobs(Model model, String element, boolean test) {
-        Set<String> out = new LinkedHashSet<>();
-        Optional<Plugin> compiler = lifecycleBoundPlugin(model, COMPILER);
-        if (compiler.isEmpty()) return List.of();
-        List<Xpp3Dom> configs = new ArrayList<>();
-        if (compiler.get().getConfiguration() instanceof Xpp3Dom config) configs.add(config);
-        for (PluginExecution execution : compiler.get().getExecutions()) {
-            CompileStep step = compileStep(execution);
-            if (step == (test ? CompileStep.MAIN : CompileStep.TEST)) continue;
-            if (execution.getConfiguration() instanceof Xpp3Dom config && !compilesApart(execution))
-                configs.add(config);
-        }
-        for (Xpp3Dom config : configs) {
-            Xpp3Dom list = config.getChild(element);
-            if (list == null) continue;
-            for (Xpp3Dom child : list.getChildren()) {
-                String glob = usable(text(child));
-                if (glob != null) out.add(glob.trim());
-            }
-        }
-        return List.copyOf(out);
-    }
-
-    /** Whether a compiler execution writes {@code META-INF/versions/} ({@code <multiReleaseOutput>}): a [java.multi-release] entry. */
     static boolean multiReleaseOutput(Xpp3Dom config) {
+        String output = text(config.getChild("outputDirectory"));
+        if (output != null && output.replace('\\', '/').contains("META-INF/versions/")) return true;
         return EnvValues.parseBool(usable(text(config.getChild("multiReleaseOutput"))))
                 .orElse(false);
     }
@@ -362,16 +349,6 @@ final class PluginFacts {
 
     static boolean namesDescriptor(String glob) {
         return glob.equals("module-info.java") || glob.endsWith("/module-info.java");
-    }
-
-    /** The compiler plugin's configurations that reach the lifecycle's two compiles, its own first. */
-    private static List<Xpp3Dom> lifecycleCompiles(Plugin compiler) {
-        List<Xpp3Dom> out = new ArrayList<>();
-        if (compiler.getConfiguration() instanceof Xpp3Dom dom) out.add(dom);
-        for (PluginExecution execution : compiler.getExecutions()) {
-            if (execution.getConfiguration() instanceof Xpp3Dom dom && !compilesApart(execution)) out.add(dom);
-        }
-        return out;
     }
 
     /**
@@ -525,7 +502,7 @@ final class PluginFacts {
             if (!testDefault) collectProcessorPaths(model, pluginConfig, test);
         }
         for (PluginExecution execution : executions) {
-            if (compilesApart(execution)) continue;
+            if (compilesApart(execution) || !CompilerRuns.runs(execution)) continue;
             Xpp3Dom own =
                     execution.getConfiguration() instanceof Xpp3Dom c ? new Xpp3Dom(c) : new Xpp3Dom("configuration");
             Xpp3Dom config = pluginConfig == null ? own : Xpp3Dom.mergeXpp3Dom(own, pluginConfig);

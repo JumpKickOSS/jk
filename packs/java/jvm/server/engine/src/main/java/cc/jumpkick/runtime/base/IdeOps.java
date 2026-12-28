@@ -235,15 +235,20 @@ public final class IdeOps {
         List<String> rows = new ArrayList<>();
         for (int i = 0; i < dirs.size(); i++) {
             JkBuild module = Objects.requireNonNull(allModules.get(dirs.get(i)), "module");
-            for (String flag : module.build().testJvm().flags()) rows.add(i + "||" + flag);
+            for (String flag : module.build().testJvm().flags()) if (standsAlone(flag)) rows.add(i + "||" + flag);
             for (Map.Entry<String, DeclaredSuite> suite :
                     module.build().runSuites().entrySet()) {
                 for (String flag : suite.getValue().settings().forkArgs()) {
-                    rows.add(i + "|" + suite.getKey() + "|" + flag);
+                    if (standsAlone(flag)) rows.add(i + "|" + suite.getKey() + "|" + flag);
                 }
             }
         }
         return rows;
+    }
+
+    /** Whether a flag says the same without jk's test action: one that names a jar ({@code ${jar:g:a}}) does not. */
+    private static boolean standsAlone(String flag) {
+        return !flag.contains("${jar:");
     }
 
     /**

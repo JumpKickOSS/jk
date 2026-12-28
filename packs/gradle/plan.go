@@ -37,10 +37,10 @@ var gradleTool = jvmtool.Spec{
 // directories.
 var neverInput = append([]string{"**/.gradle/**", "**/.kotlin/**"}, jvmtool.NeverInput...)
 
-// problems are where the compilers Gradle runs locate their errors: javac ("/abs/Foo.java:12:
+// compilerProblems are where the compilers Gradle runs locate their errors: javac ("/abs/Foo.java:12:
 // error: cannot find symbol"), kotlinc ("e: file:///abs/Foo.kt:12:5 message") and groovyc
 // ("/abs/Foo.groovy: 12: message").
-var problems = []protocol.ProblemPattern{
+var compilerProblems = []protocol.ProblemPattern{
 	{Regexp: `^(?P<file>\S.*?\.java):(?P<line>\d+): error: (?P<message>.+)$`, Code: "gradle:compile"},
 	{Regexp: `^e: (?:file://)?(?P<file>\S.*?\.kts?):(?P<line>\d+):(?P<col>\d+):? (?P<message>.+)$`, Code: "gradle:compile"},
 	{Regexp: `^(?P<file>\S.*?\.groovy): (?P<line>\d+): (?P<message>.+)$`, Code: "gradle:compile"},
@@ -135,9 +135,11 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 	args = append(append(args, "--continue"), tasks...)
 	argv := append(tool.Argv(), args...)
+	problems := compilerProblems
 	if m.offline {
 		// Not keyed: an offline run builds what an online one does, or fails.
 		argv = append(argv[:len(tool.Argv())], append([]string{"--offline"}, args...)...)
+		problems = append(slices.Clone(problems), packsdk.OfflineProblem("gradle", `available for offline mode`))
 	}
 	if home := jvmtool.MovedHome(env, plat); home != "" {
 		// The build's home is the person's HOME, not the account's its JVM would find (mavenLocal()

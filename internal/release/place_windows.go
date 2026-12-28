@@ -14,11 +14,11 @@ func (h *homeFS) placeFile(tmp, dst string) error {
 		return nil
 	}
 	if _, err := h.root.Lstat(fromSlash(dst)); err == nil {
-		if err := h.renameHeld(dst, dst+".old-"+tempSuffix()); err != nil {
+		if err := h.renameHeld(dst, dst+".old-"+tempSuffix(), dst); err != nil {
 			return err
 		}
 	}
-	if err := h.renameHeld(tmp, dst); err != nil {
+	if err := h.renameHeld(tmp, dst, dst); err != nil {
 		return err
 	}
 	h.sweepAsides(dst)

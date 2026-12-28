@@ -217,9 +217,11 @@ type RunRecord struct {
 	Warnings         int       `json:"warnings,omitempty"`
 	Noop             string    `json:"noop,omitempty"`
 	// Checks are the checks the run ran (JobOutcome.Checks).
-	Checks  []string     `json:"checks,omitempty"`
-	Warning string       `json:"warning,omitempty"`
-	Error   *ErrorObject `json:"error,omitempty"`
+	Checks []string `json:"checks,omitempty"`
+	// SuitesLeft are the suites the run left out (JobOutcome.SuitesLeft).
+	SuitesLeft []SuiteLeft  `json:"suitesLeft,omitempty"`
+	Warning    string       `json:"warning,omitempty"`
+	Error      *ErrorObject `json:"error,omitempty"`
 
 	BegunAt     int64  `json:"begunAt"`
 	StartedAt   int64  `json:"startedAt,omitempty"`

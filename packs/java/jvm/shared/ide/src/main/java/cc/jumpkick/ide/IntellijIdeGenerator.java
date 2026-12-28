@@ -305,6 +305,8 @@ public final class IntellijIdeGenerator implements IdeGenerator {
                     .append(esc(mr.name()))
                     .append("\"");
             if (testScope) sb.append(" scope=\"TEST\"");
+            else if (IdeWireModel.SCOPE_PROVIDED.equals(mr.scope()) || IdeWireModel.SCOPE_RUNTIME.equals(mr.scope()))
+                sb.append(" scope=\"").append(mr.scope()).append("\"");
             sb.append(" />\n");
             // kind=tests: sibling test classes as a module-library (Maven test-jar parity).
             // COMPILE+TEST_KIND keeps the single compile-scoped module entry above and only

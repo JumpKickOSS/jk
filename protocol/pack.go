@@ -651,6 +651,17 @@ type PackEventParams struct {
 // goes on. It is advisory: the resolve's answer stays the truth, and jkd may ignore it.
 const PackEventEarly = "early"
 
+// MethodWorkspaceHold is the notification that a workspace a host serves is held, or no longer.
+const MethodWorkspaceHold = "workspace/hold"
+
+// WorkspaceHoldParams: workspace/hold. Work that asks a host about a workspace more than once holds
+// it from before its first request until it ends; holds of one workspace overlap, and each held is
+// followed by one that is not. While a workspace has a hold the host keeps what it was told of it.
+type WorkspaceHoldParams struct {
+	Root string `json:"root"`
+	Held bool   `json:"held"`
+}
+
 // PackShutdownParams: pack/shutdown.
 type PackShutdownParams struct{}
 
@@ -678,6 +689,10 @@ type CatalogParams struct {
 	Platform Platform `json:"platform"`
 	// Token (jkd → pack) names the request in what the pack asks jkd while it answers.
 	Token string `json:"token,omitempty"`
+	// Proxies are the proxy variables of whoever asked (HTTPS_PROXY, NO_PROXY…, in both spellings),
+	// which a pack that reads the network itself goes by. A value may hold a login: it is in no
+	// message, log or answer.
+	Proxies map[string]string `json:"proxies,omitempty"`
 }
 
 // CatalogResult is the kind's downloadable builds in jkd's catalog format: every platform the pack
@@ -719,6 +734,8 @@ type SelectParams struct {
 	Installed []Install     `json:"installed,omitempty"`
 	Platform  Platform      `json:"platform"`
 	Offline   bool          `json:"offline"`
+	// Proxies are the asker's, as CatalogParams.Proxies.
+	Proxies map[string]string `json:"proxies,omitempty"`
 }
 
 // SelectResult is the pin: an install that satisfies it, or a download.
@@ -1527,6 +1544,11 @@ type Action struct {
 	// member it was asked for has one, rather than build what leads up to it and say it succeeded.
 	// It means nothing under any other verb.
 	Delivers bool `json:"delivers,omitempty"`
+	// OnDemand marks an action that runs only for another: one of the plan that runs whatever is
+	// asked names it (Deps, an input), lies in a tree it writes into, or is a member's that depends on
+	// this one's. jkd leaves it out of a plan where none does: under test, the build of a package that
+	// has no tests, and that no tested package uses.
+	OnDemand bool `json:"onDemand,omitempty"`
 }
 
 // LoginRef is one registry an action's execution may ask jkd for the login of: the realm jkd
@@ -1793,9 +1815,11 @@ type Exec struct {
 
 // ProblemPattern is a regular expression (RE2) over one output line, whose named groups make a
 // diagnostic: file (absolute, or relative to the exec's directory), line, col and message (the
-// whole line when absent). Severity is the diagnostic's (default error), Code its code.
+// whole line when absent). Severity is the diagnostic's (default error), Code its code. Message is
+// what the diagnostic says instead, where the pack knows better than the line.
 type ProblemPattern struct {
 	Regexp   string   `json:"regexp"`
+	Message  string   `json:"message,omitempty"`
 	Severity Severity `json:"severity,omitempty"`
 	Code     string   `json:"code,omitempty"`
 }

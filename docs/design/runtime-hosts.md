@@ -321,6 +321,9 @@ driver is a process per test action where the engine used a thread. Hosts and wo
 where the engine stayed. Since JK-4FR0Y the daemon keeps at most two idle hosts of a pack
 (`pack.HostSet`, `JK_PACK_IDLE_HOSTS`), the least recently used idle one shut down past that;
 before, every workspace built kept its host for the whole idle-out (51 after the examples run).
+A host serves every workspace, and past four drops what it was told of one idle for 20 s; jkd holds
+the workspace of a job, a plan or a question (`workspace/hold`, `internal/pack/hold.go`) from before
+its first request until it ends, so what it told the host is there however long it waits between two.
 
 ## 2b. How other build tools do it
 

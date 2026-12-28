@@ -20,6 +20,7 @@ func TestExecProblems(t *testing.T) {
 	patterns := []protocol.ProblemPattern{
 		{Regexp: `^\[ERROR\] (?P<file>\S.*?\.java):\[(?P<line>\d+),(?P<col>\d+)\] (?P<message>.+)$`, Code: "x:compile"},
 		{Regexp: `^warning: (?P<message>.+)$`, Severity: protocol.SeverityWarning},
+		{Regexp: `ENOTHERE`, Code: "offline", Message: "it is not here"},
 	}
 	abs := filepath.Join(dir, "src", "A.java")
 	// As a tool may print it: forward slashes, and a file URI's path (/C:/… on Windows).
@@ -45,6 +46,9 @@ func TestExecProblems(t *testing.T) {
 		{"a relative file is the exec's directory's", []string{"[ERROR] src/A.java:[1,2] oops"},
 			[]protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "x:compile", Message: "oops", Location: &protocol.Location{File: abs, Line: 1, Col: 2}}},
 			"oops"},
+		{"what the pattern says stands for the lines", []string{"tool: error ENOTHERE a", "tool: error ENOTHERE b"},
+			[]protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "offline", Message: "it is not here"}},
+			"it is not here"},
 		{"a repeated problem is one diagnostic", []string{"[ERROR] src/A.java:[1,2] oops", "[INFO] BUILD FAILURE", "[ERROR] src/A.java:[1,2] oops"},
 			[]protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "x:compile", Message: "oops", Location: &protocol.Location{File: abs, Line: 1, Col: 2}}},
 			"oops"},

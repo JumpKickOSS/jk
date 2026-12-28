@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -150,6 +151,50 @@ func TestSpawnEndToEnd(t *testing.T) {
 			if pids[i] != pids[0] {
 				t.Fatalf("daemons %v", pids)
 			}
+		}
+	})
+
+	// What jk self update relies on: the daemon a manager runs ends as a failed one, and the next is
+	// the program now at its path, whose old file moved aside while it ran.
+	t.Run("a supervised daemon asked to restart is the new version's", func(t *testing.T) {
+		home, dir := t.TempDir(), t.TempDir()
+		exe := filepath.Join(dir, filepath.Base(v1))
+		if err := os.Link(v1, exe); err != nil {
+			t.Fatal(err)
+		}
+		sctx, end := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			_, err := proc.Run(sctx, proc.Spec{Argv: append([]string{exe, "daemon", "supervise", "--home", home}, safety...)})
+			done <- err
+		}()
+		t.Cleanup(func() { stopDaemon(t, home); end(); <-done })
+		dial := func(not int) (*rpc.Conn, *protocol.HelloResult) {
+			for {
+				conn, hr, err := transport.Dial(ctx, transport.DialOptions{Home: home, Purpose: protocol.PurposeProbe})
+				if err == nil && hr.PID != not {
+					return conn, hr
+				} else if err == nil {
+					conn.Close()
+				}
+				if ctx.Err() != nil {
+					t.Fatalf("no daemon but %d: %v", not, err)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		conn, before := dial(0)
+		if err := errors.Join(os.Rename(exe, exe+".old"), os.Link(v2, exe)); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Call(ctx, "daemon/shutdown", protocol.ShutdownParams{Mode: "drain", Restart: true}, nil); err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+		conn, after := dial(before.PID)
+		conn.Close()
+		if before.Version != "1.0.0-test" || after.Version != "2.0.0-test" {
+			t.Errorf("the supervised daemon was %s and is %s", before.Version, after.Version)
 		}
 	})
 

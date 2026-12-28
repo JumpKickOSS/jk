@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.compile.JavacDefaults;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
-import cc.jumpkick.config.WorkspaceClasspath;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.JavacLevel;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
@@ -185,7 +187,7 @@ final class MemberActions {
         // whose descriptor is a multi-release entry is one only inside its jar (TestModules).
         boolean modular = TestModules.declared(m.dir().resolve(l.testRoot()));
         List<Planner.SiblingOutput> testSiblings =
-                withCompiledTests(seams.graph().siblings(m, WorkspaceClasspath.TEST_SCOPES, modular, modular));
+                withCompiledTests(seams.graph().siblings(m, ClasspathResolver.COMPILE_TEST, modular, modular));
         if (fixtures) compileFixtures(args.main(), release, testSiblings, out);
         if (!testsHere) return out;
         compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);
@@ -252,7 +254,7 @@ final class MemberActions {
         return JavaSources.inputs(
                 "source",
                 root,
-                JavaSources.Filter.of(m.build().build(), false),
+                SourceFilter.of(m.build().build(), false),
                 descriptor == null ? List.of() : List.of(descriptor));
     }
 
@@ -325,10 +327,11 @@ final class MemberActions {
         List<String> extraMain = new ArrayList<>(b.build().extraSrc());
         extraMain.addAll(PluginRoots.of(m, false));
         List<Object> outsideMain = extraSources(ins, extraMain, false);
+        sayNoneTaken(mainRoot(l.mainSources()), extraMain, false);
         Resources mainRes = Resources.main(m, l, BuildInfoFiles.of(m, seams.picked(), diags));
         mainRes.addInputs(ins);
         List<Object> siblingClasspath = new ArrayList<>();
-        for (Planner.SiblingOutput s : seams.graph().siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
+        for (Planner.SiblingOutput s : seams.graph().siblings(m, ClasspathResolver.COMPILE_MAIN, false)) {
             Planner.classpath(ins, s.action(), s.output(), s.classes());
             siblingClasspath.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
@@ -640,11 +643,14 @@ final class MemberActions {
             List<Object> out)
             throws IOException {
         List<Object> ins = new ArrayList<>();
-        JavaSources.Filter testFilter = JavaSources.Filter.of(b.build(), true);
+        SourceFilter testFilter = SourceFilter.of(b.build(), true);
         ins.addAll(JavaSources.inputs("source", l.testRoot(), testFilter));
         for (String root : suiteRoots) ins.addAll(JavaSources.inputs("source", root, testFilter));
         ins.addAll(testGenerated);
         List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc(), true);
+        List<String> beside = new ArrayList<>(suiteRoots);
+        beside.addAll(b.build().testExtraSrc());
+        sayNoneTaken(l.testRoot(), beside, true);
         Resources testRes = Resources.test(m, l);
         testRes.addInputs(ins);
         Planner.classpath(ins, compile, "classes", true);
@@ -814,7 +820,7 @@ final class MemberActions {
             String id = Objects.requireNonNull(e.member());
             List<Members.Member> trees = new ArrayList<>(
                     List.of(Objects.requireNonNull(seams.members().get(id))));
-            trees.addAll(seams.members().closure(id, false));
+            trees.addAll(seams.members().closure(id, ClasspathResolver.RUNTIME));
             for (Members.Member t : trees) {
                 String action = ClassesTransform.classesAction(t);
                 if (seen.add(action)) {
@@ -841,6 +847,17 @@ final class MemberActions {
         return null;
     }
 
+    /** Warns when the declared source globs leave out every Java source there is ({@link JavaSources#noneTaken}). */
+    private void sayNoneTaken(String root, List<String> extras, boolean test) {
+        SourceFilter filter = SourceFilter.of(b.build(), test);
+        if (filter.isAll()) return;
+        Set<String> roots = new LinkedHashSet<>(List.of(root));
+        roots.addAll(extras);
+        for (String r : roots) seams.picked().readRoot(m.dir(), r);
+        String said = JavaSources.noneTaken(m.dir(), roots, filter, test ? null : versionedDescriptor(m), test);
+        if (said != null) diags.add(diagnostic("warning", "java:no-sources", m.name() + ": " + said));
+    }
+
     /**
      * {@code [java.build] extra-src} or {@code [java.test] extra-src} entries as source inputs: a glob for
      * one under the member; for one outside it (jkd takes inputs under the member only), each Java
@@ -849,7 +866,7 @@ final class MemberActions {
     private List<Object> extraSources(List<Object> ins, List<String> extras, boolean test) throws IOException {
         List<Object> outside = new ArrayList<>();
         Path dir = SiblingGraph.norm(m.dir());
-        JavaSources.Filter filter = JavaSources.Filter.of(b.build(), test);
+        SourceFilter filter = SourceFilter.of(b.build(), test);
         for (String extra : extras) {
             Path p = SiblingGraph.norm(dir.resolve(extra));
             if (p.startsWith(dir)) {
@@ -914,7 +931,7 @@ final class MemberActions {
         Langs.Tool tool = langsHere(part, release, javacInputs, friend, outHere, diagsHere);
         if (Resolutions.offlineByEnv()
                 && !SessionContext.current().config().offlineOr(false)
-                && diagsHere.stream().anyMatch(d -> String.valueOf(d).contains("offline: refusing outbound request"))) {
+                && diagsHere.stream().anyMatch(d -> String.valueOf(d).contains(Errors.OFFLINE))) {
             javacInputs.clear();
             javacInputs.addAll(inputsBefore);
             Session s = SessionContext.current();
@@ -1015,7 +1032,10 @@ final class MemberActions {
             }
             RepoGroup repos = repositories();
             // The compiler this compile loads, held to the jars the lock pins for it (CompilerPins).
-            boolean ksp = mix.kotlin() && !(part == Part.TESTS ? r.testProcessors() : r.processors()).isEmpty();
+            boolean tests = part == Part.TESTS;
+            boolean ksp = mix.kotlin()
+                    && !((tests ? r.testProcessors() : r.processors()).isEmpty()
+                            && m.processorSiblings(tests).isEmpty());
             Map<String, Langs.Tool> tools = compilers(mix, ksp, repos);
             for (String warning : held(tools, repos)) diags.add(diagnostic("warning", "java:lock", warning));
             String lang = mix.kotlin() ? "kotlin" : "groovy";

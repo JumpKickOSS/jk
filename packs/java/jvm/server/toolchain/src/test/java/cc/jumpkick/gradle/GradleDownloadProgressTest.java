@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,8 @@ class GradleDownloadProgressTest {
 
     @Test
     void the_wrapper_s_distribution_download_reports_its_total_and_install(@TempDir Path tmp) throws Exception {
-        byte[] zip = zip("gradle-9.9", "bin/gradle", "#!/bin/sh\nexit 3\n");
+        byte[] zip =
+                zip("gradle-9.9", "bin/gradle", "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/../args\"\nexit 3\n");
         http.served().put("/gradle-9.9-bin.zip", zip);
         Path wrapper = Files.createDirectories(tmp.resolve("build/gradle/wrapper"));
         Files.writeString(
@@ -55,7 +57,13 @@ class GradleDownloadProgressTest {
             }
         };
         GradleModelQuery query = GradleModelQuery.provisioning(
-                tmp.resolve("tools"), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("scratch"), recorder);
+                tmp.resolve("tools"),
+                new Http(),
+                ToolProvisioning.Policy.DEFAULT,
+                tmp.resolve("scratch"),
+                recorder,
+                ToolProvisioning.Fetcher.DIRECT,
+                tmp.resolve("gradle-user-home"));
 
         try {
             query.read(tmp.resolve("build"), List.of("java"), ImportProgress.NONE);
@@ -63,6 +71,12 @@ class GradleDownloadProgressTest {
             // The stub's gradle exits 3: the read fails after the download this test is about.
         }
 
+        try (Stream<Path> installed = Files.walk(tmp.resolve("tools"))) {
+            Path args = installed.filter(f -> f.endsWith("args")).findFirst().orElseThrow();
+            assertThat(Files.readString(args))
+                    .as("Gradle never falls back to the account's ~/.gradle")
+                    .startsWith("--gradle-user-home " + tmp.resolve("gradle-user-home") + " ");
+        }
         String total = "/" + zip.length;
         assertThat(events).isNotEmpty();
         assertThat(events.getFirst()).startsWith("download Gradle").endsWith(total);

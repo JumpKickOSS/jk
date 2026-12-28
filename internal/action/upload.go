@@ -40,10 +40,11 @@ func (it upItem) key() Key {
 type uploader struct {
 	c     *Cache
 	known Namespaces
-	q     chan upItem
 	wg    sync.WaitGroup // queued and in-flight uploads
 
 	mu      sync.Mutex
+	q       []upItem
+	workers int // running: started by what is queued, gone when nothing is, so an unused view leaves none
 	failRun int
 	stopped bool
 	done    int64
@@ -56,11 +57,7 @@ type uploader struct {
 // nothing leaves the machine.
 func WithUploads(known Namespaces) Option {
 	return func(c *Cache) {
-		u := &uploader{c: c, known: known, q: make(chan upItem, uploadQueue)}
-		for range uploadWorkers {
-			go u.work()
-		}
-		c.up = u
+		c.up = &uploader{c: c, known: known}
 	}
 }
 
@@ -91,21 +88,29 @@ func (u *uploader) offerReadSet(stable Key, set []byte) {
 
 func (u *uploader) enqueue(it upItem) {
 	u.mu.Lock()
-	stopped := u.stopped
-	u.mu.Unlock()
-	if stopped {
-		return
+	defer u.mu.Unlock()
+	if u.stopped || len(u.q) >= uploadQueue {
+		return // full: a later build offers it again
 	}
 	u.wg.Add(1)
-	select {
-	case u.q <- it:
-	default:
-		u.wg.Done() // full: a later build offers it again
+	u.q = append(u.q, it)
+	if u.workers < uploadWorkers {
+		u.workers++
+		go u.work()
 	}
 }
 
 func (u *uploader) work() {
-	for it := range u.q {
+	for {
+		u.mu.Lock()
+		if len(u.q) == 0 {
+			u.workers--
+			u.mu.Unlock()
+			return
+		}
+		it := u.q[0]
+		u.q = u.q[1:]
+		u.mu.Unlock()
 		u.upload(it)
 		u.wg.Done()
 	}
@@ -167,6 +172,16 @@ func (c *Cache) FlushUploads(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// Uploads reports whether uploads are queued or under way.
+func (c *Cache) Uploads() bool {
+	if c.up == nil {
+		return false
+	}
+	c.up.mu.Lock()
+	defer c.up.mu.Unlock()
+	return c.up.workers > 0
 }
 
 // UploadStats are the uploads done and failed so far.

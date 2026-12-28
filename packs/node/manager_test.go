@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -371,5 +373,54 @@ func TestNoLockRemedy(t *testing.T) {
 	res := readAndPlan(t, dir, "", "build", nil, nil)
 	if want := "no package-lock.json: run npm install --package-lock once and commit the lock"; len(res.Diagnostics) != 1 || !strings.Contains(res.Diagnostics[0].Message, want) {
 		t.Errorf("%+v, want %q", res.Diagnostics, want)
+	}
+}
+
+// An offline install asks the network nothing, its command's key as the online one's, and what it
+// lacks is said as jk's answer whatever the manager advises.
+func TestOfflineInstall(t *testing.T) {
+	for _, c := range []struct {
+		name, lock, text string
+		argv, env        string // of the offline command
+		says             string // what the manager writes of a package it lacks
+	}{
+		{"npm", "package-lock.json", "{}", "npm ci --no-audit --no-fund --offline", "", "npm error code ENOTCACHED"},
+		{"pnpm", "pnpm-lock.yaml", "", "pnpm install --frozen-lockfile --offline", "", " ERR_PNPM_NO_OFFLINE_TARBALL  A package is missing from the store"},
+		{"yarn", "yarn.lock", "# yarn lockfile v1\n", "yarn install --frozen-lockfile --offline --non-interactive", "", `error Error: Can't make a request in offline mode ("https://r.invalid/a.tgz")`},
+		{"yarn", "yarn.lock", "__metadata:\n  version: 8\n", "yarn install --immutable", "YARN_ENABLE_NETWORK", "YN0080: a@npm:1.0.0: Request to 'https://r.invalid/a' has been blocked"},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"package.json": `{"scripts":{"build":"b"}}`, c.lock: c.text})
+		p := New(Options{})
+		p.versions.run = func(string, map[string]string) string { return "12.31.0\n" }
+		if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Member: "web", Dir: dir}); err != nil {
+			t.Fatal(err)
+		}
+		install := func(offline bool) protocol.Action {
+			res, err := p.plan(protocol.PlanParams{Verb: "build", Platform: protocol.Platform{OS: "linux", Arch: "amd64"},
+				Env: map[string]string{"PATH": fakeExe(t, t.TempDir(), "pnpm", "yarn")}, Request: &protocol.BuildRequest{Offline: offline},
+				Members:    []protocol.PlanInput{{Member: "web", Dir: dir}},
+				Toolchains: []protocol.BoundToolchain{{Member: "web", Toolchain: "toolchain:node:24.21.0", Home: t.TempDir()}}})
+			if err != nil || len(res.Actions) == 0 {
+				t.Fatalf("%s: %v %+v", c.name, err, res.Diagnostics)
+			}
+			return res.Actions[0]
+		}
+		on, off := install(false), install(true)
+		if got := strings.Join(off.Run.Exec.Argv, " "); !strings.HasSuffix(got, c.argv) {
+			t.Errorf("%s: %q, want %q", c.name, got, c.argv)
+		}
+		if off.Run.Exec.Env["COREPACK_ENABLE_NETWORK"] != "0" || c.env != "" && off.Run.Exec.Env[c.env] != "0" {
+			t.Errorf("%s: env %v", c.name, off.Run.Exec.Env)
+		}
+		if on.Run.Exec.Env["COREPACK_ENABLE_NETWORK"] != "" || len(on.Run.Exec.Problems) != 0 {
+			t.Errorf("%s: an online install is offline: %+v", c.name, on.Run.Exec)
+		}
+		if !reflect.DeepEqual(on.Key, off.Key) {
+			t.Errorf("%s: keyed %+v online and %+v offline", c.name, on.Key, off.Key)
+		}
+		if ps := off.Run.Exec.Problems; len(ps) != 1 || !regexp.MustCompile(ps[0].Regexp).MatchString(c.says) || !strings.Contains(ps[0].Message, "jk is offline and ") || !strings.Contains(ps[0].Message, protocol.OnlineOnce) {
+			t.Errorf("%s: %+v says nothing of %q", c.name, ps, c.says)
+		}
 	}
 }

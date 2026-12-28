@@ -119,12 +119,15 @@ type LoadOptions struct {
 
 // nativeWorkspace is the native workspace file of dir that names its members: the first of the
 // packs' files of role workspace present (holding its Contains text, which read reads the file
-// for), or the zero value when there is none or nothing to ask. A jk.toml beside it must hold
-// settings only (settingsOnly reads it; nil: there is none).
-func nativeWorkspace(c *Claims, dir string, names []string, ask bool, settingsOnly func() bool, read func(string) ([]byte, error)) nativeMatch {
-	if !ask || (slices.Contains(names, ManifestName) && (settingsOnly == nil || !settingsOnly())) {
+// for), or the zero value when there is none or nothing to ask. A jk.toml beside it (manifest reads
+// it; a nil one could not be read) must leave the members to such a file, and pack = "…" chooses
+// among them.
+func nativeWorkspace(c *Claims, dir string, names []string, ask bool, manifest func() *Manifest, read func(string) ([]byte, error)) nativeMatch {
+	if !ask {
 		return nativeMatch{}
 	}
+	var found []nativeMatch
+	var packs []string
 	for _, m := range c.matchNative(names) {
 		if m.Role != RoleWorkspace {
 			continue
@@ -135,9 +138,21 @@ func nativeWorkspace(c *Claims, dir string, names []string, ask bool, settingsOn
 				continue
 			}
 		}
-		return m
+		found, packs = append(found, m), append(packs, m.Pack)
 	}
-	return nativeMatch{}
+	if len(found) == 0 {
+		return nativeMatch{}
+	}
+	if slices.Contains(names, ManifestName) {
+		man := manifest()
+		if man == nil || !man.leavesMembers(packs) {
+			return nativeMatch{}
+		}
+		if man.Pack != "" {
+			return found[slices.Index(packs, man.Pack)]
+		}
+	}
+	return found[0]
 }
 
 // Members is every member in declared order (a glob's matches sorted, a member named twice
@@ -261,13 +276,13 @@ func (l *loader) load() (*Workspace, error) {
 		return nil, groupNotProject(rootMan)
 	}
 	var ids []string
-	if nw := nativeWorkspace(l.claims, l.root, l.lister.names(l.root), l.nativeMembers != nil, func() bool { return rootMan != nil && rootMan.SettingsOnly() }, l.readFile); nw.File != "" {
+	if nw := nativeWorkspace(l.claims, l.root, l.lister.names(l.root), l.nativeMembers != nil, func() *Manifest { return rootMan }, l.readFile); nw.File != "" {
 		if ids, err = l.nativeIDs(nw); err != nil {
 			return nil, err
 		}
 	} else {
 		if rootMan == nil && !l.isProject(l.root) {
-			return nil, fmt.Errorf("%s: no %s and no file a pack recognises", l.root, ManifestName)
+			return nil, fmt.Errorf("%s: no %s and no file a pack recognises%s", l.root, ManifestName, l.claims.NotLoaded())
 		}
 		if ids, err = l.memberIDs(rootMan); err != nil {
 			return nil, err
@@ -349,7 +364,7 @@ func (l *loader) nativeIDs(nw nativeMatch) ([]string, error) {
 			continue
 		}
 		if !l.isProject(filepath.Join(l.root, filepath.FromSlash(id))) {
-			return nil, &Error{Pos: Pos{File: file}, Msg: fmt.Sprintf("%s names %s, which holds no %s and no file a pack recognises", file, id, ManifestName)}
+			return nil, &Error{Pos: Pos{File: file}, Msg: fmt.Sprintf("%s names %s, which holds no %s and no file a pack recognises%s", file, id, ManifestName, l.claims.NotLoaded())}
 		}
 		ids = append(ids, id)
 	}
@@ -389,13 +404,13 @@ func (l *loader) memberIDs(rootMan *Manifest) ([]string, error) {
 				}
 			}
 			if len(kept) == 0 {
-				return nil, errorf(e.Pos, "[workspace] members entry `%s` matches no directory with a %s or a file a pack recognises", e.Value, ManifestName)
+				return nil, errorf(e.Pos, "[workspace] members entry `%s` matches no directory with a %s or a file a pack recognises%s", e.Value, ManifestName, l.claims.NotLoaded())
 			}
 			got = kept
 		} else {
 			dir := filepath.Join(l.root, filepath.FromSlash(got[0]))
 			if !l.isProject(dir) {
-				return nil, errorf(e.Pos, "[workspace] members entry `%s`: %s holds no %s and no file a pack recognises", e.Value, got[0], ManifestName)
+				return nil, errorf(e.Pos, "[workspace] members entry `%s`: %s holds no %s and no file a pack recognises%s", e.Value, got[0], ManifestName, l.claims.NotLoaded())
 			}
 		}
 		for _, id := range got {

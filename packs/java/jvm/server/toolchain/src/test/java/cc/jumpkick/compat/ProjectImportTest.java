@@ -3,8 +3,11 @@ package cc.jumpkick.compat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.gradle.GradleBuildImport;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.model.DeclaredSuite;
+import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.mvn.TestImporters;
 import java.io.IOException;
@@ -12,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,6 +52,89 @@ class ProjectImportTest {
                 .as("the root manifest is not written either")
                 .doesNotExist();
         assertThat(Files.readString(root.resolve("core/jk.toml"))).isEqualTo("name = \"prior\"\n");
+    }
+
+    /**
+     * javalin-ssl's shape: Surefire runs every test, those tagged {@code integration} too, through an
+     * annotation the tests share. The built-in suite would claim them all and plain {@code jk test} run none.
+     */
+    @Test
+    void tests_tagged_integration_run_with_the_others_where_the_build_does_not_leave_them_out(@TempDir Path root)
+            throws Exception {
+        writeReactor(root);
+        write(root, "core/src/test/java/com/acme/It.java", "@Tag(\"integration\") @interface It {}");
+        write(root, "app/src/test/java/com/acme/AppTest.java", "@It class AppTest { @Test void t() {} }");
+
+        assertThat(imported(root).error()).isNull();
+
+        String keeps = "[test.suites.integration]\ntags = []\n";
+        assertThat(Files.readString(root.resolve("core/jk.toml"))).contains(keeps);
+        assertThat(Files.readString(root.resolve("app/jk.toml")))
+                .as("the annotation is another member's")
+                .contains(keeps);
+        JkBuild app = JkBuildParser.parse(root.resolve("app/jk.toml"));
+        assertThat(Objects.requireNonNull(
+                                DeclaredSuite.withConvention(app.build().testSuites())
+                                        .get("integration"))
+                        .claimsTags())
+                .isFalse();
+    }
+
+    @Test
+    void a_tag_named_by_a_constant_is_the_tag(@TempDir Path root) throws Exception {
+        writeReactor(root);
+        write(
+                root,
+                "core/src/main/java/com/acme/Tags.java",
+                "class Tags { static final String IT = \"integration\"; }");
+        write(root, "app/src/test/java/com/acme/AppTest.java", "class AppTest { @Tag(Tags.IT) @Test void t() {} }");
+        write(root, "core/src/test/java/com/acme/CoreTest.java", "class CoreTest { @Test void t() {} }");
+
+        assertThat(imported(root).error()).isNull();
+
+        assertThat(Files.readString(root.resolve("app/jk.toml"))).contains("[test.suites.integration]\ntags = []\n");
+        assertThat(Files.readString(root.resolve("core/jk.toml"))).doesNotContain("[test.suites");
+    }
+
+    @Test
+    void a_build_without_such_tests_or_that_leaves_them_out_has_no_table_or_keeps_the_tag(@TempDir Path root)
+            throws Exception {
+        writeReactor(root);
+        write(root, "app/src/test/java/com/acme/AppTest.java", "@Tag(\"integration\") class AppTest {}");
+        String pom = Files.readString(root.resolve("app/pom.xml"));
+        Files.writeString(root.resolve("app/pom.xml"), pom.replace("</project>", """
+                <build><plugins><plugin>
+                  <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+                  <version>3.5.2</version><configuration><excludedGroups>integration</excludedGroups></configuration>
+                </plugin></plugins></build></project>
+                """));
+
+        assertThat(imported(root).error()).isNull();
+
+        assertThat(Files.readString(root.resolve("core/jk.toml"))).doesNotContain("[test.suites");
+        assertThat(Files.readString(root.resolve("app/jk.toml")))
+                .contains("[test.suites.integration]\ntags = [\"integration\"]\n");
+    }
+
+    private static void write(Path root, String file, String text) throws IOException {
+        Path at = root.resolve(file);
+        Files.createDirectories(at.getParent());
+        Files.writeString(at, text);
+    }
+
+    private static ProjectImport.Outcome imported(Path root) throws Exception {
+        return ProjectImport.run(
+                TestImporters.offline(root.resolve("importer")),
+                GradleBuildImport.scannerOnly(),
+                root.resolve("pom.xml"),
+                root.resolve("jk.toml"),
+                root,
+                null,
+                false,
+                false,
+                null,
+                ImportProgress.NONE,
+                ProjectImport.PinRaise.NONE);
     }
 
     /** A member that cannot be written leaves no manifest behind, so the import can simply run again. */

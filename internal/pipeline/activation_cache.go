@@ -575,14 +575,9 @@ func offlineDescriptors(home string, inProcess []InProcessPack, getenv func(stri
 		builtin[ip.Descriptor.Pack] = true
 		descs = append(descs, ip.Descriptor)
 	}
-	seen := map[string]bool{}
-	for _, dir := range PackDirs(home, getenv) {
-		ds, _ := pack.LoadDir(dir)
-		for _, d := range ds {
-			if builtin[d.Pack] || seen[d.Pack] || d.Static == nil {
-				continue
-			}
-			seen[d.Pack] = true
+	found, _ := pack.Find(PackDirs(home, getenv), filepath.Join(home, pack.LocalDir))
+	for _, d := range found.Packs {
+		if !builtin[d.Pack] && d.Static != nil {
 			descs = append(descs, *d.Static)
 		}
 	}

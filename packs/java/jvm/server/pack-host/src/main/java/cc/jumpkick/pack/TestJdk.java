@@ -254,8 +254,8 @@ final class TestJdk {
             }
             return "the tests need " + u.spec().describe()
                     + (u.need().feature() > 0 ? " (their class path's " + jar + ")" : held)
-                    + ", and none is installed or could be downloaded (offline, toolchain-download refused, or none"
-                    + " of that line in the catalog): install one with `jk toolchain install jdk "
+                    + ", and none is installed" + Undownloaded.why("of that line in")
+                    + ": install one with `jk toolchain install jdk "
                     + installArg(u.spec())
                     + "`"
                     + (u.need().feature() > 0

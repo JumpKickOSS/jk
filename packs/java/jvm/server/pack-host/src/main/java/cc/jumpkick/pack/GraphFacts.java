@@ -72,7 +72,7 @@ import org.jspecify.annotations.Nullable;
 final class GraphFacts implements References.NamesFactory {
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "2";
+    static final String VERSION = "3";
 
     static final String EXTRACTOR = "javac";
 

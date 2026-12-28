@@ -31,6 +31,7 @@ batch suites e2e TestJavaImportKeepsLint
 batch suites e2e TestJavaImportLintAsMaven
 batch suites e2e TestJavaIntellij
 batch suites e2e TestJavaJavaFX
+batch suites e2e TestJavaKspMemberProcessor
 batch suites e2e TestJavaKspRound
 batch suites e2e TestJavaLint
 batch suites e2e TestJavaLintBesideTests
@@ -46,13 +47,14 @@ batch suites e2e TestJavaQuarkus
 batch suites e2e TestJavaQuarkusConditionalDependencies
 batch suites e2e TestJavaQuarkusRepositoryLogin
 batch suites e2e TestJavaQuarkusRootClaim
-batch suites e2e TestJavaTestJdkNeverOlder
 batch suites e2e TestJavaToolRun
 batch suites e2e TestLeakHelper
 batch suites e2e TestManagerCost
 batch suites e2e TestNodeDownloaded
 batch suites e2e TestNodeTSGraphLargeExact
 batch suites e2e TestRemoveHeldOutlastsAHolder
+batch suites e2e TestSameTreeAtTwoPaths/jvm/ksp
+batch suites e2e TestSameTreeAtTwoPaths/jvm/protobuf
 batch suites e2e TestSelfHostJavaTests
 batch suites e2e TestSelfHostJavaTree
 batch suites e2e TestShellHookPowerShell
@@ -98,6 +100,7 @@ merge suites e2e TestJavaImportKeepsLint
 merge suites e2e TestJavaImportLintAsMaven
 merge suites e2e TestJavaIntellij
 merge suites e2e TestJavaJavaFX
+merge suites e2e TestJavaKspMemberProcessor
 merge suites e2e TestJavaKspRound
 merge suites e2e TestJavaLint
 merge suites e2e TestJavaLintBesideTests
@@ -113,7 +116,6 @@ merge suites e2e TestJavaQuarkus
 merge suites e2e TestJavaQuarkusConditionalDependencies
 merge suites e2e TestJavaQuarkusRepositoryLogin
 merge suites e2e TestJavaQuarkusRootClaim
-merge suites e2e TestJavaTestJdkNeverOlder
 merge suites e2e TestJavaTestJvmThatDoesNotExit
 merge suites e2e TestJavaToolRun
 merge suites e2e TestLeakHelper
@@ -123,6 +125,8 @@ merge suites e2e TestNodeTSGraphLargeExact
 merge suites e2e TestReleaseShipsJavaPack
 merge suites e2e TestRemoveHeldOutlastsAHolder
 merge suites e2e TestRepository
+merge suites e2e TestSameTreeAtTwoPaths/jvm/ksp
+merge suites e2e TestSameTreeAtTwoPaths/jvm/protobuf
 merge suites e2e TestSelfHostJavaTests
 merge suites e2e TestSelfHostJavaTree
 merge suites e2e TestShellHookPowerShell

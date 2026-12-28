@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/workspace"
@@ -45,22 +46,7 @@ func (p *Pipeline) managerFor(dir string) (*pack.Manager, error) {
 	if !errors.As(err, &nw) && !errors.As(err, &tc) {
 		return nil, err
 	}
-	dir = filepath.Clean(dir)
-	p.mu.Lock()
-	e = p.workspaces[dir]
-	if e == nil {
-		e = p.newEntry(dir)
-		p.workspaces[dir] = e
-	}
-	p.mu.Unlock()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.mgr == nil {
-		if err := p.attachManager(e); err != nil {
-			return nil, err
-		}
-	}
-	return e.mgr, nil
+	return p.managerAt(filepath.Clean(dir))
 }
 
 // Serves says whether a loaded pack's descriptor lists method.
@@ -81,7 +67,8 @@ func (p *Pipeline) packsServing(method string) []protocol.Descriptor {
 //
 // The asker's environment is carried on ctx (asked) by each project/* method, as a job's:
 // the pack host is started on a toolchain its homes name (toolchain.Hints) and fetched from the
-// release site it names (packDir), whichever step starts it first. The pack is not sent it.
+// release site it names (packDir), whichever step starts it first. The pack is sent its proxies
+// alone, for the tools it starts itself (another build tool, git).
 func (p *Pipeline) callPack(ctx context.Context, mgr *pack.Manager, packName, method string, params, result any) error {
 	h, err := mgr.Host(packName)
 	if err != nil {
@@ -103,7 +90,8 @@ func asked(ctx context.Context, env map[string]string, offline bool) context.Con
 // ProjectTemplates answers project/templates: every serving pack's templates, each tagged with
 // its pack.
 func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesParams) (protocol.TemplatesResult, error) {
-	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx = asked(ctx, in.Env, in.Offline)
+	in.Env = netproxy.Asked(ctx)
 	out := protocol.TemplatesResult{Templates: []protocol.TemplateInfo{}}
 	packs := p.packsServing("project/templates")
 	if len(packs) == 0 {
@@ -135,7 +123,8 @@ func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesPa
 // project it joins as a member, unless NoMember. The pack renders the template into the target;
 // jkd then lists the member in the root's [workspace] members.
 func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams) (protocol.NewProjectResult, error) {
-	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx = asked(ctx, in.Env, in.Offline)
+	in.Env = netproxy.Asked(ctx)
 	var out protocol.NewProjectResult
 	if in.Target == "" || !filepath.IsAbs(in.Target) {
 		return out, fmt.Errorf("project/new: target must be an absolute directory, got %q", in.Target)
@@ -158,7 +147,10 @@ func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams)
 	in.Standalone = root == ""
 	var mgr *pack.Manager
 	if root != "" {
-		mgr, err = p.managerFor(root)
+		if mgr, err = p.managerFor(root); err != nil && listsMember(root, target) {
+			// The root does not load while a member it lists is missing: the one made here.
+			mgr, err = p.managerAt(root)
+		}
 	} else {
 		mgr, err = p.managerFor(filepath.Dir(target))
 	}
@@ -202,6 +194,21 @@ func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams)
 	}
 	out.Workspace, out.Member = root, rel
 	return out, nil
+}
+
+// listsMember says whether root's manifest lists the directory target as a member already, by name
+// or by a pattern.
+func listsMember(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil {
+		return false
+	}
+	text, err := os.ReadFile(filepath.Join(root, workspace.ManifestName))
+	if err != nil {
+		return false // the load that failed says why
+	}
+	edited, err := workspace.AddMember(string(text), filepath.ToSlash(rel))
+	return err == nil && edited == string(text)
 }
 
 // templatePack is the pack that renders in's template: the one serving project/new, or, with
@@ -288,7 +295,8 @@ func joinedRoot(target string, getenv func(string) string) string {
 
 // ProjectLint answers project/lint: every serving pack's lint over the paths, joined.
 func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintParams) (protocol.TemplateLintResult, error) {
-	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx = asked(ctx, in.Env, in.Offline)
+	in.Env = netproxy.Asked(ctx)
 	var out protocol.TemplateLintResult
 	packs := p.packsServing("project/lint")
 	if len(packs) == 0 {
@@ -315,7 +323,8 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 // it.
 func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
 	var out protocol.ImportResult
-	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
+	ctx = asked(ctx, in.Env, in.Offline)
+	in.Env = netproxy.Asked(ctx)
 	packName, source, err := p.importer(in)
 	if err != nil {
 		return out, err

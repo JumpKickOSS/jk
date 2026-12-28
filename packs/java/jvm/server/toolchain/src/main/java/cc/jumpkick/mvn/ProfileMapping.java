@@ -137,7 +137,8 @@ final class ProfileMapping {
         any |= mapCompiler(profile);
         any |= mapRepositories(profile);
         any |= reportPlugins(profile);
-        if (!any) {
+        // The modules it alone lists have a row of the reactor's (ReactorModules).
+        if (!any && profile.getModules().isEmpty()) {
             row(profile, "nothing to convert; dropped");
         }
     }
@@ -298,6 +299,14 @@ final class ProfileMapping {
         List<String> jvm = new ArrayList<>();
         String argLine = PluginFacts.usable(props.getProperty("argLine"));
         if (argLine != null) jvm.addAll(List.of(argLine.trim().split("\\s+")));
+        else if (props.getProperty("argLine") != null
+                && !props.getProperty("argLine").isBlank()) {
+            row(
+                    profile,
+                    "argLine " + props.getProperty("argLine").trim()
+                            + ": Maven placeholder; not imported. Add it to a [profiles." + label(profile)
+                            + ".java] jvm-args");
+        }
         if (javac.isEmpty() && jvm.isEmpty()) return false;
         String id = label(profile);
         profiles.add(new CompilerProfile(id, javac, jvm));

@@ -10,6 +10,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,38 @@ class StepJvmArgsTest {
         assertThat(new StepJvmArgs.Tools().token()).isNull();
     }
 
+    /** jvm-args names an agent by its module; the plan makes its jar an input and the run its path. */
+    @Test
+    void anArgumentNamesAJarOfTheTestsClasspath() {
+        List<String> args = List.of("-javaagent:${jar:org.jmockit:jmockit}=x", "-Xss1m");
+        List<Resolutions.Pkg> packages =
+                List.of(new Resolutions.Pkg("maven:org.jmockit:jmockit", "1.49", "", "", null, null, "", 0, null));
+        List<Object> ins = new ArrayList<>();
+        StepJvmArgs.jars(ins, "lib", args, packages);
+        assertThat(ins)
+                .containsExactly(J.obj(
+                        "role",
+                        StepJvmArgs.ROLE_JAR,
+                        "name",
+                        "org.jmockit:jmockit",
+                        "package",
+                        "maven:org.jmockit:jmockit",
+                        "version",
+                        "1.49"));
+        PackWorkerMain.Exec x = exec(J.obj(
+                "role",
+                StepJvmArgs.ROLE_JAR,
+                "name",
+                "org.jmockit:jmockit",
+                "path",
+                out.resolve("j.jar").toString()));
+        assertThat(StepJvmArgs.after(J.obj("jvmArgs", args), x, List.of(), out))
+                .containsExactly("-javaagent:" + out.resolve("j.jar") + "=x", "-Xss1m");
+        assertThatThrownBy(() -> StepJvmArgs.jars(new ArrayList<>(), "lib", args, List.of()))
+                .isInstanceOf(Rpc.Failure.class)
+                .hasMessageContaining("org.jmockit:jmockit is not on the tests' runtime classpath");
+    }
+
     private record Fed(StepJvmArgs.Tools tools) {
         Map<String, Object> into() {
             return J.obj("jvmArgs", List.of("-Dmine=1"), StepJvmArgs.SPEC, tools.spec());
@@ -64,15 +97,18 @@ class StepJvmArgsTest {
     }
 
     private PackWorkerMain.Exec exec() {
-        List<Object> inputs = List.of(
+        return exec(
                 J.obj("role", Plugins.ROLE_TEST_CLASSPATH, "name", "classpath", "path", out.toString()),
                 J.obj("role", Plugins.ROLE_TEST_JVM_ARGS, "name", "jvm.args", "path", out.toString()));
+    }
+
+    private static PackWorkerMain.Exec exec(Object... inputs) {
         return new PackWorkerMain.Exec(
                 new Rpc(
                         InputStream.nullInputStream(),
                         new ByteArrayOutputStream(),
                         new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8)),
                 "e1",
-                J.obj("inputs", inputs));
+                J.obj("inputs", List.of(inputs)));
     }
 }

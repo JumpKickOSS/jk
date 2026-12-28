@@ -336,7 +336,7 @@ func TestImages(t *testing.T) {
 		t.Errorf("offline with the base held: %s", r)
 	}
 	writeFile(t, apiToml, "name = \"api\"\n\n[image]\nbase = \""+reg.host()+"/e2e/other:1\"\n")
-	if r = e.jk(dir, "--offline", "image", "-m", "api", "--tarball", out); r.code == 0 || !strings.Contains(r.String(), "is not held and this run is offline") {
+	if r = e.jk(dir, "--offline", "image", "-m", "api", "--tarball", out); r.code == 0 || !strings.Contains(r.String(), "jk is offline and the base image") {
 		t.Errorf("offline with a base not held: %s", r)
 	}
 }

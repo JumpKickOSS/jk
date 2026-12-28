@@ -633,6 +633,10 @@
         "wait": {
           "type": "boolean",
           "description": "Answer only once the daemon has drained, rather than at once."
+        },
+        "restart": {
+          "type": "boolean",
+          "description": "Exit as a daemon that failed does, so that the service manager that runs it starts it again (after an update of jk). The last request's word holds."
         }
       },
       "required": [

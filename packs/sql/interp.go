@@ -15,7 +15,8 @@ const RelAlters = "alters"
 
 // An Effect is what one statement does to one table or column, as the graph records it.
 type Effect struct {
-	// Rel is graph.RelDefines, graph.RelDrops, RelAlters or graph.RelUses (a foreign key's target).
+	// Rel is graph.RelDefines, graph.RelDrops, RelAlters or graph.RelUses (a query's, a foreign
+	// key's target).
 	Rel string
 	// Kind is graph.AnchorTable or graph.AnchorColumn.
 	Kind string
@@ -30,6 +31,9 @@ type Effect struct {
 	// Sym, when set, is a key, index or enum the statement defines or drops (Rel), not an
 	// anchor: Kind and Name are empty.
 	Sym *SymFact
+	// lead: the statement may name it and nothing says it does: linked only to an anchor some file
+	// defines ([graph.MentionAnchor]).
+	lead bool
 	// floor: read by the floor, not an exact parser (a lead: graph.Inferred).
 	floor bool
 }
@@ -53,6 +57,8 @@ type interp struct {
 	lenient bool
 	// effects receives what each statement does to tables and columns (nil: not wanted).
 	effects func(Effect)
+	// once: the statements are a migration's, which runs once: its queries name what stood then.
+	once bool
 
 	// from is the symbol the anchor facts being emitted are of ("" the file).
 	from string
@@ -128,6 +134,12 @@ func (in *interp) apply(file string, line int, src string, stmt any) outcome {
 		in.comment(s)
 	case "AlterObjectSchemaStmt":
 		in.setSchema(s)
+	case "SelectStmt", "InsertStmt", "UpdateStmt", "DeleteStmt", "MergeStmt", "PrepareStmt", "ExplainStmt", "DeclareCursorStmt":
+		in.uses(stmt)
+		return ignored
+	case "CopyStmt", "TruncateStmt", "CreateTrigStmt", "CreatePolicyStmt", "AlterPolicyStmt", "RefreshMatViewStmt", "LockStmt":
+		in.tableStmt(s)
+		return ignored
 	case "DoStmt":
 		return in.refuse("a DO block (static mode runs no procedural code)")
 	case "RuleStmt":
@@ -148,21 +160,21 @@ func (in *interp) apply(file string, line int, src string, stmt any) outcome {
 
 // ignoredKinds change nothing the catalog models (Smaq's list).
 var ignoredKinds = map[string]bool{
-	"GrantStmt": true, "GrantRoleStmt": true, "AlterFunctionStmt": true, "CreateTrigStmt": true,
-	"CreatePolicyStmt": true, "AlterPolicyStmt": true, "TransactionStmt": true, "InsertStmt": true, "UpdateStmt": true,
-	"DeleteStmt": true, "MergeStmt": true, "SelectStmt": true, "TruncateStmt": true, "AlterOwnerStmt": true, "CreateRoleStmt": true,
+	"GrantStmt": true, "GrantRoleStmt": true, "AlterFunctionStmt": true,
+	"TransactionStmt": true,
+	"AlterOwnerStmt":  true, "CreateRoleStmt": true,
 	"AlterRoleStmt": true, "DropRoleStmt": true, "AlterDefaultPrivilegesStmt": true, "CreateEventTrigStmt": true,
 	"CreatePublicationStmt": true, "AlterPublicationStmt": true, "VacuumStmt": true, "ClusterStmt": true,
-	"ReindexStmt": true, "LockStmt": true, "NotifyStmt": true, "RefreshMatViewStmt": true, "DiscardStmt": true,
-	"ExplainStmt": true, "AlterSeqStmt": true, "AlterDomainStmt": true, "DefineStmt": true, "CreateStatsStmt": true,
+	"ReindexStmt": true, "NotifyStmt": true, "DiscardStmt": true,
+	"AlterSeqStmt": true, "AlterDomainStmt": true, "DefineStmt": true, "CreateStatsStmt": true,
 	"CallStmt": true, "CreateCastStmt": true, "CreateOpClassStmt": true, "CreateConversionStmt": true,
 	"AlterExtensionStmt": true, "CreatePLangStmt": true, "SecLabelStmt": true, "AlterStatsStmt": true,
 	"CheckPointStmt": true, "CreateTableSpaceStmt": true, "ListenStmt": true, "UnlistenStmt": true,
-	"CreateSubscriptionStmt": true, "AlterSystemStmt": true, "CopyStmt": true, "VariableShowStmt": true,
+	"CreateSubscriptionStmt": true, "AlterSystemStmt": true, "VariableShowStmt": true,
 	"CreateForeignServerStmt": true, "CreateFdwStmt": true, "CreateUserMappingStmt": true, "AlterTSConfigurationStmt": true,
 	"AlterTSDictionaryStmt": true, "CreateOpFamilyStmt": true, "AlterOpFamilyStmt": true, "CreateAmStmt": true,
 	"CreateTransformStmt": true, "AlterEventTrigStmt": true, "AlterCollationStmt": true, "AlterOperatorStmt": true,
-	"AlterTypeStmt": true, "PrepareStmt": true, "ExecuteStmt": true, "DeallocateStmt": true, "DeclareCursorStmt": true,
+	"AlterTypeStmt": true, "ExecuteStmt": true, "DeallocateStmt": true,
 	"ClosePortalStmt": true, "FetchStmt": true, "ConstraintsSetStmt": true, "ImportForeignSchemaStmt": true,
 	"AlterForeignServerStmt": true, "AlterFdwStmt": true, "AlterUserMappingStmt": true, "DropUserMappingStmt": true,
 	"AlterSubscriptionStmt": true, "DropSubscriptionStmt": true, "AlterTableSpaceOptionsStmt": true,
@@ -907,6 +919,7 @@ func (in *interp) createView(s node) {
 	rv := obj(s, "view")
 	q := obj(s, "query")
 	in.relationFromQuery(rv, q, names(list(s, "aliases")), catalog.KindView, boolean(s, "replace"))
+	in.uses(q)
 }
 
 func (in *interp) createTableAs(s node) {
@@ -921,6 +934,7 @@ func (in *interp) createTableAs(s node) {
 		}
 	}
 	in.relationFromQuery(obj(into, "rel"), obj(s, "query"), names(list(into, "colNames")), kind, false)
+	in.uses(s["query"])
 }
 
 // relationFromQuery creates a view (or a table from a query): its columns are the aliases,

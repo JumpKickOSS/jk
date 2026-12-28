@@ -167,14 +167,20 @@ public final class ResourceFilter {
     /**
      * What a module's filtered resources expand with: the values jk knows ({@code project.groupId},
      * {@code project.artifactId}, {@code project.version} as {@link SnapshotQualifier#version} spells
-     * it) under {@code [java.resources.properties]}, which wins.
+     * it) under {@code [java.resources.properties]}, which wins, and whose own values may name those
+     * ({@code version = "${project.version}"}).
      */
     public static Map<String, String> values(JkBuild build) {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("project.groupId", build.project().group());
         values.put("project.artifactId", build.project().name());
         values.put("project.version", SnapshotQualifier.version(build.project().version()));
-        values.putAll(build.build().resources().properties());
+        Map<String, String> project = Map.copyOf(values);
+        ResourceFilter names = of(List.of("${*}"));
+        build.build()
+                .resources()
+                .properties()
+                .forEach((k, v) -> values.put(k, names.expand(v, project).text()));
         return values;
     }
 

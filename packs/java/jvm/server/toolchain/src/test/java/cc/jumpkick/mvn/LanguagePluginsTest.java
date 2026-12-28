@@ -8,7 +8,9 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,6 +34,11 @@ class LanguagePluginsTest {
     }
 
     private static PomImporter.Result imported(Path dir, String plugin, String dependencies) throws Exception {
+        // A POM's plugin compiles what is there: an inherited one makes no Groovy module of a Java one.
+        for (String file : List.of("project/src/main/scala/A.scala", "project/src/test/groovy/B.groovy")) {
+            Files.createDirectories(dir.resolve(file).getParent());
+            Files.writeString(dir.resolve(file), "class C {}\n");
+        }
         return TestImporters.importXml(
                 dir,
                 """
@@ -91,6 +98,20 @@ class LanguagePluginsTest {
         assertThat(TestImporters.messages(scala))
                 .anyMatch(m -> m.startsWith("Scala 2.13.16 is below JumpKick's minimum 3.0; wrote scala = \"3.10.1\""))
                 .noneMatch(m -> m.contains("not imported"));
+    }
+
+    @Test
+    void a_plugin_without_sources_of_its_language_names_no_compiler(@TempDir Path dir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(
+                dir,
+                """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>net.demo</groupId><artifactId>demo</artifactId><version>1.0.0</version>
+                """ + "<build><plugins>" + GMAVENPLUS.formatted("<goal>compile</goal>") + SCALA.formatted("")
+                        + "</plugins></build></project>");
+        assertThat(result.jkBuild().project().groovy()).isNull();
+        assertThat(result.jkBuild().project().scala()).isNull();
     }
 
     /** gmavenplus also runs scripts: a module it compiles nothing in is no Groovy module. */

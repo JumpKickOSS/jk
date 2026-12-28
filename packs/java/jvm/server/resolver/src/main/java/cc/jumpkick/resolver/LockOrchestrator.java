@@ -813,7 +813,7 @@ public final class LockOrchestrator {
                 : new MavenPackageSource(repos, pomBuilder, bomConstraints, prefs, kmp, platformPolicy, unmappedPolicy);
         if (sharedSource != null) {
             sharedSource.setManagedExclusions(constraints.managedExclusions());
-            sharedSource.setBomExclusions(constraints::bomExclusions);
+            sharedSource.setBomExclusions(constraints.bomExclusions());
             sharedSource.setWorkspaceModules(workspaceModules);
             sharedSource.setFloorVersions(floors);
             sharedSource.setPinOrigins(constraints.pinOrigins());
@@ -849,7 +849,7 @@ public final class LockOrchestrator {
         if (sharedSource != null) {
             for (String line : sharedSource.governingOverrides()) observer.onOverride(line);
             for (String line : sharedSource.workspaceSubstitutionNotes()) observer.onNote(line);
-            for (String line : sharedSource.unreadProfiles()) observer.onWarning(line);
+            for (String line : sharedSource.leftOut()) observer.onWarning(line);
             declaredRepositories.putAll(sharedSource.declaredRepositoriesByUrl());
         }
         return new Solve(constraints, roots.withTest(solved.testRoots()), solved, sharedSource, kmp);

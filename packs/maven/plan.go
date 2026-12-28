@@ -23,10 +23,10 @@ const keyVersion = "maven-1"
 // output), version control, IDE state, jk's own files and directories.
 var neverInput = append([]string{"**/target/**"}, jvmtool.NeverInput...)
 
-// problems are where Maven's compilers locate their errors: javac through the compiler plugin
+// compilerProblems are where Maven's compilers locate their errors: javac through the compiler plugin
 // ("[ERROR] /abs/Foo.java:[12,5] cannot find symbol", the Groovy and Scala plugins alike) and
 // kotlinc through the Kotlin plugin ("[ERROR] file:///abs/Foo.kt:12:5 message", "e: …").
-var problems = []protocol.ProblemPattern{
+var compilerProblems = []protocol.ProblemPattern{
 	{Regexp: `^\[ERROR\] (?P<file>\S.*?\.(?:java|groovy|scala)):\[(?P<line>\d+),(?P<col>\d+)\] (?P<message>.+)$`, Code: "maven:compile"},
 	{Regexp: `^\[ERROR\] (?:e: )?(?:file://)?(?P<file>\S.*?\.kts?):(?P<line>\d+):(?P<col>\d+):? (?P<message>.+)$`, Code: "maven:compile"},
 }
@@ -106,9 +106,11 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 	args = append(args, phase)
 	argv := append(tool.Argv(), args...)
+	problems := compilerProblems
 	if m.offline {
 		// Not keyed: an offline run builds what an online one does, or fails.
 		argv = append(argv[:len(tool.Argv())], append([]string{"-o"}, args...)...)
+		problems = append(slices.Clone(problems), packsdk.OfflineProblem("mvn", `in offline mode`))
 	}
 
 	// The step's name is what it runs: package (with its tests), package-no-tests, compile, or test

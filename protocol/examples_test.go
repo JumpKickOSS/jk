@@ -53,10 +53,11 @@ var (
 	exOutcome = JobOutcome{
 		Job: 7, Status: JobFailed, ExitCode: ExitTestsFailed, BuildNumber: 27, DurationMs: 5120, Errors: 1, Noop: "", Warning: "config.toml does not parse",
 		DetailsPath: "/work/target/jk/runs/27/details.jsonl", ResultsPath: "/work/target/jk-results.md",
-		Error:  &ErrorObject{Code: -32005, Message: "needs 6 GiB, budget is 4 GiB", Data: raw(`{"needBytes":6442450944,"budgetBytes":4294967296}`)},
-		Rerun:  &Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"}, Wider: true, Command: "jk test -S example.com/beta#TestHalf"},
-		Checks: []string{"type-check", "vet"},
-		Wrote:  []FileWrite{{Path: "/work/jk-lock.toml", Before: "5f0c", After: "a1d2"}},
+		Error:      &ErrorObject{Code: -32005, Message: "needs 6 GiB, budget is 4 GiB", Data: raw(`{"needBytes":6442450944,"budgetBytes":4294967296}`)},
+		Rerun:      &Rerun{Members: 5, Passed: 4, Failed: []string{"beta"}, Tests: []string{"example.com/beta#TestHalf"}, Wider: true, Command: "jk test -S example.com/beta#TestHalf"},
+		Checks:     []string{"type-check", "vet"},
+		SuitesLeft: []SuiteLeft{{Suite: "integration", Tests: 102, Containers: 3, Members: []string{"app"}}, {Suite: "perf"}},
+		Wrote:      []FileWrite{{Path: "/work/jk-lock.toml", Before: "5f0c", After: "a1d2"}},
 	}
 	exInstall = Install{Home: "/opt/jdks/temurin-25.0.4", Toolchain: "toolchain:jdk:temurin-25.0.4", Version: "25.0.4", Vendor: "temurin", Platform: &exPlatform, Features: []string{"jmods"}}
 	// exToolchainKind is a kind described completely as data, every field set.
@@ -249,7 +250,8 @@ var exampleParams = map[string][]any{
 		&PackEventParams{Token: "r1", Type: PackEventEarly, Member: "app", Packages: []ResolvedPackage{{Package: "maven:org.slf4j:slf4j-api", Version: "2.0.9",
 			Files: []PackageFile{{Name: "slf4j-api-2.0.9.jar", URL: "file:///store/ab/cd", Digest: "sha256:0123456789abcdef0123456789abcdef"}}, Members: []string{"app"}}}},
 	},
-	"pack/shutdown": {&PackShutdownParams{}},
+	MethodWorkspaceHold: {&WorkspaceHoldParams{Root: "/work", Held: true}, &WorkspaceHoldParams{Root: "/work"}},
+	"pack/shutdown":     {&PackShutdownParams{}},
 
 	"worker/hello": {&WorkerHelloParams{Contract: ContractVersion, JkdVersion: "1.0.0", Pool: "javac", MemoryBudgetBytes: 1 << 30, Concurrency: 4, Offline: true}},
 	"worker/execute": {&ExecuteParams{Exec: "e1", Action: "app:java:compile", Kind: "java:compile", Member: "app",
@@ -424,7 +426,7 @@ var exampleResults = map[string][]any{
 		Tests: []AffectedTest{{Member: "app", Container: "./app", File: "app/a_test.go", Hops: 1}}, Everything: false, Note: "tests from the code graph",
 		Diagnostics: []Diagnostic{{Severity: SeverityWarning, Code: "core:member-unread", Message: "member app could not be read, so what it uses is not known: selected whatever changed: app: jk.toml: unknown key"}}}},
 	"deps/why":          {&DepsResult{Members: []MemberDeps{{Member: "app", Pack: "java", Paths: []DepPath{{Chain: []string{"maven:org.slf4j:slf4j-simple@2.0.17", "maven:org.slf4j:slf4j-api@2.0.17"}, Scope: "main", Rule: "the highest version a path asks for"}}}}}},
-	"deps/outdated":     {&DepsResult{Members: []MemberDeps{{Member: "app", Updates: []DepUpdate{{Package: "maven:com.google.guava:guava", Current: "33.0.0-jre", Latest: "34.1.0-jre", Compatible: "33.5.0-jre", Scope: "main", Direct: true}}}}}},
+	"deps/outdated":     {&DepsResult{Members: []MemberDeps{{Member: "app", Updates: []DepUpdate{{Package: "maven:com.google.guava:guava", Current: "33.0.0-jre", Latest: "34.1.0-jre", Compatible: "33.5.0-jre", Scope: "main", Direct: true}}}}}, &DepsResult{Members: []MemberDeps{{Member: "app"}}, Unknown: []string{"nosuch"}}},
 	"deps/edit":         {&DepsEditResult{Edits: []FileEdit{{File: "/work/app/jk.toml", Text: "name = \"app\"\n"}}, Declared: []string{"commons-lang3 = \"3.21.0\" in [java.dependencies]"}}, &DepsEditResult{Declared: []string{"guava = \"33.5.0-jre\""}, Members: []MemberDeclared{{Member: "app", Declared: []string{"guava = \"33.5.0-jre\""}}}}},
 	"fetch/put":         {&PutResult{Status: 201}, &PutResult{Status: 403, Code: "AccessDenied"}},
 	"trust/plugins":     {&TrustPluginsResult{File: "/home/u/.jk/state/trusted-plugins.toml", Entries: []string{"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}}, &TrustPluginsResult{File: "/home/u/.jk/state/trusted-plugins.toml", Refused: "/home/u/.jk/state/trusted-plugins.toml may be written by its group or others (mode -rw-rw-rw-); jk trusts nothing from it: chmod go-w /home/u/.jk/state/trusted-plugins.toml"}},

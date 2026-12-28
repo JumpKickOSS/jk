@@ -61,6 +61,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -378,6 +379,11 @@ final class Resolutions {
         // left them.
         Map<String, Object> section = "frozen".equals(mode) ? sectionIn : LockSection.of(lockOut);
         Map<String, Object> reads = reads(ids);
+        Object drifted = SnapshotDrift.of(
+                M2Dirs.localRepository(),
+                solved.values().stream().map(Resolved::lock).toList(),
+                reads);
+        if (drifted != null) diags.add(drifted);
         if (!"frozen".equals(mode)) {
             List<Lockfile> made =
                     ids.stream().map(lockOut::get).filter(Objects::nonNull).toList();
@@ -582,7 +588,7 @@ final class Resolutions {
         // itself has that runtime from its own solve, at its own compiler's version.
         LanguageRuntimes own = LanguageRuntimes.of(m.build(), m.dir());
         Set<String> reached = new HashSet<>();
-        for (Members.Member s : members.closure(m.id(), true)) reached.add(s.id());
+        for (Members.Member s : members.closure(m.id(), Members.EVERY)) reached.add(s.id());
         List<JkBuild> siblings = new ArrayList<>();
         for (Members.Member s : members.all().values()) {
             if (s.id().equals(m.id())) continue;
@@ -668,12 +674,12 @@ final class Resolutions {
             said.forEach(told.warn());
             throw e;
         }
-        List<List<SourceDeps.Provider>> reached = reached(m, solved.lock());
-        if (!reached.get(0).isEmpty() || !reached.get(1).isEmpty()) {
+        Map<SourceDeps.Provider, Set<Scope>> reached = reached(m, solved.lock());
+        if (!reached.isEmpty()) {
             // The graph reaches an included member through a published artifact: the member takes
             // it as a sibling (classes, dependencies) and resolves again with it. What this solve
             // warned of went with its lock.
-            Members.Member with = members.reach(m.id(), reached.get(0), reached.get(1));
+            Members.Member with = members.reach(m.id(), reached);
             return resolveMember(with, locked, anew, ask, warm, keep, told);
         }
         FrozenCoverage.Gap gap = ask.builds() && !ask.frozen()
@@ -683,7 +689,11 @@ final class Resolutions {
             said.removeIf(line -> FrozenCoverage.repeats(line, gap));
             told.refuse().accept(FrozenCoverage.refusal(m.name(), gap));
         }
-        if (!ask.frozen()) said.addAll(publishedMembers(m, solved.manifest(), solved.lock()));
+        if (!ask.frozen()) {
+            said.addAll(publishedMembers(m, solved.manifest(), solved.lock()));
+            said.addAll(OfflineVersions.chosen(
+                    solved.manifest(), m.dir(), solved.lock(), anew ? null : locked, repositories(m)));
+        }
         said.forEach(told.warn());
         leftOut.forEach(told.leftOut());
         return rows(JkStores.storeCas(), solved.lock(), solved.manifest(), m);
@@ -964,7 +974,7 @@ final class Resolutions {
      */
     Map<String, String> siblingModules(Members.Member m) {
         Map<String, String> out = new LinkedHashMap<>();
-        for (Members.Member s : members.closure(m.id(), true)) {
+        for (Members.Member s : members.closure(m.id(), Members.EVERY)) {
             String ga = coordinate(s);
             // As declared: a solve, and the lock it writes, is the same for a release and a snapshot.
             if (ga != null) out.putIfAbsent(ga, s.declaredVersion());
@@ -981,16 +991,15 @@ final class Resolutions {
 
     /**
      * The included members {@code lock}'s rows reach (an edge of a published artifact onto the
-     * coordinate one stands in for) that {@code m} does not reach as a sibling yet: index 0 on its
-     * main graph, index 1 on its test graph only.
+     * coordinate one stands in for) that {@code m} does not reach as a sibling yet, each with the
+     * scopes that reach it.
      */
-    private List<List<SourceDeps.Provider>> reached(Members.Member m, Lockfile lock) {
+    private Map<SourceDeps.Provider, Set<Scope>> reached(Members.Member m, Lockfile lock) {
         Map<String, SourceDeps.Provider> provides = members.providers(m.id());
-        List<SourceDeps.Provider> main = new ArrayList<>();
-        List<SourceDeps.Provider> test = new ArrayList<>();
-        if (provides.isEmpty()) return List.of(main, test);
+        Map<SourceDeps.Provider, Set<Scope>> out = new LinkedHashMap<>();
+        if (provides.isEmpty()) return out;
         Set<String> have = new HashSet<>();
-        for (Members.Member s : members.closure(m.id(), true)) have.add(s.id());
+        for (Members.Member s : members.closure(m.id(), Members.EVERY)) have.add(s.id());
         // Its own dependencies (and those its siblings fold in) on a coordinate an include provides.
         for (Map.Entry<Scope, List<Dependency>> e :
                 applied(m).manifest().dependencies().byScope().entrySet()) {
@@ -999,12 +1008,8 @@ final class Resolutions {
                 SourceDeps.Provider p = provides.get(d.module());
                 if (p == null || have.contains(p.member())) continue;
                 Scope sc = e.getKey();
-                if (sc == Scope.MAIN || sc == Scope.RUNTIME || sc == Scope.PROVIDED || sc == Scope.EXPORT) {
-                    test.remove(p);
-                    if (!main.contains(p)) main.add(p);
-                } else if (sc == Scope.TEST && !main.contains(p) && !test.contains(p)) {
-                    test.add(p);
-                }
+                if (Members.EVERY.contains(sc))
+                    out.computeIfAbsent(p, k -> EnumSet.noneOf(Scope.class)).add(sc);
             }
         }
         for (Lockfile.Artifact a : lock.artifacts()) {
@@ -1013,15 +1018,24 @@ final class Resolutions {
                 if (parts.length < 2) continue;
                 SourceDeps.Provider p = provides.get(parts[0] + ":" + parts[1]);
                 if (p == null || have.contains(p.member())) continue;
-                if (a.scopes().contains(Scope.MAIN) || a.scopes().contains(Scope.RUNTIME)) {
-                    test.remove(p);
-                    if (!main.contains(p)) main.add(p);
-                } else if (!main.contains(p) && !test.contains(p)) {
-                    test.add(p);
-                }
+                out.computeIfAbsent(p, k -> EnumSet.noneOf(Scope.class)).addAll(a.scopes());
             }
         }
-        return List.of(main, test);
+        out.replaceAll((p, scopes) -> edgesFor(scopes));
+        return out;
+    }
+
+    /**
+     * The scopes a member reached in {@code scopes} is a sibling in: main alone where that is on the
+     * class paths of the others, the tests' for one only a processor reaches.
+     */
+    private static Set<Scope> edgesFor(Set<Scope> scopes) {
+        if (scopes.contains(Scope.EXPORT)
+                || scopes.contains(Scope.MAIN)
+                || scopes.containsAll(Set.of(Scope.RUNTIME, Scope.PROVIDED))) return Set.of(Scope.MAIN);
+        Set<Scope> out = EnumSet.copyOf(scopes);
+        out.retainAll(Members.EVERY);
+        return out.isEmpty() ? Set.of(Scope.TEST) : out;
     }
 
     /**
@@ -1356,16 +1370,10 @@ final class Resolutions {
             if (hex == null || hex.length() != 64) continue;
             String g = a.moduleGroup();
             String n = a.moduleArtifact();
-            String classifier = "";
-            String ext = "jar";
-            try {
-                PackageId pid = PackageId.parse(a.name());
-                classifier = pid.classifier() == null ? "" : pid.classifier();
-                ext = extension(pid.type());
-            } catch (RuntimeException e) {
-                // a row name jk's model does not parse: a plain jar
-            }
-            String named = n + "-" + a.version() + (classifier.isEmpty() ? "" : "-" + classifier) + "." + ext;
+            RowFile row = RowFile.of(a);
+            String classifier = row.classifier();
+            String ext = row.ext();
+            String named = row.name();
             String file = a.path() != null && !a.path().isBlank() ? a.path() : named;
             // A snapshot's build has a name of its own at its repository alone: here it is the version's.
             String here = Versions.isNonUniqueSnapshot(a.version()) ? named : file;
@@ -1379,11 +1387,7 @@ final class Resolutions {
                 url = local.toUri().toString();
                 size = Files.size(local);
             } else {
-                Path m2 = M2Dirs.localRepository()
-                        .resolve(g.replace('.', '/'))
-                        .resolve(n)
-                        .resolve(a.version())
-                        .resolve(here);
+                Path m2 = RowFile.dirIn(M2Dirs.localRepository(), a).resolve(here);
                 Path stored =
                         stored(cas, a.source(), g.replace('.', '/') + "/" + n + "/" + a.version() + "/" + here, hex);
                 if (Files.isRegularFile(m2) && hex.equals(digestOf(m2))) {

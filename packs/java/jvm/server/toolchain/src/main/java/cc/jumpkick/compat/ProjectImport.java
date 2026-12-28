@@ -144,23 +144,31 @@ public final class ProjectImport {
                 Map<String, JkBuild> modules = new LinkedHashMap<>(result.modules());
                 progress.detail("checking declared pins");
                 ImportReport report = DeclaredPins.check(result.root(), modules, result.report(), poms);
-                return Staged.of(new Converted(
-                        result.root(), modules, report, frontends.files(), result.machineCredentials(), false));
+                return Staged.of(IntegrationTag.kept(
+                        new Converted(
+                                result.root(), modules, report, frontends.files(), result.machineCredentials(), false),
+                        directoryOf(source)));
             }
             if (GradleBuildImport.isGradleSource(filename)) {
                 GradleBuildImport.Result result = gradle.importBuild(source, progress);
-                return Staged.of(new Converted(
-                        result.root(),
-                        new LinkedHashMap<>(result.modules()),
-                        result.report(),
-                        FrontendFiles.NONE,
-                        result.machineCredentials(),
-                        result.pinsResolved()));
+                return Staged.of(IntegrationTag.kept(
+                        new Converted(
+                                result.root(),
+                                new LinkedHashMap<>(result.modules()),
+                                result.report(),
+                                FrontendFiles.NONE,
+                                result.machineCredentials(),
+                                result.pinsResolved()),
+                        directoryOf(source)));
             }
             return Staged.stopped(Outcome.failed(Exit.USAGE, "unrecognised source: " + source.getFileName()));
         } catch (IOException e) {
             return Staged.stopped(Outcome.failed(1, e.getMessage()));
         }
+    }
+
+    private static Path directoryOf(Path source) {
+        return Objects.requireNonNull(source.toAbsolutePath().getParent());
     }
 
     /**

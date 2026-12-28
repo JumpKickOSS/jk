@@ -656,6 +656,23 @@ class JkBuildParserProjectTest {
                                         List.of("*ContractTest"), List.of("contract"), List.of(), List.of())));
     }
 
+    /** An empty list is the build's answer, not an omission: the integration suite gives its tag up. */
+    @Test
+    void a_suite_with_no_tags_written_claims_none() {
+        var build = JkBuildParser.parse(PROJECT + "\n[test.suites.integration]\ntags = []\n")
+                .build();
+        DeclaredSuite suite = Objects.requireNonNull(build.testSuites().get("integration"));
+        assertThat(suite.untagged()).isTrue();
+        assertThat(DeclaredSuite.withConvention(build.testSuites())).isEqualTo(build.testSuites());
+
+        var other = JkBuildParser.parse(PROJECT + "\n[test.suites.integration]\ntimeout = \"5m\"\n")
+                .build();
+        assertThat(Objects.requireNonNull(
+                                DeclaredSuite.withConvention(other.testSuites()).get("integration"))
+                        .tags())
+                .containsExactly("integration");
+    }
+
     @Test
     void parses_a_suites_own_jvm_settings() {
         var suite = JkBuildParser.parse(PROJECT + """

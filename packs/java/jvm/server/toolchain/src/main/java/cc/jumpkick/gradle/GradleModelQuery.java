@@ -80,47 +80,27 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
     }
 
     /**
-     * The query the engine runs: Gradle provisioned under {@code toolsRoot} through {@code http},
-     * scratch files under {@code tmpDir}, the stall window from {@code JK_RESOLVE_TIMEOUT_MS}.
-     */
-    public static GradleModelQuery provisioning(
-            Path toolsRoot, Http http, ToolProvisioning.Policy policy, Path tmpDir) {
-        return provisioning(toolsRoot, http, policy, tmpDir, ToolProgress.NONE);
-    }
-
-    /** As above, drawing the Gradle distribution's download on {@code downloads}. */
-    public static GradleModelQuery provisioning(
-            Path toolsRoot, Http http, ToolProvisioning.Policy policy, Path tmpDir, ToolProgress downloads) {
-        return new GradleModelQuery(
-                provisioningLauncher(toolsRoot, http, policy, downloads),
-                tmpDir,
-                Clock.SYSTEM,
-                StallWatch.envWindowMs());
-    }
-
-    /**
-     * As above, the distribution's download through {@code fetcher} (a daemon that holds the
-     * network), and Gradle's user home at {@code gradleUserHome} when it is not null ({@code
-     * --gradle-user-home}) with this process's {@code user.home}: a host whose {@code user.home} is
-     * not the account's keeps Gradle's caches and daemon logs there too.
+     * The query the engine runs: Gradle provisioned under {@code toolsRoot} through {@code http}, its
+     * distribution's download drawn on {@code downloads} and made by {@code fetcher} (a daemon that
+     * holds the network), scratch files under {@code tmpDir}, the stall window from {@code
+     * JK_RESOLVE_TIMEOUT_MS}. Gradle keeps its user home at {@code gradleUserHome} ({@code
+     * --gradle-user-home}), with this process's {@code user.home}: left to itself it writes its
+     * caches and daemon logs into the account's {@code ~/.gradle}, whatever {@code HOME} says, so no
+     * caller may leave it out.
      */
     public static GradleModelQuery provisioning(
             Path toolsRoot,
             Http http,
             ToolProvisioning.Policy policy,
             Path tmpDir,
+            ToolProgress downloads,
             ToolProvisioning.Fetcher fetcher,
-            @Nullable Path gradleUserHome) {
+            Path gradleUserHome) {
         return new GradleModelQuery(
-                provisioningLauncher(toolsRoot, http, policy, ToolProgress.NONE, fetcher, gradleUserHome),
+                provisioningLauncher(toolsRoot, http, policy, downloads, fetcher, gradleUserHome),
                 tmpDir,
                 Clock.SYSTEM,
                 StallWatch.envWindowMs());
-    }
-
-    private static Launcher provisioningLauncher(
-            Path toolsRoot, Http http, ToolProvisioning.Policy policy, ToolProgress downloads) {
-        return provisioningLauncher(toolsRoot, http, policy, downloads, ToolProvisioning.Fetcher.DIRECT, null);
     }
 
     private static Launcher provisioningLauncher(
@@ -129,7 +109,7 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
             ToolProvisioning.Policy policy,
             ToolProgress downloads,
             ToolProvisioning.Fetcher fetcher,
-            @Nullable Path gradleUserHome) {
+            Path gradleUserHome) {
         return (buildRoot, progress) -> {
             ToolDistribution dist = new GradleResolver().resolve(buildRoot);
             ToolProvisioning.Result result = ToolProvisioning.provision(
@@ -146,17 +126,13 @@ public final class GradleModelQuery implements GradleBuildImport.ModelSource {
                     Runtime.version().feature(),
                     JdkEnsure::toolHits,
                     major -> installJdk(major, dist.version(), progress));
-            List<String> command =
-                    new ArrayList<>(List.of(result.tool().binary().toString()));
-            if (gradleUserHome != null) {
-                command.addAll(List.of(
-                        "--gradle-user-home",
-                        gradleUserHome.toString(),
-                        // mavenLocal() reads the settings.xml of the build's own user.home.
-                        "-Duser.home=" + System.getProperty("user.home")));
-            }
-            return new Launch(
-                    List.copyOf(command), jdk.javaHome(), "Gradle " + dist.version() + " on JDK " + jdk.major());
+            List<String> command = List.of(
+                    result.tool().binary().toString(),
+                    "--gradle-user-home",
+                    gradleUserHome.toString(),
+                    // mavenLocal() reads the settings.xml of the build's own user.home.
+                    "-Duser.home=" + System.getProperty("user.home"));
+            return new Launch(command, jdk.javaHome(), "Gradle " + dist.version() + " on JDK " + jdk.major());
         };
     }
 

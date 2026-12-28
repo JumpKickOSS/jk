@@ -39,6 +39,8 @@ type Member struct {
 	Name, Version, Description string
 	// Workspace is every member of the workspace (member/read), for packs that name siblings.
 	Workspace []protocol.WorkspaceMember
+	// Uses are the members its manifest's [uses] names.
+	Uses []string
 }
 
 // ToolchainBinder pins a member's toolchain requests to installed toolchains, typically by asking
@@ -251,9 +253,8 @@ func (m *Manager) Plan(ctx context.Context, req PlanRequest) (*Plan, error) {
 
 // planHeld is one plan of req with the hosts it calls held until it ends (planHolds).
 func (m *Manager) planHeld(ctx context.Context, req PlanRequest, bypass bool) (*Plan, *planSession, error) {
-	holds := &planHolds{}
-	defer holds.end()
-	ctx = withPlanHolds(ctx, holds)
+	ctx, end := HoldHosts(ctx)
+	defer end()
 	ps := &planSession{bypass: bypass, deferred: map[string][]deferredCall{}}
 	plan, err := m.plan(ctx, req, ps)
 	return plan, ps, err
@@ -263,11 +264,11 @@ func (m *Manager) planHeld(ctx context.Context, req PlanRequest, bypass bool) (*
 // reads, its resolution), so a method the plan did not make (ide/model, deps/tree) finds the
 // host holding what a live plan would have left it. A replayed answer that differs from the
 // cached one is ErrStalePlan: plan again with NoCache.
-func (m *Manager) Prime(plan *Plan, pack string) error {
+func (m *Manager) Prime(ctx context.Context, plan *Plan, pack string) error {
 	if plan == nil || plan.session == nil {
 		return nil
 	}
-	err := m.callAfterReplay(plan.session, pack, func() error { return nil })
+	err := m.replayAll(ctx, plan.session, pack)
 	var stale *errStaleCache
 	if errors.As(err, &stale) {
 		return fmt.Errorf("%w: %v", ErrStalePlan, err)
@@ -300,7 +301,7 @@ func (m *Manager) ReadMember(ctx context.Context, pack string, params protocol.M
 	}
 	ps := &planSession{bypass: m.cfg.NoPlanCache, deferred: map[string][]deferredCall{}}
 	_, err = m.planCall(ctx, ps, h, d, ident, "member/read", []string{params.Dir}, params, &r,
-		true, func() bool { return true }, func() (err error) { r, err = h.ReadMember(ctx, params); return err },
+		true, func() bool { return true }, func(ctx context.Context) (err error) { r, err = h.ReadMember(ctx, params); return err },
 		func() *protocol.PlanReads { return r.Reads })
 	return r, err
 }
@@ -379,7 +380,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		var r protocol.MemberReadResult
 		reused, err := m.planCall(ctx, ps, h, descs[mem.Pack], idents[mem.Pack], "member/read", []string{mem.Dir}, params, &r,
-			true, func() bool { return true }, func() (err error) {
+			true, func() bool { return true }, func(ctx context.Context) (err error) {
 				// Not in params, which key the kept answer: a round is this plan's alone.
 				p := params
 				p.Round = round
@@ -480,7 +481,7 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 				// A resolve that failed may do better when it asks again; one from the lock alone will not.
 				return mode == protocol.ResolveFrozen || mode == protocol.ResolveLock && !moved() && !failed(r.Diagnostics)
 			},
-			func() (err error) {
+			func(ctx context.Context) (err error) {
 				live := params
 				live.Early = early && req.Early.open()
 				if live.Early && phases.On() {
@@ -608,7 +609,10 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		}
 		var r protocol.PlanResult
 		reused, err := m.planCall(ctx, ps, hosts[p], descs[p], idents[p], "plan/actions", memberDirs(plan.Members, ids), params, &r,
-			frozen[p], func() bool { return frozen[p] }, func() (err error) { r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p)); return err },
+			frozen[p], func() bool { return frozen[p] }, func(ctx context.Context) (err error) {
+				r, err = hosts[p].PlanActions(ctx, params, packEvents(req.OnEvent, p))
+				return err
+			},
 			func() *protocol.PlanReads { return r.Reads }, memberReads(plan.Members, ids)...)
 		if err != nil {
 			return nil, err
@@ -678,8 +682,8 @@ func (m *Manager) plan(ctx context.Context, req PlanRequest, ps *planSession) (*
 		return nil, &PlanError{Problems: problems, Diagnostics: plan.Diagnostics, Planned: plan}
 	}
 
-	if len(req.Want) > 0 {
-		keepConsumed(plan.Actions, req.Want)
+	if len(req.Want) > 0 || slices.ContainsFunc(slices.Collect(maps.Values(plan.Actions)), func(pa *PlannedAction) bool { return pa.OnDemand }) {
+		keepConsumed(plan.Actions, req.Want, func(id string) []string { return onOthers(plan.Members, id) })
 	}
 	ids := slices.Sorted(maps.Keys(plan.Actions))
 	nodes := make([]*sched.Node, 0, len(ids))
@@ -774,10 +778,13 @@ func treeInputs(actions map[string]*PlannedAction) {
 	}
 }
 
-// keepConsumed drops from actions every action that is neither a want member's nor one a kept
-// action consumes (a dependency's tests, its packaging no wanted member reads).
-func keepConsumed(actions map[string]*PlannedAction, want []string) {
+// keepConsumed drops the actions nothing asked for needs. What is asked for are the actions of the
+// members in want (every member's when it is empty) that are not made on demand (Action.OnDemand); they
+// need what they and their needs name (Deps, an action's output as an input), whoever's it is, and what
+// is made on demand of the members theirs depend on unnamed (onOthers).
+func keepConsumed(actions map[string]*PlannedAction, want []string, onOthers func(member string) []string) {
 	keep := map[string]bool{}
+	entered := map[string]bool{}
 	var walk func(id string)
 	walk = func(id string) {
 		pa := actions[id]
@@ -793,13 +800,37 @@ func keepConsumed(actions map[string]*PlannedAction, want []string) {
 				walk(in.Action)
 			}
 		}
+		if entered[pa.Member] {
+			return
+		}
+		entered[pa.Member] = true
+		for _, d := range onOthers(pa.Member) {
+			for other, o := range actions {
+				if o.OnDemand && o.Member == d {
+					walk(other)
+				}
+			}
+		}
 	}
 	for id, pa := range actions {
-		if slices.Contains(want, pa.Member) {
+		if !pa.OnDemand && (len(want) == 0 || slices.Contains(want, pa.Member)) {
 			walk(id)
 		}
 	}
 	maps.DeleteFunc(actions, func(id string, _ *PlannedAction) bool { return !keep[id] })
+}
+
+// onOthers are the members a member depends on whose actions its own need not name: what its manifest
+// uses, and those of another pack.
+func onOthers(members map[string]PlannedMember, id string) []string {
+	m := members[id]
+	out := slices.Clone(m.Uses)
+	for _, d := range m.Read.DependsOn {
+		if members[d].Pack != m.Pack {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // planCall is one plan/actions call of a plan: a pack, the members it plans, and its members a

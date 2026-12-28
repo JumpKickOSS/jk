@@ -304,9 +304,25 @@ never none. The report of `node --test` is jk's own (`reporter.mjs`): Node's JUn
 quotes in a name twice, writes control characters no XML reader takes, and on Node 20 and 22
 says nothing of a case's file. A test that only holds subtests is a suite there and no case.
 
-**A workspace root's `test` script** runs after every package's build and is keyed on the whole tree,
-unless all it does is to hand over to the packages (`pnpm -r test`, `turbo run test`), whose own
-scripts run then. A root script that runs one runner over all packages and packages with scripts of
+**What a test run builds.** `jk test` plans a package's `build` on demand (`Action.OnDemand`) when no test
+script of the package runs: it is built for a tested package that uses it, and otherwise not, nor is it
+type-checked. A package's own build runs before its tests, whether or not they read it.
+
+**`CI`** is `true` for installs, builds and type-checks. A test script has it only from the job's
+environment, and is keyed on it: Vitest and Jest then write a new test's snapshots, and watch nothing, as
+their input is no terminal. `react-scripts test` and what wraps it watch unless `CI` is set, so jk sets it
+for them and has `place.cjs` add `--ci=false`, which writes the snapshots. Playwright's report of a
+failure is not served.
+
+**The root's `[node]`.** `build`, `test` and `out` in the root `jk.toml` are the root package's when the
+root is a member, as in every npm, pnpm, Yarn or Bun workspace; `version` and `package-manager` are every
+member's. The packages' tests follow a root build named there, since they often read it with no
+dependency in `package.json` to say so.
+
+**A workspace root's `test` script** runs after the builds of the packages it may test (they have tests,
+the root uses them, their `package.json` names an entry, or a test file lies in them; an application with
+none of these is not built) and is keyed on the whole tree, unless all it does is to hand over to the
+packages (`pnpm -r test`, `turbo run test`), whose own scripts run then. A root script that runs one runner over all packages and packages with scripts of
 their own run a test twice, as the project's own commands do.
 
 **Built** (branch `tk-ts-build`, 2026-12-10): workspaces with no `jk.toml` from `workspaces` and

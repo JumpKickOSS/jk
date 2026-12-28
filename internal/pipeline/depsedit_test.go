@@ -175,3 +175,51 @@ func TestAnEditOfSeveralMembersIsWholeOrNothing(t *testing.T) {
 		})
 	}
 }
+
+// A member a manifest lists before it exists is made: the root does not load until it is there.
+func TestNewMakesAMemberTheRootAlreadyLists(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("JK_CEILING_DIRECTORIES", filepath.Dir(root))
+	host := &includingHost{d: protocol.Descriptor{Pack: "demo", Version: "1", Contract: protocol.ContractVersion, Depth: protocol.DepthIntercept, Resolution: "none",
+		Methods: []string{"member/read", "project/new"}}}
+	host.more = func(mux *rpc.Mux) {
+		mux.Register("project/new", rpc.Typed(func(_ context.Context, p protocol.NewProjectParams) (r protocol.NewProjectResult, err error) {
+			return r, os.MkdirAll(p.Target, 0o755)
+		}))
+	}
+	p, err := New(Config{Home: t.TempDir(), HelperDir: t.TempDir(), InProcess: []InProcessPack{{Descriptor: host.d, New: func() InProcessHost { return host }}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close(context.Background()) })
+	for _, c := range []struct {
+		name, members string
+		made          bool
+	}{
+		{"listed", `["core", "app"]`, true},
+		{"not listed", `["lib"]`, false}, // another member is missing: the manifest is to be mended
+	} {
+		manifest := "name = \"ws\"\n\n[workspace]\nmembers = " + c.members + "\n"
+		writeFiles(t, root, map[string]string{"jk.toml": manifest})
+		r, err := p.ProjectNew(context.Background(), protocol.NewProjectParams{Target: filepath.Join(root, "core")})
+		if made := err == nil && r.Member == "core"; made != c.made {
+			t.Errorf("%s: %+v, %v; want it made %v", c.name, r, err, c.made)
+		}
+		if b, _ := os.ReadFile(filepath.Join(root, "jk.toml")); string(b) != manifest {
+			t.Errorf("%s: the manifest is now\n%s", c.name, b)
+		}
+		_ = os.Remove(filepath.Join(root, "core"))
+	}
+}
+
+// A name jk update is given that no pack knows is an error naming it; one a pack knows, or that a
+// pack did not say of, is not.
+func TestUnknownPackages(t *testing.T) {
+	got := unknownPackages([]string{"nosuch", "known", "partly"}, map[string]int{"nosuch": 2, "partly": 1}, 2)
+	if len(got) != 1 || got[0].Severity != protocol.SeverityError || !strings.Contains(got[0].Message, "`nosuch`") {
+		t.Errorf("%+v", got)
+	}
+	if got := unknownPackages([]string{"x"}, nil, 0); len(got) != 0 {
+		t.Errorf("no pack was asked: %+v", got)
+	}
+}

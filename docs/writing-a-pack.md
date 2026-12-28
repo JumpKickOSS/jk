@@ -15,7 +15,12 @@ walk-through. Worked examples in this repository:
 
 ## 1. The files jkd loads
 
-A pack is a directory jkd finds under `--packs`, `$JK_PACKS` or `<jk home>/packs`:
+A pack is a directory jkd finds, when it starts, under `<jk home>/local-packs`: the place for a person's
+own packs, which jk reads and never writes. (`<jk home>/packs` is the release's: an update replaces it.)
+`--packs` and `$JK_PACKS` name other directories, for development; their packs stand before any other
+of the same name. Otherwise a name two packs have loads neither of them, and a project that needs it
+is told both places. A pack of another contract version than jkd's (`describe.json`'s `contract`) is
+not loaded either: rebuild it with the `packsdk` of that jk.
 
 ```
 <dir>/<pack>/pack.json       how to start the host
@@ -213,6 +218,10 @@ the person's that may hold a login says `personal`, for the same reason), and ho
 A plan for a verb that exists for one thing (`install`, `publish`, `native`, `docs`, `assemble`,
 `image`) sets `delivers` on the action that makes it, not on what leads up to it. A job of such a
 verb in which no member asked for has one fails before anything runs, naming the members.
+
+An action that is work only for another (under `test`, the build of a package that has no tests) sets
+`onDemand`. jkd leaves it out unless an action that does run names it, reads what it writes, or is of a
+member that depends on its member.
 
 For `image`, answer `images` beside the actions instead of an action that delivers: each says a base
 image, the layers over it (which files, from which action, go where) and how the program starts, and

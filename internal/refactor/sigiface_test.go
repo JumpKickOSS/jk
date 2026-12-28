@@ -9,6 +9,7 @@ import (
 
 	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 )
 
 const goKindsSrc = `package kinds
@@ -164,7 +165,7 @@ func TestOutsideLabels(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := outsideLabels(tc.ids); got != tc.want {
+			if got := query.OutsideLabels(tc.ids); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})

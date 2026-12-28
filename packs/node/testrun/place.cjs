@@ -5,7 +5,8 @@
 // JK_NODE_TESTS     the directory a runner writes its report in, one file a run, beside a .run file
 //                   that says the runner started: with no report of its name, its cases are unknown
 // JK_NODE_OPTIONS   what jk added to NODE_OPTIONS
-// JK_NODE_RUNNERS   by runner, the arguments it is given (JSON); ng is a runner only when named here
+// JK_NODE_RUNNERS   by runner, the arguments it is given (JSON); ng is a runner only when named here, and
+//                   react-scripts stands for the tools that start Jest themselves
 "use strict";
 const fs = require("fs"), path = require("path");
 const { isMainThread } = require("worker_threads");
@@ -24,10 +25,12 @@ function packageOf(program) {
   }
 }
 
+const pkg = dir && process.argv[1] ? packageOf(process.argv[1]) : "";
+
 function runner() {
   if (process.execArgv.includes("--test")) return "node";
   const first = process.argv[2] || "";
-  switch (process.argv[1] ? packageOf(process.argv[1]) : "") {
+  switch (pkg) {
     case "vitest": return ["bench", "init", "list"].includes(first) ? "" : "vitest";
     case "jest": case "jest-cli": return "jest";
     case "mocha": return "mocha"; // has no reporter that writes a file beside what it shows
@@ -46,6 +49,10 @@ const reporting = {
 const at = dir && path.join(dir, Date.now() + "-" + process.pid), report = (ext) => at + "." + ext;
 
 if (dir && isMainThread) {
+  // These run Jest in CI's way for jk (else they would watch), but for the snapshots of new tests.
+  if (["react-scripts", "react-app-rewired", "@craco/craco", "razzle"].includes(pkg) && process.argv.includes("test") && !process.argv.some((a) => a.startsWith("--ci"))) {
+    process.argv.push(...(given["react-scripts"] || []));
+  }
   const name = runner();
   if (name) {
     const args = given[name] || [];

@@ -63,7 +63,7 @@ func TestSourceFetch(t *testing.T) {
 		{"the lock's pin", locked, in, false, false, one, ""},
 		{"update moves it", locked, in, true, false, two, ""},
 		{"offline keeps the pin", locked, in, true, true, one, ""},
-		{"offline with no pin", nil, in, false, true, "", "the lock pins no commit for it and the job is offline: run jk lock once online"},
+		{"offline with no pin", nil, in, false, true, "", "the lock pins no commit for it and jk is offline: run the same command once without --offline"},
 		{"path leaving the repository", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "../x"}, false, false, "", "is not a directory inside the repository"},
 		{"path ./.. (the cache's folder)", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: "./.."}, false, false, "", "is not a directory inside the repository"},
 		{"path with backslashes", nil, protocol.Include{Name: "core", Git: u, Ref: "branch:main", Path: `core\..\..`}, false, false, "", "is not a directory inside the repository"},

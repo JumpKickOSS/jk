@@ -269,17 +269,36 @@ class GradleExporterTest {
 
                 [java]
                 group = "com.example"
-                version = 8
+                version = 11
 
                 [java.javac]
                 args = ["--add-exports", "java.base/sun.reflect.annotation=ALL-UNNAMED"]
                 """), Map.of()).buildFiles().get("");
         assertThat(built)
                 .contains("JavaLanguageVersion.of(25)")
-                .contains("sourceCompatibility = \"1.8\"")
-                .contains("targetCompatibility = \"1.8\"")
+                .contains("sourceCompatibility = \"11\"")
+                .contains("targetCompatibility = \"11\"")
                 .contains("--add-exports")
                 .doesNotContain("options.release");
+    }
+
+    @Test
+    void what_is_provided_is_on_the_tests_class_path() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.provided-dependencies]
+                servlet = "jakarta.servlet:jakarta.servlet-api:6.1.0"
+                """);
+
+        assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
+                .contains("    compileOnly(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")")
+                .contains("    testImplementation(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")");
     }
 
     /** A Quarkus test asks the Gradle plugin for its application, and fails without it. */

@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
-import cc.jumpkick.model.BuildBlock;
-import java.nio.file.FileSystems;
+import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.layout.SourceFilter;
+import cc.jumpkick.layout.UnreadableDirectory;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.PathMatcher;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The Java sources a member's compiles take from a source root: every {@code .java} file under it,
- * narrowed by the build's declared source includes and less its source excludes ({@code [java.build]
- * include-src} / {@code exclude-src} for the main roots, {@code [java.test] include-src} / {@code
- * exclude-src} for the test roots), each a glob over a file's path under the root it was found in,
- * as maven-compiler-plugin's {@code <includes>} and {@code <excludes>} read. One function for
+ * narrowed by the build's declared source includes and less its source excludes ({@link
+ * SourceFilter}). One function for
  * every reader of a root's sources (the compiles, the Kotlin and Groovy compiles that read the
  * Java beside them, the javadoc, the guard's builds), so none compiles or documents a file
  * another leaves out; the graph sees a left-out file as one a passing compile read the directory
@@ -25,39 +27,16 @@ final class JavaSources {
 
     private JavaSources() {}
 
-    /** The declared includes and excludes of {@code b}'s main ({@code test} false) or test roots. */
-    record Filter(List<String> include, List<String> exclude) {
-        static final Filter ALL = new Filter(List.of(), List.of());
-
-        static Filter of(BuildBlock b, boolean test) {
-            BuildBlock.SourceGlobs g = b.sourceGlobs();
-            return test ? new Filter(g.testInclude(), b.testExcludeSrc()) : new Filter(g.include(), g.exclude());
-        }
-
-        boolean isAll() {
-            return include.isEmpty() && exclude.isEmpty();
-        }
-
-        /**
-         * Whether the file at {@code rel} (its path under its source root, slash-separated) is one
-         * the compile takes. A {@code **}{@code /} glob also matches at the root, as Maven's do.
-         */
-        boolean takes(String rel) {
-            if (!include.isEmpty() && include.stream().noneMatch(g -> matches(includeGlob(g), rel))) return false;
-            return exclude.stream().noneMatch(g -> matches(excludeGlob(g), rel));
-        }
-    }
-
     /**
      * The inputs of role {@code role} for the {@code .java} files under the member-relative {@code
      * root} that {@code filter} takes: one glob, or one per include, each with the excludes (and
      * {@code alsoExclude}, member-relative paths) as the glob's own.
      */
-    static List<Map<String, Object>> inputs(String role, String root, Filter filter, List<String> alsoExclude) {
+    static List<Map<String, Object>> inputs(String role, String root, SourceFilter filter, List<String> alsoExclude) {
         String r = trimmed(root);
         List<Object> exclude = new ArrayList<>(alsoExclude);
         for (String g : filter.exclude()) {
-            String glob = relative(excludeGlob(g));
+            String glob = relative(SourceFilter.excludeGlob(g));
             if (glob != null) exclude.add(under(r, glob));
         }
         List<String> globs = new ArrayList<>();
@@ -65,7 +44,7 @@ final class JavaSources {
             globs.add(under(r, "**/*.java"));
         } else {
             for (String g : filter.include()) {
-                String glob = relative(includeGlob(g));
+                String glob = relative(SourceFilter.includeGlob(g));
                 if (glob != null) globs.add(under(r, glob));
             }
         }
@@ -79,28 +58,43 @@ final class JavaSources {
         return out;
     }
 
-    /** {@link #inputs(String, String, Filter, List)} without further excludes. */
-    static List<Map<String, Object>> inputs(String role, String root, Filter filter) {
-        return inputs(role, root, filter, List.of());
-    }
-
     /**
-     * An include as a glob over {@code .java} files: a trailing {@code /} is the whole directory
-     * (as Maven reads it), and a glob whose last segment ends in {@code *} or {@code **} takes the
-     * {@code .java} files it matches, the only files a Java compile reads.
+     * What to say of a member whose declared globs leave out every Java source it has under {@code
+     * roots} (member-relative): it would build green and hold nothing. Null when they take one, when
+     * there is none to take, or when nothing is declared. {@code elsewhere} is a member-relative
+     * source another compile takes. {@code test} names the table the globs are in.
      */
-    static String includeGlob(String glob) {
-        String g = glob.replace('\\', '/').trim();
-        if (g.endsWith("/")) return g + "**/*.java";
-        if (g.endsWith("**")) return g + "/*.java";
-        if (g.endsWith("*")) return g + ".java";
-        return g;
+    static @Nullable String noneTaken(
+            Path member, Collection<String> roots, SourceFilter filter, @Nullable String elsewhere, boolean test) {
+        if (filter.isAll()) return null;
+        boolean found = false;
+        for (String root : roots) {
+            Path at = SiblingGraph.norm(member.resolve(root));
+            if (Files.isRegularFile(at)) return null; // one file, named: the globs do not apply
+            try {
+                Predicate<Path> source = f -> f.toString().endsWith(".java")
+                        && (elsewhere == null || !f.equals(SiblingGraph.norm(member.resolve(elsewhere))));
+                if (PathUtil.anyRegularFile(
+                        at,
+                        d -> false,
+                        f -> source.test(f) && filter.takes(at.relativize(f).toString()))) return null;
+                found |= PathUtil.anyRegularFile(at, d -> false, source::test);
+            } catch (IOException e) {
+                throw UnreadableDirectory.of(at, e);
+            }
+        }
+        if (!found) return null;
+        String table = test ? "[java.test]" : "[java.build]";
+        List<String> keys = new ArrayList<>();
+        if (!filter.include().isEmpty()) keys.add("include-src = " + filter.include());
+        if (!filter.exclude().isEmpty()) keys.add("exclude-src = " + filter.exclude());
+        return table + " " + String.join(", ", keys) + " leaves out every Java source in " + String.join(", ", roots)
+                + ": " + (test ? "no test is compiled or run" : "nothing is compiled from them");
     }
 
-    /** An exclude as a glob: a trailing {@code /} is the whole directory, as Maven reads it. */
-    static String excludeGlob(String glob) {
-        String g = glob.replace('\\', '/').trim();
-        return g.endsWith("/") ? g + "**" : g;
+    /** {@link #inputs(String, String, SourceFilter, List)} without further excludes. */
+    static List<Map<String, Object>> inputs(String role, String root, SourceFilter filter) {
+        return inputs(role, root, filter, List.of());
     }
 
     /** {@code glob} without a leading {@code /} or {@code ./}; null when it climbs ({@code ..}) or is empty. */
@@ -123,36 +117,5 @@ final class JavaSources {
 
     private static String under(String root, String glob) {
         return root.isEmpty() || root.equals(".") ? glob : root + "/" + glob;
-    }
-
-    /**
-     * Whether {@code rel} matches {@code glob}, segment by segment, a {@code **} segment matching
-     * any number of segments (none too, so a leading {@code **}{@code /} matches at the root), as
-     * jkd matches an input glob and its excludes: the javadoc and an outside root take what the
-     * compile's inputs take.
-     */
-    static boolean matches(String glob, String rel) {
-        String g = glob.replace('\\', '/');
-        while (g.startsWith("/")) g = g.substring(1);
-        return matches(g.split("/", -1), 0, rel.replace('\\', '/').split("/", -1), 0);
-    }
-
-    private static boolean matches(String[] pat, int p, String[] name, int n) {
-        while (p < pat.length) {
-            if (pat[p].equals("**")) {
-                for (int i = n; i <= name.length; i++) {
-                    if (matches(pat, p + 1, name, i)) return true;
-                }
-                return false;
-            }
-            if (n >= name.length || !segment(pat[p]).matches(Path.of(name[n]))) return false;
-            p++;
-            n++;
-        }
-        return n == name.length;
-    }
-
-    private static PathMatcher segment(String glob) {
-        return FileSystems.getDefault().getPathMatcher("glob:" + glob);
     }
 }

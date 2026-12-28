@@ -189,7 +189,7 @@ func TestJavaNewEveryTemplate(t *testing.T) {
 			return true
 		}
 		if r := e.jk(top, "new", "-t", id, "-U", "com.acme", name); r.code != 0 {
-			if !network && strings.Contains(r.stdout+r.stderr, "require the network") {
+			if !network && strings.Contains(r.stdout+r.stderr, "jk is offline and the newest version of") {
 				// A default the template looks up when it is made (the newest Quarkus BOM).
 				row("skip: jk new looks a version up in a repository (JK_E2E_NETWORK=1)")
 				continue

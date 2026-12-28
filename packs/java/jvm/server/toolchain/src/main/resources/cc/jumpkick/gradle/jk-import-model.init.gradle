@@ -285,6 +285,8 @@ def describeProject(Project p, Project root, List<String> probeIds) {
             def target = p.tasks.findByName('compileKotlin')?.compilerOptions?.jvmTarget?.orNull?.target
             if (target) m.kotlinJvmTarget = target
         } catch (Throwable ignored) { }
+        try { m.kotlinArgs = kotlinArgs(p) } catch (Throwable ignored) { }
+        try { m.kotlinPlugins = kotlinPlugins(p) } catch (Throwable ignored) { }
     }
     try {
         // The xjc plugin (com.github.bjornvester.xjc): the schemas it compiles and how.
@@ -488,6 +490,9 @@ def describeProject(Project p, Project root, List<String> probeIds) {
                 if (!test.excludes.isEmpty()) m.test.excludes = test.excludes.collect { it.toString() }
             } catch (Throwable ignored) {
             }
+            try { m.test.putAll(testSelection(test)) } catch (Throwable ignored) { }
+            try { m.test.putAll(testEnvironment(test)) } catch (Throwable ignored) { }
+            try { if (test.ignoreFailures) m.test.ignoreFailures = true } catch (Throwable ignored) { }
             // The task's filter { includeTestsMatching … }, over class and method names.
             try {
                 def filters = test.filter.includePatterns.collect { it.toString() }
@@ -522,6 +527,11 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         }
     } catch (Throwable ignored) {
     }
+    try { m.testTasks = otherTestTasks(p) } catch (Throwable ignored) { }
+    try {
+        m.copies = [['processResources', 'main'], ['processTestResources', 'test'], ['jar', 'main']]
+                .collect { contentsOf(p, it[0], it[1]) }.findAll { it != null }
+    } catch (Throwable ignored) { }
     try {
         def base = extension(p, 'base')
         if (base != null) m.archivesName = base.archivesName.orNull
@@ -602,6 +612,250 @@ def describeProject(Project p, Project root, List<String> probeIds) {
         if (producers) m.producers = producers
     } catch (Throwable ignored) { }
     return m
+}
+
+// What the test task's framework is told to run: JUnit Platform tags or TestNG groups as
+// includeTags/excludeTags, and whatever else narrows it (engines, JUnit 4 categories, TestNG
+// suite files) in the build's own words.
+def testSelection(test) {
+    def r = [:]
+    def options = test.options
+    def said = { String name -> try { (options."$name" ?: []).collect { it.toString() } } catch (Throwable ignored) { [] } }
+    def inc = said('includeTags') + said('includeGroups')
+    def exc = said('excludeTags') + said('excludeGroups')
+    if (inc) r.includeTags = inc
+    if (exc) r.excludeTags = exc
+    def others = []
+    for (String name : ['includeEngines', 'excludeEngines', 'includeCategories', 'excludeCategories']) {
+        def v = said(name)
+        if (v) others << name + ' ' + v.join(', ')
+    }
+    def suites = said('suiteXmlFiles').collect { new File(it).name }
+    if (suites) others << 'suites ' + suites.join(', ')
+    if (test.name == 'test') {
+        try {
+            sourceSetsOf(test.project).findAll { it.name != 'test' && !it.output.classesDirs.files.disjoint(test.testClassesDirs.files) }
+                .each { others << "over source set $it.name too".toString() }
+        } catch (Throwable ignored) { }
+    }
+    if (others) r.selectors = others
+    return r
+}
+
+// The variables the test task sets that this process does not have: a value, or for one another
+// variable holds or a name that says it is a secret, where it comes from and never what it is.
+def testEnvironment(test) {
+    def mine = System.getenv()
+    def env = [:]
+    def unwritten = []
+    test.environment.each { k, v ->
+        def name = k.toString()
+        def value = v?.toString()
+        if (value == null || mine[name] == value) return
+        def held = envHolding(value)
+        if (held != null) unwritten << name + ' (the value of $' + held + ')'
+        else if (name =~ /(?i)passw|secret|token|credential|api_?key|private_?key/) unwritten << name + ' (a secret by its name)'
+        else env[name] = value
+    }
+    def r = [:]
+    if (env) r.env = env
+    if (unwritten) r.envUnwritten = unwritten.sort()
+    return r
+}
+
+// The Test tasks beside `test` over a source set's classes: their name, the source set, their tags.
+def otherTestTasks(Project p) {
+    def sets = sourceSetsOf(p)
+    if (sets == null) return []
+    return p.tasks.findAll { it instanceof org.gradle.api.tasks.testing.Test && it.name != 'test' }.collect { t ->
+        def dirs = [] as Set
+        try { dirs.addAll(t.testClassesDirs.files) } catch (Throwable ignored) { }
+        // Gradle 9 gives a task none of its own, and it runs nothing.
+        if (dirs.isEmpty()) return null
+        def set = sets.find { s -> !s.output.classesDirs.files.disjoint(dirs) }
+        if (set == null && p.plugins.hasPlugin('org.jetbrains.kotlin.multiplatform')) return null
+        def r = [name: t.name, sourceSet: set?.name ?: dirs.collect { relPath(p, it) }.join(', ')]
+        try { r.putAll(testSelection(t)) } catch (Throwable ignored) { }
+        return r
+    }.findAll { it != null }
+}
+
+// What a task that fills the resources or the jar does beside copying the source set's own files:
+// [task, sourceSet, expand: [name: value], expanded: [files], adds: [what it copies in], other: [what
+// it does to them]]; null when that is nothing. `expand` holds the names the expanded files read.
+def contentsOf(Project p, String name, String setName) {
+    def task = p.tasks.findByName(name)
+    if (task == null) return null
+    def set = sourceSetsOf(p)?.findByName(setName)
+    if (set == null) return null
+    def own = [] as Set
+    if (name == 'jar') own.addAll(set.output.files)
+    else own.addAll(set.resources.srcDirs)
+    def r = [task: name, sourceSet: setName, expand: [:], expanded: [], adds: [], other: []]
+    def seen = []
+    def walk
+    walk = { outer, String into ->
+        // The root's spec is a wrapper that knows the destination directory alone.
+        def spec = isA(outer, 'org.gradle.api.internal.file.copy.DestinationRootCopySpec') ? privateField(outer, 'delegate') : outer
+        def dest = into
+        try { def d = privateField(spec, 'destDir'); if (d != null) dest = plainDest(into, d) } catch (Throwable ignored) { }
+        spec.sourcePaths.each { sp ->
+            try {
+                addedFiles(p, sp, own).each { r.adds << (dest ? it + ' as ' + dest + '/' : it) }
+            } catch (Throwable e) {
+                r.adds << 'files the import cannot read (' + e.class.simpleName + ')'
+            }
+        }
+        spec.copyActions.each { a -> copyAction(p, task, a, r) }
+        spec.children.each { walk(it, dest) }
+    }
+    try {
+        walk(task.rootSpec, '')
+    } catch (Throwable e) {
+        // Said, never dropped: what is not read may be what the jar holds.
+        r.other << 'has a copy spec the import cannot read (' + e.class.simpleName + ')'
+    }
+    r.adds = r.adds.unique()
+    r.other = r.other.unique()
+    r.expanded = r.expanded.unique()
+    return r.adds || r.other || r.expanded ? r : null
+}
+
+def plainDest(String into, Object d) {
+    def at = d instanceof Closure ? d.call() : d instanceof org.gradle.api.provider.Provider ? d.orNull : d
+    if (!(at instanceof CharSequence)) return into
+    return (into ? into + '/' : '') + at.toString()
+}
+
+// The files one `from` names that are not the source set's own, relative to the project; what
+// archives hold is said as such, and not unpacked.
+def addedFiles(Project p, Object sp, Set own) {
+    if (sp instanceof Closure) return addedFiles(p, sp.call(), own)
+    if (sp instanceof Collection && !(sp instanceof org.gradle.api.file.FileCollection)) {
+        return sp.collectMany { addedFiles(p, it, own) }.unique()
+    }
+    if (sp == null) return []
+    if (sp.toString() =~ /^(ZIP|TAR) '/) return ['the contents of other archives']
+    def root = p.rootProject.projectDir.toPath()
+    def out = []
+    sourceFiles(p, sp).each { File f ->
+        if (f.name == 'MANIFEST.MF' || own.any { f.toPath().startsWith(it.toPath()) }) return
+        out << (f.toPath().normalize().startsWith(root) ? relPath(p, f) : f.name)
+    }
+    return out.size() > 5 ? out.take(5) + ['and ' + (out.size() - 5) + ' more'] : out
+}
+
+// One copy action into `r`: an expand over plain values, by itself or in filesMatching(…), is
+// read; anything else is named by what it is.
+def copyAction(Project p, Task task, Object a, Map r) {
+    def type = a.class.simpleName
+    // The jar task's own: the manifest is written apart.
+    if (type == 'ExcludeManifestAction') return
+    try {
+        if (type == 'MapBackedExpandAction') {
+            eachFile(task) { expands(p, it, privateField(a, 'properties'), r) }
+            return
+        }
+        if (type == 'MatchingCopyAction') {
+            // Run on each file as the task would, with details that only record an expand: whatever
+            // else the action asks of them is refused, and said.
+            eachFile(task) { d ->
+                def recorder = [
+                    getRelativeSourcePath: { -> d.relativePath }, getRelativePath: { -> d.relativePath },
+                    getSourcePath: { -> d.path }, getPath: { -> d.path },
+                    getSourceName: { -> d.name }, getName: { -> d.name }, getFile: { -> d.file },
+                    expand: { Object[] args -> expands(p, d, args[0], r); null }
+                ] as org.gradle.api.file.FileCopyDetails
+                try {
+                    a.execute(recorder)
+                } catch (Throwable e) {
+                    r.other << 'changes ' + relPath(p, d.file)
+                }
+            }
+            return
+        }
+    } catch (Throwable ignored) {
+    }
+    r.other << (type == 'RenamingCopyAction' ? 'renames files' : type.contains('Filter') ? 'filters files' : 'changes files (' + type.replaceAll(/[$\/].*/, '') + ')')
+}
+
+def eachFile(Task task, Closure body) {
+    task.source.asFileTree.visit { d -> if (!d.directory) body(d) }
+}
+
+// The plain values an expand puts into the file `d`.
+def expands(Project p, Object d, Map properties, Map r) {
+    r.expanded << relPath(p, d.file)
+    def names = (d.file.getText('UTF-8') =~ /\$\{\s*([A-Za-z_]\w*)\s*\}/).collect { it[1] } as Set
+    names.each { String name ->
+        if (!properties.containsKey(name)) return
+        def v = properties[name]
+        if (v instanceof org.gradle.api.provider.Provider) v = v.orNull
+        if (!(v instanceof CharSequence || v instanceof Number || v instanceof Boolean)) {
+            r.other << 'expands ' + name + ', which is no plain value'
+        } else if (envHolding(v.toString()) != null) {
+            r.other << 'expands ' + name + ', the value of $' + envHolding(v.toString())
+        } else if (r.expand.containsKey(name) && r.expand[name] != v.toString()) {
+            r.other << 'expands ' + name + ' to more than one value'
+        } else {
+            r.expand[name] = v.toString()
+        }
+    }
+}
+
+// The arguments the Kotlin compiles are given beyond the level, in kotlinc's own spelling.
+def kotlinArgs(Project p) {
+    def out = [] as LinkedHashSet
+    for (String name : ['compileKotlin', 'compileTestKotlin']) {
+        def t = p.tasks.findByName(name)
+        if (t == null) continue
+        def o = null
+        try { o = t.compilerOptions } catch (Throwable ignored) { }
+        def old = null
+        if (o == null) try { old = t.kotlinOptions } catch (Throwable ignored) { }
+        def read = { String k ->
+            try {
+                def v = (o ?: old)."$k"
+                return v instanceof org.gradle.api.provider.Provider ? v.orNull : v
+            } catch (Throwable ignored) { return null }
+        }
+        (read('freeCompilerArgs') ?: []).each { out << it.toString() }
+        if (read('javaParameters') == true) out << '-java-parameters'
+        if (read('allWarningsAsErrors') == true) out << '-Werror'
+        if (read('progressiveMode') == true) out << '-progressive'
+        (read('optIn') ?: []).each { out << '-opt-in=' + it }
+        def dotted = { v -> try { v.version } catch (Throwable ignored) { v.toString() } }
+        if (read('languageVersion')) out << '-language-version ' + dotted(read('languageVersion'))
+        if (read('apiVersion')) out << '-api-version ' + dotted(read('apiVersion'))
+    }
+    return out as List
+}
+
+// The options of the Kotlin compiler plugins the build configures (allOpen { annotation(…) },
+// noArg { … }), by compiler plugin id as key=value: what the compile task is given, else the
+// extension's own lists.
+def kotlinPlugins(Project p) {
+    def out = [:]
+    def add = { String id, String option -> def l = out.computeIfAbsent(id) { [] }; if (!l.contains(option)) l << option }
+    try {
+        def given = p.tasks.findByName('compileKotlin').pluginOptions
+        if (given instanceof org.gradle.api.provider.Provider) given = given.get()
+        given.each { config ->
+            config.allOptions().each { id, options -> options.each { o ->
+                if (id.toString() ==~ /org\.jetbrains\.kotlin\.(allopen|noarg|samWithReceiver|powerassert)/) add(id.toString(), o.key + '=' + o.value)
+            } }
+        }
+    } catch (Throwable ignored) {
+    }
+    [allOpen: 'allopen', noArg: 'noarg', samWithReceiver: 'samWithReceiver'].each { name, id ->
+        if (out['org.jetbrains.kotlin.' + id]) return
+        def ext = p.extensions.findByName(name)
+        if (ext == null) return
+        (privateField(ext, 'myPresets') ?: []).each { add('org.jetbrains.kotlin.' + id, 'preset=' + it) }
+        (privateField(ext, 'myAnnotations') ?: []).each { add('org.jetbrains.kotlin.' + id, 'annotation=' + it) }
+        if (privateField(ext, 'invokeInitializers') == true) add('org.jetbrains.kotlin.' + id, 'invokeInitializers=true')
+    }
+    return out
 }
 
 // A source set's registered output directories (sourceSets.x.output.dir(...)), each with the tasks
@@ -956,6 +1210,8 @@ def describeDependency(Dependency d, Project root) {
         try { path = d.path } catch (Throwable ignored) { path = d.dependencyProject.path }
         def r = [kind: 'project', projectPath: path]
         if (requestsTestFixtures(d)) r.fixtures = true
+        def category = categoryOf(d)
+        if (category) r.category = category
         return r
     }
     if (d instanceof ExternalModuleDependency) {
@@ -967,12 +1223,8 @@ def describeDependency(Dependency d, Project root) {
             if (vc.preferredVersion) r.prefer = vc.preferredVersion
         } catch (Throwable ignored) {
         }
-        try {
-            // `org.gradle.component.category` in Gradle 5.0 to 5.2.
-            def category = d.attributes.keySet().find { it.name in ['org.gradle.category', 'org.gradle.component.category'] }
-            if (category != null) r.category = d.attributes.getAttribute(category).toString()
-        } catch (Throwable ignored) {
-        }
+        def category = categoryOf(d)
+        if (category) r.category = category
         if (!d.transitive) r.intransitive = true
         r.excludes = d.excludeRules.collect { (it.group ?: '*') + ':' + (it.module ?: '*') }
         if (!d.artifacts.isEmpty()) {
@@ -986,6 +1238,17 @@ def describeDependency(Dependency d, Project root) {
         return [kind: 'files', files: d.files.collect { root.projectDir.toPath().relativize(it.toPath()).toString().replace('\\', '/') }]
     }
     return [kind: 'other', text: d.toString()]
+}
+
+// `platform` or `enforced-platform` for a BOM, else what the edge's category attribute says, or null.
+def categoryOf(Dependency d) {
+    try {
+        // `org.gradle.component.category` in Gradle 5.0 to 5.2.
+        def category = d.attributes.keySet().find { it.name in ['org.gradle.category', 'org.gradle.component.category'] }
+        return category == null ? null : d.attributes.getAttribute(category).toString()
+    } catch (Throwable ignored) {
+        return null
+    }
 }
 
 // Whether `testFixtures(project(...))` wrote this edge: it requires the `test-fixtures` feature

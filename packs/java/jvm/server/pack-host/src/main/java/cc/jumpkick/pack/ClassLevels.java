@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.repo.RepoArtifactStore;
@@ -84,7 +85,7 @@ final class ClassLevels {
             throws IOException, InterruptedException {
         if (k.url() == null) {
             throw new IOException(
-                    "not on this machine, and " + (k.unavailable() == null ? "offline" : k.unavailable()));
+                    k.unavailable() == null ? Errors.notHere(k.file()) : "not on this machine, and " + k.unavailable());
         }
         URI url = URI.create(k.url());
         if ("file".equals(url.getScheme())) return feature(Path.of(url));

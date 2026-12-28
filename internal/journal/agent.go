@@ -104,6 +104,9 @@ func AgentVerdict(rec *Record, tr *TestReport, form callform.Form) string {
 	for _, w := range v.notices(reason) {
 		sb.WriteString(w + "\n")
 	}
+	if l := callform.SuitesLeft(v.r.SuitesLeft, form, false); l != "" {
+		sb.WriteString("note: " + l + "\n")
+	}
 	if l := v.slowLine(); l != "" {
 		sb.WriteString(l + "\n")
 	}

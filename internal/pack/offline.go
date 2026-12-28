@@ -20,10 +20,12 @@ type offlineCalls struct {
 }
 
 // callJob is the job a call or an execution serves: its environment, for a login (nil: none known),
-// and the manager of its workspace, which answers what the call asks of a registry.
+// the manager of its workspace, which answers what the call asks of a registry, and the plan an
+// execution is of (WithPlan; nil for a call).
 type callJob struct {
-	env map[string]string
-	by  *Manager
+	env  map[string]string
+	by   *Manager
+	plan *Plan
 }
 
 // serving records the job a call serves under its token while it runs, and returns its end.

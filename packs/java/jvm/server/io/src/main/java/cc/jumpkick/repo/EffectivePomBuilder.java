@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Interned;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.time.Clock;
@@ -184,8 +185,10 @@ public final class EffectivePomBuilder {
         Built cached = cache.get(localKey);
         if (cached != null) return cached;
         RepoGroup.RepoFetched hit = repos.tryFetchPom(coord)
-                .orElseThrow(() ->
-                        new MavenRepo.ArtifactNotFoundException("POM not found in any declared repo: " + coord, coord));
+                .orElseThrow(() -> repos.unasked(coord)
+                        ? new MavenRepo.NotAskedException(Errors.notHere("the POM of " + coord), coord)
+                        : new MavenRepo.ArtifactNotFoundException(
+                                "POM not found in any declared repo: " + coord, coord));
         String processKey = processKey(hit);
         Built processHit = PROCESS_CACHE.get(processKey);
         if (processHit != null && servesInputsOf(Objects.requireNonNull(processHit.source()))) {
@@ -456,22 +459,26 @@ public final class EffectivePomBuilder {
         // retain dependencyManagement only on packaging=pom (parents/BOMs). Jar/war
         // artifacts already had management applied into finalDeps; keeping a full flattened
         // managed list (~2k entries for quarkus-bom parents) on every GAV dominated engine heap.
+        // A POM of another packaging that writes management of its own keeps it: Maven imports a BOM
+        // whatever its packaging, and the AWS SDK's bom-internal, which versions the HTTP client and
+        // Netty for the SDK's clients, leaves the packaging out.
         // A table equal to the parent's is the parent's: an intermediate that manages nothing of
         // its own shares its parent's list and key set rather than holding a second copy of each.
-        boolean pomPackaging = "pom".equalsIgnoreCase(child.packaging());
-        List<Pom.Dep> retainedManaged = !pomPackaging
+        boolean manages = "pom".equalsIgnoreCase(child.packaging())
+                || !child.inheritableManaged().isEmpty();
+        List<Pom.Dep> retainedManaged = !manages
                 ? List.of()
                 : parent != null && mergedManaged.equals(parent.managedDependencies())
                         ? parent.managedDependencies()
                         : mergedManaged;
-        List<Pom.Dep> retainedInherited = !pomPackaging
+        List<Pom.Dep> retainedInherited = !manages
                 ? List.of()
                 : inheritedManaged.equals(retainedManaged)
                         ? retainedManaged
                         : parent != null && inheritedManaged.equals(parent.inheritedManaged())
                                 ? parent.inheritedManaged()
                                 : inheritedManaged;
-        Set<String> retainedImportedKeys = !pomPackaging
+        Set<String> retainedImportedKeys = !manages
                 ? Set.of()
                 : parent != null && importedKeys.equals(parent.importedManagedKeys())
                         ? parent.importedManagedKeys()
@@ -512,7 +519,7 @@ public final class EffectivePomBuilder {
                         repositories(child, parent, props),
                         retainedInherited,
                         !child.licenses().isEmpty() || parent == null ? child.licenses() : parent.licenses(),
-                        pomPackaging ? List.copyOf(imports) : List.of(),
+                        manages ? List.copyOf(imports) : List.of(),
                         unread),
                 moving,
                 self == null ? null : new Source(self.coord(), self.file(), List.copyOf(inputs)));

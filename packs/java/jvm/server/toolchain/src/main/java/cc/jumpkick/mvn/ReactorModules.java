@@ -242,6 +242,7 @@ final class ReactorModules {
 
     /** Every registered pom.xml the walk did not reach is a module Maven would not build here either. */
     private void unwalked(Map<String, Unbuilt> unbuilt) {
+        Map<String, List<String>> byProfile = new LinkedHashMap<>();
         for (Path pomFile : registered) {
             if (walked.contains(pomFile)) continue;
             String path = relativePath(pomFile);
@@ -256,7 +257,11 @@ final class ReactorModules {
                     : "listed only by inactive profile " + listing.profile() + " of " + lister + " (re-import with -P "
                             + listing.profile() + ")";
             unbuilt.putIfAbsent(group + ":" + raw.getArtifactId(), new Unbuilt(path, why, List.of(), false));
+            if (listing.profile() != null)
+                byProfile.computeIfAbsent(why, w -> new ArrayList<>()).add(path);
         }
+        byProfile.forEach((why, paths) -> report.warning(String.join(", ", paths)
+                + (paths.size() == 1 ? ": not a member" : ": not members") + " of the workspace, " + why));
     }
 
     /** {@code <module>} names a directory, or the pom.xml itself. */

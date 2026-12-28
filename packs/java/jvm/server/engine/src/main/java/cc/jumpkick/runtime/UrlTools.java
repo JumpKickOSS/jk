@@ -4,6 +4,7 @@ package cc.jumpkick.runtime;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.http.Http;
 import java.io.IOException;
@@ -37,7 +38,7 @@ final class UrlTools {
         Path file = file(url, cas);
         if (Files.isRegularFile(file) && Hashing.sha256Hex(file).equalsIgnoreCase(sha256Hex)) return file;
         if (SessionContext.current().offline()) {
-            throw new IOException("offline: " + url + " is not downloaded yet; run once online");
+            throw new IOException(Errors.notHere(url));
         }
         byte[] body = get(url);
         String served = Hashing.sha256Hex(body);
@@ -57,7 +58,7 @@ final class UrlTools {
         Path file = file(url, cas);
         if (SessionContext.current().offline()) {
             if (Files.isRegularFile(file)) return file;
-            throw new IOException("offline: " + url + " is not downloaded yet; run once online");
+            throw new IOException(Errors.notHere(url));
         }
         store(file, get(url));
         return file;

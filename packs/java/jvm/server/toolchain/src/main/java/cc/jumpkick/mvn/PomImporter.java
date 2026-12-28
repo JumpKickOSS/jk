@@ -11,6 +11,7 @@ import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.InFlightRequests;
+import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.DeclaredSuite;
@@ -334,7 +335,7 @@ public final class PomImporter {
                 bomSupplied,
                 reactorSupplied);
         PomDependencies.processorPaths(processorPaths, byScope, report);
-        ImportedJUnit.tooOld(byScope, report);
+        ImportedJUnit.tooOld(byScope, Map.of(), report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(
@@ -476,13 +477,20 @@ public final class PomImporter {
         if (!suites.isEmpty()) build = build.withTestSuites(suites);
         if (!tests.jvm().isEmpty()) build = build.withTestJvm(tests.jvm());
         if (!tests.env().isEmpty()) build = build.withTestEnv(tests.env());
-        List<String> testExcludes = PluginFacts.compilerSourceGlobs(model, "testExcludes", true);
-        if (!testExcludes.isEmpty()) build = build.withTestExcludeSrc(testExcludes);
-        BuildBlock.SourceGlobs globs = new BuildBlock.SourceGlobs(
-                PluginFacts.compilerSourceGlobs(model, "includes", false),
-                mainExcludes(model, report),
-                PluginFacts.compilerSourceGlobs(model, "testIncludes", true));
+        List<String> mainRoots = new ArrayList<>(List.of(PluginFacts.mainSourceDirectory(model)));
+        mainRoots.addAll(sourceTree.extraSrc());
+        List<String> testRoots = new ArrayList<>(List.of("src/test/java"));
+        testRoots.addAll(testExtraSrc);
+        SourceFilter main = CompilerRuns.sources(model, false, mainRoots, report);
+        SourceFilter test = CompilerRuns.sources(model, true, testRoots, report);
+        CompilerRuns.reportMerged(model, false, report);
+        CompilerRuns.reportMerged(model, true, report);
+        if (!test.exclude().isEmpty()) build = build.withTestExcludeSrc(test.exclude());
+        BuildBlock.SourceGlobs globs =
+                new BuildBlock.SourceGlobs(main.include(), mainExcludes(model, main.exclude(), report), test.include());
         if (!globs.isDefault()) build = build.withSourceGlobs(globs);
+        List<BuildBlock.KotlinPluginDecl> kotlinPlugins = LanguagePlugins.kotlinPlugins(model, report);
+        if (!kotlinPlugins.isEmpty()) build = build.withKotlinPlugins(kotlinPlugins);
         return build;
     }
 
@@ -493,8 +501,7 @@ public final class PomImporter {
      * the descriptor with the classes ({@link #javaLevel}, {@link #withoutModuleLints}) and the jar
      * stays a module. A descriptor a {@code [java.multi-release]} entry takes stays excluded.
      */
-    private static List<String> mainExcludes(Model model, ImportReport.Builder report) {
-        List<String> globs = PluginFacts.compilerSourceGlobs(model, "excludes", false);
+    private static List<String> mainExcludes(Model model, List<String> globs, ImportReport.Builder report) {
         if (globs.isEmpty() || !declaresModule(model) || descriptorVersioned(model)) return globs;
         List<String> kept =
                 globs.stream().filter(g -> !PluginFacts.namesDescriptor(g)).toList();
@@ -960,8 +967,7 @@ public final class PomImporter {
      */
     private static PluginFacts.CompilerArgs withoutModuleLints(
             Model model, PluginFacts.CompilerArgs args, ImportReport.Builder report) {
-        boolean excluded = PluginFacts.compilerSourceGlobs(model, "excludes", false).stream()
-                .anyMatch(PluginFacts::namesDescriptor);
+        boolean excluded = CompilerRuns.leavesDescriptorOut(model);
         boolean linted = args.main().stream().anyMatch(a -> a.startsWith("-Xlint") && !a.equals("-Xlint:none"));
         if (!excluded || !linted || !declaresModule(model) || descriptorVersioned(model)) return args;
         report.warning("module-info.java, which Maven's compile excluded, compiles with the classes: -Xlint:-exports"

@@ -207,6 +207,7 @@ final class Deps {
     private Map<String, Object> published(Map<String, Object> p) throws Exception {
         List<Object> out = new ArrayList<>();
         List<String> only = J.strs(p, "packages");
+        List<String> unknown = new ArrayList<>(only);
         Unasked unasked = new Unasked(J.bool(p, "offline"));
         for (String id : J.strs(p, "members")) {
             Members.Member m = member(id);
@@ -218,8 +219,35 @@ final class Deps {
                     m, (realm, refused, kept) -> stale.putIfAbsent(realm, new IOException(older(refused, kept))));
             List<Object> updates = updates(m, g, repos, only, stale, unasked);
             out.add(J.obj("member", id, "pack", "java", "updates", updates));
+            if (!unknown.isEmpty()) {
+                List<DeclaredPlaces.Place> places = new DeclaredPlaces(m).all();
+                unknown.removeIf(q -> known(q, eff, r.lock(), places));
+            }
         }
-        return J.obj("members", out, "diagnostics", unasked.diagnostics());
+        return J.obj(
+                "members",
+                out,
+                "diagnostics",
+                unasked.diagnostics(),
+                "unknown",
+                unknown.isEmpty() ? null : new ArrayList<Object>(unknown));
+    }
+
+    /**
+     * Whether {@code jk update}'s {@code query} names anything of a member's: a row of its lock, a
+     * version written in its manifests or the plugin table that holds one, a plugin, or a dependency
+     * with no version to move (a git repository, a directory, a member of the workspace), by its key.
+     */
+    static boolean known(String query, JkBuild eff, Lockfile lock, List<DeclaredPlaces.Place> places) {
+        if (lock.artifacts().stream().anyMatch(a -> matches(a, query))) return true;
+        for (DeclaredPlaces.Place q : places) {
+            Coordinate at = Coordinate.ofModule(q.module(), "0");
+            if (query.equals(q.plugin()) || matches(at.group(), at.artifact(), query)) return true;
+        }
+        if (eff.plugins().stream().anyMatch(d -> Resolutions.names(d, query))) return true;
+        return eff.dependencies().byScope().values().stream()
+                .flatMap(List::stream)
+                .anyMatch(d -> (d.isGit() || d.isPath() || d.isWorkspace()) && query.equals(d.library()));
     }
 
     /** What {@code m} declares that has a newer release, {@code only} those named (none: all). */

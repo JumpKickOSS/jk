@@ -1,15 +1,21 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/action"
 	"jumpkick.build/jk/internal/action/httpcache/cachetest"
 	"jumpkick.build/jk/internal/creds"
 	"jumpkick.build/jk/internal/daemon"
@@ -139,7 +145,8 @@ func TestRemoteUploads(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			env := p.uploadEnv(c.job)
+			lookup := p.lookupFor(c.job)
+			env := func(k string) string { v, _ := lookup(k); return v }
 			if got := s.Uploads(env); got != c.want {
 				t.Errorf("uploads %v, want %v", got, c.want)
 			}
@@ -224,7 +231,7 @@ func TestJobUploadsThroughRun(t *testing.T) {
 			var env map[string]string
 			if c.job != nil {
 				env = map[string]string{"HOME": filepath.Join(base, "home"), "PATH": filepath.Join(goroot, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
-					"GOPATH": filepath.Join(base, "gopath"), "GOCACHE": filepath.Join(base, "gocache"), "GOFLAGS": "", "GOTOOLCHAIN": "local", "GOPROXY": "off"}
+					"GOPATH": filepath.Join(base, "gopath"), "GOCACHE": filepath.Join(base, "gocache"), "GOFLAGS": "", "GOTOOLCHAIN": "local", "GOPROXY": "off", "JK_CACHE_REMOTE": srv.URL}
 				for k, v := range c.job {
 					env[k] = v
 				}
@@ -251,5 +258,83 @@ func TestJobUploadsThroughRun(t *testing.T) {
 				t.Errorf("the note told %v, want %v: %q", told, c.note, said)
 			}
 		})
+	}
+}
+
+// A job's remote cache is the one its client's environment and the config.toml of now name, one view
+// for each service, credential, seed and proxy; the views past maxTiers go, the least used first; and
+// no log line holds what a setting must not say.
+func TestJobCacheIsTheAskers(t *testing.T) {
+	var log bytes.Buffer
+	home := t.TempDir()
+	started := map[string]string{"JK_CACHE_REMOTE": "https://started.example/jk", "HTTPS_PROXY": "http://ann:proxy-word@proxy:3128"}
+	p, err := New(Config{Home: home, HelperDir: t.TempDir(), Packs: []string{}, Logger: slog.New(slog.NewTextHandler(&log, nil)),
+		Env:       func() []string { return []string{"PATH=/bin", "HTTPS_PROXY=http://ann:proxy-word@proxy:3128"} },
+		LookupEnv: func(k string) (string, bool) { v, ok := started[k]; return v, ok },
+		InProcess: []InProcessPack{fakeInProcess("built")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close(context.Background())
+	if got := p.sharedEnv(); !slices.Equal(got, []string{"PATH=/bin"}) {
+		t.Errorf("the environment of what serves every job: %q", got)
+	}
+	of := func(env map[string]string) (*action.Cache, RemoteSettings) {
+		lookup := p.lookupFor(env)
+		return p.jobCache(env, func(k string) string { v, _ := lookup(k); return v })
+	}
+	one := map[string]string{"JK_CACHE_REMOTE": "https://one.example/jk", "JK_CACHE_REMOTE_TOKEN": "tok-secret-1"}
+	first, s := of(one)
+	if s.URL != "https://one.example/jk" || !first.HasRemote() {
+		t.Fatalf("the asker's service: %+v", s)
+	}
+	if again, _ := of(maps.Clone(one)); again != first {
+		t.Error("the same settings made another view")
+	}
+	for name, change := range map[string][2]string{"token": {"JK_CACHE_REMOTE_TOKEN", "tok-secret-2"}, "proxy": {"HTTPS_PROXY", "http://ann:proxy-word@other:3128"},
+		"seed": {"JK_CACHE_KEY_SEED", "0123456789abcdef-seed"}} {
+		env := maps.Clone(one)
+		env[change[0]] = change[1]
+		if c, _ := of(env); c == first {
+			t.Errorf("another %s, the same view", name)
+		}
+	}
+	if c, s := of(map[string]string{}); c != p.cache || c.HasRemote() || s.URL != "" {
+		t.Errorf("a client that names no service gets %+v", s)
+	}
+	if _, s := of(nil); s.URL != started["JK_CACHE_REMOTE"] {
+		t.Errorf("a request with no environment gets %+v", s)
+	}
+	config := filepath.Join(home, "config.toml")
+	if err := os.WriteFile(config, []byte("[cache]\nremote = \"https://file.example/jk\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, s := of(map[string]string{}); s.URL != "https://file.example/jk" {
+		t.Errorf("config.toml, written since: %+v", s)
+	}
+	if c, _ := of(map[string]string{"JK_CACHE_REMOTE": "off"}); c.HasRemote() {
+		t.Error("off asks config.toml's service")
+	}
+	for i := range 2 * maxTiers {
+		of(map[string]string{"JK_CACHE_REMOTE": fmt.Sprintf("https://s%d.example/jk", i)})
+	}
+	if n := len(p.tiers.by); n != maxTiers {
+		t.Errorf("%d views kept, want %d", n, maxTiers)
+	}
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(config, 0o700); err != nil { // there and not readable
+		t.Fatal(err)
+	}
+	of(map[string]string{})
+	of(map[string]string{})
+	if n := strings.Count(log.String(), "remote cache settings"); n != 1 {
+		t.Errorf("a config.toml that cannot be read is said %d times, want once:\n%s", n, log.String())
+	}
+	for _, secret := range []string{"proxy-word", "tok-secret", "0123456789abcdef"} {
+		if strings.Contains(log.String(), secret) {
+			t.Errorf("the log holds %q:\n%s", secret, log.String())
+		}
 	}
 }

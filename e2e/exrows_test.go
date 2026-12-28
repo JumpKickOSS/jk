@@ -103,7 +103,7 @@ commons-lang3 = "3.21.0"
 // Kotlin scripting host) could not be fetched offline.
 func buildLogicFetched(t *testing.T, r result) {
 	t.Helper()
-	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" && (strings.Contains(r.stdout+r.stderr, "could not be fetched") || strings.Contains(r.stdout+r.stderr, "offline: refusing")) {
+	if r.code != 0 && os.Getenv("JK_E2E_NETWORK") != "1" && (strings.Contains(r.stdout+r.stderr, "could not be fetched") || strings.Contains(r.stdout+r.stderr, "jk is offline and did not ask")) {
 		t.Skipf("the build-logic runtime is not in the local stores (set JK_E2E_NETWORK=1):\n%s", r)
 	}
 }

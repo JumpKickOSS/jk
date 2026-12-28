@@ -285,7 +285,7 @@ func testTSHostFacts(t *testing.T, dir, version string) {
 
 	for _, c := range []struct{ sym, kind, sub, vis string }{
 		{symShapes + "Shape#", "interface", "", "public"},
-		{symShapes + "Shape#area().", "method", "", "public"},
+		{symShapes + "Shape#area().", "method", "type-member", "public"},
 		{symShapes + "Square#", "type", "class", "public"},
 		{symShapes + "Square#area().", "method", "", "public"},
 		{symShapes + "Square#side.", "property", "parameter-property", "private"},

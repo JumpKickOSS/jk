@@ -117,10 +117,10 @@ class PomRulesResolveTest {
         MavenPackageSource source = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
 
         source.dependencies("g:p:jar:", "1");
-        assertThat(source.unreadProfiles()).as("read, not decided").isEmpty();
+        assertThat(source.leftOut()).as("read, not decided").isEmpty();
 
         source.settled(Map.of("g:p:jar:", "1"));
-        assertThat(source.unreadProfiles()).singleElement().asString().contains("g:p:1", "lin", "g:native");
+        assertThat(source.leftOut()).singleElement().asString().contains("g:p:1", "lin", "g:native");
         assertThat(solve("p", "=1").modules()).containsOnlyKeys(keys("p"));
     }
 
@@ -140,14 +140,47 @@ class PomRulesResolveTest {
                 </dependencies>
                 """.formatted(dep("held", "1")));
         MavenPackageSource source = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
-        source.setBomExclusions(module -> module.equals("g:p") ? List.of("g:bom") : List.of());
+        source.setBomExclusions(Map.of("g:p", new PlatformConstraints.BomExclusions("g:the-bom:1", List.of("g:bom"))));
 
         source.dependencies("g:app:jar:", "1");
         source.settled(Map.of("g:app:jar:", "1", "g:p:jar:", "1", "g:held:jar:", "1"));
 
-        assertThat(source.unreadProfiles())
+        assertThat(source.leftOut())
                 .containsExactly("the POM of g:p:1 adds g:gone in profile `j21`, which only some machines activate;"
                         + " the lock leaves it out: declare it if you need it");
+    }
+
+    /**
+     * Maven warns that a POM is invalid whose dependency has no version anywhere, and leaves it out.
+     * One managed, optional, for tests, excluded or in the graph by another edge is not missing.
+     */
+    @Test
+    void a_dependency_with_no_version_anywhere_is_named_when_its_pom_is_in_the_graph() throws Exception {
+        for (String leaf : List.of("managed", "held", "dropped", "bare")) publish(leaf, "1", "");
+        String bare = "<dependency><groupId>g</groupId><artifactId>%s</artifactId>%s</dependency>";
+        publish("p", "1", """
+                <dependencyManagement><dependencies>%s</dependencies></dependencyManagement>
+                <dependencies>%s%s%s%s%s%s</dependencies>
+                """.formatted(
+                        dep("managed", "1"),
+                        bare.formatted("managed", ""),
+                        bare.formatted("held", ""),
+                        bare.formatted("dropped", ""),
+                        bare.formatted("opt", "<optional>true</optional>"),
+                        bare.formatted("tests", "<scope>test</scope>"),
+                        bare.formatted("bare", "")));
+        MavenPackageSource source = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
+        source.setBomExclusions(
+                Map.of("g:p", new PlatformConstraints.BomExclusions("g:the-bom:1", List.of("g:dropped"))));
+
+        source.dependencies("g:p:jar:", "1");
+        assertThat(source.leftOut()).as("read, not decided").isEmpty();
+
+        source.settled(Map.of("g:p:jar:", "1", "g:managed:jar:", "1", "g:held:jar:", "1"));
+        assertThat(source.leftOut())
+                .containsExactly("the POM of g:p:1 depends on g:bare and gives no version;"
+                        + " the lock leaves it out: declare it if you need it");
+        assertThat(solve("p").modules()).containsOnlyKeys(keys("p", "managed"));
     }
 
     /** Maven: an exclusion without its artifactId or groupId matches nothing, and is no reason to stop. */

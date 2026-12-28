@@ -78,6 +78,19 @@ class PomExporterTest {
                 .contains("<goal>testCompile</goal>");
     }
 
+    @Test
+    void a_release_of_java_8_is_written_as_8() {
+        String xml = PomExporter.export(parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 8
+                """)).xml();
+        assertThat(xml).contains("<release>8</release>").contains("<maven.compiler.release>8</maven.compiler.release>");
+    }
+
     /** javac refuses to open a package of the JDK beside --release. */
     @Test
     void options_that_open_the_jdk_are_compiled_by_source_and_target() {
@@ -87,16 +100,16 @@ class PomExporterTest {
 
                 [java]
                 group = "com.example"
-                version = 8
+                version = 11
                 jdk = { version = "25" }
 
                 [java.javac]
                 args = ["--add-exports", "java.base/sun.reflect.annotation=ALL-UNNAMED"]
                 """)).xml();
         assertThat(built)
-                .contains("<source>1.8</source>")
-                .contains("<target>1.8</target>")
-                .contains("<maven.compiler.source>1.8</maven.compiler.source>")
+                .contains("<source>11</source>")
+                .contains("<target>11</target>")
+                .contains("<maven.compiler.source>11</maven.compiler.source>")
                 .doesNotContain("release>");
     }
 

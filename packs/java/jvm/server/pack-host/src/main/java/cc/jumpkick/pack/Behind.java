@@ -55,7 +55,7 @@ record Behind(
                 Map<String, String> runs = new HashMap<>();
                 for (Resolutions.Pkg k : tests ? r.testRuntime() : r.runtime()) runs.putIfAbsent(k.id(), k.version());
                 for (Members.Member used :
-                        beside(members, m, tests ? ClasspathResolver.TEST : ClasspathResolver.RUNTIME)) {
+                        members.closure(m.id(), tests ? ClasspathResolver.TEST : ClasspathResolver.RUNTIME)) {
                     Resolutions.Resolved u = solved.get(used.id());
                     if (u == null || hold.contains(used.id())) continue;
                     for (Resolutions.Pkg k : u.compileMain()) {
@@ -75,40 +75,6 @@ record Behind(
             }
             out.addAll(found.values());
         });
-        return out;
-    }
-
-    /**
-     * The members on {@code m}'s classpath of {@code scopes}, nearest first: those it takes in one of
-     * them, and what these run with. One it takes for its annotation processors alone is not.
-     */
-    private static List<Members.Member> beside(Members members, Members.Member m, Set<Scope> scopes) {
-        Set<Members.Member> out = new LinkedHashSet<>();
-        List<Members.Member> queue = new ArrayList<>(taken(members, m, scopes));
-        while (!queue.isEmpty()) {
-            Members.Member next = queue.removeFirst();
-            if (next.id().equals(m.id()) || !out.add(next)) continue;
-            queue.addAll(taken(members, next, ClasspathResolver.RUNTIME));
-        }
-        return List.copyOf(out);
-    }
-
-    /** The members {@code m} takes in one of {@code scopes}. */
-    private static List<Members.Member> taken(Members members, Members.Member m, Set<Scope> scopes) {
-        List<Members.Member> out = new ArrayList<>();
-        for (List<String> ids : List.of(m.mainSiblings(), m.testSiblings())) {
-            for (String id : ids) {
-                Members.Member s = members.get(id);
-                if (s == null) continue;
-                Set<Scope> in = new LinkedHashSet<>();
-                m.build().dependencies().byScope().forEach((scope, deps) -> {
-                    if (deps.stream().anyMatch(d -> d.isWorkspace() && s.name().equals(name(d)))) in.add(scope);
-                });
-                // One the graph reaches through a published artifact is declared in no scope.
-                if (in.isEmpty()) in.add(ids == m.mainSiblings() ? Scope.MAIN : Scope.TEST);
-                if (in.stream().anyMatch(scopes::contains)) out.add(s);
-            }
-        }
         return out;
     }
 

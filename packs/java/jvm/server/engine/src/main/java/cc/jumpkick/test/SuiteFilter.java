@@ -193,6 +193,43 @@ public final class SuiteFilter {
     }
 
     /**
+     * The suites the module has and this selection leaves out, as the runner's {@code --left} values:
+     * {@code <suite>|<any tags>|<no tags>|<class regex>} per way a test is theirs, as {@link #members}
+     * spells the run's own. A guard suite is none: no test run takes it.
+     *
+     * @param excludeBody the classes no run takes ({@code [java.test] exclude-classes}) as a regex body
+     * @param excludeTags the tags no run takes; a tag expression that is no plain name is not read
+     * @param wholeClasses whether to name the classes a suite claims whole: not when the run is of
+     *     named classes, of which it leaves out all others too
+     */
+    List<String> left(@Nullable String excludeBody, List<String> excludeTags, boolean wholeClasses) {
+        Set<String> names = new LinkedHashSet<>(declared.keySet());
+        names.addAll(groups);
+        names.remove(TestSuites.DEFAULT);
+        names.remove(TestSuites.GUARD);
+        selected.forEach(names::remove);
+        List<String> plain =
+                excludeTags.stream().filter(PLAIN_TAG.asMatchPredicate()).toList();
+        List<String> out = new ArrayList<>();
+        for (String name : names) {
+            for (Clause clause :
+                    new SuiteFilter(declared, List.of(name), directoryClasses, groups, part, null).clauses()) {
+                if (clause.any().isEmpty() && !wholeClasses) continue;
+                Cls classes = and(not(rx(excludeBody)), clause.classes());
+                if (classes == Cls.NONE) continue;
+                Set<String> none = new TreeSet<>(clause.none());
+                none.addAll(plain);
+                out.add(name + "|" + String.join(",", clause.any()) + "|" + String.join(",", none) + "|"
+                        + regex(classes));
+            }
+        }
+        return out;
+    }
+
+    /** A tag's name, as opposed to a tag expression ({@code !slow}, {@code a | b}). */
+    private static final Pattern PLAIN_TAG = Pattern.compile("[^\\s,!&|()]+");
+
+    /**
      * Whether a fully qualified class name is one {@code --class} {@code patterns} select, by the
      * runner's own grammar (a dotted name is a qualified class or a package's top-level classes, a
      * bare one any package's, {@code *} any run of characters, a {@code #method} suffix its class); nothing when no pattern names a class.

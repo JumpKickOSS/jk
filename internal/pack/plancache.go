@@ -406,14 +406,22 @@ func memoKey(method, ident string, params any) (string, bool) {
 // what earlier requests told it (the members read, the resolution) answers as a host asked from
 // the start would.
 type planSession struct {
-	bypass   bool // answer nothing from the cache (a replay disagreed with it)
+	bypass bool // answer nothing from the cache (a replay disagreed with it)
+
+	// telling is held while member reads are replayed for a login (tellMembers), which several
+	// downloads may ask for at once; it guards what follows. The plan alone adds to deferred, before
+	// anything else has the session.
+	telling  sync.Mutex
 	deferred map[string][]deferredCall
+	stale    map[string]error // pack -> the *errStaleCache of a member read replayed for a login
 }
 
 type deferredCall struct {
 	method string
 	cached []byte
-	live   func() ([]byte, error)
+	// live asks the host, for the plan (its environment, its hold on the workspace); a cancel ends
+	// it, and the plan's own end does not: a background download outlives its job.
+	live func(cancel context.Context) ([]byte, error)
 }
 
 // errStaleCache is a replayed request whose live answer differs from the one the cache gave.
@@ -431,12 +439,12 @@ func (e *errStaleCache) Error() string {
 // says whether a stored answer may be used for this request, keep (after a live call) whether its
 // answer may be stored. It reports whether the answer came from the cache.
 func (m *Manager) planCall(ctx context.Context, ps *planSession, h *Host, d protocol.Descriptor, ident, method string, dirs []string,
-	params, result any, lookup bool, keep func() bool, call func() error, reads func() *protocol.PlanReads, read ...*protocol.PlanReads) (bool, error) {
+	params, result any, lookup bool, keep func() bool, call func(context.Context) error, reads func() *protocol.PlanReads, read ...*protocol.PlanReads) (bool, error) {
 	if phases.On() {
 		inner, t0 := call, time.Now()
-		call = func() error {
+		call = func(ctx context.Context) error {
 			t1 := time.Now()
-			err := inner()
+			err := inner(ctx)
 			phases.Mark("plan.call", t1, "method", method, "pack", h.name, "sinceLookupUs", t1.Sub(t0).Microseconds())
 			return err
 		}
@@ -444,7 +452,7 @@ func (m *Manager) planCall(ctx context.Context, ps *planSession, h *Host, d prot
 	decl := h.planCacheDecl(d)
 	key, ok := memoKey(method, ident, params)
 	if decl == nil || !ok {
-		return false, m.callAfterReplay(ps, h.name, call)
+		return false, m.callAfterReplay(ctx, ps, h.name, call)
 	}
 	now := m.cfg.Clock.Now()
 	var dropped []byte
@@ -455,8 +463,11 @@ func (m *Manager) planCall(ctx context.Context, ps *planSession, h *Host, d prot
 			debugCache("pack %s: %s not reused: %s", h.name, method, why)
 		}
 		if ok && json.Unmarshal(b, result) == nil {
-			ps.deferred[h.name] = append(ps.deferred[h.name], deferredCall{method: method, cached: b, live: func() ([]byte, error) {
-				if err := call(); err != nil {
+			ps.deferred[h.name] = append(ps.deferred[h.name], deferredCall{method: method, cached: b, live: func(cancel context.Context) ([]byte, error) {
+				ctx, end := context.WithCancel(context.WithoutCancel(ctx))
+				defer end()
+				defer context.AfterFunc(cancel, end)()
+				if err := call(ctx); err != nil {
 					return nil, err
 				}
 				return json.Marshal(result)
@@ -465,11 +476,11 @@ func (m *Manager) planCall(ctx context.Context, ps *planSession, h *Host, d prot
 		}
 	}
 	if m.cfg.NoPlanCache {
-		return false, m.callAfterReplay(ps, h.name, call)
+		return false, m.callAfterReplay(ctx, ps, h.name, call)
 	}
 	st := newStampSet(time.Now(), m.cfg.OutputRoot)
 	declared := st.addDecl(decl, dirs, m.cfg.WorkspaceRoot, m.cfg.Home)
-	if err := m.callAfterReplay(ps, h.name, call); err != nil {
+	if err := m.callAfterReplay(ctx, ps, h.name, call); err != nil {
 		return false, err
 	}
 	if planCacheDebug && dropped != nil {
@@ -552,20 +563,74 @@ func anyError(ds []protocol.Diagnostic) bool {
 
 // callAfterReplay replays to the host what the cache answered for it in this plan, then calls.
 // A replayed answer that differs from the cached one fails with *errStaleCache.
-func (m *Manager) callAfterReplay(ps *planSession, pack string, call func() error) error {
-	calls := ps.deferred[pack]
+func (m *Manager) callAfterReplay(ctx context.Context, ps *planSession, pack string, call func(context.Context) error) error {
+	if err := m.replayAll(ctx, ps, pack); err != nil {
+		return err
+	}
+	return call(ctx)
+}
+
+// replayAll replays to pack's host what the cache answered for it in ps and it was not told since.
+func (m *Manager) replayAll(ctx context.Context, ps *planSession, pack string) error {
+	ps.telling.Lock()
+	stale, calls := ps.stale[pack], ps.deferred[pack]
+	delete(ps.stale, pack)
 	delete(ps.deferred, pack)
+	ps.telling.Unlock()
+	if stale != nil {
+		return stale
+	}
 	for _, c := range calls {
-		live, err := c.live()
-		if err != nil {
+		if err := replay(ctx, pack, c); err != nil {
+			var stale *errStaleCache
+			if errors.As(err, &stale) {
+				m.logf("%v; planning again without the cache", err)
+			}
 			return err
 		}
-		if !sameAnswer(c.cached, live) {
-			m.logf("pack %s: %s from the plan cache differs from the host's answer; planning again without the cache", pack, c.method)
-			return &errStaleCache{pack: pack, method: c.method}
-		}
 	}
-	return call()
+	return nil
+}
+
+// replay asks the host what the cache answered: *errStaleCache when it now answers otherwise.
+func replay(ctx context.Context, pack string, c deferredCall) error {
+	live, err := c.live(ctx)
+	if err == nil && !sameAnswer(c.cached, live) {
+		err = &errStaleCache{pack: pack, method: c.method}
+	}
+	return err
+}
+
+// tellMembers replays to pack's host the member reads plan took from the plan cache, once: a host
+// started since those answers were made knows of no member, so of no repository one declares and no
+// login beside it. A read the host now answers otherwise has told it all the same: the plan runs
+// on, and Prime says so. A read that failed is asked again, with those after it, by the next login.
+func (m *Manager) tellMembers(ctx context.Context, plan *Plan, pack string) error {
+	if plan.session == nil {
+		return nil
+	}
+	ps := plan.session
+	ps.telling.Lock()
+	defer ps.telling.Unlock()
+	for len(ps.deferred[pack]) > 0 {
+		c := ps.deferred[pack][0]
+		if c.method != "member/read" { // a plan reads every member before it asks for more
+			return nil
+		}
+		err := replay(ctx, pack, c)
+		var stale *errStaleCache
+		if errors.As(err, &stale) {
+			m.logf("%v", err)
+			if ps.stale == nil {
+				ps.stale = map[string]error{}
+			}
+			ps.stale[pack] = err
+		} else if err != nil {
+			return err
+		}
+		ps.deferred[pack] = ps.deferred[pack][1:]
+	}
+	return nil
 }
 
 // answerDiff says, for the debug log, whether two answers are the same, else the first place they

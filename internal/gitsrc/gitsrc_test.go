@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"jumpkick.build/jk/protocol"
 )
 
 // repo makes a git repository in a temporary directory with the system git and none of the
@@ -107,7 +109,7 @@ func TestResolveAndCheckout(t *testing.T) {
 	write(t, filepath.Join(dir, "sub", "a.txt"), "three\n")
 	git("commit", "-q", "-am", "three")
 	third := git("rev-parse", "HEAD")
-	if _, err := s.Checkout(ctx, nil, u, third, true); err == nil || !strings.Contains(err.Error(), "is not on this machine, and the job is offline") {
+	if _, err := s.Checkout(ctx, nil, u, third, true); err == nil || !strings.Contains(err.Error(), protocol.OnlineOnce) {
 		t.Fatalf("offline checkout of a commit the mirror lacks: %v", err)
 	}
 	if f, err := s.Checkout(ctx, nil, u, third, false); err != nil || f.Commit != third {

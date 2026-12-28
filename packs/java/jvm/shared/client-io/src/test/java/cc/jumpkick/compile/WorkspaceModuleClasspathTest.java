@@ -17,6 +17,8 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * One lock holds every member's rows; each member's classpath is the part of it that member
@@ -129,6 +131,38 @@ class WorkspaceModuleClasspathTest {
         assertThat(classpath(application, ClasspathResolver.TEST))
                 .contains(jar(mockit), jar(testkit), jar(launcher), jar(boot))
                 .doesNotHaveDuplicates();
+    }
+
+    /** What a sibling of one table brings is locked in that scope, and is on the class paths a package of it is on. */
+    @ParameterizedTest
+    @EnumSource(
+            value = Scope.class,
+            names = {"MAIN", "RUNTIME", "PROVIDED", "DEV", "TEST", "TEST_DEV"})
+    void what_a_sibling_brings_is_on_the_class_paths_of_its_table(Scope scope) throws Exception {
+        Files.writeString(application.resolve("jk.toml"), """
+                name = "application"
+                version = "1.0"
+
+                [java]
+                group = "com.ex"
+
+                [%s]
+                library = { workspace = true }
+                """.formatted(scope.tomlTable()));
+        lock = new Lockfile(List.of(
+                row("com.lib:boot", boot, List.of(scope), "com.lib:core:jar:@1.0"),
+                row("com.lib:core", core, List.of(scope))));
+
+        for (Set<Scope> path : List.of(
+                ClasspathResolver.COMPILE_MAIN,
+                ClasspathResolver.COMPILE_TEST,
+                ClasspathResolver.TEST,
+                ClasspathResolver.RUNTIME,
+                ClasspathResolver.RUN)) {
+            assertThat(classpath(application, path))
+                    .as("%s", path)
+                    .isEqualTo(path.contains(scope) ? List.of(jar(boot), jar(core)) : List.of());
+        }
     }
 
     @Test

@@ -132,7 +132,7 @@ final class SiblingEdges {
                 Dependency ws = sharedNames.contains(siblingName)
                         ? Dependency.workspace(siblingName, d.group())
                         : Dependency.workspace(siblingName);
-                ws = ws.withLibrary(d.library()).withOptional(d.optional());
+                ws = ws.withLibrary(d.library()).withOptional(d.optional()).withExclusions(d.exclusions());
                 if (d.isTestsKind()) {
                     ws = ws.withKind(DependencyKind.TESTS);
                 }

@@ -183,7 +183,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	}
 	u := textuse.Usages(g, v.Root, q)
 	u.Form = callform.CLI // graph/usages is jk code usages': a cut answer names its command line
-	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Closest: syms(u.Closest), Tally: tally(u.Tally),
+	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Implements: syms(u.Through), Closest: syms(u.Closest), Tally: tally(u.Tally),
 		Verified: u.Verified, Unverified: u.Unverified,
 		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Text: v.lead(u.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(u.Coverage)

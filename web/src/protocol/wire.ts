@@ -333,6 +333,7 @@ export interface JobOutcome {
   resultsPath?: string;
   run?: RunCommand;
   status: JobStatus;
+  suitesLeft?: SuiteLeft[];
   warning?: string;
   wrote?: FileWrite[];
 }
@@ -604,6 +605,7 @@ export interface RunRecord {
   startedAt?: EpochMillis;
   state: RunState;
   status?: JobStatus;
+  suitesLeft?: SuiteLeft[];
   suspendedMs?: Millis;
   tests?: TestTotals;
   trigger?: string;
@@ -760,6 +762,13 @@ export interface SubmitParams {
   origin: string;
   trigger?: string;
   verb: Verb;
+}
+
+export interface SuiteLeft {
+  containers?: number;
+  members?: string[];
+  suite: string;
+  tests?: number;
 }
 
 export interface TestCase extends EventBase, StepRef {

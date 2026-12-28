@@ -197,7 +197,8 @@ public final class TestSuites {
         return selected.stream().map(declared::get).anyMatch(suite -> suite != null && suite.claimsTags());
     }
 
-    private static boolean isSource(Path file) {
+    /** Whether {@code file} is a source of a language a suite may be written in. */
+    public static boolean isSource(Path file) {
         String name = file.toString();
         return name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".groovy") || name.endsWith(".scala");
     }

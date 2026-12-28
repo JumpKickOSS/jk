@@ -26,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -40,9 +41,16 @@ final class ExportView {
 
     /**
      * {@code build} (the root itself, or one of its {@code members}) at {@code dir}, with {@code
-     * locked} (package id to version) the versions its lock pins.
+     * locked} (package id to version) the versions its lock pins and {@code jupiter} whether that
+     * lock added Jupiter to its tests.
      */
-    static JkBuild of(Path dir, JkBuild root, JkBuild build, Collection<JkBuild> members, Map<String, String> locked) {
+    static JkBuild of(
+            Path dir,
+            JkBuild root,
+            JkBuild build,
+            Collection<JkBuild> members,
+            Map<String, String> locked,
+            boolean jupiter) {
         JkBuild own = WorkspaceMerge.resolveSiblingCoordinates(root, build, members);
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         own.dependencies().byScope().forEach((scope, deps) -> scopes.put(scope, new ArrayList<>(deps)));
@@ -72,6 +80,7 @@ final class ExportView {
         boolean aggregator = own.isWorkspaceRoot() && !Files.isDirectory(dir.resolve("src"));
         if (!aggregator) {
             for (Dependency d : TestEngines.seedRoots(own)) add(scopes, Scope.TEST, TESTS, d);
+            if (jupiter) add(scopes, Scope.TEST, TESTS, TestEngines.JUPITER);
             VersionSelector engine = pinned(JupiterLine.ENGINE, locked);
             // The aggregate artifact brings the engine itself.
             Set<Dependency> tests = Set.copyOf(scopes.getOrDefault(Scope.TEST, List.of()));
@@ -111,10 +120,12 @@ final class ExportView {
     }
 
     /**
-     * {@code view} for a tool that reads no Gradle module metadata: a multiplatform library's own
-     * artifact has no classes, and the lock holds the {@code -jvm} one its metadata points at.
+     * {@code view} for Maven. It reads no Gradle module metadata: a multiplatform library's own
+     * artifact has no classes, and the lock holds the {@code -jvm} one its metadata points at. It
+     * takes the nearest version, not the newest: the JUnit platform an engine names (Spock's 1.x)
+     * would run under the lock's launcher, so its modules are managed at the lock's versions.
      */
-    static JkBuild onJvm(JkBuild view, Map<String, String> locked) {
+    static JkBuild forMaven(JkBuild view, Map<String, String> locked) {
         Map<Scope, List<Dependency>> scopes = new EnumMap<>(Scope.class);
         view.dependencies()
                 .byScope()
@@ -127,6 +138,18 @@ final class ExportView {
                                     return version != null && version.equals(locked.get(d.packageKey())) ? jvm : d;
                                 })
                                 .toList()));
+        if (!scopes.getOrDefault(Scope.TEST, List.of()).isEmpty()) {
+            for (String id : new TreeSet<>(locked.keySet())) {
+                String[] parts = id.split(":");
+                if (!parts[0].equals("org.junit.platform")) continue;
+                String module = parts[0] + ":" + parts[1];
+                List<Dependency> managed = new ArrayList<>(scopes.getOrDefault(Scope.MANAGED, List.of()));
+                VersionSelector version = pinned(module, locked);
+                if (version == null || managed.stream().anyMatch(d -> d.module().equals(module))) continue;
+                managed.add(new Dependency(module, version));
+                scopes.put(Scope.MANAGED, managed);
+            }
+        }
         return view.withDependencyScopes(scopes);
     }
 

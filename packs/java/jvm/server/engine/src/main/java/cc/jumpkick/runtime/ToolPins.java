@@ -4,6 +4,7 @@ package cc.jumpkick.runtime;
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.lock.ClosureJar;
@@ -285,6 +286,15 @@ public final class ToolPins {
      */
     static final String UNSERVED = "version-unserved";
 
+    /** The {@link LockPipeline.Progress#warn} code of a version chosen from what this machine holds. */
+    static final String LOCAL_NEWEST = "version-local";
+
+    /** That the versions of {@code chosen} ({@code <module> <version> for `<selector>`}) are an offline run's choice. */
+    public static String localNewest(List<String> chosen) {
+        return Errors.OFFLINE + "locks the newest on this machine, which may not be the newest there is: "
+                + String.join(", ", chosen) + "; `jk update` online looks again";
+    }
+
     /** The {@link LockPipeline.Progress#warn} code of another platform's tool left out again offline. */
     static final String LEFT_OUT = "tool-left-out";
 
@@ -321,7 +331,13 @@ public final class ToolPins {
             }
         }
         try {
-            return PluginBuild.resolveCoordinate(repos, spec, line -> progress.warn(UNSERVED, line));
+            Coordinate chosen = PluginBuild.resolveCoordinate(repos, spec, line -> progress.warn(UNSERVED, line));
+            if (repos.unasked(chosen))
+                progress.warn(
+                        LOCAL_NEWEST,
+                        localNewest(
+                                List.of(chosen.module() + " " + chosen.version() + " for `" + raw.version() + "`")));
+            return chosen;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("tool " + spec + ": " + e.getMessage(), e);

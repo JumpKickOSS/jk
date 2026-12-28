@@ -5,6 +5,16 @@ is left out. Each suite runs in JVMs of its own on the member's JDK, with jk's t
 sandbox (private homes under the jk home, `[test] env`, `[java.test] jvm-args` and system
 properties).
 
+## The test framework
+
+A module with no test framework of its own gets JUnit Jupiter: `jk lock` adds `junit-jupiter`, at the
+version the module's platforms manage or else the latest, and pins it. It stays while the test
+dependencies bring no framework, so `jk add mockito-core --test` changes no test. It goes once one of
+them, or anything they need, is Jupiter, TestNG or another JUnit Platform engine (Spock, Kotest,
+`spring-boot-starter-test`), or `junit:junit` is declared: that framework and its version are then the
+module's. A declared `junit:junit` gets the Vintage engine and a declared `testng` its engine. A
+`junit:junit` that only a library brings (Testcontainers does) is no framework of the module.
+
 ## Selecting tests
 
 | Shell | MCP | What |
@@ -32,7 +42,13 @@ choose. The call a red run gives to rerun its failed tests names that run's suit
 Each invocation of a parameterised, repeated or dynamic test is a case of its own, named by its display
 name. Invocations with one name are numbered in their order: `same`, `same (2)`, `same (3)` (jk numbers
 equal titles so in every report it reads). A selection reaches the method, never one invocation:
-`-S C#m` runs them all, and the call a red run gives for a failed invocation says so.
+`-S C#m` runs them all, and the call a red run gives for a failed invocation says so. A Spock feature
+is selected by its title: `-S 'C#sum of #x'`.
+
+A selection holds for every engine, Jupiter, Vintage, TestNG, Spock and Kotest among them. A Kotest
+spec's tests have no methods to select, so `-S C#m` runs the whole spec, and the call a red run gives
+names the spec. An engine that runs more than the selection names is a warning that says what ran
+(`java:selection-ignored`).
 
 Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
 `publish`. With `-S` on those verbs the test sources are not compiled, so a change that breaks
@@ -45,18 +61,49 @@ too: a container no member holds before anything runs (in the packs that say whi
 a selection under which no test case ran after the run, naming the selection, rather than come back
 green with nothing tested.
 
+## Suites, and what a plain run leaves to them
+
+A suite is a directory of tests (`src/e2e/java`) or a table that claims some of the others by tag or
+class (`[test.suites.<name>] tags`, `[java.test.suites.<name>] classes`). Plain `jk test` runs what no
+suite claims. One suite is built in: `integration` claims every test tagged `integration`
+(`@Tag("integration")`, or TestNG's `groups = "integration"`), with no table for it.
+
+A run that leaves tests to a suite says how many and what runs them, on the terminal, in plain output,
+in `jk-results.md`, under `-O jsonl` (`suitesLeft` of the outcome) and over MCP:
+
+```
+suite not run: integration (102 tests): jk test -s integration
+```
+
+A suite that claims whole classes is counted in classes, one whose sources the run did not compile is
+named without a count. A run of suites you name (`-s`, `-A`) says nothing: you chose.
+
+To run such tests with all others, take the suite's tag away; the suite then holds only its directory
+and the classes it names:
+
+```toml
+[test.suites.integration]
+tags = []
+```
+
+`jk import` writes that for each module with tests tagged `integration`, because Maven and Gradle run
+them with the rest. A build that leaves the tag out itself (Surefire's `<excludedGroups>`, Gradle's
+`excludeTags` or `excludeGroups`) keeps the suite, and any other tag it leaves out becomes a suite of
+that name.
+
 ## Which classes are tests
 
 By default every top-level class of the test sources an engine finds tests in runs; a static
-nested class an engine reports as a class of its own does not (Surefire's default `**/*$*` exclude,
-Gradle's detection). A build that says otherwise says it in `[java.test]`, which `jk import` writes
+nested class an engine reports as a class of its own does not (Surefire's default `**/*$*` exclude).
+Gradle runs those too, so `jk import` of a Gradle build writes `nested-classes = true` in every module
+with tests. A build that says otherwise says it in `[java.test]`, which `jk import` writes
 from Surefire's `<includes>`/`<excludes>` and Gradle's test task `include`/`exclude`:
 
 | Key | What |
 |---|---|
 | `include-classes = ["*Test"]` | Only classes these patterns name run (no key: every class) |
 | `exclude-classes = ["*PerformanceTest"]` | These classes, and their nested ones, never run |
-| `nested-classes = true` | Nested classes run as classes of their own (Surefire with `<excludes>` of the POM's own) |
+| `nested-classes = true` | Nested classes run as classes of their own (Gradle; Surefire with `<excludes>` of the POM's own) |
 | `on-jar = true` | The tests read the member's jar in place of its classes (Gradle with `java-test-fixtures`) |
 
 A class pattern is the `-S` syntax (a dotted name is qualified, a bare one any package's, `*` any
@@ -65,6 +112,15 @@ run of characters) or `regex:<regex>`, a Java regex over the whole binary name
 every suite: the import adds a Failsafe suite's patterns to it. What the jar leaves out
 (`[java.jar] exclude`, globs over entry paths, Gradle's `jar { exclude(...) }`) is out of the tests'
 view only with `on-jar`.
+
+## An agent on the test JVM
+
+`jvm-args = ["-javaagent:${jar:org.jmockit:jmockit}"]` in `[java.test]` starts the tests with the jar of
+that package, at the version on their classpath: `${jar:group:artifact}` is its path in any `jvm-args` or
+`system-properties` value of the tests. The package has to be on their runtime classpath. `jk import`
+writes it for a Surefire `<argLine>` that names a dependency's jar in the local repository or as
+`${group:artifact:jar}`, and `classes-per-jvm = 1` beside it when the agent is JMockit's, whose mocks
+would otherwise reach the next class in the JVM. An IDE's own test run gets no argument that names a jar.
 
 ## Flaky tests
 
@@ -138,7 +194,9 @@ taken for passed, passed on a re-run or flaky, and a quarantine does not excuse 
 
 Test classes that declare tests of which none is found (no engine on the class path runs them: JUnit 4
 classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
-to `[java.test-dependencies]`. A test root with no test class in it, and one whose every test the tags
+to `[java.test-dependencies]`. When other tests did run, JUnit 4 classes no engine ran are a warning that
+names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage engine in Jupiter's
+version. A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
 
 ## Credentials

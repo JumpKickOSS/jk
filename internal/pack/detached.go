@@ -53,7 +53,7 @@ func (x *Executor) lacksReports(ctx context.Context, pa *PlannedAction, k action
 	}
 	build := x.m.PackBuild(pa.Pack)
 	return slices.ContainsFunc(names, func(name string) bool {
-		_, ok := x.m.cfg.Cache.Fetch(ctx, ReportKey(k, name, build), action.Want{LocalOnly: want.LocalOnly})
+		_, ok := x.cache().Fetch(ctx, ReportKey(k, name, build), action.Want{LocalOnly: want.LocalOnly})
 		return !ok
 	})
 }
@@ -78,7 +78,7 @@ func (x *Executor) detachReports(pa *PlannedAction, outs map[string]OutputInfo, 
 		}
 		path := outs[o.Name].Path
 		delete(outs, o.Name)
-		if c := x.m.cfg.Cache; ok && c != nil && o.Kind == "file" {
+		if c := x.cache(); ok && c != nil && o.Kind == "file" {
 			if f, err := os.Open(path); err == nil {
 				d, _, err := c.PutBlob(f)
 				_ = f.Close()
@@ -100,7 +100,7 @@ func (x *Executor) detachReports(pa *PlannedAction, outs map[string]OutputInfo, 
 // keepReports stores the reports detachReports kept, each in its record, under the key the action
 // is known by now (Key): the one its result was stored under, or would have been.
 func (x *Executor) keepReports(ctx context.Context, pa *PlannedAction, kept map[string]cas.Digest) {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	x.mu.Lock()
 	p := x.prepared[pa.ID]
 	var spec action.Spec
@@ -126,7 +126,7 @@ func (x *Executor) keepReports(ctx context.Context, pa *PlannedAction, kept map[
 // of the sources it does not compile again, and compiles in full without it. A forced run, which
 // starts from no state, gets none, nor does one by another build of the pack than wrote it.
 func (x *Executor) layPrevious(ctx context.Context, pa *PlannedAction, o protocol.OutputDecl, abs string) {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	if c == nil || !pa.State || x.opts.Force || o.Kind != "file" || !pa.detached(o.Name) {
 		return
 	}

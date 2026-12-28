@@ -32,6 +32,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
@@ -106,7 +107,7 @@ const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledG
 	packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedModule
 
 func (ld Loader) env() []string {
-	env := append(os.Environ(), "GOTOOLCHAIN=local")
+	env := append(netproxy.Without(os.Environ()), "GOTOOLCHAIN=local")
 	return golist.CommandEnv(ld.GoBin, append(env, ld.Env...))
 }
 
@@ -126,7 +127,7 @@ func (ld Loader) mainModules(ctx context.Context) (map[string]string, error) {
 		goBin = "go"
 	}
 	cmd := proc.CommandContext(ctx, goBin, "list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
-	cmd.Dir = ld.Dir
+	proc.In(cmd, ld.Dir)
 	cmd.Env = ld.env()
 	if runtime.GOOS != "windows" {
 		cmd.Env = append(cmd.Env, "PWD="+ld.Dir) // as go/packages sets it for its own go list

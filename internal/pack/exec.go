@@ -57,6 +57,9 @@ type PackageFetcher interface {
 // RunOptions configure one execution of a plan.
 type RunOptions struct {
 	Sink EventSink
+	// Cache is the action cache with the job's own remote tier (action.Cache.Sharing); the
+	// manager's (Config.Cache) when nil.
+	Cache *action.Cache
 	// LookupEnv reads the environment variables actions take as inputs (the submitting client's
 	// environment); os.LookupEnv by default. It must agree with Env.
 	LookupEnv func(name string) (string, bool)
@@ -167,6 +170,14 @@ type Executor struct {
 	// keepWorkers: the run trims no worker process when its pools are done (an early run, whose
 	// workers the job's real schedule goes on with).
 	keepWorkers bool
+}
+
+// cache is the job's action cache (RunOptions.Cache), else the manager's.
+func (x *Executor) cache() *action.Cache {
+	if x.opts.Cache != nil || x.m == nil {
+		return x.opts.Cache
+	}
+	return x.m.cfg.Cache
 }
 
 // withJobEnv carries the job's environment on ctx (WithJobEnv) unless ctx has one already; a run
@@ -342,7 +353,7 @@ func outputDeclToken(o protocol.OutputDecl) string {
 // Check implements sched.Cache: compute the key, look it up, restore the outputs.
 func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 	pa := n.Data.(*PlannedAction)
-	c := x.m.cfg.Cache
+	c := x.cache()
 	if c == nil || !cacheable(pa) || x.opts.Force || (x.opts.RerunTests && pa.Tests != nil) {
 		return false, nil
 	}
@@ -578,19 +589,19 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	var last *action.LastRun
 	var before map[string]string
 	var lastRun action.LastRun // the run before this one under stable
-	if pa.Tests != nil && x.m.cfg.Cache != nil {
+	if pa.Tests != nil && x.cache() != nil {
 		x.mu.Lock()
 		ranAgain := p.ranAgain
 		x.mu.Unlock()
 		if ranAgain != "" {
 			x.infoDiag(pa, CodeTestRanAgain, "tests ran again: "+ranAgain)
 		}
-		lastRun, _ = x.m.cfg.Cache.LastRun(stable.Key)
+		lastRun, _ = x.cache().LastRun(stable.Key)
 		if !selection(pa) {
 			x.noteSuite(pa, p)
 		} else if k, err := x.wholeKey(ctx, pa, p); err == nil { // keyed before the run: the inputs it ran with
 			// The whole suite went red running fresh: so does this part of it.
-			if wl, ok := x.m.cfg.Cache.LastRun(k); ok && wl.Red && wl.Fresh {
+			if wl, ok := x.cache().LastRun(k); ok && wl.Red && wl.Fresh {
 				lastRun.Red, lastRun.Fresh = true, true
 			}
 		}
@@ -737,7 +748,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		}
 	}}
 	if cacheable(pa) && p.uncacheable == "" && p.untreed == "" && notKept == "" && unkept == "" && !quarantined && ctx.Err() == nil {
-		into.cache = x.m.cfg.Cache
+		into.cache = x.cache()
 	}
 	st, err := collect(ctx, pa, outs, produced, into)
 	if err != nil {
@@ -778,7 +789,7 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			Message: unkept + "; its result is not cached, and the next build runs it again"}})
 		return nil
 	}
-	if c := x.m.cfg.Cache; c != nil && cacheable(pa) && p.uncacheable == "" {
+	if c := x.cache(); c != nil && cacheable(pa) && p.uncacheable == "" {
 		if moved := p.inputsMoved(pa); moved != "" {
 			// The run may have read the new content: its outputs are not the old key's.
 			x.m.logf("action %s: not cached: %s", pa.ID, moved)
@@ -1237,7 +1248,7 @@ func (x *Executor) materializePackages(ctx context.Context, pa *PlannedAction, p
 		return fmt.Errorf("%s: takes packages, and no package fetcher is configured", pa.ID)
 	}
 	// A login the fetch needs and jkd's store lacks is the planning pack's to look up.
-	ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+	ctx = WithPlan(WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv())), x.plan)
 	inputs, rest := make([]protocol.MaterialInput, 0, len(p.inputs)+len(p.pkgs)), 0
 	for _, pi := range p.pkgs {
 		path, err := x.opts.Packages.Fetch(ctx, pi.pkg, pi.file)
@@ -1312,7 +1323,7 @@ func (s *stepEvents) problem(line string) *protocol.Diagnostic {
 			}
 			return ""
 		}
-		d := &protocol.Diagnostic{Severity: m.p.Severity, Code: m.p.Code, Message: group("message")}
+		d := &protocol.Diagnostic{Severity: m.p.Severity, Code: m.p.Code, Message: cmp.Or(m.p.Message, group("message"))}
 		if d.Severity == "" {
 			d.Severity = protocol.SeverityError
 		}
@@ -2196,7 +2207,7 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 	}
 	declared := slices.Clone(pa.Logins)
 	return func(ctx context.Context, p protocol.WorkerLoginsParams) (protocol.WorkerLoginsResult, error) {
-		ctx = WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv()))
+		ctx = WithPlan(WithJobEnv(WithPack(ctx, pa.Pack), environMap(x.jobEnv())), x.plan)
 		var out protocol.WorkerLoginsResult
 		for _, want := range p.Logins {
 			i := slices.IndexFunc(declared, func(d protocol.LoginRef) bool { return d.Realm == want.Realm && d.URL == want.URL })
@@ -2220,7 +2231,7 @@ func (x *Executor) loginGranter(pa *PlannedAction) loginGranter {
 
 // callJob is the job an execution's registry requests are answered for (a publish's fetch/put).
 func (x *Executor) callJob() callJob {
-	return callJob{env: environMap(x.jobEnv()), by: x.m}
+	return callJob{env: environMap(x.jobEnv()), by: x.m, plan: x.plan}
 }
 
 // jobEnv is the base environment of the job's exec actions.

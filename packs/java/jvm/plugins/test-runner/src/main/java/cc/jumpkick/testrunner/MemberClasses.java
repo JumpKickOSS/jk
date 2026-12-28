@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testrunner;
 
+import java.lang.annotation.Annotation;
 import org.junit.platform.engine.FilterResult;
 import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.support.descriptor.ClassSource;
@@ -8,16 +9,16 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
 
 /**
  * Drops a nested class an engine found as a class of its own, as Surefire's default {@code
- * **}{@code /*$*} exclude does and Gradle's test detection, which hands the Platform top-level
- * classes only. Such a class is a fixture: a JUnit 3/4 helper its outer class's {@code suite()}
+ * **}{@code /*$*} exclude does. Such a class is a fixture: a JUnit 3/4 helper its outer class's {@code suite()}
  * builds (a {@code TestCase} with no {@code TestCase(String)} constructor fails on its own), a
  * member an enclosing runner already runs, a Jupiter example a test launches on a launcher of its
  * own (mockito-junit-jupiter's {@code StrictnessTest$StrictStubs} fails by design), or a disabled
  * one a Test Kit run reads (assertj's {@code *IntegrationTest$TestInstancePer*Example}). Jupiter
  * reports {@code @Nested} classes under their outer class, which is not nested, and they run. A
  * build that runs nested classes ({@code [java.test] nested-classes}, the runner's {@code
- * --nested-classes}: Surefire with {@code <excludes>} of its own, which replace its default) keeps
- * them.
+ * --nested-classes}) keeps them: Gradle, whose detection reads every class file, or Surefire with
+ * {@code <excludes>} of its own, which replace its default. Those JUnit 4's {@code Enclosed} runs
+ * from their outer class run there alone, as under Gradle.
  */
 final class MemberClasses {
 
@@ -47,7 +48,6 @@ final class MemberClasses {
     static final PostDiscoveryFilter FILTER = MemberClasses::apply;
 
     static FilterResult apply(TestDescriptor descriptor) {
-        if (kept) return FilterResult.included("the build runs nested classes");
         TestDescriptor engineClass = descriptor;
         for (TestDescriptor parent = descriptor.getParent().orElse(null);
                 parent != null && !parent.isRoot();
@@ -56,9 +56,29 @@ final class MemberClasses {
         }
         if (engineClass.getSource().orElse(null) instanceof ClassSource source
                 && source.getClassName().indexOf('$') >= 0) {
-            return FilterResult.excluded(
-                    source.getClassName() + " is a nested class, which Surefire and Gradle leave out");
+            if (!kept) {
+                return FilterResult.excluded(source.getClassName() + " is a nested class, which the build leaves out");
+            }
+            if (enclosed(source)) {
+                return FilterResult.excluded(source.getClassName() + " runs with its outer class");
+            }
         }
         return FilterResult.included("under a top-level class");
+    }
+
+    /** Whether the outermost class of {@code source}'s is run by JUnit 4's {@code Enclosed}, which runs its nested classes. */
+    private static boolean enclosed(ClassSource source) {
+        try {
+            Class<?> outermost = source.getJavaClass();
+            while (outermost.getEnclosingClass() != null) outermost = outermost.getEnclosingClass();
+            for (Annotation a : outermost.getAnnotations()) {
+                if (!a.annotationType().getName().equals("org.junit.runner.RunWith")) continue;
+                Object runner = a.annotationType().getMethod("value").invoke(a);
+                return runner instanceof Class<?> c && c.getName().equals("org.junit.experimental.runners.Enclosed");
+            }
+            return false;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unloadable) {
+            return false; // the engine found it: what it cannot load it says itself
+        }
     }
 }

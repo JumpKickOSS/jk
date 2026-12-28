@@ -30,18 +30,10 @@ type packManifest struct {
 	Product string   `json:"product"`
 }
 
-// packManifests are the pack.json files of the packs on disk ($JK_PACKS, then <home>/packs), the
-// first of each id.
+// packManifests are the pack.json files of the packs on disk (packDirs), the first of each id.
 func (c *client) packManifests() []packManifest {
-	var dirs []string
-	for _, d := range filepath.SplitList(c.envLookup()("JK_PACKS")) {
-		if d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	dirs = append(dirs, c.homePacks()...)
 	var out []packManifest
-	for _, dir := range dirs {
+	for _, dir := range c.packDirs() {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			continue

@@ -288,6 +288,9 @@ type ShutdownParams struct {
 	Mode       string `json:"mode"` // "drain" or "now"
 	DeadlineMs int64  `json:"deadlineMs,omitempty"`
 	Wait       bool   `json:"wait,omitempty"`
+	// Restart has the daemon end as one that failed does, which a service manager answers with a
+	// start: the jk it finds then is another version's. The last request's word holds.
+	Restart bool `json:"restart,omitempty"`
 }
 
 // ShutdownResult answers daemon/shutdown.
@@ -536,10 +539,30 @@ type JobOutcome struct {
 	// declare for the step kinds of stage "check" ("type-check", "vet"), once each, sorted. A
 	// passing test run that names one need not be followed by a check run.
 	Checks []string `json:"checks,omitempty"`
+	// SuitesLeft are the test suites a run that chose none left out although they hold tests of the
+	// members it ran, sorted by name (SuiteLeft). Empty when the caller chose the suites.
+	SuitesLeft []SuiteLeft `json:"suitesLeft,omitempty"`
 	// Wrote is the project's own files the job wrote by itself (the lock, the agent wiring), in the
 	// order it did, whether or not it succeeded.
 	Wrote []FileWrite `json:"wrote,omitempty"`
 }
+
+// SuiteLeft is a test suite a run left out: its name, and what the run knows it holds. A pack that
+// leaves a suite out of a run that named none says so for each member in a diagnostic of code
+// CodeSuiteLeft among the action's results, its Data one SuiteLeft; the job's outcome holds their
+// sum.
+type SuiteLeft struct {
+	Suite string `json:"suite"`
+	// Tests is how many tests it holds, one that runs several cases counted once; Containers how
+	// many test containers more, whose tests were not counted. Both zero: not known.
+	Tests      int `json:"tests,omitempty"`
+	Containers int `json:"containers,omitempty"`
+	// Members are the members that hold them (the outcome's; a pack leaves it empty).
+	Members []string `json:"members,omitempty"`
+}
+
+// CodeSuiteLeft is the code of the diagnostic that carries a SuiteLeft.
+const CodeSuiteLeft = "core:suite-left"
 
 // FileWrite is one project file a job changed: its absolute path, and the SHA-256 (hex) of its
 // bytes right before the write and of those written, absent for no file. A caller that has to take

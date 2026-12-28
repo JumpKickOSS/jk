@@ -13,11 +13,17 @@ cache, the toolchain store and the code graph. Every `jk` verb is a request to i
   question asked for yields to builds and reads only what they compiled).
 - `jk daemon stop` waits for jobs; `--now` cancels them. `jk daemon restart`.
 - The log is `<home>/daemon/jkd.log`. `jk doctor` checks the install.
-- `JK_OFFLINE`, `JK_TOOLCHAIN_DOWNLOAD` and the other variables that set how a command runs count for
-  the command that has them, never for a later one, whichever command started the daemon. For every
-  command, write the setting in `[config]` of `<home>/config.toml`. A daemon given one on purpose (a
+- `JK_OFFLINE`, `JK_TOOLCHAIN_DOWNLOAD`, the remote cache's variables (`JK_CACHE_REMOTE`…), the
+  proxies (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`) and the other variables that set how a command runs
+  count for the command that has them, never for a later one, whichever command started the daemon.
+  A password in a proxy's URL is masked in what jk prints and written nowhere. For every
+  command, write the setting in `[config]` of `<home>/config.toml` (`[cache] remote` for the cache). A daemon given one on purpose (a
   line you add to its service, or the shell you run `jk daemon run` in) follows it only in work no
   command asked for, such as a build from the dashboard.
+- `JK_HTTP` and `JK_PACKS` are the daemon's own, read once when it starts. Set for a command while a
+  daemon runs, they change nothing: run `jk daemon restart` in the shell that has them. An installed
+  service keeps the ones it was installed with (run `jk daemon install-service` again); on Windows it
+  has those of your account's environment at logon.
 - A private `JK_HOME` gives a sandbox its own daemon, cache and store.
 - A Linux container that shares your home directory (Toolbox, Distrobox, a mounted home) gets a
   daemon of its own, so its builds run with its programs and within its limits. The cache and the
@@ -73,7 +79,12 @@ No process a build starts gets jk's own secrets (`JK_REPO_<ID>_TOKEN` and the ot
 logins, the forge tokens, `JK_GPG_PASSPHRASE`, `JK_CACHE_REMOTE_TOKEN`): only the step that signs a
 publish reads the passphrase. The one exception is a login a Java member lists by name, which its
 tests and build scripts get ([java/tests.md](java/tests.md#credentials)). Tests otherwise get your
-environment, as you run them.
+environment, as you run them: Go tests see no Go setting jk worked out (`CGO_ENABLED`, `CC`, `GOARCH`)
+but `[go] cgo`'s, and a Node test script has `CI` only when you do, so a new test's snapshots are written.
+A run that wrote some is not cached; the next one is. No run starts a watch mode.
+
+`jk test` in a Node workspace runs the `build` script of the packages whose tests run and of those they
+use. A package with no tests that none of them uses is not built; `jk build` builds it.
 
 ## The code graph
 
@@ -89,8 +100,14 @@ stdio to it. `jk agents` writes each agent's configuration. See [mcp.md](mcp.md)
 
 ## Harnesses
 
-A harness knows one ecosystem. jkd finds them in `jk daemon run --packs <dir>`, `$JK_PACKS`, then
-`<home>/packs`; each is a directory with a `pack.json`.
+A harness knows one ecosystem. Those of the table come with jk. One of your own, or somebody
+else's, goes into `<home>/local-packs/<name>/`, a directory with a `pack.json` (then `jk daemon
+restart`). No install, update or rollback of jk changes that directory; `<home>/packs` is the
+release's, and each of them replaces it. `jk pack list` and `jk doctor` say when a pack is not loaded
+and why: one built for another version of jk's pack contract has to be rebuilt by its author, and of
+two packs with one name neither is loaded. While you develop a pack, `$JK_PACKS` or `jk daemon run
+--packs <dir>` name directories whose packs stand before every other of the same name.
+[writing-a-pack.md](../writing-a-pack.md) says how to write one.
 
 | Harness | Native tool | Depth today |
 |---|---|---|
@@ -173,8 +190,8 @@ in the workspace, under `$HOME` or a temporary directory), the network, the cloc
 process the test starts reads. The go command answers `(cached)` when only those changed, and jk
 does the same (`TestGoTestReplayAgreesWithGo`). jk also checks less than go for a test that opens a
 file under `.git` or jk's `target/`. To run the tests whatever the caches hold, use
-`jk test --rerun` or `-F`: the step then runs with `-count=1` first in `GOFLAGS`, so go's cache
-answers nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
+`jk test --rerun` or `-F`: `go test` then runs with `-count=1`, so go's cache answers
+nothing either (`TestGoRerunRunsTheTests`). Such a run is the plain step's, under its key:
 a pass is kept for a replay, and a failure holds the key red, so the next `jk test` runs the tests
 the same way rather than answering from either cache, until they pass
 (`TestGoRedRerunHoldsTheKeyRed`). After a plain `jk test` that failed, the next one runs the

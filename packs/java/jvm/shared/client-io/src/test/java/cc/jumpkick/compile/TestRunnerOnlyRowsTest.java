@@ -95,6 +95,60 @@ class TestRunnerOnlyRowsTest {
     }
 
     @Test
+    void theJupiterJkAddsBesideATestLibraryIsTheTests() throws Exception {
+        Path app = project("""
+                [java.test-dependencies]
+                mockito-core = { group = "org.mockito", version = "5.20.0" }
+                """);
+        JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
+        Lockfile lock = lock(
+                row("org.mockito:mockito-core:jar:"),
+                row(JUPITER, JUPITER_API, JUPITER_ENGINE),
+                row(JUPITER_API, COMMONS, OPENTEST4J),
+                row(JUPITER_ENGINE, JUPITER_API, PLATFORM),
+                row(LAUNCHER, PLATFORM),
+                row(PLATFORM, COMMONS, OPENTEST4J),
+                row(COMMONS),
+                row(OPENTEST4J));
+
+        assertThat(ClasspathResolver.testRunnerOnlyRows(lock, build, app)).containsExactly(LAUNCHER);
+        assertThat(ClasspathResolver.moduleRows(lock, ClasspathResolver.TEST, build, app))
+                .extracting(Lockfile.Artifact::name)
+                .contains(JUPITER, JUPITER_API, "org.mockito:mockito-core:jar:");
+        assertThat(ClasspathResolver.addsJupiter(lock, build, app)).isTrue();
+    }
+
+    @Test
+    void aFrameworkASiblingPassesOnLeavesNoJupiterAdded() throws Exception {
+        Files.writeString(tmp.resolve("jk.toml"), """
+                name = "root"
+                version = "0.1.0"
+
+                [workspace]
+                members = ["app", "support"]
+
+                [java]
+                group = "com.example"
+                version = 25
+                """);
+        Path support = Files.createDirectories(tmp.resolve("support"));
+        Files.writeString(support.resolve("jk.toml"), """
+                name = "support"
+
+                [java.dependencies]
+                junit-jupiter-api = { group = "org.junit.jupiter", version = "5.13.4" }
+                """);
+        Path app = project("""
+                [java.test-dependencies]
+                support.workspace = true
+                """);
+        JkBuild build = JkBuildParser.parse(app.resolve("jk.toml"));
+        Lockfile lock = lock(row(JUPITER_API, COMMONS), row(JUPITER, JUPITER_API), row(COMMONS));
+
+        assertThat(ClasspathResolver.addsJupiter(lock, build, app)).isFalse();
+    }
+
+    @Test
     void anEngineTheModuleDeclaresStaysTheTests() throws Exception {
         // mockito-junit-jupiter: its tests start a launcher of their own, which must find the
         // engine the module declares on their class path (jk adds that engine as well).

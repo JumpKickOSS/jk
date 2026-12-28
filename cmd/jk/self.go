@@ -381,13 +381,10 @@ func (c *client) cmdSelfUpdate(ctx context.Context, inv *args.Invocation) int {
 	// a version installed on purpose is no longer refused.
 	_ = release.Unrefuse(own, v)
 	c.updatePackPayloads(ctx, own, cfg.Base, con)
-	// The daemon is the old version's: a client refuses a daemon of another version, so it goes
-	// now (its jobs finish) and the next command starts the new one.
-	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Warn("Update", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
-	}
+	// The daemon is the old version's: a client refuses a daemon of another version.
+	unit := c.handOver(ctx, con, "Update")
 	if d.Machine {
-		_ = output.NewPrinter(c.stdout).Emit("self-update", output.F("from", have), output.F("to", v))
+		_ = output.NewPrinter(c.stdout).Emit("self-update", output.F("from", have), output.F("to", v), output.F("service", unit))
 		return tui.ExitOK
 	}
 	msg := "jk " + v + " is installed in " + filepath.Join(own.Dir(), "bin")
@@ -427,11 +424,9 @@ func (c *client) cmdSelfRollback(ctx context.Context, inv *args.Invocation) int 
 	if have != v {
 		_ = release.Refuse(own, have, "jk self rollback left it", time.Now())
 	}
-	if r := c.stop(ctx, false, con, false); !r.ok {
-		con.Warn("Rollback", "the daemon did not stop: "+r.msg+"; `jk daemon restart` before the next build")
-	}
+	unit := c.handOver(ctx, con, "Rollback")
 	if d.Machine {
-		_ = output.NewPrinter(c.stdout).Emit("self-rollback", output.F("from", have), output.F("to", v))
+		_ = output.NewPrinter(c.stdout).Emit("self-rollback", output.F("from", have), output.F("to", v), output.F("service", unit))
 		return tui.ExitOK
 	}
 	con.Out(tui.Chip(con.OutTheme(), tui.IconCheck, tui.OK, "Rollback", "Rolled jk back "+have+" → "+v))

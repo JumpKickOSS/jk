@@ -13,6 +13,8 @@ import java.io.PipedOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -56,6 +58,28 @@ class RpcCancelTest {
                 .contains("\"method\":\"$/cancel\"")
                 .contains("\"id\":1")
                 .doesNotContain("\"result\"");
+    }
+
+    /** A notification is served before the request sent after it; one whose handler fails is not the host's end. */
+    @Test
+    void aNotificationIsServedBeforeTheRequestAfterIt() throws Exception {
+        ByteArrayOutputStream wire = new ByteArrayOutputStream();
+        ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        send(sent, J.obj("jsonrpc", "2.0", "method", "workspace/hold", "params", J.obj("root", "bad")));
+        send(sent, J.obj("jsonrpc", "2.0", "method", "workspace/hold", "params", J.obj("root", "/w")));
+        send(sent, J.obj("jsonrpc", "2.0", "id", 1, "method", "member/read", "params", Map.of()));
+        Rpc rpc = new Rpc(
+                new ByteArrayInputStream(sent.toByteArray()),
+                wire,
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        List<String> held = new ArrayList<>();
+        rpc.onNotification("workspace/hold", p -> {
+            if (J.str(p, "root", "").equals("bad")) throw new IllegalArgumentException("no such root");
+            held.add(J.str(p, "root"));
+        });
+        rpc.on("member/read", (p, c) -> J.obj("held", new ArrayList<Object>(held)));
+        rpc.serve();
+        assertThat(wire.toString(StandardCharsets.UTF_8)).contains("\"held\":[\"/w\"]");
     }
 
     /** A file that could not be written is answered in its own words; a defect names its type and the call. */

@@ -118,7 +118,7 @@ func (p *Pipeline) Clean(ctx context.Context, in protocol.CleanParams) (protocol
 		}
 		if !in.DryRun {
 			if err := removeHeld(ctx, os.RemoveAll, t, 3*time.Second); err != nil {
-				return res, fmt.Errorf("clean %s: %w", t, err)
+				return res, osfile.Plain(fmt.Errorf("clean %s: %w", t, err))
 			}
 		}
 		res.Removed = append(res.Removed, protocol.CleanedPath{Path: t, Bytes: bytes, Files: files})
@@ -212,7 +212,8 @@ var storageWhat = map[string]string{
 	"creds":          "repository credentials",
 	"bin":            "jk's own binaries",
 	"versions":       "installed versions of jk",
-	"packs":          "language packs",
+	"packs":          "the release's language packs",
+	pack.LocalDir:    "your own language packs",
 	"out":            "outputs of projects with no jk.toml",
 	"user":           "the user's home of a jk run with none",
 }

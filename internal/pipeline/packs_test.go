@@ -40,9 +40,9 @@ func TestPackDirs(t *testing.T) {
 		env  string
 		want []string
 	}{
-		{"", []string{"/h/packs"}},
-		{"/dev/packs", []string{"/dev/packs", "/h/packs"}},
-		{"/a" + sep + sep + "/b", []string{"/a", "/b", "/h/packs"}},
+		{"", []string{"/h/local-packs", "/h/packs"}},
+		{"/dev/packs", []string{"/dev/packs", "/h/local-packs", "/h/packs"}},
+		{"/a" + sep + sep + "/b", []string{"/a", "/b", "/h/local-packs", "/h/packs"}},
 	}
 	for _, tt := range tests {
 		got := PackDirs("/h", func(k string) string {
@@ -208,7 +208,7 @@ func TestPackageFetcher(t *testing.T) {
 	// no request is made.
 	before := hits.Load()
 	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "f-1.0.jar", Digest: digestOf([]byte("f"))})
-	if want := "maven:x:a 1.0 (f-1.0.jar) is not on this machine and its pack plans offline: build once with the network to fetch it"; err == nil || err.Error() != want {
+	if want := protocol.NotHere("maven:x:a 1.0 (f-1.0.jar)"); err == nil || err.Error() != want {
 		t.Errorf("no URL: %v, want %q", err, want)
 	}
 	_, err = f.Fetch(ctx, pkg, protocol.PackageFile{Name: "g-1.0.jar", Digest: digestOf([]byte("g")), Unavailable: "repository `corp` is blocked"})
@@ -825,24 +825,24 @@ func TestFetchedBodyServesPackage(t *testing.T) {
 }
 
 // absentPack says why a table names no pack this daemon loaded: one put in its pack directories
-// since it started (a restart loads it), one this jk's release ships that the home lacks (the
+// since it started (a restart loads it), one it refused (why, which no restart changes), one this jk's release ships that the home lacks (the
 // command that installs it), nothing for a pack it loaded or a name it does not know.
 func TestAbsentPack(t *testing.T) {
 	home, dirs := t.TempDir(), t.TempDir()
 	was := release.Packs
 	release.Packs = "sql,java"
 	t.Cleanup(func() { release.Packs = was })
-	if err := os.MkdirAll(filepath.Join(dirs, "late"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dirs, "late", "pack.json"), []byte(`{"pack":"late"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFiles(t, dirs, map[string]string{
+		"late/pack.json": `{"pack":"late","host":{"argv":["x"]}}`,
+		"old/pack.json":  `{"pack":"old","describe":"d.json","host":{"argv":["x"]}}`,
+		"old/d.json":     `{"contract":"pack/3","pack":"old","version":"1","depth":"own","resolution":"none"}`,
+	})
 	p := &Pipeline{cfg: Config{Home: home, Version: "9.9.9", Packs: []string{dirs}},
 		disk: []pack.Descriptor{{Pack: "java"}}}
 	for _, c := range []struct{ id, want string }{
 		{"sql", "the sql pack is not installed (" + home + " has no " + filepath.Join("packs", "sql") + "); `jk self update 9.9.9` installs this jk's release, its packs with it (the installer, for a jk outside a home)"},
 		{"late", "the late pack in " + filepath.Join(dirs, "late") + " came after this daemon started; `jk daemon restart` loads it"},
+		{"old", "the old pack in " + filepath.Join(dirs, "old") + " is not loaded: it speaks contract pack/3; this jkd speaks " + protocol.ContractVersion + "; its author must rebuild it for " + protocol.ContractVersion},
 		{"java", ""}, // loaded (without a describe file, which its own warning says)
 		{"shiny", ""},
 	} {

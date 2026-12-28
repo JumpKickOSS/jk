@@ -167,7 +167,9 @@ elif ! (cd "$root" && go build -o "$w/bin/" ./cmd/jk >&2); then
     for id in $ids; do bad "$id" "not seeded: this tree's jk did not build"; done
 else
     # shellcheck disable=SC2086
-    jdk=$(env $buildenv "$dir/jkhome/bin/jk" toolchain ensure jdk 25)
+    env $buildenv "$dir/jkhome/bin/jk" toolchain ensure jdk 25 >&2 # a download it makes is on its stdout
+    # shellcheck disable=SC2086
+    jdk=$(env $buildenv "$dir/jkhome/bin/jk" toolchain home jdk 25)
     # This tree's jk, as the e2e harness runs it: a private jk home and user home, the build home's
     # store and Maven repository, the assembled pack, no forge CLI, no user or system git config.
     tjk() {

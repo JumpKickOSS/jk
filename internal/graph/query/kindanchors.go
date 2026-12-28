@@ -298,6 +298,9 @@ func (r KindAnchorsResult) Text(budget int) string {
 	}
 	if unused > 0 {
 		lines = append(lines, "0 uses: "+r.Read.noUseLine()+".")
+		if l := unreadQueries(r.Kind); l != "" {
+			lines = append(lines, l)
+		}
 	}
 	b := budgetOr(budget)
 	if r.Request != "" || len(r.Anchors) < 2 || len(strings.Join(lines, "\n")) <= graph.BudgetBytes(b) {

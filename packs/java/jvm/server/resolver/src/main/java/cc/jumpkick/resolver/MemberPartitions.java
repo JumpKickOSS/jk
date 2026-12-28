@@ -340,10 +340,11 @@ final class MemberPartitions {
             boolean prunes = prunes(reach, own);
             boolean graphOnly = flagged.isEmpty() && !prunes;
             flagged.addAll(ownGraphDisagrees(reach, own));
-            // jk adds Jupiter to a module with no test dependencies. The merged manifest folds every
-            // member's, so once a sibling declares any the workspace's solve adds none, and a member
+            // jk adds Jupiter to a module with no test framework. The merged manifest folds every
+            // member's, so once a sibling brings one the workspace's solve adds none, and a member
             // reading the merged rows lost its Jupiter: it reads its own.
-            if (TestEngines.addsJupiter(manifest) && !unionCarries(TestEngines.JUPITER.module())) {
+            if (reach.declared().test().containsKey(TestEngines.JUPITER.packageKey())
+                    && !unionCarries(TestEngines.JUPITER.module())) {
                 flagged.add(TestEngines.JUPITER.module());
             }
             if (flagged.isEmpty() && !prunes && !joinsUnmet(reach.declared())) continue;
@@ -405,6 +406,11 @@ final class MemberPartitions {
 
     private Reach reach(JkBuild manifest) {
         LockRoots.Declared declared = LockRoots.partition(manifest, featuresFor(manifest), withDefaults);
+        Set<String> own = TestEngines.declaredTestKeys(manifest);
+        own.addAll(TestEngines.declaredClasspathKeys(manifest));
+        if (TestEngines.addsJupiter(manifest, own, this::reached)) {
+            declared.test().putIfAbsent(TestEngines.JUPITER.packageKey(), TestEngines.JUPITER);
+        }
         List<Dependency> roots = new ArrayList<>();
         roots.addAll(declared.main().values());
         roots.addAll(declared.test().values());
@@ -455,9 +461,9 @@ final class MemberPartitions {
      * merged solve did not: a root the member declares carries an {@code exclude} list the merged
      * root of that package lacks — the first declaration of a package is the merged manifest's, a
      * later member's list never reaches it — or a BOM of the member's table writes exclusions on a
-     * root the member declares without a list of its own, or a {@code [java.managed-dependencies]} entry
-     * of the table writes them on a module in the closure, and the workspace's table — solved under
-     * what every member holds — does not write the same pattern. An exclusion prunes the whole
+     * root the member declares without a list of its own or on any other module in the closure, or a
+     * {@code [java.managed-dependencies]} entry of the table writes them on a module in the closure, and
+     * the workspace's table — solved under what every member holds — does not write the same pattern. An exclusion prunes the whole
      * subtree under the edge that carries it, as Maven's does, so the merged rows are walked from
      * that root or module down.
      */
@@ -468,8 +474,8 @@ final class MemberPartitions {
             if (root.isWorkspace() || root.isGit() || root.isPath()) continue;
             Set<String> patterns = new LinkedHashSet<>();
             if (root.exclusions().isEmpty()) {
-                patterns.addAll(own.bomExclusions(root.module()));
-                shared.bomExclusions(root.module()).forEach(patterns::remove);
+                patterns.addAll(bomPatterns(own, root.module()));
+                patterns.removeAll(bomPatterns(shared, root.module()));
             } else {
                 patterns.addAll(root.exclusions());
                 Dependency merged = mergedRoots.get(root.packageKey());
@@ -477,17 +483,28 @@ final class MemberPartitions {
             }
             if (!patterns.isEmpty() && keepsExcludedEdgeUnder(root.packageKey(), patterns)) return true;
         }
-        for (Map.Entry<String, Map<String, Set<String>>> e :
-                own.managedExclusions().entrySet()) {
-            Set<String> patterns = new LinkedHashSet<>(e.getValue().keySet());
-            Map<String, Set<String>> sharedPatterns = shared.managedExclusions().get(e.getKey());
-            if (sharedPatterns != null) patterns.removeAll(sharedPatterns.keySet());
+        Set<String> rootKeys = new HashSet<>();
+        for (Dependency root : reach.roots()) rootKeys.add(root.packageKey());
+        for (String key : reach.closure()) {
+            String ga = PackageId.parse(key).ga();
+            Set<String> patterns = new LinkedHashSet<>(managedPatterns(own, ga));
+            // A root's say on the BOM's exclusions is above.
+            if (!rootKeys.contains(key)) patterns.addAll(bomPatterns(own, ga));
             if (patterns.isEmpty()) continue;
-            for (String key : reach.closure()) {
-                if (PackageId.parse(key).ga().equals(e.getKey()) && keepsExcludedEdgeUnder(key, patterns)) return true;
-            }
+            patterns.removeAll(managedPatterns(shared, ga));
+            patterns.removeAll(bomPatterns(shared, ga));
+            if (!patterns.isEmpty() && keepsExcludedEdgeUnder(key, patterns)) return true;
         }
         return false;
+    }
+
+    private static Set<String> managedPatterns(PlatformConstraints table, String ga) {
+        return table.managedExclusions().getOrDefault(ga, Map.of()).keySet();
+    }
+
+    private static List<String> bomPatterns(PlatformConstraints table, String ga) {
+        PlatformConstraints.BomExclusions managed = table.bomExclusions(ga);
+        return managed == null ? List.of() : managed.patterns();
     }
 
     /** The merged manifest's roots as the merged solve read them, by package key. */
@@ -646,6 +663,10 @@ final class MemberPartitions {
     private Set<String> closure(List<Dependency> roots) {
         List<String> keys = new ArrayList<>(roots.size());
         for (Dependency root : roots) keys.add(root.packageKey());
+        return reached(keys);
+    }
+
+    private Set<String> reached(Collection<String> keys) {
         Set<String> visited = new LinkedHashSet<>();
         walk(keys, Set.of(), visited);
         return visited;

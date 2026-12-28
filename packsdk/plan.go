@@ -169,3 +169,10 @@ func FetchIndex(ctx context.Context, client *http.Client, url string) ([]byte, e
 	}
 	return b, err
 }
+
+// OfflineProblem is the pattern an action of an offline run carries for a tool that says, in a line
+// regexp matches, that it lacks something it may not fetch: the run then says that jk is offline and
+// the way out, whatever the tool advises.
+func OfflineProblem(what, regexp string) protocol.ProblemPattern {
+	return protocol.ProblemPattern{Regexp: regexp, Code: "offline", Message: protocol.NotHere("something " + what + " needs")}
+}

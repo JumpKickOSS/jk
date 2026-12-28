@@ -55,6 +55,9 @@ A program that writes files needs a volume or `/tmp`: its own directory belongs 
 Settings are optional: `[image]` in `jk.toml` has the base, name, registry, tag, user, ports,
 variables, labels, platforms and more files ([`docs/manifest.md`](../manifest.md), "Images").
 
+- **Platform:** an image is for `linux/amd64` on every machine, Apple silicon among them, so that a laptop
+  and CI make the same one. For arm64 (an arm64 server, or to run it on an Apple silicon Mac without
+  emulation), write `platforms = ["linux/arm64"]` in `[image]`.
 - **Two platforms:** `platforms = ["linux/amd64", "linux/arm64"]`. A Node package that is compiled when
   it is installed cannot be built for the other one: jk names it and stops.
 - **A private registry:** jk uses the login `docker login` or `podman login` stored. Where that is a

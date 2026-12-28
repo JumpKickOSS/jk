@@ -33,11 +33,12 @@ directory) and loads each as a member, exactly as `[workspace] members` would li
 parses no native file itself; an entry's `contains` is text the file must hold to count, which jkd
 checks before asking. A
 module the file does not name stands alone, as a project below a `jk.toml` workspace that does not
-list it. A `jk.toml` in the same directory that is a project or workspace of its own (a pack's table,
-`pack = "…"`, `[workspace]`) wins over the native file; one that holds only cross-language settings
-(`[env]`, `[test]`, …) leaves the members to the native file and is the workspace's manifest. A
-`jk.toml` workspace may
-list members that have only native files (a Java project beside a Go module with no manifest).
+list it. A `jk.toml` in the same directory that holds settings only, of any language (`[env]`, `[test]`, …)
+or of the native file's own pack (`[node]` beside a `package.json` with `"workspaces"`, `[go]` beside a
+`go.work`, `pack = "…"` naming it), leaves the members to that file and is the workspace's manifest: a
+setting never changes who the members are. One with a `[workspace]` lists them itself, and one that
+claims a pack with no workspace file there (`[java]` beside a `go.work`) is a project of its own; both
+win over the native file. A `jk.toml` workspace may list members that have only native files (a Java project beside a Go module with no manifest).
 
 A project another pack recognises below a member and that no member lists is not built, and jk does
 not add it on its own: building it means running its installs. Where the member's code embeds a
@@ -328,7 +329,7 @@ reruns, the test processes' environment.
 | Core `[test]` | `[java.test]` |
 |---|---|
 | `suites`, `guard-suites`, `fast-method-budget`, `cache`, `idle-timeout`, `network`, `quarantine`, `failures`, `env`, `workers`, `serial-tags`, `tools`, `locale`, `timezone`, `coverage` | `jvm-args`, `system-properties`, `classes-per-jvm`, `rerun-apart`, `assertions` (`-ea`), `exclude-dependencies` (group:artifact), `fixtures`, `extra-src`, `include-src`, `exclude-src`, `exclude-classes`, `include-classes`, `nested-classes`, `on-jar`, `jdk` (the tests' Java line, or a required range: `{ version = "17", through = "21", required = true }`), `failure-snapshot` |
-| `[test.suites.<name>]`: `tags`, `exclude-tags`, `env`, `timeout`, `explicit` | `[java.test.suites.<name>]`: `classes`, `exclude-classes`, `jvm-args`, `system-properties` |
+| `[test.suites.<name>]`: `tags` (`[]` for none: the built-in `integration` suite then claims no tag), `exclude-tags`, `env`, `timeout`, `explicit` | `[java.test.suites.<name>]`: `classes`, `exclude-classes`, `jvm-args`, `system-properties` |
 
 Why: a suite is a tag-routed tier in any language, and jk's tier partition (the G23 check) is over
 tags alone, so it stays whole in the core; JVM flags, `-D` properties, class-name patterns,

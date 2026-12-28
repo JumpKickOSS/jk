@@ -405,7 +405,7 @@ func init() {
 		(*UpdateParams)(nil), "UpdateParams", (*UpdateResult)(nil), "UpdateResult")
 	register(sJob, (*SubmitParams)(nil), "SubmitParams", (*BuildRequest)(nil), "BuildRequest",
 		(*TestSelection)(nil), "TestSelection", (*PublishRequest)(nil), "PublishRequest",
-		(*AuditRequest)(nil), "AuditRequest", (*GuardRequest)(nil), "GuardRequest", (*FormatRequest)(nil), "FormatRequest", (*AssembleRequest)(nil), "AssembleRequest", (*ImageRequest)(nil), "ImageRequest", (*JobOutcome)(nil), "JobOutcome", (*RunCommand)(nil), "RunCommand", (*Rerun)(nil), "Rerun", (*FileWrite)(nil), "FileWrite", (*AttachParams)(nil), "AttachParams",
+		(*AuditRequest)(nil), "AuditRequest", (*GuardRequest)(nil), "GuardRequest", (*FormatRequest)(nil), "FormatRequest", (*AssembleRequest)(nil), "AssembleRequest", (*ImageRequest)(nil), "ImageRequest", (*JobOutcome)(nil), "JobOutcome", (*RunCommand)(nil), "RunCommand", (*Rerun)(nil), "Rerun", (*FileWrite)(nil), "FileWrite", (*SuiteLeft)(nil), "SuiteLeft", (*AttachParams)(nil), "AttachParams",
 		(*CancelParams)(nil), "CancelParams", (*CancelResult)(nil), "CancelResult",
 		(*ControlParams)(nil), "ControlParams", (*ControlResult)(nil), "ControlResult")
 	register(sProject, (*ProjectInfoParams)(nil), "ProjectInfoParams", (*ProjectInfo)(nil), "ProjectInfo",
@@ -437,7 +437,7 @@ func init() {
 	register(sPack, (*DescribeParams)(nil), "DescribeParams", (*Descriptor)(nil), "Descriptor", (*VerbAlias)(nil), "VerbAlias", (*PackCache)(nil), "PackCache",
 		(*ManifestUse)(nil), "ManifestUse", (*NativeFile)(nil), "NativeFile", (*ToolchainKindDecl)(nil), "ToolchainKindDecl",
 		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*RefactorFileMoves)(nil), "RefactorFileMoves", (*RefactorFileName)(nil), "RefactorFileName", (*RefactorPlaceholder)(nil), "RefactorPlaceholder", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
-		(*PackShutdownParams)(nil), "ShutdownParams", (*PackShutdownResult)(nil), "ShutdownResult",
+		(*WorkspaceHoldParams)(nil), "WorkspaceHoldParams", (*PackShutdownParams)(nil), "ShutdownParams", (*PackShutdownResult)(nil), "ShutdownResult",
 		(*ToolchainLevel)(nil), "ToolchainLevel", (*ToolchainVendors)(nil), "ToolchainVendors",
 		(*ToolchainDiscovery)(nil), "ToolchainDiscovery", (*PathProbe)(nil), "PathProbe",
 		(*ToolchainInspection)(nil), "ToolchainInspection", (*ToolchainVersionFile)(nil), "ToolchainVersionFile",

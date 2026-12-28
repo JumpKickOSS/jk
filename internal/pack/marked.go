@@ -218,7 +218,7 @@ func (x *Executor) restoreMarked(ctx context.Context, pa *PlannedAction, r *acti
 		}
 		return false, nil
 	}
-	c := x.m.cfg.Cache
+	c := x.cache()
 	var laid treeCount
 	count := &layCount{x: x, pa: pa, every: progressEvery, last: start}
 	begin := func(n treeCount) {

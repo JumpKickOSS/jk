@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver.pubgrub;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.model.PackageId;
 import java.util.ArrayDeque;
 import java.util.Collections;
@@ -117,6 +118,7 @@ public final class Diagnostics {
     /** Suggestion lines in pre-order over the DAG, each node once; {@code a} before {@code b}. */
     private static LinkedHashSet<String> collectSuggestions(Incompatibility rootCause) {
         LinkedHashSet<String> lines = new LinkedHashSet<>();
+        boolean unasked = false;
         Set<Incompatibility> visited = identitySet();
         Deque<Incompatibility> stack = new ArrayDeque<>();
         stack.push(rootCause);
@@ -127,10 +129,13 @@ public final class Diagnostics {
                 stack.push(d.b());
                 stack.push(d.a());
             } else {
+                unasked |= inco.cause() instanceof Incompatibility.Cause.NoVersions nv && nv.unasked()
+                        || inco.cause() instanceof Incompatibility.Cause.Unavailable u && u.unasked();
                 suggest(inco, lines);
             }
         }
-        return lines;
+        // Advice about versions is no use where the ones there are were not asked for.
+        return unasked ? new LinkedHashSet<>(List.of("jk is offline: " + Errors.ONLINE_ONCE)) : lines;
     }
 
     /**
@@ -344,7 +349,21 @@ public final class Diagnostics {
                 out.append('\n');
             }
             case Incompatibility.Cause.NoVersions nv -> {
-                if (nv.unknownPackage()) {
+                if (nv.unasked()) {
+                    out.append(prefix)
+                            .append(label)
+                            .append(Errors.OFFLINE)
+                            .append(colorPkg(nv.pkg(), palette))
+                            .append(' ')
+                            .append(colorVersion(spelled(nv.pkg(), nv.requested(), written), palette))
+                            .append(" is not on this machine\n");
+                    if (!nv.available().isEmpty()) {
+                        out.append(prefix)
+                                .append("  on this machine: ")
+                                .append(colorVersion(String.join(", ", nv.available()), palette))
+                                .append('\n');
+                    }
+                } else if (nv.unknownPackage()) {
                     out.append(prefix)
                             .append(label)
                             .append("Package ")
@@ -382,9 +401,11 @@ public final class Diagnostics {
                         .append(
                                 u.unreadable()
                                         ? " is skipped: " + u.reason() + "\n"
-                                        : u.declaredOnly()
-                                                ? " is in no declared repository; skipped\n"
-                                                : " is listed but cannot be downloaded; skipped\n");
+                                        : u.unasked()
+                                                ? " is skipped: jk is offline and its POM is not on this machine\n"
+                                                : u.declaredOnly()
+                                                        ? " is in no declared repository; skipped\n"
+                                                        : " is listed but cannot be downloaded; skipped\n");
             case Incompatibility.Cause.BudgetExceeded b ->
                 out.append(prefix)
                         .append(label)

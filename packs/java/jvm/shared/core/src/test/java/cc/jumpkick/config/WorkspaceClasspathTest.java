@@ -249,6 +249,26 @@ class WorkspaceClasspathTest {
                 .isEmpty();
     }
 
+    /** A sibling's own runtime sibling is where its consumer runs, and not where it compiles. */
+    @Test
+    void a_siblings_runtime_edge_reaches_a_class_path_that_runs(@TempDir Path root) throws Exception {
+        workspace(root, "driver", "store", "app");
+        module(root, "driver", "");
+        module(root, "store", """
+                [java.runtime-dependencies]
+                driver = { workspace = true }
+                """);
+        module(root, "app", """
+                [java.dependencies]
+                store = { workspace = true }
+                """);
+
+        assertThat(siblings(root, "app", Set.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED)))
+                .containsExactly("store");
+        assertThat(siblings(root, "app", Set.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)))
+                .containsExactly("store", "driver");
+    }
+
     /** The names of the siblings {@code module} reaches over {@code scopes}, in the closure's order. */
     private static List<String> siblings(Path root, String module, Set<Scope> scopes) throws IOException {
         Path dir = root.resolve(module);

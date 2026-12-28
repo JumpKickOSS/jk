@@ -16,8 +16,22 @@ A package is `group:artifact` (`org.slf4j:slf4j-api`), or the artifact alone whe
 `maven:group:artifact` is the same. A version in `[java.dependencies]` is an exact pin; a
 platform's BOM can manage it. Scopes: `main`, `test` (`[java.test-dependencies]`), `runtime`,
 `provided`, `processor`, `dev` (`[java.dev-dependencies]`, `[java.test-dev-dependencies]`): beside
-the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. A workspace member may be a
-processor (`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
+the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. `provided` is for what the
+place the program runs in brings: on the class paths that compile and test the module, in nothing it
+ships, and not passed on to what depends on it. `runtime` is where the program and the tests run and in
+what ships, and is not compiled against. A scope means the same for a workspace member
+(`name.workspace = true` in its table) as for a package. A workspace member may be a processor
+(`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
+
+**Exclusions of a workspace member.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` leaves
+those packages out of all that comes through `lib`, its own members' packages too. It names packages: a
+workspace member that `lib` depends on stays.
+
+**Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
+is out of the graph wherever that package comes in through another one, beside what the POM that asks for
+it excludes, as in Maven. Where your own table declares the package, its `exclude` list takes the place of
+the BOM's. The lock names the BOM on the row (`excluded-by`). Of two BOMs that manage a package, the one
+whose version is used excludes.
 
 ## Another project's source
 
@@ -117,7 +131,14 @@ published artifact.
 `jk install` puts a project's jar and POM into this machine's Maven local repository as
 `<version>-SNAPSHOT`, unless the tree is a release. Another project asks for that version by name:
 `jk add com.acme:lib@0.3.0-SNAPSHOT`. It is never offered for `0.3.0`, nor for a dependency added
-with no version. On another machine, publish the library to a repository, or name its source
+with no version.
+
+The lock pins the bytes of the install it saw. After another `jk install` (or `mvn install`) of the
+library under the same version, the project still builds with the locked ones, and each `jk build`,
+`jk test` and `jk run` warns, naming the library: run `jk lock` to take the new install. To see every
+edit of the library at once, name its source instead ([above](#another-projects-source)).
+
+On another machine, publish the library to a repository, or name its source
 ([above](#another-projects-source)).
 
 ## Editing
@@ -204,7 +225,9 @@ lock to get past a conflict.
 ## Repositories and logins
 
 The resolver uses jk's repository group: repositories declared in `[java.repositories]` and in
-user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches the resolve.
+user configuration, `mirror-of`, and `settings.xml` mirrors. `--offline` reaches the resolve:
+what is not on this machine fails it, named, and a floating version it has to choose is the newest on
+this machine, which a warning says; `jk update` online looks again.
 
 **The workspace root's repositories are every member's.** Whatever is fetched for a member is asked
 of the root's `[java.repositories]`, then the member's own, then the other members', then the user

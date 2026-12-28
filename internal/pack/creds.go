@@ -5,11 +5,13 @@ import (
 	"maps"
 	"slices"
 
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
 type packKey struct{}
+type planKey struct{}
 type jobEnvKey struct{}
 type secretsKey struct{}
 type notesKey struct{}
@@ -73,6 +75,14 @@ func WithPack(ctx context.Context, pack string) context.Context {
 	return context.WithValue(ctx, packKey{}, pack)
 }
 
+// WithPlan names on ctx the plan a request to a registry is sent for (a package it names, an
+// execution of an action of it), whose members may declare the login (LookupCreds). What a host
+// asks for while it answers a request of jkd's names none: that request may be the one that tells
+// it of the members, and would wait for itself.
+func WithPlan(ctx context.Context, plan *Plan) context.Context {
+	return context.WithValue(ctx, planKey{}, plan)
+}
+
 // PackOf is the pack WithPack named, or "".
 func PackOf(ctx context.Context) string {
 	s, _ := ctx.Value(packKey{}).(string)
@@ -83,7 +93,7 @@ func PackOf(ctx context.Context) string {
 // plan sends remember it by their token, so a fetch/get one of them sends can be answered with
 // the job's logins named by variables. It is the one way an environment reaches ctx, and so a pack
 // host (creds/lookup), a job's or that of a request that is no job (deps/*, ide/model, project/*):
-// the secrets no host may hold stay out of it here, whoever sent them (secrets.DaemonOnly, and the
+// the asker's proxies are its requests' too (netproxy). The secrets no host may hold stay out of it here, whoever sent them (secrets.DaemonOnly, and the
 // signing passphrase, which its step is given by the executor alone). A nil env changes nothing.
 func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
 	if env == nil {
@@ -97,7 +107,7 @@ func WithJobEnv(ctx context.Context, env map[string]string) context.Context {
 			break
 		}
 	}
-	return context.WithValue(ctx, jobEnvKey{}, env)
+	return context.WithValue(netproxy.With(ctx, env), jobEnvKey{}, env)
 }
 
 // WithSecrets carries what the job holds secret on ctx: a planning answer that holds a value of it
@@ -123,7 +133,10 @@ func JobEnvOf(ctx context.Context) map[string]string {
 
 // LookupCreds asks pack's host for the login a request to p.URL under p.Realm needs
 // (creds/lookup), when its descriptor lists the method; an empty Scheme is none. The host is
-// started if it is not running.
+// started if it is not running, and is first told of the members of the plan the request is for
+// (WithPlan) when that plan came from the cache: a member may declare the login with its
+// repository. Another login for one a registry refused is asked for as it is: the pack knew enough
+// to give the first.
 func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 	h, err := m.Host(pack)
 	if err != nil {
@@ -138,6 +151,11 @@ func (m *Manager) LookupCreds(ctx context.Context, pack string, p protocol.Creds
 	}
 	if !slices.Contains(desc.Methods, "creds/lookup") {
 		return protocol.CredsLookupResult{}, nil
+	}
+	if plan, _ := ctx.Value(planKey{}).(*Plan); plan != nil && !p.Refused {
+		if err := m.tellMembers(ctx, plan, pack); err != nil {
+			return protocol.CredsLookupResult{}, err
+		}
 	}
 	var r protocol.CredsLookupResult
 	err = h.watchedCall(ctx, "creds/lookup", p, &r, nil)

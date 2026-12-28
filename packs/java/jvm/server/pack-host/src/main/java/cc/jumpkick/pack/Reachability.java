@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
@@ -63,7 +64,7 @@ final class Reachability {
         List<ReachabilityMetadata.Config> configs;
         if (pin == null) {
             said.add("building without reachability metadata: the lock pins no release of it and "
-                    + (offline ? "the build is offline" : "none can be looked up"));
+                    + (offline ? "jk is offline: " + Errors.ONLINE_ONCE : "none can be looked up"));
             configs = List.of();
         } else if (repos == null) {
             // Offline, only a release already extracted: never a fetch.
@@ -71,7 +72,7 @@ final class Reachability {
                     .orElse(null);
             if (configs == null) {
                 said.add("building without reachability metadata: release " + pin.version()
-                        + " is not extracted yet, and the build is offline");
+                        + " is not on this machine and jk is offline: " + Errors.ONLINE_ONCE);
                 configs = List.of();
             }
         } else {

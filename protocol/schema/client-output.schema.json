@@ -2083,6 +2083,12 @@
         "coverage": {
           "$ref": "client-graph.schema.json#/$defs/GraphCoverage"
         },
+        "implements": {
+          "items": {
+            "$ref": "client-graph.schema.json#/$defs/GraphSymbol"
+          },
+          "type": "array"
+        },
         "lead": {
           "type": "string"
         },
@@ -2540,6 +2546,9 @@
         },
         "status": {
           "$ref": "client-history.schema.json#/$defs/RunRecord/properties/status"
+        },
+        "suitesLeft": {
+          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/suitesLeft"
         },
         "suspendedMs": {
           "$ref": "client-history.schema.json#/$defs/RunRecord/properties/suspendedMs"
@@ -3413,6 +3422,9 @@
         "schema": {
           "const": 1
         },
+        "service": {
+          "type": "string"
+        },
         "to": {
           "type": "string"
         },
@@ -3429,7 +3441,8 @@
         "ts",
         "type",
         "from",
-        "to"
+        "to",
+        "service"
       ],
       "type": "object"
     },
@@ -3442,6 +3455,9 @@
         },
         "schema": {
           "const": 1
+        },
+        "service": {
+          "type": "string"
         },
         "to": {
           "type": "string"
@@ -3459,7 +3475,8 @@
         "ts",
         "type",
         "from",
-        "to"
+        "to",
+        "service"
       ],
       "type": "object"
     },

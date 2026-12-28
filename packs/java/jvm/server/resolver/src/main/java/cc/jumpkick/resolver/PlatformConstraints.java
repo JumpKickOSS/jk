@@ -52,8 +52,8 @@ public final class PlatformConstraints {
     /** Per module, the other BOMs whose say the winning entry overrode. */
     private final Map<String, ManagementOverride> overrides = new LinkedHashMap<>();
 
-    /** Module → the exclusions the first BOM managing it writes; see {@link #bomExclusionsByModule}. */
-    private final Map<String, List<String>> bomExclusions = new LinkedHashMap<>();
+    /** Module → the exclusions of the BOM entry that manages it; a module an entry without any manages is absent. */
+    private final Map<String, BomExclusions> bomExclusions = new LinkedHashMap<>();
 
     /** The modules a {@code [java.managed-dependencies]} entry pins; their provenance is {@code jk.toml:<handle>}. */
     private final Set<String> managedByManifest = new HashSet<>();
@@ -72,6 +72,9 @@ public final class PlatformConstraints {
      */
     record ManagementOverride(
             String module, String kept, String keptBy, boolean keptByManifest, List<OtherSay> overridden) {}
+
+    /** The {@code group:artifact} patterns {@code bom} ({@code group:artifact:version}) excludes under a module it manages. */
+    record BomExclusions(String bom, List<String> patterns) {}
 
     /** What another BOM asked for on a module whose version the winning entry keeps. */
     record OtherSay(String bom, String asked) {}
@@ -208,11 +211,19 @@ public final class PlatformConstraints {
     }
 
     /**
-     * The {@code group:artifact} patterns the first BOM managing {@code module} excludes under it;
-     * empty when none does. They reach a declared root the BOM manages that excludes nothing itself.
+     * What the BOM entry that manages {@code module} excludes under it; {@code null} when it excludes
+     * nothing, or a {@code [java.managed-dependencies]} entry manages the module in its place. As
+     * under Maven, the patterns join those a POM writes on its own edge onto the module, and reach a
+     * declared root only when that excludes nothing itself.
      */
-    List<String> bomExclusions(String module) {
-        return bomExclusions.getOrDefault(module, List.of());
+    @Nullable
+    BomExclusions bomExclusions(String module) {
+        return bomExclusions.get(module);
+    }
+
+    /** Every module whose managing BOM entry excludes something; see {@link #bomExclusions(String)}. */
+    Map<String, BomExclusions> bomExclusions() {
+        return bomExclusions;
     }
 
     /**
@@ -320,8 +331,13 @@ public final class PlatformConstraints {
                 } else if (!existing.equals(m.getValue())) {
                     laterBomDisagrees(m.getKey(), existing, bomLabel, m.getValue());
                 }
+                // The entry that manages the module speaks whole: its version and its exclusions.
+                if (bomLabel.equals(provenance.get(m.getKey()))) {
+                    List<String> patterns = table.exclusions().get(m.getKey());
+                    if (patterns == null) bomExclusions.remove(m.getKey());
+                    else bomExclusions.put(m.getKey(), new BomExclusions(bomLabel, patterns));
+                }
             }
-            table.exclusions().forEach(bomExclusions::putIfAbsent);
             // Quarkus (and other) BOMs pin maven-resolver-api/impl via dependencyManagement but
             // often omit named-locks. Bare edges are exact under a platform (EffectivePom fill),
             // but keep the family in the platform map for preferredVersion / pinned-by when an
@@ -341,7 +357,7 @@ public final class PlatformConstraints {
             return pomBuilder.build(bomCoord);
         } catch (MavenRepo.ArtifactNotFoundException e) {
             String table = platformDep.impliedBy();
-            if (table == null) throw e;
+            if (table == null || e instanceof MavenRepo.NotAskedException) throw e;
             throw new IllegalStateException(
                     "platform BOM " + bomCoord.toGav() + " is in no declared repository (" + e.getMessage()
                             + "); set `[" + JavaTable.key(table) + "] version` to a published release",
@@ -407,18 +423,30 @@ public final class PlatformConstraints {
 
     /**
      * The {@code <exclusions>} a BOM's {@code dependencyManagement} writes on a module, as
-     * {@code group:artifact} patterns ({@code *} where the BOM wrote one). Maven applies them to a
-     * dependency the BOM manages that declares no exclusions of its own; so does the lock.
+     * {@code group:artifact} patterns ({@code *} where the BOM wrote one), each from the entry whose
+     * version {@link #managedVersionsByModule} takes: the module's first plain one, else its first
+     * classified one.
      */
     private static Map<String, List<String>> bomExclusionsByModule(EffectivePom bomPom) {
-        Map<String, List<String>> out = new LinkedHashMap<>();
+        Map<String, Pom.Dep> plain = new LinkedHashMap<>();
+        Map<String, Pom.Dep> classifiedOnly = new LinkedHashMap<>();
         for (Pom.Dep m : bomPom.managedDependencies()) {
+            if (m.version() == null || m.version().isBlank()) continue;
+            (classified(m) ? classifiedOnly : plain).putIfAbsent(m.module(), m);
+        }
+        classifiedOnly.forEach(plain::putIfAbsent);
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (Pom.Dep m : plain.values()) {
             if (m.exclusions().isEmpty()) continue;
             List<String> patterns = new ArrayList<>(m.exclusions().size());
             for (Pom.Dep.Exclusion x : m.exclusions()) patterns.add(x.groupId() + ":" + x.artifactId());
-            out.putIfAbsent(m.module(), List.copyOf(patterns));
+            out.put(m.module(), List.copyOf(patterns));
         }
         return out;
+    }
+
+    private static boolean classified(Pom.Dep m) {
+        return m.classifier() != null && !m.classifier().isBlank();
     }
 
     /**
@@ -432,8 +460,7 @@ public final class PlatformConstraints {
         Map<String, String> classifiedOnly = new LinkedHashMap<>();
         for (Pom.Dep m : bomPom.managedDependencies()) {
             if (m.version() == null || m.version().isBlank()) continue;
-            boolean classified = m.classifier() != null && !m.classifier().isBlank();
-            (classified ? classifiedOnly : plain).putIfAbsent(m.module(), m.version());
+            (classified(m) ? classifiedOnly : plain).putIfAbsent(m.module(), m.version());
         }
         for (Map.Entry<String, String> e : classifiedOnly.entrySet()) plain.putIfAbsent(e.getKey(), e.getValue());
         return plain;
@@ -542,9 +569,9 @@ public final class PlatformConstraints {
                         .withFeatures(d.requestedFeatures(), d.defaultFeatures())
                         .withExclusions(d.exclusions());
             }
-            List<String> managed = bomExclusions.get(d.module());
+            BomExclusions managed = bomExclusions.get(d.module());
             if (managed != null && root.exclusions().isEmpty() && !root.isWorkspace() && !root.isGit()) {
-                root = root.withExclusions(managed);
+                root = root.withExclusions(managed.patterns());
             }
             roots.add(root);
         }

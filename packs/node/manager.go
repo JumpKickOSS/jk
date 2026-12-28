@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +35,8 @@ type Manager struct {
 	// Pin is the version package.json's packageManager names for this manager ("" when it
 	// names none or another manager).
 	Pin string
+	// Unknown is the manager packageManager names that jk does not drive, "" for none.
+	Unknown string
 	// Dir is the install root's directory.
 	Dir string
 }
@@ -77,6 +81,9 @@ func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
 	if pinName == m.Name {
 		m.Pin = pinVersion
 	}
+	if pinName != "" && !slices.Contains(managers, pinName) {
+		m.Unknown = pinName
+	}
 	if m.Name == "yarn" {
 		m.Berry = berryLock(filepath.Join(dir, "yarn.lock")) || (m.Lock == "" && m.Pin != "" && !strings.HasPrefix(m.Pin, "1."))
 		if m.Berry {
@@ -88,6 +95,14 @@ func detectManager(dir string, pj *PackageJSON, cfg Config) Manager {
 		}
 	}
 	return m
+}
+
+// instead is the manager to name in place of an Unknown one: the lock file's, else npm.
+func (m Manager) instead() string {
+	if m.Lock == "" {
+		return "npm"
+	}
+	return m.Name
 }
 
 // berryLock reports whether a yarn.lock is Yarn 2 or later's (its __metadata block).
@@ -165,6 +180,28 @@ func (m Manager) installArgs() []string {
 	}
 	return []string{"ci", "--no-audit", "--no-fund", "--prefer-offline"}
 }
+
+// offline makes args, the install's, and env those of an install that asks the network nothing and
+// says so of what it lacks: jk's own offline runs. Bun has no such setting.
+func (m Manager) offline(args []string, env map[string]string) ([]string, map[string]string) {
+	args, env = slices.Clone(args), maps.Clone(env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	env["COREPACK_ENABLE_NETWORK"] = "0"
+	if m.Name == "yarn" && m.Berry {
+		env["YARN_ENABLE_NETWORK"] = "0"
+	}
+	for i, a := range args {
+		if a == "--prefer-offline" {
+			args[i] = "--offline"
+		}
+	}
+	return args, env
+}
+
+// offlineMiss matches what the managers and corepack say of a package they may not fetch.
+const offlineMiss = `ENOTCACHED|ERR_PNPM_NO_OFFLINE_|Can't make a request in offline mode|YN0080|Network access disabled by the environment`
 
 // installConfig are the files beside the lock that change what an install writes: the
 // managers' settings, pnpm's workspace file and hooks, patches.
@@ -380,7 +417,7 @@ func runVersion(exe string, env map[string]string) string {
 	}
 	defer os.RemoveAll(dir)
 	cmd := proc.CommandContext(ctx, exe, "--version")
-	cmd.Dir = dir
+	proc.In(cmd, dir)
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

@@ -4,6 +4,15 @@ defines column:order_totals.customer_id declared 1:0
 defines column:order_totals.id declared 1:0
 defines column:order_totals.items declared 1:0
 defines table:order_totals declared 1:24
+uses column:items.order_id declared 3:49
+uses column:items.qty declared 2:37
+uses column:orders.customer_id declared 2:18
+uses column:orders.customer_id declared 4:20
+uses column:orders.id declared 2:12
+uses column:orders.id declared 3:62
+uses column:orders.id declared 4:14
+uses table:items declared 3:31
+uses table:orders declared 3:10
 == flyway/src/main/resources/db/migration/U2__rename_status.sql
 alters column:orders.state declared 1:0
 alters column:orders.status declared 1:0
@@ -142,7 +151,19 @@ drops table:child declared 16:13
 drops table:copy_of declared 22:13
 drops table:nothing_here declared 25:0
 drops table:snapshot declared 26:0
+uses column:base.created declared 13:37
+uses column:base.id declared 13:33
+uses column:events.at declared 12:42
+uses column:events.at declared 12:81
 uses column:kid.extra declared 19:0
+uses table:base declared 13:63
+uses table:base declared 29:41
+uses table:events declared 12:65
+uses table:kid declared 29:53
+lead uses column:base.created 29:0
+lead uses column:base.id 29:0
+lead uses column:kid.created 29:0
+lead uses column:kid.id 29:0
 decl enum sql . . . mood# 3:0 "ENUM ('sad', 'ok')" parent=""
 decl enum value sql . . . mood#ok. 3:0 "'ok'" parent="sql . . . mood#"
 decl enum value sql . . . mood#sad. 3:0 "'sad'" parent="sql . . . mood#"
@@ -194,6 +215,13 @@ defines column:accounts.id inferred 2:3
 defines table:accounts inferred 1:14
 gap 1 2 statements (the whole file): mysql SQL: no exact parser for it in jkd, so the token floor read tables and columns only (inferred)
 == mixed/queries.sql
+uses column:customers.email declared 1:12
+uses column:customers.id declared 1:39
+uses column:customers.id declared 1:8
+uses column:orders.customer_id declared 2:21
+uses column:orders.id declared 2:56
+uses table:customers declared 1:23
+uses table:orders declared 2:13
 == plain/schema.sql
 alters column:products.id declared 16:0
 alters table:products declared 16:18
@@ -205,6 +233,10 @@ defines column:products.price declared 12:5
 defines column:products.title declared 11:5
 defines table:broken inferred 25:14
 defines table:products declared 9:14
+uses column:products.id declared 19:0
+uses column:products.price declared 19:0
+uses column:products.title declared 19:0
+uses table:products declared 19:6
 decl primary key sql . . . products#products_pkey. 17:49 "PRIMARY KEY (id)" parent=""
 gap 24 CREATE RULE products_ins AS ON INSERT TO public.products DO …: CREATE RULE
 gap 25 CREATE TABLE public.broken (id int,, oops): a syntax error: syntax error at or near ","

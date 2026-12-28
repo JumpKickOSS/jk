@@ -20,6 +20,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -195,21 +197,7 @@ class LockSurefireEnginesTest {
     void a_bom_managed_provided_jupiter_api_with_no_test_dependencies_locks_the_boms_jupiter_line(@TempDir Path tempDir)
             throws Exception {
         String bom = "org.junit:junit-bom:5.12.2";
-        upstream.pom(
-                "org.junit",
-                "junit-bom",
-                "5.12.2",
-                MavenStub.bom(
-                        "org.junit",
-                        "junit-bom",
-                        "5.12.2",
-                        List.of(
-                                "org.junit.jupiter:junit-jupiter:5.12.2",
-                                "org.junit.jupiter:junit-jupiter-api:5.12.2",
-                                "org.junit.jupiter:junit-jupiter-engine:5.12.2",
-                                "org.junit.platform:junit-platform-commons:1.12.2",
-                                "org.junit.platform:junit-platform-engine:1.12.2",
-                                "org.junit.platform:junit-platform-launcher:1.12.2")));
+        junitBom();
         EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
         byScope.put(
                 Scope.PLATFORM,
@@ -284,7 +272,78 @@ class LockSurefireEnginesTest {
         assertThat(versions(lock, VINTAGE))
                 .as("unlike Surefire: a transitive JUnit 4 is no suite")
                 .isEmpty();
-        assertThat(versions(lock, ENGINE)).isEmpty();
+    }
+
+    @Test
+    void the_jupiter_of_a_project_with_no_test_dependencies_stays_when_a_test_library_joins(@TempDir Path tempDir)
+            throws Exception {
+        List<String> none = rows(lock(tempDir, project()));
+
+        assertThat(rows(lock(tempDir, project(test("com.foo:truth", "=1.0")))))
+                .as("the library's row and nothing else")
+                .containsExactlyInAnyOrderElementsOf(
+                        Stream.concat(none.stream(), Stream.of("com.foo:truth:jar:@1.0 [test]"))
+                                .toList());
+    }
+
+    @Test
+    void the_jupiter_that_stays_beside_a_test_library_is_the_platforms(@TempDir Path tempDir) throws Exception {
+        junitBom();
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        byScope.put(
+                Scope.PLATFORM,
+                List.of(Dependency.of("junit-bom", "org.junit:junit-bom", VersionSelector.parse("=5.12.2"))));
+        byScope.put(Scope.TEST, List.of(test("com.foo:truth", "=1.0")));
+        JkBuild project = new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
+
+        Lockfile lock = lock(tempDir, project);
+
+        assertThat(versions(lock, "org.junit.jupiter:junit-jupiter:jar:")).containsExactly("5.12.2");
+        assertThat(versions(lock, ENGINE)).containsExactly("5.12.2");
+        assertThat(versions(lock, LAUNCHER)).containsExactly("1.12.2");
+        assertThat(versions(lock, PLATFORM_ENGINE)).containsExactly("1.12.2");
+    }
+
+    @Test
+    void a_member_whose_sibling_brings_a_framework_keeps_the_jupiter_jk_adds(@TempDir Path tempDir) throws Exception {
+        Dependency junit4 = test("junit:junit", "=4.13.2");
+        Dependency truth = test("com.foo:truth", "=1.0");
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
+                .withMembers(List.of(
+                        new LockOrchestrator.Member("old", manifest("old", junit4)),
+                        new LockOrchestrator.Member("lib", manifest("lib", truth))))
+                .lock(manifest("root", junit4, truth));
+
+        assertThat(versions(lock.forMember("lib"), "org.junit.jupiter:junit-jupiter:jar:"))
+                .containsExactly("6.1.0");
+        assertThat(versions(lock.forMember("old"), "org.junit.jupiter:junit-jupiter:jar:"))
+                .isEmpty();
+    }
+
+    /** Each row as {@code key@version scopes}. */
+    private static List<String> rows(Lockfile lock) {
+        return lock.artifacts().stream()
+                .map(a -> a.packageKey() + "@" + a.version() + " "
+                        + a.scopes().toString().toLowerCase(Locale.ROOT))
+                .toList();
+    }
+
+    private void junitBom() {
+        upstream.pom(
+                "org.junit",
+                "junit-bom",
+                "5.12.2",
+                MavenStub.bom(
+                        "org.junit",
+                        "junit-bom",
+                        "5.12.2",
+                        List.of(
+                                "org.junit.jupiter:junit-jupiter:5.12.2",
+                                "org.junit.jupiter:junit-jupiter-api:5.12.2",
+                                "org.junit.jupiter:junit-jupiter-engine:5.12.2",
+                                "org.junit.platform:junit-platform-commons:1.12.2",
+                                "org.junit.platform:junit-platform-engine:1.12.2",
+                                "org.junit.platform:junit-platform-launcher:1.12.2")));
     }
 
     @Test

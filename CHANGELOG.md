@@ -7,6 +7,34 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **The first test dependency no longer takes JUnit away.** In a new Java, Kotlin, Groovy or Scala project
+  `jk add mockito-core --test` broke every test: jk added Jupiter only while there were no test
+  dependencies. It now stays until they bring a test framework of their own, at the version a BOM
+  manages. The next `jk lock` adds Jupiter to a module with test libraries and no framework; other
+  locks do not change.
+- **`jk test -S` selects in Kotest 6, whose engine ran every spec.** Any engine that runs more than the
+  selection names is now a warning that says what ran, and so is `-S Spec#test` on a Kotest spec, which
+  runs whole. A Spock feature is selected by its title.
+- **JUnit 4 classes that no engine runs beside Jupiter's tests are a warning** that names them, where the run
+  was green and silent. A cached run says it again.
+- **A JUnit 4 parameterized test and a Spock feature are named as the framework names them**: `[n=2]`, not
+  `%5Bn=2%5D`, and `sum of #x`, not `$spock_feature_0_0`.
+- **The message about a hung test names the right setting**, `[test] idle-timeout`.
+- **A Go method that satisfies an interface is no longer called unused.** Generic interfaces, interfaces
+  written in place (`x.(interface{ Close() error })`) or inside a function, constraints, `error`, and
+  those a library keeps to itself were not compared, so `usages` answered "Complete … Nothing uses it"
+  and `delete` removed the method. All of them count now, for `rename` and `delete` too.
+- **`usages` names what a method implements outside the project** (`MarshalJSON`, `String`,
+  `sort.Interface`, Java's `toString`, TypeScript's `toJSON`) and does not call such an answer complete:
+  code there may call it. It follows an override up every level, and says when a TypeScript member may be
+  used through a type that its class fits and does not name. A Java, Kotlin or Groovy member's facts
+  are new with its next build.
+- **Renaming a TypeScript property renames it in what implements it, from either side:** accessors,
+  parameter properties, optional members and a method written as an arrow function.
+- **The queries of `.sql` files count as uses of the tables and columns they name.** An answer about a
+  table or column says that queries written in code are not read, in place of "Nothing uses it".
+- **A backtick in a comment no longer makes a PostgreSQL file count as MySQL.**
+- **`jk code usages Render.Render` finds an interface's method that has its interface's name.**
 - **`jk` just updated no longer answers "text file busy" now and then**, nor does a tool jk just
   installed: a process started while the program was written still held it for a moment.
 - **"Failed to store" a dependency says why**, in place of advice about disk space.
@@ -45,8 +73,27 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`JK_OFFLINE=1` and `JK_TOOLCHAIN_DOWNLOAD=0` count for the command that has them.** The daemon that
   such a command started refused downloads to every later command until `jk daemon stop`. A service
   installed from such a shell kept them for good: run `jk daemon install-service` again.
+- **So do `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and the remote cache's settings** (`JK_CACHE_REMOTE`, `off`
+  too, its token and seed, `[cache] remote`). The daemon kept those it was started with: a proxy that was gone
+  failed every build until `jk daemon restart`. A password in a proxy's URL is masked in what jk prints. A
+  service installed from a shell with such variables still has them in its file: run
+  `jk daemon install-service` again.
+- **Kotlin and Groovy compiles replay in another checkout and from the remote cache,** as Java and Scala
+  ones did. Their keys held the project's folder, which went to the remote cache with the record; no
+  record that names a path of your machine is uploaded now.
 - **`jk update` edits every member's `jk.toml` or none.** When one member's edit failed, those before it
   stayed changed with no lock to match.
+- **Your own packs live in `~/.jk/local-packs`,** and no install, update or rollback changes that
+  directory. An installed jk never read a pack put into `~/.jk/packs`, and an update deleted it: move
+  it. Of two packs with one name neither is loaded, and jk names both.
+- **A pack built for another version of jk is named as such,** with its contract version and jk's. jk
+  advised `jk daemon restart`, which changed nothing. `jk pack list` and `jk doctor` say it too.
+- **`--offline` names what is not on the machine.** A BOM, POM, dependency, tool, module or
+  image that is not on the machine was called missing from every repository, with advice to change its
+  version. jk now names it and the way out: the same command once without `--offline`. A version that an
+  offline lock picks for a range is said to be the newest on this machine, not the newest there is.
+- **An offline build installs Node packages offline.** `npm ci`, pnpm and Yarn could still reach the network.
+  Bun has no offline setting, so its install still can.
 - **Plainer messages.** A file another program holds open is named without jk's inner words around it, a
   Kotlin error gives its place once, `jk run` in a Node project says that it does not run the `start`
   script, and `jk lock` says so where a project has nothing to lock in `jk-lock.toml`.
@@ -80,6 +127,23 @@ under `## Unreleased`, which the commit that sets the version renames.
   none. Cases of `node --test` have their file on Node 20 and 22 too, and quotes in a name are right.
 - **A Node without corepack says how to get the pnpm or Yarn that `packageManager` pins:** Node 25 and
   later come without it.
+- **A package manager jk does not drive is named,** with those it does (npm, pnpm, Yarn, Bun), where
+  corepack's own error stood. `[node] package-manager` chooses one of them for such a project.
+- **Settings of `[node]` in the root `jk.toml` of an npm, pnpm or Yarn workspace leave its members alone.**
+  With `[node] build`, which jk itself proposes, the workspace became its root alone and `jk test` was
+  green with the packages untested. `build`, `test` and `out` there are the root package's own, and the
+  packages' tests wait for that build. `[go]` beside a `go.work` is as harmless.
+- **`jk test` builds only the Node packages the tests need:** those whose tests run and what they use. A
+  site with no tests was built too, and failed the run when its build did.
+- **A new Vitest or Jest snapshot is written,** as when you run the script: tests see `CI` only where it is
+  set. jk always set it, so a new snapshot failed.
+- **Go tests see your environment, as under `go test`,** without the `CGO_ENABLED`, `GOARCH`, `CC` and other
+  values jk worked out for its own builds.
+- **An ordinary value in a `.env` file is not masked any more.** `COMPOSE_PROJECT_NAME=backend` made `***`
+  of paths and test names. Masked are the values of names that say so (`API_KEY`, `DB_PASSWORD`), and
+  what looks like a secret under any other name: a URL's password, a private key, a token, a random string.
+  Where such a value is part of a failed test's name, the command jk gives to run it again takes in the
+  test's whole container, or everything, and works.
 - **Renaming a type that others implement works** in every language: an override of its member was
   counted as a use the rename had lost. In Kotlin and Groovy the type is renamed in locals, type
   arguments, results and casts as well; before, the rename failed and was undone.
@@ -115,10 +179,91 @@ under `## Unreleased`, which the commit that sets the version renames.
   error now. A wrapper before Gradle 7.3 runs on a JDK 8 or 11 that jk finds or fetches, a dynamic
   version (`6.+`) is written as the one Gradle resolves, tests may declare the main module again, and a
   JUnit older than Jupiter 5.8, which `jk test` cannot run, is named.
+- **A provided workspace member is not shipped.** With `lib.workspace = true` under
+  `[java.provided-dependencies]`, the member and everything that depends on it had `lib` and its packages at
+  run time: in the assembled jar, the war, `lib/`, the image and the native executable. As in Maven, `lib` is
+  now on the class paths that compile and test the member that names it, and nowhere else. A member that used
+  `lib` through another one's provided dependency no longer compiles: declare it there. Run `jk lock`: packages
+  that come only from a provided member are locked as `provided`.
+- **`jk lock` names a dependency that a library's POM gives no version.** It was left out in silence, which
+  is how the AWS SDK lost its HTTP client.
+- **A development workspace member is not shipped, and a runtime one is not compiled against.** With
+  `tool.workspace = true` under `[java.dev-dependencies]`, `tool` and its packages were in the jar, the war, the
+  Spring Boot jar, `lib/` and the image, and on the compile and test class paths. They are now beside the program
+  `jk run` and `jk dev` start and nowhere else. A member under `[java.runtime-dependencies]` was on the compile
+  class path; it is now where the program and the tests run, and in what ships, as a package of that table is.
+  Code that names a class of such a member no longer compiles: declare it in `[java.dependencies]`. Run
+  `jk lock`: what comes only from a development member is locked as `dev`.
+- **`exclude` on a workspace member works.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` left
+  nothing out. It now leaves those packages out of all that comes through `lib`, for that dependent alone, and
+  `jk import` writes it for a POM's `<exclusions>` between modules, which it dropped. What a main dependency
+  excludes and the tests reach on a path of their own is on the tests' class path, which had lost it. Run
+  `jk lock`.
+- **`jk import` of a Maven build with several compiler executions compiles what they compile together.**
+  Their includes and excludes were put in one list, so jsoup's build was green with an empty jar. Import
+  such a project again. Levels and arguments that differ between them are named, and any member whose
+  `include-src` and `exclude-src` leave out every source it has gets a warning.
+- **A BOM's exclusions hold for a package that has exclusions of its own.** Maven applies both, jk applied
+  the package's alone, and jars that Maven leaves out were on the class path. `jk lock` drops those jars
+  from the lock and names the BOM in `excluded-by`: run it in a project with a BOM.
+- **A BOM whose POM leaves its `<packaging>` out versions what imports it.** The AWS SDK for Java 2 has
+  one, and its HTTP client, Netty HTTP/2 and event stream jars were missing from the lock and the class
+  path with nothing said. Run `jk lock` in a project that uses the SDK.
+- **`jk import` carries more of a Maven build, and names what it leaves out:** agents and other `${…}` in
+  Surefire's `argLine`, Kotlin's all-open, no-arg and serialization plugins, the Groovy and Scala version.
+  TestNG suite files, Kotlin compiler arguments, modules only an inactive profile lists, and a member's
+  `target/` paths in test properties are in its report. With JMockit's agent each test class gets a JVM of its own. New:
+  `-javaagent:${jar:group:artifact}` in `[java.test] jvm-args`.
 - **`[java.build-info]` writes its files.** The table did nothing. The jar now has `git.properties`, and a
   Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
   from the table: it is no longer a key.
 - **Annotation processors run in the order the table declares them.** A workspace member's own ran first.
+- **A build no longer fails now and then with "Package workspace:… was not found in any repository".** While
+  several other Java projects were built, a build that waited 20 seconds for a download could lose what
+  the pack had read of its members.
+- **A build says when a snapshot library was installed again since the lock.** `jk build`, `jk test` and
+  `jk run` went on with the locked jar in silence after another `jk install` or `mvn install`; now they
+  warn, naming the library. Run `jk lock` to take the new one.
+- **`jk update` with a name that is no dependency fails and names it,** where it said "up to date".
+- **`jk new core` makes a member that the root's `members` lists already.**
+- **A new library outside git builds with no warning about `git.properties`,** and new Micronaut and Ktor
+  projects log from INFO up: `jk run` of the first printed over 1,000 DEBUG lines.
+- **`jk run` works in a folder named with accents where no locale is set (Linux).**
+- **A build that has to download a jar again sends the login that `[java.repositories]` declares.** Where
+  nothing else had changed since the last build and jk's daemon had started anew, it asked without one
+  and failed with HTTP 401.
+- **An installed service runs again after `jk self update` and `jk self rollback`.** Both stopped it, and it
+  stayed down until the next command. It now starts again as the version just put in place, once the
+  daemon's jobs are done, under systemd, launchd and Task Scheduler. One you had stopped stays stopped.
+- **Windows: the tests of a project in a deep folder run.** With about 225 characters in its path they failed
+  with "could not open … java.args". Windows starts no program in a folder of more than 258 characters: jk
+  now names the folder and the limit, in place of "The directory name is invalid".
+- **A file that cannot be deleted or replaced is named without the system's inner words:** `jk clean`,
+  `jk self rollback` and the others said `unlinkat` or `renameat`.
+- **The documentation has a small remote cache service to run,** the protocol it speaks, what a machine needs
+  before it goes offline, how to ask for an arm64 image, and which variables take effect only with
+  `jk daemon restart`.
+- **A run that leaves tests to a suite says so.** Plain `jk test` leaves tests tagged `integration` to the
+  built-in `integration` suite, and said nothing. It now ends with `suite not run: integration (102 tests):
+  jk test -s integration`, in every output, `jk-results.md`, `-O jsonl` (`suitesLeft`) and MCP.
+- **`[test.suites.integration] tags = []` gives the built-in suite's tag up**, so tests tagged `integration`
+  run with the others. `jk import` writes it where Maven or Gradle runs them, which leaves plain `jk test`
+  with the tests `mvn test` and `gradle test` run.
+- **An imported Gradle build runs the static nested test classes Gradle runs**: the import writes
+  `[java.test] nested-classes = true` in modules with tests. Those of a class under JUnit 4's `Enclosed`
+  run once.
+- **`jk import` no longer says that a JUnit version a BOM manages is too old.** It judges the version the
+  build resolves, and says nothing where it knows none.
+- **`jk import` of a Gradle build carries more, and names the rest.** Excluded tags and TestNG groups become
+  suites, the test task's variables `[test] env`, `ignoreFailures` `failures = "report"`, a plain
+  `processResources { expand(...) }` `[java.resources] filtered`, `allOpen`, `noArg` and serialization
+  `[[java.kotlin-plugins]]`, and the versions of a `java-platform` project go to the modules that take it.
+  Included tags, other `Test` tasks, files a `jar { from }` adds and Kotlin's `freeCompilerArgs` are rows
+  in the report.
+- **A value in `[java.resources.properties]` may name the project's own**: `version = "${project.version}"`.
+- **A KSP processor that is a member of the workspace runs** (`[java.processor-dependencies]`,
+  `proc.workspace = true`). Kotlin code that used what it generates failed to compile.
+- **`[[java.kotlin-plugins]]` is documented** (`docs/user/java/manifest.md`).
 
 ## 0.75.0
 

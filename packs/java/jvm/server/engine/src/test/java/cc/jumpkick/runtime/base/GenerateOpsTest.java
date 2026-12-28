@@ -200,6 +200,33 @@ class GenerateOpsTest {
                 .contains("JavaLanguageVersion.of(25)");
     }
 
+    /** Maven takes the platform a test engine names, however old, beside the launcher the lock holds. */
+    @Test
+    void maven_runs_the_junit_platform_the_lock_holds() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.test-dependencies]
+                spock-core = "org.spockframework:spock-core:2.4-groovy-5.0"
+                """);
+        write("src/main/java/A.java", "class A {}\n");
+        Lockfile held = new Lockfile(List.of(
+                row("org.spockframework:spock-core", "2.4-groovy-5.0", Scope.TEST),
+                row("org.junit.platform:junit-platform-engine", "6.1.3", Scope.TEST),
+                row("org.junit.platform:junit-platform-launcher", "6.1.3", Scope.TEST)));
+        String pom = GenerateOps.generate(dir, "export-maven", Map.of(), d -> held)
+                .contents()
+                .getFirst();
+        assertThat(pom.substring(pom.indexOf("<dependencyManagement>"), pom.indexOf("</dependencyManagement>")))
+                .contains("<artifactId>junit-platform-engine</artifactId>")
+                .contains("<version>6.1.3</version>");
+    }
+
     /** jk asks JumpKick's own repository unasked; another tool has to be told of it. */
     @Test
     void jumpkicks_repository_is_written_for_a_project_that_uses_its_artifacts() throws IOException {
@@ -261,6 +288,30 @@ class GenerateOpsTest {
                 .contains("javaParameters = true")
                 .contains("kotlin(\"plugin.spring\") version \"2.5.0\"")
                 .contains("kotlin(\"plugin.jpa\") version \"2.5.0\"");
+    }
+
+    @Test
+    void the_junit_jk_adds_beside_a_test_library_is_a_dependency_of_the_export() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.test-dependencies]
+                mockito-core = { group = "org.mockito", version = "5.20.0" }
+                """);
+        Lockfile held = new Lockfile(List.of(
+                row("org.mockito:mockito-core", "5.20.0", Scope.TEST),
+                row("org.junit.jupiter:junit-jupiter", "6.1.3", Scope.TEST),
+                row("org.junit.platform:junit-platform-launcher", "6.1.3", Scope.TEST)));
+
+        GeneratedFiles pom = GenerateOps.generate(dir, "export-maven", Map.of(), d -> held);
+
+        assertThat(pom.contents().getFirst())
+                .contains("<artifactId>junit-jupiter</artifactId>\n      <version>6.1.3</version>");
     }
 
     @Test

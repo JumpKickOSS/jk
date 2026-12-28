@@ -54,6 +54,7 @@ public final class TestRunner {
             System.err.println("jk-test-runner: " + e.getMessage());
             System.err.println("usage: jk-test-runner --scan-classpath=<dir> --results=<file> "
                     + "[--list-only] [--pull --worker=<id> --commands=<host>:<port>] [--filter=<regex>] [--member=<any tags>|<no tags>|<class regex>] "
+                    + "[--left=<suite>[|<any tags>|<no tags>|<class regex>]]... "
                     + "[--method=<class regex>#<method>]... [--include-tags=a,b] [--exclude-tags=c,d]");
             return Exit.USAGE;
         }
@@ -218,6 +219,7 @@ public final class TestRunner {
             List<String> includeTags = new ArrayList<>();
             List<String> excludeTags = new ArrayList<>();
             List<SuiteMembers.Clause> members = new ArrayList<>();
+            List<SuitesLeft.Left> left = new ArrayList<>();
             String commands = null;
             boolean nestedClasses = false;
             for (var a : argv) {
@@ -243,6 +245,8 @@ public final class TestRunner {
                     splitCsv(a.substring("--exclude-tags=".length()), excludeTags);
                 } else if (a.startsWith("--member=")) {
                     members.add(SuiteMembers.parse(a.substring("--member=".length())));
+                } else if (a.startsWith("--left=")) {
+                    left.add(SuitesLeft.Left.parse(a.substring("--left=".length())));
                 } else if (a.equals("--nested-classes")) {
                     nestedClasses = true;
                 } else {
@@ -269,7 +273,7 @@ public final class TestRunner {
                     listOnly,
                     pull,
                     workerId,
-                    new TagFilters(includeTags, excludeTags, members),
+                    new TagFilters(includeTags, excludeTags, members, left),
                     commands,
                     nestedClasses);
         }

@@ -37,7 +37,9 @@ if [ -n "${JK_PACK_BUILD_HOME:-}" ]; then
     # shellcheck disable=SC2086 # one VAR=value per word is wanted
     run() { env $buildenv ${JK_PACK_BUILT_BY:+"JK_PACKS=$JK_PACK_BUILT_BY"} "$@"; }
     jk=$(printf '%s\n' "$buildenv" | sed -n 's/^JK_HOME=//p')/bin/jk
-    java=$(run "$jk" toolchain ensure jdk 25)/bin/java
+    # Two verbs: the pinned jk says a download it makes on ensure's stdout.
+    run "$jk" toolchain ensure jdk 25 >&2
+    java=$(run "$jk" toolchain home jdk 25)/bin/java
 else
     run() { "$@"; }
 fi

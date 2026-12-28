@@ -5,7 +5,7 @@
 // # Use
 //
 //	m := pack.New(pack.Config{WorkspaceRoot: root, Cache: cache, Leases: leases, Toolchains: store})
-//	descs, _ := pack.LoadDir(packsDir)         // <packsDir>/<pack>/pack.json
+//	found, _ := pack.Find(dirs, "")             // <dir>/<pack>/pack.json
 //	for _, d := range descs { m.Register(d) }
 //	m.RegisterInProcess(pack.InProcess{Pack: "go", Host: gopack.Serve})
 //

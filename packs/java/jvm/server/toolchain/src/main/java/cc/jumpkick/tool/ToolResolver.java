@@ -3,6 +3,7 @@ package cc.jumpkick.tool;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.jdk.HostPlatform;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
@@ -122,12 +123,17 @@ public final class ToolResolver {
      */
     private String pickVersion(String module, VersionSelector selector) throws IOException, InterruptedException {
         if (selector instanceof VersionSelector.Exact e) return e.version();
-        List<String> available = repos.availableVersions(Coordinate.ofModule(module, "any"));
+        Coordinate any = Coordinate.ofModule(module, "any");
+        List<String> available = repos.availableVersions(any);
+        VersionSet set = VersionSelectors.toVersionSet(selector);
+        List<String> matching = available.stream().filter(set::contains).toList();
+        if (matching.isEmpty() && repos.unasked(any)) {
+            throw new MavenRepo.NotAskedException(
+                    Errors.notHere("a version of " + module + " that `" + selector.raw() + "` admits"), any);
+        }
         if (available.isEmpty()) {
             throw new MavenRepo.ArtifactNotFoundException("no versions of " + module + " found in any declared repo");
         }
-        VersionSet set = VersionSelectors.toVersionSet(selector);
-        List<String> matching = available.stream().filter(set::contains).toList();
         if (selector instanceof VersionSelector.Latest) {
             List<String> stable = matching.stream().filter(Versions::isStable).toList();
             if (!stable.isEmpty()) matching = stable;

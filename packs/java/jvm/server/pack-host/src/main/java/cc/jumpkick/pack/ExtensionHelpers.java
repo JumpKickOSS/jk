@@ -39,7 +39,7 @@ final class ExtensionHelpers {
         Map<String, Members.Member> all = members.all();
         for (Members.Member m : all.values()) {
             List<Object> on = new ArrayList<>();
-            for (String id : m.mainSiblings()) {
+            for (String id : m.siblings(Members.OWN)) {
                 Members.Member s = all.get(id);
                 if (s != null) on.add(compileOf(s));
             }

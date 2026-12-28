@@ -216,7 +216,7 @@ func keySpelling(pa *PlannedAction, abs string) string {
 // ones the tier keeps for the stable key, valued here) in one remote lookup. A set the tier gave
 // that matched is kept here.
 func (x *Executor) lookupReads(ctx context.Context, pa *PlannedAction, stable action.Spec, want action.Want, remoteOnly bool) (*action.Record, action.Spec) {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	local := want
 	local.LocalOnly = true
 	var sets []json.RawMessage
@@ -404,7 +404,7 @@ func (x *Executor) fromShared(pa *PlannedAction, shared []byte) (*protocol.ExecR
 // newestReadsKey is the key the newest read set of the stable key gives now, or the stable key
 // itself when it holds none: what a test action's ledger is kept under before a run.
 func (x *Executor) newestReadsKey(pa *PlannedAction, stable action.Spec) action.Spec {
-	c := x.m.cfg.Cache
+	c := x.cache()
 	if c == nil {
 		return stable
 	}
@@ -431,7 +431,7 @@ func (x *Executor) settleReads(ctx context.Context, pa *PlannedAction, stable ac
 	if why != "" {
 		return action.Spec{}, why
 	}
-	if c := x.m.cfg.Cache; c != nil {
+	if c := x.cache(); c != nil {
 		b, err := json.Marshal(normalReads(rs))
 		if err == nil {
 			err = c.AddReadSet(stable.Key, b)

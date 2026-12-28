@@ -82,6 +82,13 @@
             "$ref": "common.schema.json#/$defs/Diagnostic"
           }
         },
+        "unknown": {
+          "type": "array",
+          "description": "Pack to jkd: those of the request's packages that nothing the asked members declare or resolve answers to.",
+          "items": {
+            "type": "string"
+          }
+        },
         "network": {
           "type": "array",
           "description": "The registry traffic jkd sent for the question, by host.",

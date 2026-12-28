@@ -34,6 +34,50 @@ final class StepJvmArgs {
 
     private StepJvmArgs() {}
 
+    /** The role of a jar a test JVM's argument names. */
+    static final String ROLE_JAR = "jvm-arg-jar";
+
+    /** A jar of the tests' classpath as {@code [java.test] jvm-args} names it, by group and artifact. */
+    private static final Pattern JAR = Pattern.compile("\\$\\{jar:([^:{}\\s]+:[^:{}\\s]+)}");
+
+    /**
+     * Each jar the arguments {@code args} name as an input of the test, from {@code packages}, the
+     * tests' runtime classpath: an agent ({@code -javaagent:${jar:org.jmockit:jmockit}}) is a file the
+     * JVM opens by path, and the path is this machine's. One the classpath does not have is refused.
+     */
+    static void jars(List<Object> ins, String member, List<String> args, List<Resolutions.Pkg> packages) {
+        Set<String> named = new LinkedHashSet<>();
+        for (String arg : args) {
+            Matcher m = JAR.matcher(arg);
+            while (m.find()) named.add(m.group(1));
+        }
+        for (String module : named) {
+            Resolutions.Pkg p = packages.stream()
+                    .filter(k -> k.id().equals("maven:" + module))
+                    .findFirst()
+                    .orElseThrow(() -> new Rpc.Failure(
+                            Rpc.REQUEST_FAILED,
+                            member + ": a jvm-args entry of the tests names ${jar:" + module + "}, and " + module
+                                    + " is not on the tests' runtime classpath; add it to [java.test-dependencies]"));
+            ins.add(J.obj("role", ROLE_JAR, "name", module, "package", p.id(), "version", p.version()));
+        }
+    }
+
+    /** {@code args} with each jar they name where jkd laid it out. */
+    private static List<String> located(List<String> args, PackWorkerMain.Exec x) {
+        if (args.stream().noneMatch(a -> JAR.matcher(a).find())) return args;
+        Map<String, Path> jars = x.named(ROLE_JAR);
+        List<String> out = new ArrayList<>(args.size());
+        for (String arg : args) {
+            out.add(JAR.matcher(arg).replaceAll(m -> {
+                Path path = jars.get(m.group(1));
+                if (path == null) throw new IllegalStateException("no input holds " + m.group() + " of " + arg);
+                return Matcher.quoteReplacement(path.toString());
+            }));
+        }
+        return out;
+    }
+
     /** The spec key of the tools' paths. */
     static final String SPEC = "stepTools";
 
@@ -70,12 +114,12 @@ final class StepJvmArgs {
     }
 
     /**
-     * The spec's {@code jvmArgs} (the plan's), then what the member's plugin steps hand every test
+     * The spec's {@code jvmArgs} (the plan's, each jar they name in its place), then what the member's plugin steps hand every test
      * JVM ({@code tmp} its temporary directory), then the module path its carried plugins ask for on
      * the classpath {@code cp} ({@link JvmModules#testArgs}).
      */
     static List<String> after(Map<String, Object> spec, PackWorkerMain.Exec x, Collection<String> cp, Path tmp) {
-        List<String> out = new ArrayList<>(J.strs(spec, "jvmArgs"));
+        List<String> out = new ArrayList<>(located(J.strs(spec, "jvmArgs"), x));
         for (String line : lines(x, spec, Plugins.ROLE_TEST_JVM_ARGS, "arguments")) {
             out.add(line.replace(RUN_TMP, tmp.toString()));
         }

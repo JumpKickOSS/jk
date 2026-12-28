@@ -294,6 +294,7 @@ public final class GradleExporter {
             // jk, like Maven, compiles a member against what the members it names compile against.
             new Pair(Scope.MAIN, handsOut(jk, exporting) ? "api" : "implementation"),
             new Pair(Scope.PROVIDED, "compileOnly"),
+            new Pair(Scope.PROVIDED, "testImplementation"), // jk's tests, like Maven's, have what is provided
             new Pair(Scope.RUNTIME, "runtimeOnly"),
             new Pair(Scope.PROCESSOR, "annotationProcessor"),
             new Pair(Scope.TEST_PROCESSOR, "testAnnotationProcessor"),

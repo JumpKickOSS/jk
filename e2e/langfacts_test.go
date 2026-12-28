@@ -533,7 +533,7 @@ func TestJavaFormatOfflineSaysWhy(t *testing.T) {
 	if strings.Contains(out, "The project depends on") {
 		t.Skip("this machine's stores lack the fixture's own packages (set JK_E2E_NETWORK=1 to fetch them first)")
 	}
-	if !strings.Contains(out, "formatters' jars are not in the store and this run is offline") || strings.Contains(out, "ArtifactNotFoundException") {
+	if !strings.Contains(out, "jk is offline and the formatters' jars are not on this machine") || strings.Contains(out, "ArtifactNotFoundException") {
 		t.Errorf("an offline format without its tools does not say why in words")
 	}
 }
@@ -562,7 +562,7 @@ func TestJavaGuardOfflineFormatFails(t *testing.T) {
 	if r.code == 0 {
 		t.Errorf("jk guard exited 0 after its format step failed")
 	}
-	if !strings.Contains(out, "formatters' jars are not in the store and this run is offline") {
+	if !strings.Contains(out, "jk is offline and the formatters' jars are not on this machine") {
 		t.Errorf("the failed format step does not say why")
 	}
 }

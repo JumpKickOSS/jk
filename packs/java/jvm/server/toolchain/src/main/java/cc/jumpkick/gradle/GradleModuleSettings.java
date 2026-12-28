@@ -254,16 +254,20 @@ final class GradleModuleSettings {
      * [java.test] include-classes}, its {@code exclude} patterns as {@code exclude-classes} (beside what
      * the build already excludes), and a classpath holding the project's jar in place of its classes
      * ({@code java-test-fixtures}) as {@code on-jar}. A pattern jk's class syntax cannot spell is a
-     * row; an include it cannot spell leaves every class runnable. Gradle hands the Platform
-     * top-level classes only, which is jk's default.
+     * row; an include it cannot spell leaves every class runnable. Gradle reads every
+     * class file, so a static nested class with tests runs as a class of its own: {@code
+     * nested-classes}, in every module with test sources.
      */
-    static JkBuild testScan(GradleModel.Project p, JkBuild build, ImportReport.Builder report) {
+    static JkBuild testScan(GradleModel.Project p, boolean tests, JkBuild build, ImportReport.Builder report) {
         GradleModel.TestTask test = p.test();
         if (test != null && !test.filters().isEmpty()) {
             report.warning("test filter " + String.join(", ", test.filters())
                     + ": not imported; select classes with [java.test] include-classes and exclude-classes");
         }
-        if (test == null || test.includes().isEmpty() && test.excludes().isEmpty() && !test.readsJar()) return build;
+        if (test == null
+                || !tests && test.includes().isEmpty() && test.excludes().isEmpty() && !test.readsJar()) {
+            return build;
+        }
         List<String> include = new ArrayList<>();
         List<String> unmapped = new ArrayList<>();
         boolean every = false;
@@ -290,7 +294,7 @@ final class GradleModuleSettings {
                     + ": not imported; add the classes to [java.test] exclude-classes");
         }
         BuildBlock block = build.build()
-                .withTestScan(new BuildBlock.TestScan(include, false, test.readsJar()))
+                .withTestScan(new BuildBlock.TestScan(include, tests, test.readsJar()))
                 .withTestExcludeClasses(exclude);
         return build.withBuild(block);
     }

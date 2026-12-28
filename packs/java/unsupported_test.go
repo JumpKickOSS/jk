@@ -46,7 +46,7 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// pin without sources compiles nothing more, as under jk. With sources the language's compile
 		// is planned (the seeded store holds the default compilers since the wave C merge; a member
 		// whose compiler cannot be had is an error, e2e TestJavaOtherLanguagesNeverFalseGreen).
-		{name: "kotlin key", key: `kotlin = "2.2.0"`, built: true},
+		{name: "kotlin key", key: `kotlin = "2.4.10"`, built: true},
 		{name: "kotlin sources", file: "src/main/kotlin/demo/Main.kt", built: true, plans: ":java:compile-kotlin"},
 		{name: "scala", key: `scala = "3.7.3"`, built: true},
 		{name: "groovy", key: `groovy = "5.0.2"`, built: true},

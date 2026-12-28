@@ -2,6 +2,7 @@
 package cc.jumpkick.runtime.base;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceLoader;
@@ -60,7 +61,7 @@ public final class GenerateOps {
     }
 
     private static GeneratedFiles exportMaven(Path dir, Locks locks) throws IOException {
-        Loaded loaded = load(dir, locks, ExportView::onJvm);
+        Loaded loaded = load(dir, locks, ExportView::forMaven);
         List<String> paths = new ArrayList<>();
         List<String> contents = new ArrayList<>();
         List<String> notes = new ArrayList<>();
@@ -177,11 +178,22 @@ public final class GenerateOps {
         for (Map.Entry<Path, JkBuild> e : modules.entrySet()) {
             Map<String, String> own = lockedVersions(e.getKey(), locks);
             Map<String, String> pins = own.isEmpty() ? all : own;
-            views.put(
+            JkBuild view = ExportView.of(
                     e.getKey(),
-                    tool.apply(ExportView.of(e.getKey(), root, e.getValue(), modules.values(), pins), pins));
+                    root,
+                    e.getValue(),
+                    modules.values(),
+                    pins,
+                    addsJupiter(e.getKey(), e.getValue(), locks));
+            views.put(e.getKey(), tool.apply(view, pins));
         }
-        return new Loaded(tool.apply(ExportView.of(dir, root, root, modules.values(), all), all), views);
+        JkBuild view = ExportView.of(dir, root, root, modules.values(), all, addsJupiter(dir, root, locks));
+        return new Loaded(tool.apply(view, all), views);
+    }
+
+    private static boolean addsJupiter(Path dir, JkBuild build, Locks locks) {
+        Lockfile lock = locks.of(dir);
+        return lock != null && ClasspathResolver.addsJupiter(lock, build, dir);
     }
 
     private static Map<String, String> lockedVersions(Path dir, Locks locks) {

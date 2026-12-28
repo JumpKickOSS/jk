@@ -56,7 +56,7 @@ public record ForkSpec(
     /** The runner's argument that keeps nested classes an engine reports as classes of their own. */
     public static final String NESTED_CLASSES_ARG = "--nested-classes";
 
-    /** A launch that leaves nested classes out, as Surefire's and Gradle's defaults do. */
+    /** A launch that leaves nested classes out, as Surefire's default does. */
     public ForkSpec(
             boolean assertions,
             boolean failureSnapshot,
@@ -139,6 +139,23 @@ public record ForkSpec(
         if (nestedClasses) out.add(NESTED_CLASSES_ARG);
         return List.copyOf(out);
     }
+
+    /**
+     * {@link #runnerArgs} of a run whose caller chose no suite, and so has to hear of the tests it
+     * leaves out: the suites of {@code suites} it does not run, one {@code --left} each way a test
+     * is theirs, and {@code unknown}, those whose sources are not compiled, by name alone.
+     */
+    public List<String> runnerArgs(SuiteFilter suites, List<String> extraExcludes, List<String> unknown) {
+        List<String> out = new ArrayList<>(runnerArgs(suites, extraExcludes));
+        for (String left : suites.left(excludeBody(List.of()), excludeTags, classPatterns.isEmpty())) {
+            out.add(LEFT_ARG + left);
+        }
+        if (classPatterns.isEmpty()) for (String suite : unknown) out.add(LEFT_ARG + suite);
+        return List.copyOf(out);
+    }
+
+    /** The runner's argument naming a suite the run leaves out. */
+    public static final String LEFT_ARG = "--left=";
 
     /** The runner's tag arguments, {@code extraExcludes} added to the excluded tags. */
     List<String> tagArgs(List<String> extraExcludes) {

@@ -116,15 +116,18 @@ public final class PomExporter {
         sb.append('\n');
         sb.append("  <properties>\n");
         sb.append("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n");
-        for (String key : level(jkBuild)) {
-            element(sb, "    ", "maven.compiler." + key, ExportTarget.level(p.javaRelease()));
-        }
+        appendLevel(sb, "    ", "maven.compiler.", ExportTarget.sourceTarget(jkBuild), p.javaRelease());
         sb.append("  </properties>\n");
     }
 
-    /** The compiler plugin's settings that hold the Java level: {@code release}, or {@code source} and {@code target}. */
-    private static List<String> level(JkBuild jkBuild) {
-        return ExportTarget.sourceTarget(jkBuild) ? List.of("source", "target") : List.of("release");
+    /** The Java level as the compiler's {@code release}, or as its {@code source} and {@code target}. */
+    private static void appendLevel(StringBuilder sb, String indent, String prefix, boolean sourceTarget, int release) {
+        String form = sourceTarget
+                ? "%1$s<%2$ssource>%3$s</%2$ssource>\n%1$s<%2$starget>%3$s</%2$starget>\n"
+                : "%1$s<%2$srelease>%3$s</%2$srelease>\n";
+        // javac's --release takes 8, where its -source and -target took 1.8 first.
+        String level = sourceTarget ? ExportTarget.level(release) : String.valueOf(release);
+        sb.append(form.formatted(indent, prefix, level));
     }
 
     private static void appendModules(StringBuilder sb, JkBuild jkBuild) {
@@ -248,7 +251,7 @@ public final class PomExporter {
                         processors,
                         testProcessors,
                         jkBuild.dependencies().testProcessorsInherit(),
-                        level(jkBuild),
+                        ExportTarget.sourceTarget(jkBuild),
                         p.javaRelease(),
                         jkBuild.build().javac().args(),
                         locked,
@@ -324,7 +327,7 @@ public final class PomExporter {
             List<Dependency> processors,
             List<Dependency> testProcessors,
             boolean inherit,
-            List<String> level,
+            boolean sourceTarget,
             int release,
             List<String> args,
             Map<String, String> locked,
@@ -334,7 +337,7 @@ public final class PomExporter {
         sb.append("        <artifactId>maven-compiler-plugin</artifactId>\n");
         sb.append("        <version>").append(COMPILER_PLUGIN).append("</version>\n");
         sb.append("        <configuration>\n");
-        for (String key : level) element(sb, "          ", key, ExportTarget.level(release));
+        appendLevel(sb, "          ", "", sourceTarget, release);
         if (!args.isEmpty()) {
             sb.append("          <compilerArgs>\n");
             for (String arg : args) element(sb, "            ", "arg", arg);

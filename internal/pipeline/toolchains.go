@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/fstamp"
+	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
@@ -428,6 +429,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 	var sel protocol.SelectResult
 	if err := h.Call(ctx, "toolchain/select", protocol.SelectParams{
 		Kind: r.Kind, Request: r.Request, Installed: installed, Platform: p.tools.Platform(), Offline: offline,
+		Proxies: netproxy.Asked(netproxy.With(ctx, b.jobEnv)),
 	}, &sel); err != nil {
 		return protocol.BoundToolchain{}, err
 	}
@@ -437,7 +439,7 @@ func (b *binder) bind(ctx context.Context, h *pack.Host, r protocol.ToolchainReq
 			return bt, fmt.Errorf("%s answered toolchain/select with neither a home nor a download", h.Name())
 		}
 		if offline {
-			return bt, fmt.Errorf("%s needs a download (%s) and the build is offline", sel.Toolchain, sel.Download.URL)
+			return bt, errors.New(protocol.NotHere(fmt.Sprintf("%s (%s)", sel.Toolchain, sel.Download.URL)))
 		}
 		kind, identity, err := toolchain.ParseToken(sel.Toolchain)
 		if err != nil {

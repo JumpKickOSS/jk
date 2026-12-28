@@ -585,6 +585,10 @@
         "delivers": {
           "type": "boolean",
           "description": "Marks an action that makes, or sends away, what the request's verb exists for (image, native, assemble, docs, install, publish). jkd refuses such a verb's job when no member it was asked for has one, rather than build what leads up to it and say it succeeded."
+        },
+        "onDemand": {
+          "type": "boolean",
+          "description": "Marks an action that runs only for another that needs it: jkd leaves it out of a plan where none does (under test, the build of a package with no tests that no tested package uses)."
         }
       },
       "required": [
@@ -1119,6 +1123,10 @@
           "type": "string",
           "minLength": 1,
           "description": "An RE2 regular expression over one output line. Its named groups file (absolute, or relative to the exec's directory), line, col and message (default: the whole line) make the diagnostic."
+        },
+        "message": {
+          "type": "string",
+          "description": "What the diagnostic says in place of the line, where the pack knows better."
         },
         "severity": {
           "$ref": "common.schema.json#/$defs/Severity"

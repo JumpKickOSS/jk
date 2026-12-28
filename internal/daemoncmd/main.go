@@ -108,7 +108,7 @@ func run(args []string, version string, stderr io.Writer) int {
 	idle := fs.Duration("idle-timeout", defaultIdleTimeout, "stop after this long with no clients, no jobs and nothing held: hosts, workers, graphs, HTTP requests (0: never)")
 	noHTTP := fs.Bool("no-http", false, "serve no HTTP: no REST API, dashboard or MCP over HTTP")
 	httpAddr := fs.String("http-addr", "", "serve HTTP on this loopback host:port (default: the last port, else any)")
-	packs := fs.String("packs", "", "directories holding language packs (a path list), searched before $JK_PACKS and <home>/packs")
+	packs := fs.String("packs", "", "directories holding language packs (a path list), searched before $JK_PACKS and the home's local-packs and packs")
 	updatesOff := fs.String("updates-off", "", "the setting of the client that started this daemon which turns the background update off (CI=true, JK_AUTO_UPDATE=0): held for the daemon's life")
 	memLimit := fs.String("memory-limit", "auto", "the daemon's soft memory limit: auto (a sixteenth of the host's memory, 768 MiB..2 GiB), off, or a size such as 1.5GiB; GOMEMLIMIT wins")
 	if err := fs.Parse(args); err != nil {
@@ -268,12 +268,18 @@ func run(args []string, version string, stderr io.Writer) int {
 		p := transport.Paths(h)
 		fmt.Fprintf(stderr, "jkd: another jkd already serves %s (pid %d)\n", p.Home, transport.ReadPID(p))
 		return 0
+	case errors.Is(err, daemon.ErrRestart):
+		return exitRestart
 	case err != nil:
 		fmt.Fprintf(stderr, "jkd: %v\n", err)
 		return 1
 	}
 	return 0
 }
+
+// exitRestart is the exit of a daemon that its service manager is to start again (EX_TEMPFAIL):
+// every manager restarts a jkd that did not exit 0.
+const exitRestart = 75
 
 // settleHome is the daemon's home by its real path: named (--home), else its environment's. It
 // leaves both homes in this process's environment, which every pack host and worker starts in

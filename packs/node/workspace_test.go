@@ -114,6 +114,11 @@ func readWorkspace(t *testing.T, p *Pack, root string, ws []protocol.WorkspaceMe
 
 func planWorkspace(t *testing.T, p *Pack, root string, ws []protocol.WorkspaceMember, verb string, env map[string]string) protocol.PlanResult {
 	t.Helper()
+	return planRequest(t, p, root, ws, verb, env, nil)
+}
+
+func planRequest(t *testing.T, p *Pack, root string, ws []protocol.WorkspaceMember, verb string, env map[string]string, req *protocol.BuildRequest) protocol.PlanResult {
+	t.Helper()
 	var members []protocol.PlanInput
 	var tcs []protocol.BoundToolchain
 	for _, w := range ws {
@@ -124,7 +129,7 @@ func planWorkspace(t *testing.T, p *Pack, root string, ws []protocol.WorkspaceMe
 	}
 	// The members arrive in the workspace's order; install roots must still plan first.
 	slices.Reverse(members)
-	res, err := p.plan(protocol.PlanParams{Root: root, Verb: verb, Platform: protocol.Platform{OS: "linux", Arch: "amd64"}, Members: members, Toolchains: tcs, Env: env})
+	res, err := p.plan(protocol.PlanParams{Root: root, Verb: verb, Platform: protocol.Platform{OS: "linux", Arch: "amd64"}, Members: members, Toolchains: tcs, Env: env, Request: req})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +268,185 @@ func TestPlanWorkspaceRootTests(t *testing.T) {
 				t.Errorf("locks %v, want the root's and its packages' directories", a.Cost.Locks)
 			}
 		})
+	}
+}
+
+// jk test builds a package whose tests run, and what those use; not one that has no tests, nor what is
+// only used by such a one. A build's own verb builds them all.
+func TestTestBuildsWhatTheTestsNeed(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		req      *protocol.BuildRequest
+		verb     string
+		kept     []string // planned, and not on demand
+		onDemand []string
+	}{
+		{"web's tests use lib; site and its theme have none", nil, "test",
+			[]string{".:node:install", "packages/web:node:build", "packages/web:node:test"}, []string{"packages/lib:node:build", "packages/site:node:build", "packages/theme:node:build"}},
+		{"a selection of no test of web's", &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"packages/none"}}}, "test",
+			[]string{".:node:install"}, []string{"packages/lib:node:build", "packages/site:node:build", "packages/theme:node:build", "packages/web:node:build"}},
+		{"jk build", nil, "build",
+			[]string{".:node:install", "packages/lib:node:build", "packages/lib:node:check", "packages/site:node:build", "packages/theme:node:build", "packages/web:node:build", "packages/web:node:test"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, ws := monorepo(t, "npm")
+			write(t, root, map[string]string{
+				"packages/site/package.json":  `{"name":"site","dependencies":{"theme":"*"},"scripts":{"build":"vite build"}}`,
+				"packages/theme/package.json": `{"name":"theme","main":"dist/i.js","scripts":{"build":"tsc"}}`})
+			for _, m := range []string{"packages/site", "packages/theme"} {
+				ws = append(ws, protocol.WorkspaceMember{Member: m, Dir: filepath.Join(root, m)})
+			}
+			p := New(Options{})
+			readWorkspace(t, p, root, ws)
+			res := planRequest(t, p, root, ws, c.verb, nil, c.req)
+			var kept, onDemand []string
+			for _, a := range res.Actions {
+				if a.OnDemand {
+					onDemand = append(onDemand, a.ID)
+				} else {
+					kept = append(kept, a.ID)
+				}
+			}
+			slices.Sort(kept)
+			slices.Sort(onDemand)
+			if !slices.Equal(kept, c.kept) || !slices.Equal(onDemand, c.onDemand) {
+				t.Errorf("planned %v and on demand %v\nwant %v and %v", kept, onDemand, c.kept, c.onDemand)
+			}
+		})
+	}
+}
+
+// The tests of a workspace's root need the builds of the packages they may be of: with an entry others
+// import, or with test files, though no test script; not an application's.
+func TestRootTestsNeedNoApplication(t *testing.T) {
+	root, ws := monorepo(t, "npm")
+	write(t, root, map[string]string{"package.json": `{"name":"mono","workspaces":["packages/*"],"scripts":{"test":"vitest run"}}`,
+		"packages/lib/package.json":  `{"name":"@mono/lib","exports":{".":{"default":"./lib/i.js"}},"scripts":{"build":"tsc -p ."}}`,
+		"packages/web/package.json":  `{"name":"web","scripts":{"build":"vite build"}}`,
+		"packages/docs/package.json": `{"name":"docs","scripts":{"build":"next build"}}`, "packages/docs/node_modules/x/x.test.js": "", "packages/docs/pages/latest.tsx": ""})
+	ws = append(ws, protocol.WorkspaceMember{Member: "packages/docs", Dir: filepath.Join(root, "packages/docs")})
+	p := New(Options{})
+	readWorkspace(t, p, root, ws)
+	deps := func() []string {
+		return slices.Sorted(slices.Values(action(planWorkspace(t, p, root, ws, "test", nil), ".:node:test").Deps))
+	}
+	if got := deps(); !slices.Equal(got, []string{"packages/lib:node:build"}) {
+		t.Errorf("the root's tests need %v, want lib alone", got)
+	}
+	write(t, root, map[string]string{"packages/web/src/__tests__/page.ts": ""})
+	if got := deps(); !slices.Equal(got, []string{"packages/lib:node:build", "packages/web:node:build"}) {
+		t.Errorf("the root's tests need %v, want lib and web, which has a test file", got)
+	}
+}
+
+// The root's [node] build, test and out are of the root's own package. Its packages keep their scripts,
+// and their tests follow the root's build; version and package-manager are every member's.
+func TestRootSettingsAreTheRootPackages(t *testing.T) {
+	root, ws := monorepo(t, "npm")
+	write(t, root, map[string]string{
+		"package.json": `{"name":"mono","workspaces":["packages/*"],"scripts":{"bundle":"node b.mjs","unit":"node --test"}}`})
+	const table = `{"node":{"build":"bundle","test":"unit","out":"out","version":"24"}}`
+	p := New(Options{})
+	for _, w := range ws[:3] {
+		in := protocol.MemberReadParams{Root: root, Member: w.Member, Dir: w.Dir, Workspace: ws, RootTables: json.RawMessage(table)}
+		if w.Member == "." {
+			in.Tables, in.RootTables = in.RootTables, nil
+		}
+		r, err := p.memberRead(context.Background(), in)
+		if err != nil || r.Toolchains[0].Request != "24" {
+			t.Fatalf("%s: %+v %v", w.Member, r, err)
+		}
+	}
+	res := planWorkspace(t, p, root, ws, "test", nil)
+	for id, script := range map[string]string{".:node:build": "bundle", ".:node:test": "unit", "packages/lib:node:build": "build", "packages/web:node:build": "build", "packages/web:node:test": "test"} {
+		if a := action(res, id); a == nil || a.Label != "npm run "+script {
+			t.Errorf("%s: %+v, want npm run %s", id, a, script)
+		}
+	}
+	if a := action(res, "packages/web:node:test"); a != nil && !slices.Contains(a.Deps, ".:node:build") {
+		t.Errorf("web's tests run after %v, not the root's build", a.Deps)
+	}
+	if a := action(res, "packages/lib:node:test"); a != nil {
+		t.Errorf("lib has no tests: %+v", a)
+	}
+
+	// A root that is no package of its own (a jk.toml workspace) has settings for all.
+	r, err := p.memberRead(context.Background(), protocol.MemberReadParams{Root: root, Member: "packages/web", Dir: ws[2].Dir, Workspace: ws[2:],
+		RootTables: json.RawMessage(`{"node":{"out":"bundle"}}`)})
+	if err != nil || len(r.Builds) != 1 || r.Builds[0].Dir != "bundle" {
+		t.Errorf("%+v %v", r.Builds, err)
+	}
+}
+
+// CI is in a test script's environment only when it is in the job's, and keys the run then. A tool that
+// would watch without it has it; so have the installs and builds.
+func TestTestsRunInTheJobsCI(t *testing.T) {
+	for _, c := range []struct {
+		name, script string
+		env          map[string]string
+		ci           string
+		keyed        bool
+		snapshots    bool
+	}{
+		{"none", "vitest run", nil, "", false, false},
+		{"the job's", "vitest run", map[string]string{"CI": "1"}, "", true, false}, // the process has it from the job
+		{"react-scripts watches", "react-scripts test", nil, "true", false, true},
+		{"react-scripts in CI", "react-scripts test", map[string]string{"CI": "1"}, "", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, map[string]string{"package-lock.json": "{}", "package.json": `{"name":"a","scripts":{"build":"tsc","test":"` + c.script + `"}}`})
+			p := cached(t)
+			ws := []protocol.WorkspaceMember{{Member: ".", Dir: dir}}
+			readWorkspace(t, p, dir, ws)
+			res := planWorkspace(t, p, dir, ws, "test", c.env)
+			for _, id := range []string{".:node:install", ".:node:build"} {
+				if got := action(res, id).Run.Exec.Env["CI"]; got != "true" {
+					t.Errorf("%s has CI=%q", id, got)
+				}
+			}
+			a := action(res, ".:node:test")
+			if got := a.Run.Exec.Env["CI"]; got != c.ci {
+				t.Errorf("the tests have CI=%q, want %q", got, c.ci)
+			}
+			if got := slices.ContainsFunc(a.Inputs, func(in protocol.Input) bool { return in.Env == "CI" }); got != c.keyed {
+				t.Errorf("keyed on CI: %v", got)
+			}
+			if got := strings.Contains(a.Run.Exec.Env["JK_NODE_RUNNERS"], "--ci=false"); got != c.snapshots {
+				t.Errorf("react-scripts writes snapshots: %v", got)
+			}
+		})
+	}
+}
+
+// packageManager naming a manager jk does not drive is one error, at the root, that names it and those
+// jk does, whatever lock file lies beside it; [node] package-manager chooses one all the same.
+func TestUnknownPackageManager(t *testing.T) {
+	root, ws := monorepo(t, "npm")
+	write(t, root, map[string]string{"package.json": `{"name":"mono","packageManager":"nub@0.11.6","workspaces":["packages/*"]}`})
+	p := New(Options{})
+	readWorkspace(t, p, root, ws)
+	res := planWorkspace(t, p, root, ws, "test", nil)
+	const want = `mono: package.json's packageManager names nub, which jk does not support; it supports npm, pnpm, yarn, bun. To use one of those here, name it in the root jk.toml: [node] package-manager = "npm"`
+	said := 0
+	for _, d := range res.Diagnostics {
+		if d.Severity == protocol.SeverityError && strings.Contains(d.Message, "nub") {
+			said++
+			if d.Message != want {
+				t.Errorf("says %q", d.Message)
+			}
+		}
+	}
+	if said != 1 || len(res.Actions) > 0 {
+		t.Errorf("said %d times, with %d actions", said, len(res.Actions))
+	}
+	for _, w := range ws[:3] {
+		if _, err := p.memberRead(context.Background(), protocol.MemberReadParams{Root: root, Member: w.Member, Dir: w.Dir, Workspace: ws, RootTables: json.RawMessage(`{"node":{"package-manager":"npm"}}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a := action(planWorkspace(t, p, root, ws, "test", nil), ".:node:install"); a == nil || a.Run.Exec.Env["COREPACK_ENABLE_PROJECT_SPEC"] != "0" {
+		t.Errorf("with [node] package-manager: %+v", a)
 	}
 }
 

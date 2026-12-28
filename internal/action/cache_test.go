@@ -978,3 +978,40 @@ func filesAt(paths ...string) []File {
 	}
 	return out
 }
+
+// Two views of one cache (Sharing) share the disk and nothing of their remote tiers: each asks and
+// fills its own, and the cache they are made of asks none.
+func TestSharingKeepsRemoteTiersApart(t *testing.T) {
+	one, two := newMemRemote(), newMemRemote()
+	f := newFixture(t)
+	a := f.cache.Sharing(WithRemote(one), WithUploads(Namespaces{"java": true}))
+	b := f.cache.Sharing(WithRemote(two), WithUploads(Namespaces{"java": true}))
+	if f.cache.HasRemote() || !a.HasRemote() || f.cache.EnvSeal(t.Context()) != nil {
+		t.Fatal("the cache took a view's remote tier")
+	}
+	store := func(c *Cache, name string) Key {
+		t.Helper()
+		sp := f.spec("m:"+name, name)
+		if _, err := storeTree(Uploading(t.Context(), true), c, sp, f.tree(t.TempDir(), map[string]string{"a.txt": name})); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.FlushUploads(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return sp.Key
+	}
+	k := store(a, "one")
+	if len(one.records) != 1 || len(two.records) != 0 {
+		t.Fatalf("the first view's upload: %d records in its tier, %d in the other's", len(one.records), len(two.records))
+	}
+	if r, err := b.Lookup(t.Context(), k, Want{}); err != nil || r == nil {
+		t.Errorf("the other view does not find what is on this disk: %v, %v", r, err)
+	}
+	store(b, "two")
+	if len(one.records) != 1 || len(two.records) != 1 {
+		t.Errorf("the second view's upload: %d and %d records", len(one.records), len(two.records))
+	}
+	if a.Uploads() || b.Uploads() {
+		t.Error("uploads under way once flushed")
+	}
+}

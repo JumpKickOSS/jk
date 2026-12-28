@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.SnapshotQualifier;
 import cc.jumpkick.config.StampedMemo;
 import cc.jumpkick.host.AtomicWrites;
@@ -13,6 +14,7 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.plugin.ProjectFacts;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.plugin.manifest.PluginDescriptor;
@@ -810,11 +812,11 @@ final class Plugins {
             } else if (input.equals("runtime-classpath")) {
                 for (Object o : compiled.runtime().get()) ins.add(withRole(o, "runtime-classpath"));
             } else if (input.equals("runtime-entries")) {
-                entries(m, members, r.runtime(), false, ins, entries);
+                entries(m, members, r.runtime(), ClasspathResolver.RUNTIME, ins, entries);
             } else if (input.equals("test-runtime-entries")) {
                 List<Resolutions.Pkg> own = new ArrayList<>(r.testRuntime());
                 own.removeAll(r.testRunner());
-                entries(m, members, own, true, ins, entries);
+                entries(m, members, own, ClasspathResolver.TEST, ins, entries);
             } else if (input.equals("repositories")) {
                 StepRoutes.of(repos).into(routes, keyed);
             }
@@ -824,19 +826,18 @@ final class Plugins {
 
     /**
      * The runtime entries a step or packager reads, in classpath order, added to {@code ins} and
-     * {@code entries}: each sibling member's jar ({@code tests}: over the member's test edges too),
-     * then each package of {@code pkgs}, each with its coordinate and file name as jk's plugins
+     * {@code entries}: each sibling member's jar, over the member's edges of {@code scopes}, then each package of {@code pkgs}, each with its coordinate and file name as jk's plugins
      * read them ({@code entry} lines).
      */
     static void entries(
             Members.Member m,
             Members members,
             List<Resolutions.Pkg> pkgs,
-            boolean tests,
+            Set<Scope> scopes,
             List<Object> ins,
             List<Object> entries) {
         int n = entries.size();
-        for (Members.Member s : members.closure(m.id(), tests)) {
+        for (Members.Member s : members.closure(m.id(), scopes)) {
             String name = "e" + n++;
             ins.add(J.obj("role", ROLE_ENTRY, "name", name, "action", Planner.prefix(s) + "java:jar", "output", "jar"));
             entries.add(J.obj(
@@ -1092,7 +1093,7 @@ final class Plugins {
         PluginDescriptor.SchemaKey schemaKey = plugin.schema().get(key);
         @Nullable Object fallback = schemaKey == null ? null : schemaKey.normalizedDefault();
         List<Path> out = new ArrayList<>();
-        for (Members.Member s : members.closure(m.id(), false)) {
+        for (Members.Member s : members.closure(m.id(), ClasspathResolver.RUNTIME)) {
             var table = s.build().pluginConfig(plugin.id());
             if (table.isEmpty()) continue;
             Object value = table.get().values().getOrDefault(key, fallback);
@@ -1179,7 +1180,7 @@ final class Plugins {
         List<Object> ins = new ArrayList<>();
         List<Object> entries = new ArrayList<>();
         Unshipped unshipped = Unshipped.of(b, m.dir());
-        entries(m, members, unshipped.packaged(r.runtime()), false, ins, entries);
+        entries(m, members, unshipped.packaged(r.runtime()), ClasspathResolver.RUNTIME, ins, entries);
         // The steps whose output the packager reads (In.stepOutput: Quarkus's augmentation), each
         // by its first output, the directory the worker hands over being the one that output lies in.
         // Only a product the bridge plans ({@link #plan}): a step output is optional to a packager

@@ -259,6 +259,12 @@ func TestJavaPluginProtobuf(t *testing.T) {
 // springBootEnv is an environment whose stores hold what testdata/javaboot builds from.
 func springBootEnv(t *testing.T) *env {
 	t.Helper()
+	return springBootEnvWith(t, nil)
+}
+
+// springBootEnvWith is springBootEnv with the package directories more in the stores too.
+func springBootEnvWith(t *testing.T, more []string) *env {
+	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +273,7 @@ func springBootEnv(t *testing.T) *env {
 		t.Skip("the Java pack was assembled without jk's spring-boot plugin")
 	}
 	return javaEnvWith(t, func(dir string) javatest.Stores {
-		s := javatest.Seed(t, dir, javatest.BootPackages)
+		s := javatest.Seed(t, dir, slices.Compact(slices.Sorted(slices.Values(slices.Concat(javatest.BootPackages, more)))))
 		seedComposeStandIn(t, s)
 		seedListings(t, s, nil)
 		return s

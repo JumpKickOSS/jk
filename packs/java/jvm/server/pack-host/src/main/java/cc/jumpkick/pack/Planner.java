@@ -2,9 +2,9 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ManifestNames;
@@ -327,7 +327,7 @@ final class Planner {
         if (want.program()) {
             for (Map<String, Object> in : J.maps(p, "members")) {
                 String id = J.str(in, "member", ".");
-                for (Members.Member s : members.closure(id, false)) {
+                for (Members.Member s : members.closure(id, Members.OWN)) {
                     if (!s.id().equals(id)) dependedOn.add(s.id());
                 }
             }
@@ -934,7 +934,7 @@ final class Planner {
     /** The siblings' outputs {@code m}'s main compile reads, as classpath inputs. */
     private List<Object> siblingClasspath(Members.Member m) {
         List<Object> out = new ArrayList<>();
-        for (SiblingOutput s : graph.siblings(m, WorkspaceClasspath.COMPILE_SCOPES, false)) {
+        for (SiblingOutput s : graph.siblings(m, ClasspathResolver.COMPILE_MAIN, false)) {
             out.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
         }
         return out;

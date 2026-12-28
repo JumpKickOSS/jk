@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.RepoGroup;
@@ -133,11 +134,14 @@ public final class PlatformBomVersions {
         ranked.sort((a, b) -> Versions.compare(b, a));
         if (!ranked.isEmpty()) {
             return probe != null
-                    ? newestServed(group, artifact, selector, ranked, probe)
+                    ? newestServed(repos, listed, selector, ranked, probe)
                     : new Served(ranked.getFirst(), List.of());
         }
         // Anchor is always preferred over an unstable-only catalog when it is in range.
         if (anchor != null && allowed.contains(anchor)) return new Served(anchor, List.of());
+        if (repos.unasked(listed)) {
+            throw notHere(listed, selector);
+        }
         if (bestAny != null) {
             // `latest` promises the highest STABLE; silently serving a milestone/RC when a line
             // ships none (grails 8.x) breaks that promise. Pin the pre-release deliberately.
@@ -156,19 +160,27 @@ public final class PlatformBomVersions {
 
     /** The first of {@code ranked} (newest first) that {@code probe} finds served. */
     private static Served newestServed(
-            String group, String artifact, VersionSelector selector, List<String> ranked, Probe probe)
+            RepoGroup repos, Coordinate module, VersionSelector selector, List<String> ranked, Probe probe)
             throws IOException, InterruptedException {
         List<String> unserved = new ArrayList<>();
+        // Offline a listed version that is not here was asked of nobody: nothing is said of it.
+        boolean unasked = repos.unasked(module);
         for (String v : ranked) {
-            if (probe.serves(v)) return new Served(v, unserved);
+            if (probe.serves(v)) return new Served(v, unasked ? List.of() : unserved);
             unserved.add(v);
             if (unserved.size() == MAX_UNSERVED) break;
         }
+        if (unasked) throw notHere(module, selector);
         int n = unserved.size();
-        throw new IllegalStateException("`" + group + ":" + artifact + "` `" + selector.raw() + "`: "
+        throw new IllegalStateException("`" + module.module() + "` `" + selector.raw() + "`: "
                 + String.join(", ", unserved) + (n == 1 ? " is" : " are")
                 + " listed but no repository serves " + (n == 1 ? "it" : "them")
                 + (ranked.size() > n ? "; older versions were not tried" : ""));
+    }
+
+    private static IllegalStateException notHere(Coordinate module, VersionSelector selector) {
+        return new IllegalStateException(
+                Errors.notHere("a version of " + module.module() + " that `" + selector.raw() + "` admits"));
     }
 
     private static IllegalStateException reject(String group, String artifact, String raw) {

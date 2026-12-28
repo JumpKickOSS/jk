@@ -2,6 +2,7 @@ package javapack_test
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +41,32 @@ exclude-src = ["**/Broken*"]
 	}
 	if n := len(b.cases()); n != 2 {
 		t.Errorf("%d test cases, want GreeterTest's 2: %v", n, b.cases())
+	}
+}
+
+// TestJavaSourceGlobsThatTakeNothing proves a member whose globs leave out every source it has says
+// so: the build is green and its jar empty, however the globs came about (jsoup's import had its
+// package-info.java files in include-src and exclude-src both).
+func TestJavaSourceGlobsThatTakeNothing(t *testing.T) {
+	f := setup(t)
+	dir := fixture(t)
+	write(t, filepath.Join(dir, "jk.toml"), fixtureToml+`
+[java.build]
+include-src = ["**/package-info.java"]
+exclude-src = ["**/package-info.java"]
+
+[java.test]
+include-src = ["none/**"]
+`)
+	b := newBuilder(t, f, dir)
+	b.build()
+	said := map[string]bool{}
+	for _, diag := range b.plan.Diagnostics {
+		if diag.Code == "java:no-sources" && diag.Severity == "warning" {
+			said[strings.Fields(diag.Message)[1]] = true
+		}
+	}
+	if !said["[java.build]"] || !said["[java.test]"] {
+		t.Errorf("no warning of globs that take no source: %+v", b.plan.Diagnostics)
 	}
 }
