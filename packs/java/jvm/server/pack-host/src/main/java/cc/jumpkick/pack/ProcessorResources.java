@@ -22,7 +22,8 @@ import org.jspecify.annotations.Nullable;
  * before a full compile, and compiles in full when a resource a processor read was edited.
  *
  * <p>A copy a processor wrote over is the processor's until then: it is told by its stamp, a copy
- * having its resource's size and time.
+ * having its resource's size and time. Class files among the resources are laid after the compile
+ * ({@link PackWorkerMain#isClass}).
  */
 final class ProcessorResources {
 
@@ -41,7 +42,7 @@ final class ProcessorResources {
         Path fresh = state.resolve(STAGED + ".new");
         PathUtil.deleteRecursively(fresh);
         Files.createDirectories(fresh);
-        PackWorkerMain.copyResources(x, spec, fresh);
+        PackWorkerMain.copyResources(x, spec, fresh, f -> !PackWorkerMain.isClass(f));
         // One whose bytes did not change keeps its time, so its copy is not made again.
         PathUtil.forEachRegularFile(fresh, (f, attrs) -> {
             Path before = staged.resolve(fresh.relativize(f).toString());

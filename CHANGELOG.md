@@ -43,6 +43,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   (`docs/user/java/plugins.md`). It said "not imported" among twenty rows. A Maven step that
   changes the compiled classes (AspectJ, an `exec` in the `compile` phase) is said as such too.
 - **`jk import` no longer calls a version unlisted that the repository serves** (`simple-jndi` 0.11.4.1).
+- **Class files among a module's resources stay in a module with annotation processors.** The compile removed
+  them, so tests that read them as fixtures failed.
 - **A Kotlin older than the dependencies need is answered with the version to write**: `Set kotlin = "2.4.21" in
   [java]`, with the dependency that needs it, where the error spoke of a constraint on `kotlin-stdlib` nobody had
   written. The same for `groovy` and `scala`, and for a version nobody released. `jk import` writes a Kotlin the

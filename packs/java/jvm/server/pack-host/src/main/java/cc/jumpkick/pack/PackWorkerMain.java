@@ -53,6 +53,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -410,7 +411,7 @@ public final class PackWorkerMain {
                 generated = scratch.resolve("generated");
             }
             if (laid && state != null) ProcessorResources.lay(x, spec, state, work);
-            else if (laid) copyResources(x, spec, work);
+            else if (laid) copyResources(x, spec, work, f -> !isClass(f));
             else if (state != null) ProcessorResources.clear(state, work);
             boolean ok = false;
             phase = PhaseTrace.start();
@@ -588,8 +589,8 @@ public final class PackWorkerMain {
     /**
      * What joins the compiled classes after a successful compile: the Kotlin or Groovy sources'
      * graph facts, from the classes their compile wrote ({@link LangFacts}), added to javac's and
-     * the report published whole, those classes, the resources (unless {@code resourcesLaid}
-     * before the compile), and what plugin steps generated as resources.
+     * the report published whole, those classes, the resources (the class files among them only, when the rest
+     * were {@code resourcesLaid} before the compile), and what plugin steps generated as resources.
      */
     private void layOutBeside(
             Exec x, Map<String, Object> spec, Path classes, List<Path> langClasses, boolean resourcesLaid)
@@ -614,7 +615,7 @@ public final class PackWorkerMain {
         for (Path dir : langClasses) {
             if (Files.isDirectory(dir)) PathUtil.copyTree(dir, classes);
         }
-        if (!resourcesLaid) copyResources(x, spec, classes);
+        copyResources(x, spec, classes, f -> !resourcesLaid || isClass(f));
         copyClassResources(spec, classes);
         writeFiles(spec, classes);
         for (Path dir : x.inputs(Plugins.ROLE_GENERATED_RESOURCES)) {
@@ -729,8 +730,10 @@ public final class PackWorkerMain {
      * spec's {@code resourceRoots}, the longest that contains the file); a root in
      * {@code filteredRoots} is expanded with jk's {@link ResourceFilter} and the spec's values;
      * a {@code rootFiles} entry lands at the root of the classes. An input under none of them fails.
+     * Only those {@code which} takes are copied.
      */
-    static void copyResources(Exec x, Map<String, Object> spec, Path classes) throws IOException {
+    static void copyResources(Exec x, Map<String, Object> spec, Path classes, Predicate<Path> which)
+            throws IOException {
         List<String> roots = J.strs(spec, "resourceRoots");
         List<String> filtered = J.strs(spec, "filteredRoots");
         List<String> rootFiles = J.strs(spec, "rootFiles");
@@ -740,6 +743,7 @@ public final class PackWorkerMain {
         Path cwd = x.cwd().normalize();
         Set<Path> made = new HashSet<>();
         for (Path f : x.inputs("resource")) {
+            if (!which.test(f)) continue;
             Path file = f.normalize();
             Path rel = null;
             String from = null;
@@ -769,6 +773,14 @@ public final class PackWorkerMain {
                 PathUtil.copyFile(file, to);
             }
         }
+    }
+
+    /**
+     * Whether {@code resource} is a class file. One is never laid out before the compile, whose sweep
+     * takes every class it did not write for a leftover.
+     */
+    static boolean isClass(Path resource) {
+        return resource.toString().endsWith(".class");
     }
 
     /** The files the plan spells itself ({@code writtenFiles}), over a resource of the same name. */
