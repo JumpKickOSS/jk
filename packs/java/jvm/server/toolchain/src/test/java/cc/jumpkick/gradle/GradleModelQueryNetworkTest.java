@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.compat.ImportProgress;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ToolProgress;
 import cc.jumpkick.compat.ToolProvisioning;
 import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import java.nio.file.Files;
@@ -32,10 +34,22 @@ import org.junit.jupiter.params.provider.ValueSource;
  *
  * <p>Gradle is provisioned into the tools root of the home this JVM runs under ({@link
  * JkDirs#tools()}): the module's sandbox home under {@code jk test}, which stays warm between
- * runs, so the distribution downloads once per host rather than once per run.
+ * runs, so the distribution downloads once per host rather than once per run. Gradle's own user home
+ * is beside it, as warm and as private: never the account's {@code ~/.gradle}.
  */
 @Tag("network")
 class GradleModelQueryNetworkTest {
+
+    private static GradleModelQuery query(Path tmp) {
+        return GradleModelQuery.provisioning(
+                JkDirs.tools(),
+                new Http(),
+                ToolProvisioning.Policy.DEFAULT,
+                tmp.resolve("tmp"),
+                ToolProgress.NONE,
+                ToolProvisioning.Fetcher.DIRECT,
+                JkDirs.tools().resolveSibling("gradle-user-home"));
+    }
 
     @Test
     void a_three_module_build_with_a_version_catalog_imports_as_a_workspace(@TempDir Path tmp) throws Exception {
@@ -97,8 +111,7 @@ class GradleModelQueryNetworkTest {
                 """);
 
         List<String> progress = new ArrayList<>();
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result =
                 gradle.importBuild(root.resolve("settings.gradle.kts"), GradleModelQueryTest.milestones(progress));
@@ -195,8 +208,7 @@ class GradleModelQueryNetworkTest {
                     testImplementation 'org.junit.jupiter:junit-jupiter'
                 }
                 """);
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = gradle.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
 
@@ -251,8 +263,7 @@ class GradleModelQueryNetworkTest {
         Path source = app.resolve("src/test/java/ws/WsTest.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "package ws; class WsTest {}");
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = gradle.importBuild(root.resolve("settings.gradle.kts"), ImportProgress.NONE);
 
@@ -318,9 +329,10 @@ class GradleModelQueryNetworkTest {
         Path source = lib.resolve("src/main/java/corp/Lib.java");
         Files.createDirectories(source.getParent());
         Files.writeString(source, "package corp; public class Lib {}");
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
         Map<String, String> shell = new HashMap<>(System.getenv());
+        // The build sees no variable of the caller's that is not named here.
+        shell.put("JK_IMPORT_ENV", "JK_TEST_CORP_PULL_TOKEN");
         shell.put("JK_TEST_CORP_PULL_TOKEN", "glpat-not-a-real-token-0123456789");
 
         GradleBuildImport.Result result = RequestShell.where(
@@ -342,6 +354,59 @@ class GradleModelQueryNetworkTest {
         assertThat(result.report().issues())
                 .extracting(ImportReport.Issue::message)
                 .noneSatisfy(m -> assertThat(m).contains("glpat-not-a-real-token"));
+    }
+
+    /**
+     * What the {@code test} and copy tasks are configured with is read from Gradle's own objects, on
+     * the oldest and the newest line: an expand is carried, a file the jar adds is named.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"7.6.4", GradleResolver.DEFAULT_VERSION})
+    void the_tasks_configuration_is_read(String version, @TempDir Path tmp) throws Exception {
+        Path root = Files.createDirectories(tmp.resolve("tasks"));
+        Files.createDirectories(root.resolve("gradle/wrapper"));
+        Files.writeString(
+                root.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-" + version + "-bin.zip\n");
+        Files.writeString(root.resolve("settings.gradle"), "rootProject.name = 'tasks'\n");
+        Files.writeString(root.resolve("NOTICE.txt"), "notice");
+        Path resources = Files.createDirectories(root.resolve("src/main/resources"));
+        Files.writeString(resources.resolve("v.properties"), "v=${version}\n");
+        Files.writeString(resources.resolve("plain.txt"), "plain\n");
+        Files.writeString(root.resolve("build.gradle"), """
+                plugins { id 'java' }
+                version = '1.2.0'
+                repositories { mavenCentral() }
+                sourceSets { extra }
+                test {
+                    useJUnitPlatform { excludeTags 'slow' }
+                    environment 'REGION', 'eu'
+                    testClassesDirs += sourceSets.extra.output.classesDirs
+                }
+                tasks.register('slowTest', Test) {
+                    useJUnitPlatform { includeTags 'slow' }
+                    testClassesDirs = sourceSets.test.output.classesDirs
+                    classpath = sourceSets.test.runtimeClasspath
+                }
+                processResources { filesMatching('v.properties') { expand(version: project.version) } }
+                jar { from('NOTICE.txt') }
+                """);
+
+        GradleBuildImport.Result result = GradleBuildImport.withModel(query(tmp))
+                .importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
+
+        JkBuild build = result.root();
+        assertThat(build.build().resources().filtered()).containsExactly("src/main/resources");
+        assertThat(build.build().resources().properties()).containsExactly(Map.entry("version", "${project.version}"));
+        assertThat(build.build().testSuites()).containsKey("slow");
+        assertThat(build.build().testEnv()).containsExactly(new EnvDecl.Set("REGION", "eu"));
+        assertThat(result.report().issues())
+                .extracting(ImportReport.Issue::message)
+                .anySatisfy(m -> assertThat(m).startsWith("jar adds NOTICE.txt"))
+                .anySatisfy(m -> assertThat(m).startsWith("test task slowTest"))
+                .anySatisfy(m -> assertThat(m).startsWith("test over source set extra too"))
+                .noneSatisfy(m -> assertThat(m).contains("cannot read"))
+                .noneSatisfy(m -> assertThat(m).startsWith("processResources"));
     }
 
     /**
@@ -387,8 +452,7 @@ class GradleModelQueryNetworkTest {
                     implementation 'com.other:extra:1'
                 }
                 """);
-        GradleBuildImport imports = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport imports = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = imports.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
 
@@ -434,8 +498,7 @@ class GradleModelQueryNetworkTest {
                     setSource(shared)
                 }
                 """);
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = gradle.importBuild(root.resolve("settings.gradle.kts"), ImportProgress.NONE);
 
@@ -499,10 +562,11 @@ class GradleModelQueryNetworkTest {
                 credentials = { username = "apiKey", password = "apiSecret" }
                 """);
         Map<String, String> shell = new HashMap<>(System.getenv());
+        // The build sees no variable of the caller's that is not named here.
+        shell.put("JK_IMPORT_ENV", "ACME_REGISTRY_KEY,ACME_REGISTRY_SECRET");
         shell.put("ACME_REGISTRY_KEY", "key-0123456789");
         shell.put("ACME_REGISTRY_SECRET", "secret-0123456789");
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = RequestShell.where(
                 shell, () -> gradle.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE));
@@ -564,10 +628,11 @@ class GradleModelQueryNetworkTest {
                 }
                 """);
         Map<String, String> shell = new HashMap<>(System.getenv());
+        // The build sees no variable of the caller's that is not named here.
+        shell.put("JK_IMPORT_ENV", "ACME_SR_KEY,ACME_SR_SECRET");
         shell.put("ACME_SR_KEY", "key-0123456789");
         shell.put("ACME_SR_SECRET", "secret-0123456789");
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = RequestShell.where(
                 shell, () -> gradle.importBuild(root.resolve("settings.gradle.kts"), ImportProgress.NONE));
@@ -616,8 +681,7 @@ class GradleModelQueryNetworkTest {
                     includeJsr303Annotations = true
                 }
                 """);
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = gradle.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
 
@@ -663,8 +727,7 @@ class GradleModelQueryNetworkTest {
                     }
                 }
                 """);
-        GradleBuildImport gradle = GradleBuildImport.withModel(GradleModelQuery.provisioning(
-                JkDirs.tools(), new Http(), ToolProvisioning.Policy.DEFAULT, tmp.resolve("tmp")));
+        GradleBuildImport gradle = GradleBuildImport.withModel(query(tmp));
 
         GradleBuildImport.Result result = gradle.importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
 
