@@ -13,6 +13,7 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jdk.JdkFingerprint;
+import cc.jumpkick.plugin.protocol.JUnitUniqueIds;
 import cc.jumpkick.run.JkThreads;
 import cc.jumpkick.runtime.base.TestEnv;
 import cc.jumpkick.test.SandboxJvmFlags;
@@ -83,6 +84,8 @@ final class CaseRun {
     private final LastLines tail = new LastLines();
     /** The open nodes a reported case sits directly under. */
     private final CaseIds.Parents parentsOfCases = new CaseIds.Parents();
+    /** The titles of the running containers a case is reported under. */
+    private final CaseIds.Titles titles = new CaseIds.Titles();
 
     /** The wall of each top-level class this run finished, for the next plan's split. */
     private final Map<String, Long> classWalls = new ConcurrentHashMap<>();
@@ -515,7 +518,7 @@ final class CaseRun {
      */
     private int settleResults(long pid, TestWatch watch, ResultsTail results, int exit) {
         if (!watch.hasReturned() || call.cancelled) return exit;
-        TestWatch.Report r = watch.lost(results.missing(watch.returnedEvents()), CaseRun::testId);
+        TestWatch.Report r = watch.lost(results.missing(watch.returnedEvents()), this::titledId);
         if (r == null) return exit;
         lost = true;
         r.cases().forEach(spool()::add);
@@ -930,7 +933,7 @@ final class CaseRun {
         if (acted == TestWatch.Acted.NONE) {
             if (pull != null || call.cancelled || watch.hasReturned()) return exit;
             if (exit != 0 && watch.running().isEmpty() && spool().isEmpty()) return exit;
-            TestWatch.Report r = watch.exitedEarly(exit, end.words(exit), CaseRun::testId);
+            TestWatch.Report r = watch.exitedEarly(exit, end.words(exit), this::titledId);
             r.cases().forEach(spool()::add);
             early = "test JVM " + pid + " " + r.why();
             return exit == 0 ? 1 : exit;
@@ -961,7 +964,7 @@ final class CaseRun {
         watch.hung = true;
         anyHung = true;
         TestWatch.Report r = watch.report(
-                dump, pull == null ? null : pull.held, (pull == null ? oneShot : pull.end).before(), CaseRun::testId);
+                dump, pull == null ? null : pull.held, (pull == null ? oneShot : pull.end).before(), this::titledId);
         r.cases().forEach(spool()::add);
         String message = "test JVM " + pid + " running " + String.join(", ", r.named()) + " " + r.why();
         synchronized (errors) {
@@ -1066,6 +1069,7 @@ final class CaseRun {
             watch.returned((int) J.num(e, "exit", 0), J.num(e, "events", 0));
             return;
         }
+        if (kind.equals("started")) titles.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
         if (kind.equals("started") && type.contains("TEST"))
             watch.started(J.str(e, "uniqueId", ""), J.str(e, "display"));
         else if (kind.equals("started")) watch.begun();
@@ -1080,6 +1084,7 @@ final class CaseRun {
         String status = J.str(e, "status", "");
         String uid = J.str(e, "uniqueId", "");
         boolean test = type.contains("TEST");
+        titles.ended(uid);
         // A node that is a test and a container (a Spock data-driven feature) whose children were
         // reported is their container, as jk counts it: not a case beside its
         // iterations (spock-example: 45 cases against Gradle's 40, its 5 data-driven features).
@@ -1087,7 +1092,7 @@ final class CaseRun {
         if (!test && !(kind.equals("finished") && !status.equals("SUCCESSFUL"))) return;
         // A class that ended before its first test, each of them reported skipped: no case beside them.
         if (!test && J.num(e, "tests_skipped", 0) > 0) return;
-        Map<String, Object> id = testId(uid, J.str(e, "display"));
+        Map<String, Object> id = titledId(uid, J.str(e, "display"));
         if (id == null) return;
         int child = uid.lastIndexOf("/[");
         if (test && child > 0) parentsOfCases.caseUnder(uid.substring(0, child));
@@ -1122,7 +1127,7 @@ final class CaseRun {
                 "stack",
                 stack,
                 "selector",
-                outcome.equals("failed") ? CaseIds.selector(uid) : null);
+                outcome.equals("failed") ? CaseIds.selector(uid, J.str(e, "selects")) : null);
         spool().add(c);
     }
 
@@ -1148,6 +1153,11 @@ final class CaseRun {
         }
     }
 
+    /** {@link #testId} with the titles of the containers running above it ({@link CaseIds.Titles}). */
+    private @Nullable Map<String, Object> titledId(String uniqueId, @Nullable String display) {
+        return testId(titles.titled(uniqueId), display);
+    }
+
     /**
      * A JUnit unique id as a neutral test id: every class and nested-class segment (and any other
      * parent, such as a test template) is the container path, the leaf is the case; an engine
@@ -1159,7 +1169,8 @@ final class CaseRun {
         List<String> found = CaseIds.segments(uniqueId);
         for (int i = 0; i < found.size(); i += 2) {
             if (found.get(i).equals("engine")) continue;
-            values.add(found.get(i + 1));
+            // JUnit 4 names a parameter set "[p]", which the id holds escaped.
+            values.add(JUnitUniqueIds.percentDecode(found.get(i + 1)));
         }
         if (values.isEmpty()) return null;
         String leaf = values.remove(values.size() - 1);
@@ -1172,9 +1183,9 @@ final class CaseRun {
         return J.obj("container", new ArrayList<Object>(values), "case", leaf);
     }
 
-    /** The cases, and a container for every parent path with its counts, as JSON lines. */
+    /** The cases, a container for every parent path with its counts, and the runner's warnings, as JSON lines. */
     private void write(Path results) throws IOException {
-        spool().writeTo(results.resolve(CaseReport.FILE));
+        spool().writeTo(results.resolve(CaseReport.FILE), warnings.reported());
     }
 
     private static String codeSource(Class<?> c) {

@@ -12,6 +12,13 @@ under `## Unreleased`, which the commit that sets the version renames.
   dependencies. It now stays until they bring a test framework of their own, at the version a BOM
   manages. The next `jk lock` adds Jupiter to a module with test libraries and no framework; other
   locks do not change.
+- **`jk test -S` selects in Kotest 6, whose engine ran every spec.** Any engine that runs more than the
+  selection names is now a warning that says what ran, and so is `-S Spec#test` on a Kotest spec, which
+  runs whole. A Spock feature is selected by its title.
+- **JUnit 4 classes that no engine runs beside Jupiter's tests are a warning** that names them, where the run
+  was green and silent. A cached run says it again.
+- **A JUnit 4 parameterized test and a Spock feature are named as the framework names them**: `[n=2]`, not
+  `%5Bn=2%5D`, and `sum of #x`, not `$spock_feature_0_0`.
 - **`jk` just updated no longer answers "text file busy" now and then**, nor does a tool jk just
   installed: a process started while the program was written still held it for a moment.
 - **"Failed to store" a dependency says why**, in place of advice about disk space.

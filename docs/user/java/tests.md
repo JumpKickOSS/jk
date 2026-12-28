@@ -42,7 +42,13 @@ choose. The call a red run gives to rerun its failed tests names that run's suit
 Each invocation of a parameterised, repeated or dynamic test is a case of its own, named by its display
 name. Invocations with one name are numbered in their order: `same`, `same (2)`, `same (3)` (jk numbers
 equal titles so in every report it reads). A selection reaches the method, never one invocation:
-`-S C#m` runs them all, and the call a red run gives for a failed invocation says so.
+`-S C#m` runs them all, and the call a red run gives for a failed invocation says so. A Spock feature
+is selected by its title: `-S 'C#sum of #x'`.
+
+A selection holds for every engine, Jupiter, Vintage, TestNG, Spock and Kotest among them. A Kotest
+spec's tests have no methods to select, so `-S C#m` runs the whole spec, and the call a red run gives
+names the spec. An engine that runs more than the selection names is a warning that says what ran
+(`java:selection-ignored`).
 
 Note that `-S` means *select* on `jk test` and *skip tests* on `jk build`, `install` and
 `publish`. With `-S` on those verbs the test sources are not compiled, so a change that breaks
@@ -148,7 +154,9 @@ taken for passed, passed on a re-run or flaky, and a quarantine does not excuse 
 
 Test classes that declare tests of which none is found (no engine on the class path runs them: JUnit 4
 classes with Jupiter's engine alone) fail the run too (`java:no-tests-discovered`); add their framework's engine
-to `[java.test-dependencies]`. A test root with no test class in it, and one whose every test the tags
+to `[java.test-dependencies]`. When other tests did run, JUnit 4 classes no engine ran are a warning that
+names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage engine in Jupiter's
+version. A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
 
 ## Credentials

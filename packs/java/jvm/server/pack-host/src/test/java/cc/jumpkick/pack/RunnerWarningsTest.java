@@ -28,9 +28,10 @@ class RunnerWarningsTest {
             warnings.event(J.obj("code", "no-test-classes", "message", "no test classes: a.Main"));
         }
         assertThat(warnings.refusal()).isFalse();
-        assertThat(said)
+        assertThat(said).containsExactly("info java:no-test-classes no test classes: a.Main");
+        assertThat(warnings.reported())
+                .as("in the report, which a cached run reads again")
                 .containsExactly(
-                        "warning java:tag-excluded --class named 1 class",
-                        "info java:no-test-classes no test classes: a.Main");
+                        J.obj("severity", "warning", "code", "java:tag-excluded", "message", "--class named 1 class"));
     }
 }
