@@ -505,9 +505,9 @@ func TestProvenKeepsLaterSaves(t *testing.T) {
 				save()
 			}
 			e := New(Config{Graphs: &failingGraphs{}, Jobs: hooked, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
-			_, err := e.proven(context.Background(), tools.RefactorRequest{}, graphsvc.View{Root: root}, []fileChange{
+			_, _, err := e.proven(context.Background(), tools.RefactorRequest{}, graphsvc.View{Root: root}, []fileChange{
 				{path: "a.x", to: "a.x", old: []byte("one\n"), text: []byte("1\n")}, {path: "b.x", to: "b.x", old: []byte("two\n"), text: []byte("2\n")},
-			}, "the move", false, nil)
+			}, "the move", false, nil, nil)
 			var r *refusal
 			if !errors.As(err, &r) || !strings.Contains(r.msg, tc.want) {
 				t.Errorf("answered %v, want %q", err, tc.want)

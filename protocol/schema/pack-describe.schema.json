@@ -881,7 +881,8 @@
         "moves": {"$ref": "#/$defs/RefactorMoves", "description": "How the language spells what moving a member between types edits; absent, jkd moves none of its members."},
         "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."},
         "typeMoves": {"type": "boolean", "description": "A rename of a type to a qualified name in another namespace moves the type there, and the pack's exact tier answers the change (extract with moveType); absent, jkd refuses such a rename."},
-        "proves": {"type": "boolean", "description": "The pack's exact tier proves a refactoring's change of one member's files once written (extract with prove): a change it proves is kept with no build of the member and no tests, one it refutes is restored, and one it cannot tell is proven by the member's build."}
+        "proves": {"type": "boolean", "description": "The pack's exact tier proves a refactoring's change of one member's files once written (extract with prove): a change it proves is kept with no build of the member and no tests, one it refutes is restored, and one it cannot tell is proven by the member's build."},
+        "projects": {"type": "array", "items": {"type": "string"}, "description": "Names of files that make their directory, below a member's, a project of its own, which the member's build does not cover: a refactoring that reaches such a project is proven there by the exact facts alone, and says where it is not."}
       },
       "additionalProperties": false
     },

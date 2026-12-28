@@ -329,7 +329,7 @@ var exampleResults = map[string][]any{
 	"tests/slowest":    {&TestsSlowestResult{Tests: []SlowTest{{Member: "app", Test: exTestID, MedianMs: 1200, LastMs: 1300, Samples: 10, LastBuild: 27}}}},
 	"steps/slowest":    {&StepsSlowestResult{Steps: []SlowStep{{Member: "app", Step: "compile", Kind: "java:compile", MedianMs: 4100, LastMs: 4000, Samples: 7}}}},
 	"graph/usages": {&GraphUsagesResult{Query: "Store.Put", Targets: []GraphSymbol{exGraphSym},
-		Sites:   []GraphSite{{File: "internal/action/cache.go", Line: 88, Col: 12, Target: exGraphSym.ID, Holder: "go gomod example.com/m . `example.com/m/action`/Cache#Save().", Rel: "call", Grade: "bound"}},
+		Sites:   []GraphSite{{File: "internal/action/cache.go", Line: 88, Col: 12, Target: exGraphSym.ID, Holder: "go gomod example.com/m . `example.com/m/action`/Cache#Save().", Rel: "call", Grade: "bound"}, {File: "internal/action/cache.go", Line: 90, Col: 3, Target: exGraphSym.ID, Rel: "read", Grade: "bound", How: "promoted"}},
 		Strings: []GraphStringUse{{File: "internal/action/cache_test.go", Line: 12, Col: 9, Target: exGraphSym.ID}},
 		Closest: []GraphSymbol{{ID: "env:STORE", Label: "env:STORE", Kind: "anchor"}},
 		Tally:   GraphTally{Bound: 1, Declared: 2, Inferred: 3, Ambiguous: 4}, Coverage: GraphCoverage{Files: 40, Syntactic: 2, Partial: 1},
@@ -376,7 +376,7 @@ var exampleResults = map[string][]any{
 	}, &Descriptor{
 		Pack: "golang", Version: "1.0.0", Depth: DepthIntercept, Contract: ContractVersion,
 		Manifest: ManifestUse{Toolchain: "go"}, Resolution: "none",
-		Graph: &GraphSupport{Exact: true, Languages: []string{"go"}, Refactor: &RefactorRules{Schemes: []string{"go"}, Signatures: true,
+		Graph: &GraphSupport{Exact: true, Languages: []string{"go"}, Refactor: &RefactorRules{Schemes: []string{"go"}, Projects: []string{"go.mod"}, Signatures: true,
 			Placeholders: []RefactorPlaceholder{{Type: "context.Context", Value: "context.TODO()"}},
 			FileMoves:    &RefactorFileMoves{Edits: true, Names: []RefactorFileName{{Pattern: `_test\.go$`, What: "a test file"}}}, TypeMoves: true}},
 	}},

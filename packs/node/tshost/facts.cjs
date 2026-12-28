@@ -565,6 +565,11 @@ class Ids {
     return m;
   }
 
+  // ours is whether a file is the project's own.
+  ours(sf) {
+    return Object.keys(this.moduleOf(sf).pkg).length === 0;
+  }
+
   // packageOf is the nearest package.json at or above dir inside node_modules, with its fields.
   packageOf(dir) {
     for (let d = dir; ; d = path.dirname(d)) {
@@ -619,8 +624,10 @@ class Ids {
         continue;
       }
       if (ts.isModuleDeclaration(n)) {
-        if (!n.name || !ts.isIdentifier(n.name)) return null; // declare module "x": an ambient module
-        descs.push([n.name.text, NS]);
+        // declare module "x": an ambient module's, or what a file adds to another's types.
+        const name = nameText(ts, n.name);
+        if (name === null) return null;
+        descs.push([name, NS]);
         continue;
       }
       if (ts.isTypeAliasDeclaration(n)) {
@@ -696,8 +703,20 @@ function descriptorOf(ts, decl, sym) {
   return [name, TERM];
 }
 
+// modifiersOf is a declaration's modifier keywords. Before TypeScript 4.8, which has no functions for
+// the two, a node held its modifiers and its decorators apart.
+function modifiersOf(ts, n) {
+  if (!ts.getModifiers) return n.modifiers;
+  return ts.canHaveModifiers(n) ? ts.getModifiers(n) : undefined;
+}
+
+function decoratorsOf(ts, n) {
+  if (!ts.getDecorators) return n.decorators;
+  return ts.canHaveDecorators(n) ? ts.getDecorators(n) : undefined;
+}
+
 function hasDefault(ts, n) {
-  const mods = ts.canHaveModifiers(n) ? ts.getModifiers(n) : undefined;
+  const mods = modifiersOf(ts, n);
   return !!(mods && mods.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword));
 }
 
@@ -722,6 +741,9 @@ class FileFacts {
     this.from = []; // the enclosing declarations' ids
     this.free = new Map(); // an object literal's property -> its declaration, until a type is found to name it
     this.exported = exportedSymbols(ts, checker, sf);
+    this.mays = new Set(); // what may recorded
+    this.sigs = new Map(); // ts.Symbol -> its declarations with parameters
+    this.generics = new Map(); // ts.Symbol -> how each type parameter's keys are taken
     this.visitor = (c) => this.visit(c);
   }
 
@@ -870,6 +892,7 @@ class FileFacts {
       this.moduleRef(n, ts.isImportDeclaration(n.parent) ? 'import' : 'exports');
     }
     if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.overrides(n);
+    this.unseen(n);
     ts.forEachChild(n, this.visitor);
     if (pushed) this.from.pop();
   }
@@ -899,7 +922,8 @@ class FileFacts {
     if (nameNode || ts.isConstructorDeclaration(n)) d.span = this.at(nameStart, nameEnd);
     d.extent = this.extent(n, d.span);
     if (d.span === null || !d.extent) return null; // a component's generated code
-    const parent = this.from[this.from.length - 1];
+    // A parameter property is its class's member, though its constructor is around it.
+    const parent = this.from[this.from.length - (isParameterProperty(ts, n) ? 2 : 1)];
     if (parent && !id.startsWith('local ')) d.parent = parent;
     if (!id.startsWith('local ')) {
       const vis = this.visibility(n, s);
@@ -913,6 +937,12 @@ class FileFacts {
     }
     this.decls.push(d);
     this.called(n, d, id);
+    if (id.startsWith('local ') && n.parent && (ts.isPropertySignature(n) || ts.isMethodSignature(n))) {
+      // A type written in a body: the members it requires, which the graph has no parent to ask.
+      d.sig = `{ ${n.parent.members.filter((m) => m.name && !m.questionToken && !m.postfixToken).map((m) => nameText(ts, m.name)).filter(Boolean).join(', ')} }`;
+    }
+    if (ts.isEnumMember(n) && !n.initializer) this.counted(n, id);
+    if ((decoratorsOf(ts, n) || []).length) this.may(id, 'tag', n);
     if (n.parent && ts.isObjectLiteralExpression(n.parent)) {
       // The properties beside it say which types the literal may be passed as (internal/graph/query,
       // Alike): a member's are its parent's in the graph, a local's nowhere else.
@@ -922,6 +952,283 @@ class FileFacts {
       this.free.set(n, d);
     }
     return id;
+  }
+
+  // counted records that an enum member with no value counts from the one before it.
+  counted(n, id) {
+    const all = n.parent.members;
+    const before = all[all.indexOf(n) - 1];
+    const s = before && this.checker.getSymbolAtLocation(before.name);
+    for (const to of this.idsOf(s)) this.push({ to, rel: 'read', from: id, ctx: 'counted' }, n);
+  }
+
+  // push records a use that spells no name: its span has no width, where node starts.
+  push(r, node) {
+    const at = node.getStart(this.sf);
+    const sp = this.at(at, at + 1); // a component's map has no empty range
+    if (!sp) return;
+    this.refs.push({ ...r, file: 0, span: sp.length === 3 ? [sp[0], sp[1], sp[1]] : [sp[0], sp[1], sp[0], sp[1]] });
+  }
+
+  // may records, once a file, that node may use the declaration to in a way no reference shows
+  // (internal/graph, RelMayUse).
+  may(to, how, node) {
+    const k = how + '\0' + to;
+    if (this.mays.has(k)) return;
+    this.mays.add(k);
+    this.push({ to, rel: 'may-use', ctx: how }, node);
+  }
+
+  // unseen records the ways n may use a type's members with no name of theirs: a name computed at
+  // run time (o[k], for in, Object.keys, keyof), a copy of every member (a spread, a rest,
+  // Object.assign), a value given where any is taken, and a type whose members another asks for
+  // some of (Partial, Pick).
+  unseen(n) {
+    const ts = this.ts;
+    const SK = ts.SyntaxKind;
+    switch (n.kind) {
+      case SK.ElementAccessExpression: {
+        const a = n.argumentExpression;
+        if (a && !ts.isStringLiteral(a) && !ts.isNumericLiteral(a) && !ts.isNoSubstitutionTemplateLiteral(a)) this.mayAll(n.expression, 'key', n);
+        return;
+      }
+      case SK.BinaryExpression:
+        if (n.operatorToken.kind === SK.InKeyword && ts.isStringLiteral(n.left)) {
+          // 'k' in o: it compiles whatever the name, so a lead.
+          for (const id of this.idsOf(this.propertyOf(n.right, n.left.text))) this.ref(id, 'reference', n.left, 'inferred', n.left.getStart(this.sf) + 1, n.left.getEnd() - 1);
+        }
+        if (n.operatorToken.kind === SK.EqualsToken) this.assigned(n);
+        return;
+      case SK.ForInStatement:
+        this.mayAll(n.expression, 'key', n);
+        return;
+      case SK.SpreadAssignment:
+      case SK.JsxSpreadAttribute:
+        this.mayAll(n.expression, 'copy', n);
+        return;
+      case SK.BindingElement:
+        if (n.dotDotDotToken && n.parent.kind === SK.ObjectBindingPattern) this.mayAll(n.parent, 'copy', n);
+        return;
+      case SK.TypeOperator:
+        if (n.operator === SK.KeyOfKeyword) {
+          // The keys a mapped type goes over are its own type's, not a value's.
+          const mapped = n.parent.kind === SK.TypeParameter && n.parent.parent.kind === SK.MappedType ? n.parent.parent : undefined;
+          if (!mapped || mapped.questionToken) this.mayAll(n.type, mapped ? 'part' : 'key', n);
+        }
+        return;
+      case SK.AsExpression:
+        this.given(n.type, n.expression);
+        return;
+      case SK.VariableDeclaration:
+      case SK.PropertyDeclaration:
+        if (n.type && n.initializer) this.given(n.type, n.initializer);
+        return;
+      case SK.ReturnStatement:
+        if (n.expression) {
+          let f = n.parent;
+          while (f && !ts.isFunctionLike(f)) f = f.parent;
+          if (f && f.type) this.given(f.type, n.expression);
+        }
+        return;
+      case SK.TypeReference:
+      case SK.ExpressionWithTypeArguments:
+      case SK.NewExpression:
+        this.typeArguments(n);
+        return;
+      case SK.CallExpression:
+        this.typeArguments(n);
+        this.call(n);
+        return;
+      default:
+    }
+  }
+
+  // given records x, given where type (a type's node) is asked for, when that takes any value.
+  given(type, x, params) {
+    const how = looseType(this.ts, type, params);
+    if (how) this.mayAll(x, how, x);
+  }
+
+  // assigned records what n (x = v) gives to a variable or a member declared to take any value.
+  assigned(n) {
+    const ts = this.ts;
+    const name = ts.isPropertyAccessExpression(n.left) ? n.left.name : ts.isIdentifier(n.left) ? n.left : undefined;
+    if (!name || !canHoldMembers(ts, n.right)) return;
+    let s;
+    try {
+      s = this.resolve(this.checker.getSymbolAtLocation(name));
+    } catch {
+      return;
+    }
+    const d = s && (s.declarations || [])[0];
+    if (d && d.type && !ts.isFunctionLike(d)) this.given(d.type, n.right);
+  }
+
+  // call records what a call's arguments say of the members of what they give: by the parameters
+  // as declared, which costs the checker nothing.
+  call(n) {
+    const ts = this.ts;
+    const args = n.arguments;
+    if (args.length === 0) return;
+    const e = n.expression;
+    const name = ts.isPropertyAccessExpression(e) ? e.name : ts.isIdentifier(e) ? e : undefined;
+    if (!name) return;
+    // The standard library's, by what they do.
+    if (name !== e && ts.isIdentifier(e.expression)) {
+      const how = REFLECTS.get(e.expression.text + '.' + name.text);
+      if (how) {
+        for (const a of args) this.mayAll(ts.isSpreadElement(a) ? a.expression : a, how, a);
+        return;
+      }
+    }
+    let s;
+    try {
+      s = this.resolve(this.checker.getSymbolAtLocation(name));
+    } catch {
+      return;
+    }
+    for (const f of this.signatures(s)) {
+      const params = f.parameters.filter((p) => p.name && p.name.text !== 'this');
+      if (params.length === 0) continue;
+      const own = new Set((f.typeParameters || []).map((t) => t.name.text));
+      for (let i = 0; i < args.length; i++) {
+        const last = params[params.length - 1];
+        const p = i < params.length ? params[i] : last.dotDotDotToken ? last : undefined;
+        if (!p || !p.type) continue;
+        let type = p.type;
+        if (p.dotDotDotToken && type.kind === ts.SyntaxKind.ArrayType) type = type.elementType;
+        const a = args[i];
+        if (ts.isStringLiteral(a)) this.keyArgument(a, type, f, params, args);
+        else if (canHoldMembers(ts, a)) this.given(type, a, own);
+      }
+    }
+  }
+
+  // signatures are the declarations of the function s, with their parameters.
+  signatures(s) {
+    if (!s) return [];
+    let fs = this.sigs.get(s);
+    if (!fs) {
+      fs = [];
+      for (const d of (s.declarations || []).slice(0, 8)) {
+        const f = d.parameters ? d : d.initializer && d.initializer.parameters ? d.initializer : d.type && d.type.parameters ? d.type : undefined;
+        if (f) fs.push(f);
+      }
+      this.sigs.set(s, fs);
+    }
+    return fs;
+  }
+
+  // keyArgument records a string given for a parameter that takes the keys of a type (k: keyof
+  // Item; o: T, k: keyof T; K extends keyof T, k: K): the compiler checks it against them, so it is
+  // an exact reference to the property it names.
+  keyArgument(a, type, f, params, args) {
+    const ts = this.ts;
+    const SK = ts.SyntaxKind;
+    const generic = (t) => t && t.kind === SK.TypeReference && !t.typeArguments && ts.isIdentifier(t.typeName) &&
+      (f.typeParameters || []).find((p) => p.name.text === t.typeName.text);
+    const by = generic(type);
+    const keys = by ? by.constraint : type;
+    if (!keys || keys.kind !== SK.TypeOperator || keys.operator !== SK.KeyOfKeyword) return;
+    const of = generic(keys.type);
+    let object = keys.type;
+    if (of) {
+      const i = params.findIndex((p) => generic(p.type) === of);
+      if (i < 0 || !args[i]) return;
+      object = args[i];
+    }
+    for (const id of this.idsOf(this.propertyOf(object, a.text))) this.ref(id, 'reference', a, this.checked ? undefined : 'inferred', a.getStart(this.sf) + 1, a.getEnd() - 1);
+  }
+
+  // typeArguments records what a generic does with the keys of the types given for its parameters.
+  typeArguments(n) {
+    const ts = this.ts;
+    const given = n.typeArguments;
+    if (!given || given.length === 0) return;
+    const e = n.typeName || n.expression;
+    const name = ts.isIdentifier(e) ? e : e.name || e.right;
+    if (!name) return;
+    let s;
+    try {
+      s = this.resolve(this.checker.getSymbolAtLocation(name));
+    } catch {
+      return;
+    }
+    if (!s) return;
+    let uses = this.generics.get(s);
+    if (!uses) {
+      uses = [];
+      for (const d of (s.declarations || []).slice(0, 8)) {
+        const params = d.typeParameters || (d.initializer && d.initializer.typeParameters);
+        if (params) keysTaken(ts, d, params.map((p) => p.name.text), uses);
+      }
+      this.generics.set(s, uses);
+    }
+    given.forEach((t, i) => {
+      if (uses[i]) this.mayAll(t, uses[i], n);
+    });
+  }
+
+  // mayAll records that node may use every member of the type x (an expression or a type) has: told
+  // of the class or interface whose they are, of each member for a type written in place.
+  mayAll(x, how, node) {
+    let t;
+    try {
+      t = this.checker.getTypeAtLocation(x);
+    } catch {
+      return;
+    }
+    this.mayType(t, how, node, 0);
+  }
+
+  mayType(t, how, node, depth) {
+    const ts = this.ts;
+    if (!t || depth > 4) return;
+    // The native compiler's types tell their parts by a call.
+    const parts = t.isUnionType ? (t.isUnionType() || t.isIntersectionType()) && t.getTypes() : t.types;
+    if (parts) {
+      for (const p of parts.slice(0, 20)) this.mayType(p, how, node, depth + 1);
+      return;
+    }
+    const raw = t.getSymbol();
+    if (!raw) return;
+    const s = this.checker.symbolOf ? this.checker.symbolOf(raw) : raw;
+    const decl = s.valueDeclaration || (s.declarations && s.declarations[0]);
+    if (!decl) return;
+    if (HOLDERS.has(s.name) && this.checker.getTypeArguments && how !== 'copy' && how !== 'key') {
+      let of = [];
+      try {
+        of = this.checker.getTypeArguments(t);
+      } catch {
+        // no type reference
+      }
+      for (const p of of) this.mayType(p, how, node, depth + 1);
+      return;
+    }
+    if (!this.ids.ours(decl.getSourceFile())) return;
+    if (ts.isClassLike(decl) || ts.isInterfaceDeclaration(decl) || ts.isEnumDeclaration(decl)) {
+      const id = this.idOf(s);
+      if (id && !id.startsWith('local ')) this.may(id, how, node);
+      return;
+    }
+    if (ts.isSourceFile(decl)) {
+      const m = this.ids.moduleOf(decl);
+      this.may(symbolText(m.pkg, m.module, []), how, node);
+      return;
+    }
+    let members = decl.members || decl.properties;
+    if (ts.isTypeLiteralNode(decl) || ts.isObjectLiteralExpression(decl)) {
+      members = members.map((m) => m.name && this.checker.getSymbolAtLocation(m.name));
+    } else if (decl.kind === ts.SyntaxKind.MappedType) {
+      try {
+        members = this.checker.getPropertiesOfType(t).slice(0, 200);
+      } catch {
+        return;
+      }
+    } else {
+      return;
+    }
+    for (const m of members) for (const id of this.idsOf(m)) this.may(id, how, node);
   }
 
   // called records what the language itself calls on any value, whatever its type says: a class's
@@ -1257,6 +1564,7 @@ class FileFacts {
       const o = { to: of(r.to), rel: r.rel, file: 0, span: r.span };
       if (r.from) o.from = of(r.from);
       if (r.grade) o.grade = r.grade;
+      if (r.ctx) o.ctx = r.ctx;
       refs.push({ r, o });
     }
     if (symbols.length) frag.symbols = symbols;
@@ -1289,7 +1597,8 @@ function cmpDecl(a, b) {
 }
 
 function cmpRef(a, b) {
-  return cmpSpan(a.span, b.span) || cmpStr(a.from, b.from) || cmpStr(a.to, b.to) || cmpStr(a.rel, b.rel) || cmpStr(a.grade, b.grade);
+  return cmpSpan(a.span, b.span) || cmpStr(a.from, b.from) || cmpStr(a.to, b.to) || cmpStr(a.rel, b.rel) || cmpStr(a.grade, b.grade) ||
+    cmpStr(a.ctx, b.ctx);
 }
 
 // constructorKeyword is where a constructor's keyword starts: after its modifiers (the native
@@ -1325,6 +1634,76 @@ function isDeclarationNode(ts, n) {
     default:
       return false;
   }
+}
+
+// REFLECTS are the standard library's functions that read an object's members by names no source
+// writes, by how.
+const REFLECTS = new Map([
+  ['JSON.stringify', 'reflect'], ['structuredClone', 'reflect'],
+  ['Object.keys', 'key'], ['Object.values', 'key'], ['Object.entries', 'key'], ['Object.getOwnPropertyNames', 'key'],
+  ['Object.getOwnPropertyDescriptors', 'key'], ['Reflect.ownKeys', 'key'], ['Reflect.get', 'key'],
+  ['Object.assign', 'copy'],
+]);
+
+// HOLDERS are the standard library's types whose values hold others.
+const HOLDERS = new Set(['Array', 'ReadonlyArray', 'Promise', 'Set', 'ReadonlySet', 'Map', 'ReadonlyMap', 'Iterable']);
+
+// canHoldMembers is whether expression a may be a value with members, by its syntax.
+function canHoldMembers(ts, a) {
+  const SK = ts.SyntaxKind;
+  switch (a.kind) {
+    case SK.StringLiteral: case SK.NumericLiteral: case SK.NoSubstitutionTemplateLiteral: case SK.TemplateExpression:
+    case SK.TrueKeyword: case SK.FalseKeyword: case SK.NullKeyword: case SK.ArrowFunction: case SK.FunctionExpression:
+    case SK.RegularExpressionLiteral: case SK.BinaryExpression: case SK.PrefixUnaryExpression: case SK.TypeOfExpression:
+      return false;
+    default:
+      return true;
+  }
+}
+
+// looseType is how a type (its node) takes a value whose members it does not name: 'reflect' for any
+// value (any, unknown, object, {}, a type parameter of params with no constraint), 'key' for one
+// read by any key (Record<string, …>, an index signature), undefined for any other.
+function looseType(ts, type, params) {
+  const SK = ts.SyntaxKind;
+  switch (type.kind) {
+    case SK.AnyKeyword: case SK.UnknownKeyword: case SK.ObjectKeyword:
+      return 'reflect';
+    case SK.ArrayType:
+      return looseType(ts, type.elementType, params);
+    case SK.TypeLiteral:
+      if (type.members.length === 0) return 'reflect';
+      return type.members.some((m) => m.kind === SK.IndexSignature) ? 'key' : undefined;
+    case SK.TypeReference: {
+      if (!ts.isIdentifier(type.typeName)) return undefined;
+      const name = type.typeName.text;
+      if (name === 'Record' && type.typeArguments && type.typeArguments[0].kind !== SK.LiteralType) return 'key';
+      return params && params.has(name) && !type.typeArguments ? 'reflect' : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+// keysTaken adds to uses, by the place of each of names (d's type parameters), how d takes the
+// members of the type given for it: 'part' when a value need not have all of them (a mapped type
+// with ? or over some of the keys), 'key' when a value names one (keyof T outside such a type).
+function keysTaken(ts, d, names, uses) {
+  const SK = ts.SyntaxKind;
+  const visit = (n) => {
+    if (n.kind === SK.TypeOperator && n.operator === SK.KeyOfKeyword && n.type.kind === SK.TypeReference && ts.isIdentifier(n.type.typeName)) {
+      const i = names.indexOf(n.type.typeName.text);
+      if (i >= 0) {
+        const p = n.parent;
+        const mapped = p.kind === SK.TypeParameter && p.parent.kind === SK.MappedType ? p.parent : undefined;
+        if (mapped ? mapped.questionToken : p.kind === SK.TypeParameter || p.kind === SK.TypeReference) uses[i] = uses[i] || 'part';
+        else if (!mapped) uses[i] = 'key';
+      }
+    }
+    if (n.kind === SK.Block) return; // a body's own
+    ts.forEachChild(n, visit);
+  };
+  visit(d);
 }
 
 // CALLED are the member names the language calls, by the standard library's declaration it calls
@@ -1409,7 +1788,7 @@ function hasAbstract(ts, n) {
 }
 
 function hasModifier(ts, n, kind) {
-  const mods = ts.canHaveModifiers(n) ? ts.getModifiers(n) : undefined;
+  const mods = modifiersOf(ts, n);
   return !!(mods && mods.some((m) => m.kind === kind));
 }
 
@@ -1420,12 +1799,12 @@ function isParameterProperty(ts, n) {
 // tagsOf are a declaration's modifier keywords and its decorators' names ("@Injectable"), sorted.
 function tagsOf(ts, n) {
   const out = new Set();
-  const mods = ts.canHaveModifiers(n) ? ts.getModifiers(n) : undefined;
+  const mods = modifiersOf(ts, n);
   for (const m of mods || []) {
     const t = ts.tokenToString(m.kind);
     if (t) out.add(t);
   }
-  const decs = ts.canHaveDecorators(n) ? ts.getDecorators(n) : undefined;
+  const decs = decoratorsOf(ts, n);
   for (const d of decs || []) {
     let e = d.expression;
     if (ts.isCallExpression(e)) e = e.expression;

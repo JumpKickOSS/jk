@@ -702,7 +702,7 @@ func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error
 		}
 		return "", err
 	}
-	run, err := e.proven(ctx, r, v, p.changes(), "the move", false, p.planned)
+	run, apart, err := e.proven(ctx, r, v, p.changes(), "the move", false, []string{p.src.Name, bareNames(p.Address, "")[0]}, p.planned)
 	if err != nil {
 		return "", err
 	}
@@ -723,8 +723,8 @@ func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error
 	for _, f := range slices.Sorted(mapKeys(p.removed)) {
 		fmt.Fprintf(&b, "\n  %s: removed %s", f, strings.Join(p.removed[f], " "))
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s).%s Strings that name it (reflection, configuration) were not searched.",
-		e.buildPassed(ctx, r, run, ""), p.dest.Name, p.src.Name, since(start), testsNotRun(r.Op, true, callform.Of(ctx)))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s; the compiler finds each moved member under %s with the uses it had, and nothing under %s (%s)%s.%s Strings that name it (reflection, configuration) were not searched.",
+		e.buildPassed(ctx, r, run, ""), p.dest.Name, p.src.Name, since(start), apart, testsNotRun(r.Op, true, callform.Of(ctx)))
 	return b.String(), nil
 }
 

@@ -3,6 +3,7 @@ package refactor
 import (
 	"fmt"
 	"jumpkick.build/jk/internal/callform"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -112,6 +113,9 @@ type Plan struct {
 	// alike are the declarations of the old names on types whose values may be passed as a renamed
 	// member's (query.Alike, query.Unjudged), which the rename leaves and no check judges.
 	alike map[string]bool
+	// fits are those of alike with their places, and unseen the ways the renamed declarations may
+	// be used that no use shows (query.Unseen): what the closing line leaves to a person.
+	fits, unseen []string
 	// form is the channel's call form, for the calls the answer names.
 	form callform.Form
 }
@@ -126,7 +130,7 @@ type Rename struct {
 	Old, New string // symbol ids
 	Name, To string
 	Kind     graph.DeclKind
-	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor", or how a local goes with a field
+	Why      string // "" for the address's own; "overload", "override", "accessor", "constructor", "embedded field", or how a local goes with a field
 	In       string // a local's: the declaration it is in
 }
 
@@ -299,6 +303,9 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	case graph.KindConstructor:
 		return nil, refuse("Nothing was edited: a constructor is named after its type; rename the type.")
 	}
+	if nodes[0].Subkind == embedded {
+		return nil, refuse("Nothing was edited: %s is an embedded field, named after its type; rename the type, or give the field a name by hand and change what reaches a member through it.", address)
+	}
 	if strings.Contains(to, ".") {
 		if isTypeKind(kind) {
 			if r := rulesFor(rules, nodes[0].ID); r != nil && r.TypeMoves {
@@ -384,8 +391,11 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 				labelOf(g, rn.Old), query.OutsideLabels(outside), isAre(len(outside)), form.Usages(address))
 		}
 	}
-	// A type's constructors take its name.
+	// A type's constructors take its name, and so do the fields that embed it.
 	if isTypeKind(kind) {
+		for _, m := range embeddedAs(g, nodes[0]) {
+			add(m, to, "embedded field")
+		}
 		for _, m := range g.Members(nodes[0].ID) {
 			if m.Kind == graph.KindConstructor {
 				add(m, to, "constructor")
@@ -424,6 +434,31 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	// After the moves: a path naming a file the rename moves is a mention (mentions).
 	p.mentions(g, fs, root, rules)
 	return p, nil
+}
+
+// embedded is the subkind of a field that has no name of its own but its type's.
+const embedded = "embedded"
+
+// embeddedAs are the fields that embed typ under its name: one of another name (an alias) keeps it.
+func embeddedAs(g *graph.Graph, typ graph.Node) []graph.Node {
+	at := map[string]map[graph.Span]bool{}
+	for _, e := range g.Occurrences(typ.ID) {
+		if e.Grade == graph.Bound && e.File != "" {
+			if at[e.File] == nil {
+				at[e.File] = map[graph.Span]bool{}
+			}
+			at[e.File][e.Span] = true
+		}
+	}
+	var out []graph.Node
+	for _, f := range slices.Sorted(maps.Keys(at)) {
+		for _, n := range g.FileDecls(f) {
+			if n.Subkind == embedded && n.Name == typ.Name && at[f][n.Span] {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 func labels(ns []graph.Node) string {
@@ -497,6 +532,18 @@ func disambiguator(id string) string {
 	return d[len(d)-1].Disambiguator
 }
 
+// fit records n, a declaration of an old name on a type whose values and the renamed one's may be
+// passed as each other.
+func (p *Plan) fit(n graph.Node) {
+	if p.alike == nil {
+		p.alike = map[string]bool{}
+	}
+	if !p.alike[n.ID] {
+		p.alike[n.ID] = true
+		p.fits = append(p.fits, fmt.Sprintf("%s (%s:%d)", n.Label(), n.File, n.Span.Start.Line))
+	}
+}
+
 // sites lays out the edits: every declaration's name and every exact occurrence that spells the
 // old name; exact occurrences that do not (this(…), super(…)) stay and are expected by the proof;
 // name matches no type checker confirmed are candidates, or refuse the rename when the file is one
@@ -565,10 +612,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		uses := g.Occurrences(rn.Old)
 		for _, a := range query.Alike(g, n) {
 			if !query.IsLiteralMember(a) {
-				if p.alike == nil {
-					p.alike = map[string]bool{}
-				}
-				p.alike[a.ID] = true
+				p.fit(a)
 				continue
 			}
 			s := a.Span
@@ -578,13 +622,15 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			uses = append(uses, graph.Edge{To: rn.Old, Rel: graph.RelWrite, File: a.File, Span: s, Grade: graph.Inferred})
 		}
 		for _, s := range query.Unjudged(g, n) {
-			if p.alike == nil {
-				p.alike = map[string]bool{}
+			p.fit(s)
+		}
+		for _, u := range query.Unseen(g, n) {
+			if !slices.Contains(p.unseen, u) {
+				p.unseen = append(p.unseen, u)
 			}
-			p.alike[s.ID] = true
 		}
 		for _, e := range uses {
-			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {
+			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides || atUser(g, e) {
 				continue
 			}
 			if e.Grade == graph.Bound {

@@ -73,8 +73,7 @@ func Alike(g *graph.Graph, t graph.Node) []graph.Node {
 // shapes are the used members of other types that t's owner may be passed as, where types match by
 // their members and it names none of them: a use of one may run or read t, and no edge says so.
 func shapes(g *graph.Graph, t graph.Node) []graph.Node {
-	if t.Type != graph.SymbolNode || !t.Declared() || IsLiteralMember(t) || isLocal(t.ID) ||
-		t.Kind != graph.KindProperty && t.Kind != graph.KindMethod {
+	if t.Type != graph.SymbolNode || !t.Declared() || isLocal(t.ID) || t.Kind != graph.KindProperty && t.Kind != graph.KindMethod {
 		return nil
 	}
 	scheme, _, _ := strings.Cut(t.ID, " ")
@@ -82,16 +81,22 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 	nodes, _ := g.Find(t.Name, 0)
 	var out []graph.Node
 	for _, n := range nodes {
-		if n.Name != t.Name || n.Parent == t.Parent || n.Parent == "" || !ofScheme(n, scheme) || related(g, n.ID, t.ID) ||
-			n.Subkind != typeMember && !strings.HasPrefix(n.Subkind, optionalPrefix) && (n.Subkind != packageMember || t.Subkind == packageMember || samePackage(n.ID, t.ID)) {
+		local := isLocal(n.ID)
+		if n.Name != t.Name || n.ID == t.ID || !local && (n.Parent == t.Parent || n.Parent == "") || IsLiteralMember(n) || !local && !ofScheme(n, scheme) {
+			continue
+		}
+		part := asksPart(g, n)
+		if !part && n.Subkind != typeMember && !strings.HasPrefix(n.Subkind, optionalPrefix) && (n.Subkind != packageMember || t.Subkind == packageMember || samePackage(n.ID, t.ID)) {
 			continue
 		}
 		if has == nil {
 			has = membersOf(g, t.Parent)
 		}
-		if slices.ContainsFunc(g.Members(n.Parent), func(m graph.Node) bool {
-			return (m.Kind == graph.KindProperty || m.Kind == graph.KindMethod) && !strings.HasPrefix(m.Subkind, optionalPrefix) && !has[m.Name]
-		}) {
+		if !part && t.Subkind != openLiteral && slices.ContainsFunc(requires(g, n), func(m string) bool { return !has[m] }) {
+			continue
+		}
+		// Last, what reads more than n's own edges: a local's language, all of its file's.
+		if related(g, n.ID, t.ID) || local && !speaks(g, n, scheme) {
 			continue
 		}
 		if slices.ContainsFunc(g.Occurrences(n.ID), func(e graph.Edge) bool {
@@ -103,10 +108,46 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 	return out
 }
 
+// requires are the members a value of the type n is a member of must have: a type written in a body
+// has them in its members' signatures, for no parent holds them.
+func requires(g *graph.Graph, n graph.Node) []string {
+	if isLocal(n.ID) {
+		return written(n.Signature)
+	}
+	var out []string
+	for _, m := range g.Members(n.Parent) {
+		if (m.Kind == graph.KindProperty || m.Kind == graph.KindMethod) && !strings.HasPrefix(m.Subkind, optionalPrefix) {
+			out = append(out, m.Name)
+		}
+	}
+	return out
+}
+
+// written are the names in a signature that lists the members beside one: "{ a, b }".
+func written(sig string) []string {
+	text, ok := strings.CutPrefix(sig, "{ ")
+	if !ok {
+		return nil
+	}
+	return strings.FieldsFunc(strings.TrimSuffix(text, "}"), func(r rune) bool { return r == ',' || r == ' ' })
+}
+
+// asksPart reports whether something asks for some of the members of n's type, or of one that
+// inherits it, alone ([graph.MayPart]).
+func asksPart(g *graph.Graph, n graph.Node) bool {
+	part := func(id string) bool {
+		return slices.ContainsFunc(g.Incoming(id, graph.RelMayUse), func(e graph.Edge) bool { return e.Context == graph.MayPart })
+	}
+	if part(n.ID) || n.Parent == "" {
+		return part(n.ID)
+	}
+	return part(n.Parent) || slices.ContainsFunc(g.Incoming(n.Parent, graph.RelImplements, graph.RelInherits), func(e graph.Edge) bool { return part(e.From) })
+}
+
 // Unjudged is shapes without those a compiler refuses once t is gone or named anew: what is left
 // fails when the program runs, or says nothing.
 func Unjudged(g *graph.Graph, t graph.Node) []graph.Node {
-	return slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return n.Subkind == typeMember })
+	return slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return n.Subkind == typeMember && !asksPart(g, n) })
 }
 
 // membersOf are the names of the members a type declares and those it inherits.
@@ -157,8 +198,8 @@ func related(g *graph.Graph, a, b string) bool {
 // members the graph does not say is taken to.
 func holds(g *graph.Graph, n graph.Node, required []string) bool {
 	var names []string
-	if text, ok := strings.CutPrefix(n.Signature, "{ "); ok && isLocal(n.ID) {
-		names = strings.Split(strings.TrimSuffix(text, " }"), ", ")
+	if strings.HasPrefix(n.Signature, "{ ") && isLocal(n.ID) {
+		names = written(n.Signature)
 	} else if n.Parent != "" {
 		for _, m := range g.Members(n.Parent) {
 			names = append(names, m.Name)

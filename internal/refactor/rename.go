@@ -77,9 +77,12 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	// text is the program's choice, applied only when asked.
 	inCode := slices.DeleteFunc(slices.Clone(p.Candidates), listedApart)
 	literals := slices.ContainsFunc(chosen, func(c Candidate) bool { return c.Where == inString })
-	var seeds []string
+	var seeds, names []string
 	for _, rn := range p.Renames {
 		seeds = append(seeds, rn.Old)
+		if n, ok := v.Graph.Node(rn.Old); ok {
+			names = append(names, n.Name)
+		}
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: v.Members, edits: p.Edits, moves: p.Moves, cands: inCode, literals: literals,
 		graph: v.Graph, seeds: seeds,
@@ -98,14 +101,14 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 					if !pr.ok {
 						return pr, nil
 					}
-					proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, refs)
+					proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, refs)
 					if err != nil {
 						return proof{}, err
 					}
 					if !proven {
 						return proof{fail: failure{why: fmt.Sprintf("the project type-checks, but the compiler's references are not the planned ones (%s)", why)}}, nil
 					}
-					pr.checked += "; the compiler finds the new name at every planned site and the old one nowhere"
+					pr.checked += "; the compiler finds the new name at every planned site and the old one nowhere" + apart
 					return pr, nil
 				}
 			}
@@ -116,14 +119,14 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 			if !run.Success() {
 				return proof{fail: e.buildFailure(ctx, run, "the edits")}, nil
 			}
-			proven, why, err := e.graphProof(ctx, r.Dir, v.Graph, v.Root, touched, refs)
+			proven, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, refs)
 			if err != nil {
 				return proof{}, err
 			}
 			if !proven {
 				return proof{fail: failure{why: fmt.Sprintf("the build passed, but the compiler's references are not the planned ones (%s)", why)}}, nil
 			}
-			return proof{ok: true, checked: e.buildPassed(ctx, r, run, scope.describe()) + "; the compiler finds the new name at every planned site and the old one nowhere"}, nil
+			return proof{ok: true, checked: e.buildPassed(ctx, r, run, scope.describe()) + "; the compiler finds the new name at every planned site and the old one nowhere" + apart}, nil
 		}})
 	if err != nil {
 		return "", err
@@ -185,7 +188,11 @@ func (p *Plan) unsearched() string {
 	if !p.prose {
 		not = append(not, "comments")
 	}
-	not = append(not, "names built at run time")
+	built := "names built at run time"
+	if len(p.unseen) > 0 {
+		built += " (" + strings.Join(p.unseen, "; ") + ")"
+	}
+	not = append(not, built)
 	if len(p.unread) > 0 {
 		not = append(not, fmt.Sprintf("strings in %d file%s jk does not parse (%s)", len(p.unread), plural(len(p.unread)), strings.Join(firstN(p.unread, 2), ", ")))
 	}
@@ -212,13 +219,17 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 // declarations g (the graph after the edits; nil: not said) holds that keep the old name, which an
 // agent searching the text finds next, and what was not searched. A parameter or local of the old
 // name is not counted: the ones a field's rename weighed are said where it weighed them ("Left as
-// they are", summaryLines), and any other is a body's own name, not this declaration's.
+// they are", summaryLines), and any other is a body's own name, not this declaration's. Where the
+// members of another type may be the renamed one's (Plan.fits), something is left.
 func renameDone(g *graph.Graph, p *Plan, lo string) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
 	prose := slices.ContainsFunc(p.Candidates, isProse)
 	if prose {
 		none = "Nothing is left in code: the compiler finds no use of the old name"
+	}
+	if len(p.fits) > 0 {
+		none = fmt.Sprintf("Left to check by hand: %s, of a type whose values may be passed as the renamed one's or the other way, which no build refuses. The compiler finds no use of the old name", andList(firstN(p.fits, 4)))
 	}
 	switch {
 	case p.strs && p.prose && !prose:
@@ -605,7 +616,9 @@ func (p *Plan) prove(g *graph.Graph, edits map[string][]Edit, taken []Candidate)
 // still reads whole, so the facts after it report no problem the edit made. A file the graph's
 // last parse of a limit cut short (stopped, a busy machine) says nothing either way: it is read
 // again, whole, under no indexing limit (read gives its content); where that cannot be done the
-// reason says the parse stopped, never that the file has problems.
+// reason says the parse stopped, never that the file has problems. A file not edited that a type
+// checker read whole before and does not now is as much a problem of the edit's: what uses it may be
+// in a project the build does not cover.
 func checkedClean(before, after *graph.Graph, touched, stopped []string, read func(p string) ([]byte, error)) (bool, string) {
 	for _, p := range touched {
 		was, ok := before.Node(graph.FileID(p))
@@ -629,6 +642,19 @@ func checkedClean(before, after *graph.Graph, touched, stopped []string, read fu
 		case !whole:
 			return false, "the parser reports a syntax error in " + p + ", which it did not before the edit"
 		}
+	}
+	broken := ""
+	after.Nodes(func(n graph.Node) bool {
+		if n.Type != graph.FileNode || n.Tier != graph.Exact || !n.Partial || slices.Contains(touched, n.File) || slices.Contains(stopped, n.File) {
+			return true
+		}
+		if was, ok := before.Node(n.ID); ok && was.Tier == graph.Exact && !was.Partial && (broken == "" || n.File < broken) {
+			broken = n.File
+		}
+		return true
+	})
+	if broken != "" {
+		return false, "the compiler reports problems in " + broken + ", which it did not before the edit"
 	}
 	return true, ""
 }
@@ -654,10 +680,21 @@ func declSpans(g *graph.Graph, n graph.Node) []graph.Edge {
 	return out
 }
 
+// atUser reports whether e relates a type to one it implements, or to a method it gains, at the
+// type's own name, where nothing written says so (Go's): no use to edit, though the two may have
+// one name.
+func atUser(g *graph.Graph, e graph.Edge) bool {
+	if e.Rel != graph.RelImplements && e.Rel != "promotes" {
+		return false
+	}
+	n, ok := g.Node(e.From)
+	return ok && n.File == e.File && n.Span == e.Span
+}
+
 func exactSites(g *graph.Graph, id string) []site {
 	var out []site
 	for _, e := range g.Occurrences(id) {
-		if e.Grade == graph.Bound && e.File != "" && e.Span.Start.Known() && e.Rel != graph.RelOverrides {
+		if e.Grade == graph.Bound && e.File != "" && e.Span.Start.Known() && e.Rel != graph.RelOverrides && !atUser(g, e) {
 			out = append(out, site{e.File, e.Span.Start})
 		}
 	}

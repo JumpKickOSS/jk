@@ -469,12 +469,13 @@ func (g *Graph) Incoming(id string, rels ...string) []Edge {
 	return out
 }
 
-// Occurrences is every edge arriving at id except its containment: its
-// references, calls, reads, writes, imports, overrides and anchor uses.
+// Occurrences is every edge arriving at id except its containment and those that
+// are no use of it ([RelSatisfies], [RelMayUse]): its references, calls, reads,
+// writes, imports, overrides and anchor uses.
 func (g *Graph) Occurrences(id string) []Edge {
 	var out []Edge
 	for _, e := range g.Incoming(id) {
-		if e.Rel != RelContains {
+		if e.Rel != RelContains && e.Rel != RelSatisfies && e.Rel != RelMayUse {
 			out = append(out, e)
 		}
 	}

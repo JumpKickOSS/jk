@@ -219,13 +219,14 @@ func (f *modFacts) kinRelations(mods []*modFacts) []crossRef {
 	for _, s := range f.sums {
 		at := map[string]ifaceSum{}
 		for _, it := range s.ifaces {
+			at[it.sym] = it
 			for _, m := range it.methods {
 				at[m.sym] = it
 			}
 		}
 		for _, x := range relate(f.kin, s.ifaces, func(typ, iface string) bool { return !here[typ] && !f.reach[typ][iface] }) {
 			it, ok := at[x.ref.To]
-			if !ok || x.ref.Rel != graph.RelOverrides || it.file == "" {
+			if !ok || x.ref.Rel == graph.RelImplements || it.file == "" {
 				continue
 			}
 			x.ref.Span, x.path = it.span, it.file
@@ -243,7 +244,7 @@ func (f *modFacts) kinRelations(mods []*modFacts) []crossRef {
 	for _, x := range relate(f.kin, theirs, func(typ, iface string) bool {
 		return !(here[typ] && here[iface]) && !f.reach[typ][iface] && !f.reach[iface][typ]
 	}) {
-		if x.ref.Rel == graph.RelOverrides {
+		if x.ref.Rel != graph.RelImplements {
 			x.ref.Span, x.path = graph.LineSpan(1), f.frags[i].Files[0].Path
 			out = append(out, x)
 		}
@@ -769,7 +770,7 @@ func (r *reads) unmoved(p *packages.Package) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	moved := func(f string) bool { return r.moved[f] }
-	return !slices.ContainsFunc(p.CompiledGoFiles, moved) && !slices.ContainsFunc(p.GoFiles, moved)
+	return !slices.ContainsFunc(p.CompiledGoFiles, moved) && !slices.ContainsFunc(p.GoFiles, moved) && !slices.ContainsFunc(asmFiles(p), moved)
 }
 
 // stat is path's stamp (zero when missing).
@@ -957,6 +958,9 @@ func (m *Member) hostPass(ctx context.Context, mod string, remaining map[string]
 				h.add(f, rd.digest(f))
 			}
 		}
+		for _, f := range asmFiles(t.pkg) {
+			h.add(f, rd.digest(f))
+		}
 		paths := make([]string, 0, len(t.pkg.Imports))
 		for p := range t.pkg.Imports {
 			paths = append(paths, p)
@@ -1116,6 +1120,13 @@ func parallel(ctx context.Context, n int, f func(i int)) {
 	wg.Wait()
 }
 
+// newInfo is what a check keeps for emit: what names resolve to, and the types of expressions, by
+// which a declaration is used where its name is not written (implicit.go).
+func newInfo() *types.Info {
+	return &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Instances: map[*ast.Ident]types.Instance{}}
+}
+
 // checkExport parses and type-checks one target from source, its imports from export data. pass
 // is "" for the host pass, whose diagnostics include the listing's errors; else " <pass name>"
 // (another platform's listing reports what the type checker does again, as compile errors).
@@ -1146,7 +1157,7 @@ func (m *Member) checkExport(t target, ld *exportLoader, rd *reads, sizes types.
 		files = append(files, f)
 		srcs = append(srcs, src)
 	}
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
+	info := newInfo()
 	tc := &types.Config{
 		Importer: importerFunc(func(path string) (*types.Package, error) {
 			if path == "unsafe" {
@@ -1218,6 +1229,18 @@ func ownFiles(t target, tp *types.Package, info *types.Info, files []*ast.File, 
 	if len(cp.files) == 0 {
 		return nil
 	}
+	for _, f := range asmFiles(t.pkg) {
+		b, err := rd.read(f)
+		if err != nil {
+			continue // the go command, which builds it, says so
+		}
+		if cp.asm == nil {
+			cp.asm = map[string]bool{}
+		}
+		for _, w := range asmWord.FindAll(b, -1) {
+			cp.asm[string(w)] = true
+		}
+	}
 	return cp
 }
 
@@ -1268,7 +1291,7 @@ func (ld *exportLoader) loadLocked(p *packages.Package) {
 	}
 	tp := ld.placeholder(p)
 	if p.ExportFile == "" {
-		ld.errs[p.ID] = fmt.Errorf("no export data for %s", p.PkgPath)
+		ld.errs[p.ID] = noExport(p)
 		return
 	}
 	view := map[string]*types.Package{}
@@ -1299,6 +1322,42 @@ func (ld *exportLoader) loadLocked(p *packages.Package) {
 	if _, err := gcexportdata.Read(r, ld.fset, view, p.PkgPath); err != nil {
 		ld.errs[p.ID] = fmt.Errorf("reading %s: %v", p.ExportFile, err)
 	}
+}
+
+// noExport is the error of a package go list wrote no export data for, with the go command's reason:
+// its own, or that of a package it imports, which then did not compile either.
+func noExport(p *packages.Package) error {
+	seen := map[string]bool{}
+	var why func(p *packages.Package) string
+	why = func(p *packages.Package) string {
+		if seen[p.ID] {
+			return ""
+		}
+		seen[p.ID] = true
+		if len(p.Errors) > 0 {
+			e := p.Errors[0]
+			msg := strings.TrimSpace(e.Msg)
+			if e.Pos != "" && e.Pos != "-" {
+				msg = e.Pos + ": " + msg
+			}
+			if more := len(p.Errors) - 1; more > 0 {
+				msg += fmt.Sprintf(" (and %d more)", more)
+			}
+			return msg
+		}
+		for _, path := range slices.Sorted(maps.Keys(p.Imports)) {
+			if ip := p.Imports[path]; ip.ExportFile == "" && ip.PkgPath != "unsafe" {
+				if w := why(ip); w != "" {
+					return ip.PkgPath + ": " + w
+				}
+			}
+		}
+		return ""
+	}
+	if w := why(p); w != "" {
+		return fmt.Errorf("no export data for %s: %s", p.PkgPath, w)
+	}
+	return fmt.Errorf("no export data for %s, and go list gave no reason", p.PkgPath)
 }
 
 // get is p's types, loaded by load before the checkers started.
@@ -1610,6 +1669,9 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 			for _, fn := range t.pkg.GoFiles {
 				h.add(fn, rd.digest(fn))
 			}
+			for _, fn := range asmFiles(t.pkg) {
+				h.add(fn, rd.digest(fn))
+			}
 			paths := make([]string, 0, len(t.pkg.Imports))
 			for ip := range t.pkg.Imports {
 				paths = append(paths, ip)
@@ -1635,6 +1697,9 @@ func (m *Member) sourcePass(ctx context.Context, mod string, p *otherPass, rd *r
 		}
 		h := newKey("source", envKey, t.pkg.ID, goVersionOf(t.pkg))
 		for _, fn := range t.pkg.GoFiles {
+			h.add(fn, rd.digest(fn))
+		}
+		for _, fn := range asmFiles(t.pkg) {
 			h.add(fn, rd.digest(fn))
 		}
 		// The dependency closure, by size and modification time.
@@ -1836,7 +1901,7 @@ func (sl *sourceLoader) checkTarget(t target, root, pass string) (*checkedPkg, [
 			}
 		}
 	}
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Implicits: map[ast.Node]types.Object{}}
+	info := newInfo()
 	rs := &runState{root: root}
 	key := "go:types:" + t.pkg.PkgPath + " " + pass
 	var diags []protocol.Diagnostic

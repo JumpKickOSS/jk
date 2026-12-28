@@ -91,9 +91,24 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	}
 	var uses, hazards []string
 	var blind []string
+	counted := map[string]bool{} // the constants whose values the deleted one's place gives
+	for _, n := range nodes {
+		if cs := query.Counted(g, n); len(cs) > 0 {
+			var names []string
+			for _, c := range cs {
+				counted[c.ID] = true
+				names = append(names, c.Name)
+			}
+			hazards = append(hazards, fmt.Sprintf("the value%s of %s would change: %s from its place or its expression (%s:%d)",
+				plural(len(names)), andList(firstN(names, 8)), map[bool]string{true: "it comes", false: "they come"}[len(names) == 1], cs[0].File, cs[0].Span.Start.Line))
+		}
+	}
 	for id := range inside {
 		for _, e := range g.Occurrences(id) {
 			if e.File == "" || within(e) || inside[e.From] {
+				continue
+			}
+			if counted[e.From] && (e.Context == graph.UseCounted || e.Context == graph.UseRepeated) {
 				continue
 			}
 			if e.Rel == graph.RelOverrides {
@@ -122,16 +137,15 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		for _, s := range query.Unjudged(g, n) {
 			hazards = append(hazards, fmt.Sprintf("a value of its type has every member %s's type asks for and may be used as one (%s:%d)", s.Label(), s.File, s.Span.Start.Line))
 		}
-		if r != nil && (n.Kind == graph.KindMethod || n.Kind == graph.KindFunction) {
-			for _, pat := range r.Entry {
-				if globMatch(pat, n.Name) {
-					hazards = append(hazards, fmt.Sprintf("%s is a name a runtime or tool calls (%s)", n.Name, pat))
-				}
-			}
+		if entry(r, n) {
+			hazards = append(hazards, fmt.Sprintf("%s is a name a runtime or tool calls", n.Name))
 		}
 		if es := g.Unlisted(n); len(es) > 0 {
 			hazards = append(hazards, fmt.Sprintf("%d use%s by name, on a value whose type is not known or of a name made at run time, may be of it (%s:%d)",
 				len(es), plural(len(es)), es[0].File, es[0].Span.Start.Line))
+		}
+		if len(uses) == 0 && !entry(r, n) {
+			hazards = append(hazards, query.Unseen(g, n)...)
 		}
 		if n.Partial {
 			hazards = append(hazards, "it may have uses its compiler left no trace of: search the sources for it, then delete it by hand")
@@ -167,6 +181,14 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			b.WriteString(" Remove these first:\n" + strings.Join(firstN(uses, 40), "\n"))
 		}
 		return nil, refuse("%s", b.String())
+	}
+	for _, n := range nodes {
+		// A, B int: the lines hold both.
+		for _, o := range g.FileDecls(n.File) {
+			if o.Extent == n.Extent && !inside[o.ID] && n.Extent.Known() {
+				return nil, refuse("Nothing was deleted: %s shares its declaration with %s (%s:%d); delete it by hand.", n.Label(), o.Name, n.File, n.Extent.Start.Line)
+			}
+		}
 	}
 	// The lines to cut: each declaration's extent with the comment lines above it that document it.
 	for _, n := range nodes {
@@ -273,6 +295,12 @@ func extentLines(fs *files, n graph.Node, r *protocol.RefactorRules) (int, int, 
 	return start, end, nil
 }
 
+// entry reports whether n is a function a runtime or a tool calls by its name (RefactorRules.Entry).
+func entry(r *protocol.RefactorRules, n graph.Node) bool {
+	return r != nil && (n.Kind == graph.KindMethod || n.Kind == graph.KindFunction) &&
+		slices.ContainsFunc(r.Entry, func(pat string) bool { return globMatch(pat, n.Name) })
+}
+
 func globMatch(pat, s string) bool {
 	if !strings.Contains(pat, "*") {
 		return pat == s
@@ -294,7 +322,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 		return "", err
 	}
 	var unchecked *graphUnread
-	run, err := e.proven(ctx, r, v, d.changes, "the delete", true, func(g *graph.Graph) (bool, string) {
+	var names []string
+	for _, n := range d.Symbols {
+		names = append(names, n.Name)
+	}
+	run, apart, err := e.proven(ctx, r, v, d.changes, "the delete", true, names, func(g *graph.Graph) (bool, string) {
 		for _, n := range d.Symbols {
 			if m, ok := g.Node(n.ID); ok && m.Declared() {
 				return false, n.Label() + " is still declared after the delete"
@@ -322,7 +354,7 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	for _, p := range d.remove {
 		fmt.Fprintf(&b, "\n  %s removed", p)
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s). Strings that name it (reflection, configuration) were not searched.", e.buildPassed(ctx, r, run, ""), since(start))
+	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", e.buildPassed(ctx, r, run, ""), since(start), apart)
 	if unchecked != nil {
 		// The build passed without the declaration, so the delete stands.
 		fmt.Fprintf(&b, "\nNot checked: whether the graph still finds %s declared, as reading it after the delete failed (%s).", d.Address, why(unchecked.err))

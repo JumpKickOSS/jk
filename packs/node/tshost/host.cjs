@@ -523,6 +523,9 @@ function program(c, cwd, configPath, vt, inferred, want, overlay) {
   host.createHash = hash;
   const configFileDiags = ts.getConfigFileParsingDiagnostics(parsed);
   const old = proj.builder && proj.builder.getProgram();
+  // An older compiler (3.9) marks a program that another was made from, and asserts that none is made
+  // from it again; here one is, when the other had nothing new and was dropped.
+  if (old && old.structureIsReused) old.structureIsReused = 0;
   const next = (proj.vue ? proj.vue.createProgram : ts.createProgram)({
     rootNames: parsed.fileNames, options: parsed.options, host, oldProgram: old,
     configFileParsingDiagnostics: configFileDiags, projectReferences: parsed.projectReferences,

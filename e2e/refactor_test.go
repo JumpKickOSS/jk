@@ -307,6 +307,48 @@ func TestGoRefactor(t *testing.T) {
 	t.Run("safe-edit tokens chain", func(t *testing.T) { goRefactorSHAChain(t, e.sub(t)) })
 	t.Run("a file moved within its package and to another", func(t *testing.T) { goMoveFile(t, e.sub(t)) })
 	t.Run("a type moved to another package", func(t *testing.T) { goMoveType(t, e.sub(t)) })
+	t.Run("uses that write no name, and a module below", func(t *testing.T) { goUnnamedUses(t, e.sub(t)) })
+}
+
+// goUnnamedUses: what uses a Go declaration without writing its name is in the answers of usages
+// and refuses a delete, a type is renamed with the fields that embed it, and a module of its own
+// below the member's, in no go.work, is not called proven by a build that does not read it.
+func goUnnamedUses(t *testing.T, e *env) {
+	dir := t.TempDir()
+	for p, text := range map[string]string{
+		"go.mod":     "module example.com/root\n\ngo 1.24\n",
+		"root.go":    "package root\n\nimport \"sync\"\n\n// Base is embedded.\ntype Base struct{ ID int }\n\ntype Emb struct {\n\tBase\n\tsync.Mutex\n}\n\nfunc New() *Emb { return &Emb{Base: Base{1}} }\n\nfunc Use(e *Emb) int { e.Lock(); return e.ID }\n\nconst (\n\tA = iota\n\tB\n)\n\nfunc Only() int { return B }\n",
+		"sub/go.mod": "module example.com/root/sub\n\ngo 1.24\n\nreplace example.com/root => ../\n\nrequire example.com/root v0.0.0\n",
+		"sub/sub.go": "package sub\n\nimport \"example.com/root\"\n\nfunc Call() int { return root.New().Base.ID + root.Only() }\n",
+		"far/go.mod": "module example.com/far\n\ngo 1.24\n\nrequire example.com/none v1.2.3\n",
+		"far/far.go": "package far\n\nimport \"example.com/none\"\n\nfunc F() { none.Only() }\n",
+	} {
+		p = filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, p, text)
+	}
+	ask := func(ok bool, want []string, args ...string) {
+		t.Helper()
+		r := e.jk(dir, append([]string{"code"}, args...)...)
+		for _, w := range want {
+			if !strings.Contains(r.stdout+r.stderr, w) {
+				t.Errorf("%v: want %q: %s", args, w, r)
+			}
+		}
+		if (r.code == 0) != ok {
+			t.Errorf("%v exited %d: %s", args, r.code, r)
+		}
+	}
+	ask(true, []string{"root.go:15 (a member reached through it)"}, "usages", "Emb.Mutex")
+	ask(true, []string{"(a value counted from its place)"}, "usages", "root.A")
+	ask(false, []string{"Nothing was deleted", "the value of B would change"}, "delete", "root.A")
+	ask(true, []string{"With it: Emb.Base -> Core", "the build does not cover sub (a project of its own)"}, "rename", "Base", "Core")
+	ask(true, []string{"Renamed root.Only to Solo", "Not proven in far"}, "rename", "root.Only", "Solo")
+	if b := read(t, filepath.Join(dir, "sub", "sub.go")); !strings.Contains(b, "root.New().Core.ID + root.Solo()") {
+		t.Errorf("sub/sub.go:\n%s", b)
+	}
 }
 
 // goMoveFile: the rename of a file: address on a Go module: within its directory it just moves,

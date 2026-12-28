@@ -553,6 +553,10 @@ type RefactorRules struct {
 	// written (ExtractParams.Prove): a change it proves is kept with no build of the member and no
 	// tests, one it refutes is restored, and one it cannot tell is proven by the member's build.
 	Proves bool `json:"proves,omitempty"`
+	// Projects are the names of files that make their directory, below a member's, a project of
+	// its own, which the member's build does not cover (Go's nested go.mod): a refactoring that
+	// reaches such a project is proven there by the exact facts alone, and says where it is not.
+	Projects []string `json:"projects,omitempty"`
 }
 
 // RefactorPlaceholder is the value a call passes for a new parameter of Type (written with its

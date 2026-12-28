@@ -75,6 +75,9 @@ type gaps struct {
 	alike []graph.Node
 	// shapes are members of types the answer's type may be passed as with nothing that says so.
 	shapes []graph.Node
+	// unseen are the ways the answer's declaration, which nothing uses, may be used that no use
+	// shows ([Unseen]).
+	unseen []string
 	// outside are the methods declared outside the workspace that the answer's satisfy or override:
 	// code there may call them through those.
 	outside []string
@@ -152,7 +155,7 @@ func (gp *gaps) unlistedLines() []string {
 
 // doubted reports whether uses may be missing whatever the edges and files say.
 func (gp *gaps) doubted() bool {
-	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0 || len(gp.shapes) > 0 || len(gp.outside) > 0
+	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0 || len(gp.shapes) > 0 || len(gp.unseen) > 0 || len(gp.outside) > 0
 }
 
 // fileGaps are one file's gaps.
@@ -818,6 +821,7 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		why = append(why, fmt.Sprintf("a value of its type has every member %s asks for and may be passed as one, so a use of that one may be a use of it: %s",
 			map[bool]string{true: "another type", false: "each of " + strconv.Itoa(n) + " other types"}[n == 1], someOf(at)))
 	}
+	why = append(why, gp.unseen...)
 	if n := len(gp.outside); n > 0 {
 		why = append(why, fmt.Sprintf("it implements or overrides %s, declared outside the workspace: code there may call it through %s, which no file here shows",
 			OutsideLabels(gp.outside), map[bool]string{true: "that", false: "those"}[n == 1]))
@@ -1187,6 +1191,8 @@ type Usage struct {
 	// Through is set on a use of an interface (or supertype) method that a target implements
 	// (overrides): a call there may dispatch to the target.
 	Through bool
+	// hows are the contexts of the uses, each once ("" for one that writes the name).
+	hows []string
 }
 
 // UsagesResult is the answer to "who uses this?".
@@ -1217,6 +1223,11 @@ type UsagesResult struct {
 	Wire       []graph.Node
 	Mirrors    []graph.Node
 	MirrorRows []Usage
+	// unseen are the ways the targets, which something uses, may be used that no use shows
+	// ([Unseen]): no site is missing for them, and the text says them.
+	unseen []string
+	// entered says the runtime or a test runner calls a target.
+	entered bool
 	// hist is, for an anchor in files that apply in turn (migrations), what their order leaves.
 	hist *anchorHist
 	// read is, for an anchor nothing uses, what the graph read.
@@ -1368,6 +1379,9 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		if u.Rel != e.Rel {
 			u.Rel = ""
 		}
+		if !slices.Contains(u.hows, e.Context) {
+			u.hows = append(u.hows, e.Context)
+		}
 	}
 	slices.SortStableFunc(r.Rows, func(a, b Usage) int {
 		return cmp.Or(cmpBool(a.Through, b.Through), cmpBool(a.Grade.Marked(), b.Grade.Marked()), strings.Compare(a.Target.Label(), b.Target.Label()),
@@ -1425,6 +1439,12 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 			return isTarget[n.ID] || slices.ContainsFunc(r.gaps.alike, func(o graph.Node) bool { return o.ID == n.ID })
 		})...)
 		r.gaps.shapes = append(r.gaps.shapes, slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return isTarget[n.ID] || via[n.ID] })...)
+	}
+	r.entered = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return entered(g, n) })
+	if unseen := unseenOf(g, r.Targets); len(r.Sites) == 0 {
+		r.gaps.unseen = unseen
+	} else {
+		r.unseen = unseen
 	}
 	r.Complete = len(r.Targets) > 0 && !r.gaps.doubted() && r.Tally.CompleteOver(r.Coverage)
 	return r
@@ -1568,12 +1588,18 @@ func (r UsagesResult) Text(budget int) string {
 			lines = append(lines, r.stringLines()...)
 		} else if len(r.satisfies) > 0 {
 			lines = append(lines, "No use found, but it implements "+someOf(r.satisfies)+": without it, or under another name, its type does not satisfy that, which a check at run time does not say.")
-		} else if len(r.gaps.hidden)+len(r.gaps.unlisted)+len(r.gaps.outside)+len(r.gaps.shapes) > 0 {
+		} else if len(r.gaps.hidden)+len(r.gaps.unlisted)+len(r.gaps.outside)+len(r.gaps.shapes)+len(r.gaps.unseen) > 0 {
 			lines = append(lines, "No use found.")
 		} else {
 			lines = append(lines, "Nothing uses it.")
+			if r.entered {
+				lines[len(lines)-1] = "No code uses it: the runtime or a test runner calls it."
+			}
 		}
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
+	}
+	if len(r.unseen) > 0 {
+		lines = append(lines, "Beside these: "+strings.Join(r.unseen[:min(2, len(r.unseen))], "; ")+".")
 	}
 	var rows []string
 	leads, through := false, ""
@@ -1585,7 +1611,7 @@ func (r UsagesResult) Text(budget int) string {
 			leads = true
 			rows = append(rows, "inferred:")
 		}
-		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade)
+		row := "  " + u.Holder.Label() + "  " + u.File + ":" + joinLines(u.Lines) + mark(u.Grade) + u.how()
 		if several && !u.Through {
 			row += "  -> " + u.Target.Label()
 		}
@@ -2809,8 +2835,10 @@ type ImpactResult struct {
 }
 
 // impactRels are the relations a dependency follows: every one but
-// containment and an anchor's definition.
-func impactRel(rel string) bool { return rel != graph.RelContains && rel != graph.RelDefines }
+// containment, an anchor's definition and what is no use.
+func impactRel(rel string) bool {
+	return rel != graph.RelContains && rel != graph.RelDefines && rel != graph.RelSatisfies && rel != graph.RelMayUse
+}
 
 // Impact is every node that reaches, over use edges (not containment), any
 // of the symbols or files qs names, within maxHops (0: 8): its distance, its

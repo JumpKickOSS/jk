@@ -330,6 +330,8 @@ var RefactorRules = &protocol.RefactorRules{
 	// A type renamed to another package's qualified name moves there with its methods and
 	// constructors (gomove).
 	TypeMoves: true,
+	// A module nested in the member's, in no go.work, is not in its ./... patterns.
+	Projects: []string{"go.mod"},
 }
 
 // fileMoves is what moving a Go file means: a file is its directory's package, so moving it to
