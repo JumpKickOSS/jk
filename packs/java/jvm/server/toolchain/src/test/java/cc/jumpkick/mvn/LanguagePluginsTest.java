@@ -35,7 +35,7 @@ class LanguagePluginsTest {
 
     private static PomImporter.Result imported(Path dir, String plugin, String dependencies) throws Exception {
         // A POM's plugin compiles what is there: an inherited one makes no Groovy module of a Java one.
-        for (String file : List.of("project/src/main/scala/A.scala", "project/src/test/groovy/B.groovy")) {
+        for (String file : List.of("project/src/main/scala/A.scala", "project/src/main/groovy/B.groovy")) {
             Files.createDirectories(dir.resolve(file).getParent());
             Files.writeString(dir.resolve(file), "class C {}\n");
         }
@@ -120,5 +120,30 @@ class LanguagePluginsTest {
         PomImporter.Result result = imported(dir, GMAVENPLUS.formatted("<goal>execute</goal>"), "");
         assertThat(result.jkBuild().project().groovy()).isNull();
         assertThat(TestImporters.messages(result)).contains("gmavenplus-plugin goals execute: not imported");
+    }
+
+    /** Spock's module: a compiler in the manifest would put Groovy beside the classes the module ships. */
+    @Test
+    void a_language_of_the_tests_alone_names_no_compiler_and_its_library_is_raised(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("project/src/test/groovy"));
+        Files.writeString(dir.resolve("project/src/test/groovy/ASpec.groovy"), "class ASpec {}\n");
+        PomImporter.Result result = TestImporters.importXml(
+                dir,
+                """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>net.demo</groupId><artifactId>demo</artifactId><version>1.0.0</version>
+                """ + "<dependencies>"
+                        + library("org.spockframework", "spock-core", "2.4-groovy-4.0")
+                                .replace("</dependency>", "<scope>test</scope></dependency>")
+                        + "</dependencies><build><plugins>" + GMAVENPLUS.formatted("<goal>compileTests</goal>")
+                        + "</plugins></build></project>");
+        assertThat(result.jkBuild().project().groovy()).isNull();
+        assertThat(result.jkBuild().project().java()).isPositive();
+        assertThat(result.jkBuild().dependencies().of(Scope.TEST))
+                .extracting(d -> d.version().raw())
+                .containsExactly("2.5-groovy-6.0");
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.contains("org.spockframework:spock-core 2.4-groovy-4.0 -> "));
     }
 }

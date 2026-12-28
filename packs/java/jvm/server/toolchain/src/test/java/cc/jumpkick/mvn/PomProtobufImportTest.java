@@ -159,16 +159,14 @@ class PomProtobufImportTest {
         Files.writeString(tempDir.resolve("pom.xml"), ROOT.formatted(""));
         Path protoDir = Files.createDirectories(tempDir.resolve("project/src/main/resources/proto"));
         Files.writeString(protoDir.resolve("mesh.proto"), "syntax = \"proto3\";\nmessage Mesh {}\n");
-        String options = "<useArgumentFile>true</useArgumentFile><checkStaleness>true</checkStaleness>"
+        String options = "<writeDescriptorSet>true</writeDescriptorSet><checkStaleness>true</checkStaleness>"
                 + "<protoSourceRoot>${project.basedir}/src/main/resources/proto</protoSourceRoot>";
         PomImporter.Result result = TestImporters.importXml(tempDir, MODULE.formatted(PLUGIN.formatted(options)));
 
         PluginConfig protobuf = result.jkBuild().pluginConfig("protobuf").orElseThrow();
         assertThat(protobuf.string("src")).isEqualTo("src/main/resources/proto");
         assertThat(messages(result))
-                .anySatisfy(m -> assertThat(m)
-                        .contains("<useArgumentFile>, <checkStaleness>")
-                        .contains("have no [java.protobuf] key"));
+                .anySatisfy(m -> assertThat(m).contains("<writeDescriptorSet>").contains(": not imported"));
     }
 
     /** {@code <pluginParameter>} is the plugin's parameter string: its comma-separated items are the entry's {@code options}. */
@@ -212,6 +210,7 @@ class PomProtobufImportTest {
                   <version>4.1.3</version>
                   <configuration>
                     <protocVersion>3.25.5</protocVersion>
+                    <sourceDirectories><sourceDirectory>src/main/proto</sourceDirectory></sourceDirectories>
                     <binaryMavenPlugins>
                       <binaryMavenPlugin>
                         <groupId>io.grpc</groupId>
@@ -244,7 +243,46 @@ class PomProtobufImportTest {
         assertThat(result.report().hasErrors()).as(messages(result).toString()).isFalse();
         assertThat(messages(result))
                 .noneMatch(m -> m.startsWith("protobuf-maven-plugin goals"))
-                .noneMatch(m -> m.contains("have no [java.protobuf] key"));
+                .noneMatch(m -> m.contains(": not imported; the import does not read"));
+    }
+
+    private static final String ASCOPES = """
+            <plugin>
+              <groupId>io.github.ascopes</groupId>
+              <artifactId>protobuf-maven-plugin</artifactId>
+              <version>3.10.2</version>
+              <configuration><protocVersion>4.32.0</protocVersion></configuration>
+              <executions><execution><goals><goal>generate</goal><goal>generate-test</goal></goals></execution></executions>
+            </plugin>
+            """;
+
+    /** ascopes' default roots are {@code src/main/protobuf} and {@code src/test/protobuf}. */
+    @Test
+    void ascopes_default_roots_are_its_own(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), ROOT.formatted(""));
+        for (String set : List.of("main", "test")) {
+            Path dir = Files.createDirectories(tempDir.resolve("project/src/" + set + "/protobuf"));
+            Files.writeString(dir.resolve("a.proto"), "syntax = \"proto3\";\nmessage A {}\n");
+        }
+        PomImporter.Result result = TestImporters.importXml(tempDir, MODULE.formatted(ASCOPES));
+
+        PluginConfig protobuf = result.jkBuild().pluginConfig("protobuf").orElseThrow();
+        assertThat(protobuf.string("version")).isEqualTo("4.32.0");
+        assertThat(protobuf.string("src")).isEqualTo("src/main/protobuf");
+        assertThat(protobuf.string("test-src")).isEqualTo("src/test/protobuf");
+    }
+
+    @Test
+    void protos_where_the_plugin_does_not_read_are_named(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("pom.xml"), ROOT.formatted(""));
+        Path dir = Files.createDirectories(tempDir.resolve("project/src/main/api"));
+        Files.writeString(dir.resolve("a.proto"), "syntax = \"proto3\";\nmessage A {}\n");
+        PomImporter.Result result = TestImporters.importXml(tempDir, MODULE.formatted(ASCOPES));
+
+        assertThat(result.jkBuild().pluginConfig("protobuf")).isEmpty();
+        assertThat(messages(result))
+                .anyMatch(m -> m.startsWith("protobuf-maven-plugin: no .proto file under src/main/protobuf, and"
+                        + " src/main/api/a.proto is elsewhere"));
     }
 
     /** tutorials' shape: ascopes' {@code <sourceDirectories>} are the table's {@code src}. */

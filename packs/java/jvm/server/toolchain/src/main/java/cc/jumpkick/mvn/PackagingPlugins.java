@@ -83,7 +83,7 @@ final class PackagingPlugins {
                 .orElse(ImageTable.EMPTY);
         // Packaging decides: a parent's <build><plugins> declaration of the war plugin is inherited
         // by every jar module and binds nothing there.
-        BuildBlock.War war = "war".equals(model.getPackaging()) ? mapWar(em, report) : null;
+        BuildBlock.War war = "war".equals(model.getPackaging()) ? mapWar(em) : null;
         return new Packaging(
                 fatJar,
                 Collections.unmodifiableMap(new LinkedHashMap<>(relocate)),
@@ -94,40 +94,20 @@ final class PackagingPlugins {
                 war);
     }
 
-    /** War plugin options jk's {@code [java.war]} does not model; each one is reported. */
-    private static final List<String> UNMAPPED_WAR_OPTIONS = List.of(
-            "webResources",
-            "overlays",
-            "packagingExcludes",
-            "packagingIncludes",
-            "warSourceExcludes",
-            "warSourceIncludes",
-            "filteringDeploymentDescriptors",
-            "outputFileNameMapping",
-            "archiveClasses",
-            "attachClasses",
-            "classifier",
-            "webXml");
-
     /**
      * {@code [java.war]} for a {@code war}-packaged module: {@code <warName>} or a {@code <finalName>}
      * other than Maven's default as its name, {@code <warSourceDirectory>} as its webapp.
      */
-    static BuildBlock.War mapWar(EffectiveModel em, ImportReport.Builder report) {
+    static BuildBlock.War mapWar(EffectiveModel em) {
         Model model = em.model();
         String name = null;
         String webapp = null;
-        Optional<Plugin> plugin = PluginFacts.plugin(model, WAR);
+        Optional<Plugin> plugin = PluginFacts.lifecycleBoundPlugin(model, WAR);
         for (Xpp3Dom config : plugin.map(PluginFacts::configurations).orElse(List.of())) {
             String warName = PluginFacts.child(config, "warName");
             if (warName != null) name = warName;
             String source = PluginFacts.child(config, "warSourceDirectory");
             if (source != null) webapp = moduleRelative(source, model.getProjectDirectory());
-            for (String option : UNMAPPED_WAR_OPTIONS) {
-                if (PluginFacts.child(config, option) != null) {
-                    report.warning("maven-war-plugin <" + option + ">: not carried into [java.war]; skipped");
-                }
-            }
         }
         String finalName = model.getBuild() == null ? null : model.getBuild().getFinalName();
         if (name == null && finalName != null && !finalName.equals(model.getArtifactId() + "-" + model.getVersion())) {

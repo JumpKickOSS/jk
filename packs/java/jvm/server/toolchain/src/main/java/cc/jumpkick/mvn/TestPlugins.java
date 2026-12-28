@@ -233,6 +233,7 @@ final class TestPlugins {
             declaredIncludes.addAll(patterns(config.getChild("includes")));
             declaredExcludes.addAll(patterns(config.getChild("excludes")));
             reportExcludesFile(config, report);
+            reportWorkingDirectory(config, model, report);
             reportUnread(config, SUREFIRE, report);
             excludeDependencies.addAll(classpathDependencyExcludes(config, report));
         }
@@ -413,7 +414,14 @@ final class TestPlugins {
             }
             String portable =
                     TestJvmSettings.portablePath("environment variable " + name, value, paths, SUREFIRE, report);
-            if (portable != null) out.put(name, portable);
+            if (portable == null) continue;
+            out.put(name, portable);
+            // What a test starts elsewhere inherits the variable, and reads it from where it runs.
+            if (PortablePaths.isAbsolute(value) && !PortablePaths.isAbsolute(portable)) {
+                report.warning(SUREFIRE + " environment variable " + name + " is written as " + portable
+                        + ", from the module's directory where the tests start; under Maven it was an absolute path, so"
+                        + " a program the tests start in another directory does not find it");
+            }
         }
         return out;
     }
@@ -485,6 +493,18 @@ final class TestPlugins {
         return configs.stream()
                 .flatMap(c -> children(c.getChild("additionalClasspathElements")).stream())
                 .anyMatch(TestPlugins::versionsDirectory);
+    }
+
+    /** {@code <workingDirectory>} is a row unless it is the module's own, where jk starts the tests. */
+    private static void reportWorkingDirectory(Xpp3Dom config, Model model, ImportReport.Builder report) {
+        String declared = PluginFacts.text(config.getChild("workingDirectory"));
+        if (declared == null || declared.isBlank()) return;
+        File module = model.getProjectDirectory();
+        String dir = SourceTreePlugins.moduleRelative(declared.strip(), module == null ? null : module.toPath());
+        if (dir.isEmpty() || dir.equals(".")) return;
+        report.warning(SUREFIRE + " <workingDirectory> " + dir
+                + ": not imported; JumpKick starts the tests in the module's directory, so a relative path in them"
+                + " names another file");
     }
 
     /** {@code <excludesFile>} is a row: its classes are not read. */

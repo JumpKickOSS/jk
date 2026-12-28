@@ -125,8 +125,8 @@ class PomNamedDropsImportTest {
         Path project = tempDir.resolve("project");
         Files.createDirectories(project.resolve("src/main/scala"));
         Files.writeString(project.resolve("src/main/scala/A.scala"), "class A\n");
-        Files.createDirectories(project.resolve("src/test/groovy"));
-        Files.writeString(project.resolve("src/test/groovy/B.groovy"), "class B {}\n");
+        Files.createDirectories(project.resolve("src/main/groovy"));
+        Files.writeString(project.resolve("src/main/groovy/B.groovy"), "class B {}\n");
         PomImporter.Result result = plugin(
                 tempDir,
                 "",
@@ -172,6 +172,42 @@ class PomNamedDropsImportTest {
                         + " pom.xml (re-import with -P osgi-tests)")
                 .anyMatch(m -> m.startsWith("core: maven-surefire-plugin system property app.jar is target/app.jar, a"
                         + " path of Maven's build directory"));
+    }
+
+    /** The quotes of an argLine hold one argument, as Surefire reads them. */
+    @Test
+    void a_quoted_argument_stays_one(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = surefire(tempDir, "<argLine>\"-Dname=a b\" -Dother='c d' -Xss2m</argLine>");
+        assertThat(result.jkBuild().build().testJvm().jvmArgs()).containsExactly("-Dname=a b", "-Dother=c d", "-Xss2m");
+    }
+
+    @Test
+    void where_the_tests_start_and_what_their_framework_is_told_is_carried_or_named(@TempDir Path tempDir)
+            throws Exception {
+        PomImporter.Result result = surefire(tempDir, """
+                <workingDirectory>${project.basedir}/data</workingDirectory>
+                <environmentVariables><DATA>${project.basedir}/h</DATA></environmentVariables>
+                <properties>
+                  <configurationParameters>
+                    junit.jupiter.testinstance.lifecycle.default = per_class
+                    junit.jupiter.execution.parallel.enabled = true
+                  </configurationParameters>
+                  <listener>a.Listener</listener>
+                </properties>
+                """);
+        assertThat(result.jkBuild().build().testJvm().systemProperties())
+                .containsEntry("junit.jupiter.testinstance.lifecycle.default", "per_class")
+                .containsEntry("junit.jupiter.execution.parallel.enabled", "true");
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.startsWith("maven-surefire-plugin <workingDirectory> data: not imported"))
+                .anyMatch(m -> m.startsWith("maven-surefire-plugin <properties> listener: not imported"))
+                .anyMatch(m -> m.startsWith("maven-surefire-plugin environment variable DATA is written as h"));
+    }
+
+    @Test
+    void the_modules_own_directory_as_working_directory_is_no_row(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = surefire(tempDir, "<workingDirectory>${project.basedir}</workingDirectory>");
+        assertThat(TestImporters.messages(result)).noneMatch(m -> m.contains("<workingDirectory>"));
     }
 
     private static PomImporter.Result surefire(Path tempDir, String configuration) throws Exception {

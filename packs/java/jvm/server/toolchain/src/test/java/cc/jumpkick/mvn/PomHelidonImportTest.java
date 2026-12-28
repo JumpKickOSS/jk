@@ -297,7 +297,8 @@ class PomHelidonImportTest {
         assertThat(TestImporters.messages(result))
                 .noneMatch(m -> m.contains("maven-dependency-plugin"))
                 .noneMatch(m -> m.contains("written as [java.platform-dependencies]"))
-                .noneMatch(m -> m.contains("not imported"));
+                .filteredOn(m -> m.contains("not imported"))
+                .allMatch(m -> m.startsWith("<build><finalName> helidon-quickstart-"));
         assertThat(result.report().hasErrors()).isFalse();
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered)

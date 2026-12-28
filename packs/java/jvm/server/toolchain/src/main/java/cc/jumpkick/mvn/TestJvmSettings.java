@@ -6,10 +6,14 @@ import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.OutputDirs;
 import cc.jumpkick.model.TestJvm;
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
+import java.util.TreeSet;
 import org.apache.maven.model.Model;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.jspecify.annotations.Nullable;
@@ -58,6 +62,7 @@ final class TestJvmSettings {
                 args.addAll(jvmArgs(argLine, from));
             }
             props.putAll(systemProperties(config, from));
+            providerProperties(config, from).forEach(props::putIfAbsent);
         }
         if (!configured) {
             String argLine = model.getProperties().getProperty("argLine");
@@ -125,7 +130,7 @@ final class TestJvmSettings {
     private static List<String> jvmArgs(String argLine, Source from) {
         List<String> out = new ArrayList<>();
         List<String> open = new ArrayList<>();
-        for (String token : from.values().fill(argLine).trim().split("\\s+")) {
+        for (String token : tokens(from.values().fill(argLine))) {
             if (token.isEmpty()) continue;
             if (token.startsWith("-javaagent:") && token.contains("jacoco")) continue;
             if (ArgLineValues.open(token)) {
@@ -141,6 +146,35 @@ final class TestJvmSettings {
                             + ": Maven placeholder; not imported, and the tests run without it. Add it to [java.test]"
                             + " jvm-args (an agent of a test dependency is -javaagent:${jar:group:artifact})");
         }
+        return out;
+    }
+
+    /**
+     * {@code argLine} split as Surefire splits it: at white space outside quotes, the quotes
+     * themselves left out ({@code "-Dname=a b"} is one argument).
+     */
+    static List<String> tokens(String argLine) {
+        List<String> out = new ArrayList<>();
+        StringBuilder token = new StringBuilder();
+        boolean within = false;
+        char quote = 0;
+        for (char c : argLine.toCharArray()) {
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+                else token.append(c);
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+                within = true;
+            } else if (Character.isWhitespace(c)) {
+                if (within) out.add(token.toString());
+                token.setLength(0);
+                within = false;
+            } else {
+                token.append(c);
+                within = true;
+            }
+        }
+        if (within) out.add(token.toString());
         return out;
     }
 
@@ -165,6 +199,43 @@ final class TestJvmSettings {
                     put(out, name, PluginFacts.text(property.getChild("value")), from);
                 }
             }
+        }
+        return out;
+    }
+
+    /**
+     * What {@code <properties>} hands the test framework: the lines of {@code
+     * <configurationParameters>} are JUnit Platform parameters, which it also reads from the test
+     * JVM's system properties; any other is a row.
+     */
+    private static Map<String, String> providerProperties(Xpp3Dom config, Source from) {
+        Map<String, String> out = new LinkedHashMap<>();
+        Xpp3Dom declared = config.getChild("properties");
+        if (declared == null) return out;
+        List<String> others = new ArrayList<>();
+        for (Xpp3Dom child : declared.getChildren()) {
+            String named = PluginFacts.child(child, "name");
+            String name = named == null ? child.getName() : named;
+            String value = PluginFacts.text(named == null ? child : child.getChild("value"));
+            if (!name.equals("configurationParameters")) {
+                others.add(name);
+                continue;
+            }
+            Properties parameters = new Properties();
+            try {
+                parameters.load(new StringReader(value == null ? "" : value));
+            } catch (IOException | IllegalArgumentException malformed) {
+                others.add(name);
+                continue;
+            }
+            for (String key : new TreeSet<>(parameters.stringPropertyNames()))
+                put(out, key, parameters.getProperty(key), from);
+        }
+        if (!others.isEmpty()) {
+            from.report()
+                    .warning(
+                            from.label() + " <properties> " + String.join(", ", others)
+                                    + ": not imported; they set how the test framework runs, so see what the tests need of them");
         }
         return out;
     }

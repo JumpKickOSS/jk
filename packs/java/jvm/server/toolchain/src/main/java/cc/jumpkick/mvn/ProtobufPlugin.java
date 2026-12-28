@@ -53,27 +53,16 @@ final class ProtobufPlugin {
     private static final String NO_PROTOS_ROW =
             "the [java.protobuf] output, but the module has no .proto files; no extra-src";
 
-    /** Maven's proto root when the POM names none; the {@code [java.protobuf]} preset's own default is {@code proto}. */
+    /** xolstice's proto root when the POM names none; the {@code [java.protobuf]} preset's own default is {@code proto}. */
     private static final String DEFAULT_SRC = "src/main/proto";
+
+    /** The other plugin of this artifact id, whose default roots are {@code src/<set>/protobuf}. */
+    private static final String ASCOPES = "io.github.ascopes";
 
     private static final String PRESET_SRC = "proto";
     private static final String DEFAULT_OUTPUT = "target/generated-sources/protobuf";
     private static final String PROTOBUF_GROUP = "com.google.protobuf";
     private static final String PROTOBUF_JAVA = "protobuf-java";
-
-    /** The {@code <configuration>} children the preset's keys and rows cover; anything else is one row. */
-    private static final Set<String> COVERED = Set.of(
-            "protocArtifact",
-            "protoSourceRoot",
-            "outputDirectory",
-            "pluginId",
-            "pluginArtifact",
-            "pluginParameter",
-            "excludes",
-            "protocVersion",
-            "sourceDirectories",
-            "binaryMavenPlugins",
-            "protoTestSourceRoot");
 
     /** The main-codegen goals: xolstice's {@code compile} and {@code compile-custom}, ascopes' {@code generate}. */
     private static final Set<String> GOALS = Set.of("compile", "compile-custom", "generate");
@@ -100,11 +89,12 @@ final class ProtobufPlugin {
                 ? null
                 : model.getProjectDirectory().toPath();
         List<Xpp3Dom> configs = PluginFacts.configurations(plugin);
-        List<String> srcs = sourceRoots(configs, baseDir);
+        boolean ascopes = ASCOPES.equals(plugin.getGroupId());
+        List<String> srcs = sourceRoots(configs, ascopes ? DEFAULT_SRC + "buf" : DEFAULT_SRC, baseDir);
         List<String> excludes = excludes(plugin, GOALS);
         List<Path> protos = new ArrayList<>();
         if (baseDir != null) {
-            for (String src : srcs) protos.addAll(protos(baseDir.resolve(src), excludes));
+            for (String src : srcs) protos.addAll(protos(baseDir.resolve(src), excludes, report));
         }
         Map<String, String> outputRoots = new LinkedHashMap<>();
         String row = protos.isEmpty() ? NO_PROTOS_ROW : ADD_SOURCE_ROW;
@@ -112,8 +102,11 @@ final class ProtobufPlugin {
         String output = value(configs, "outputDirectory");
         if (output != null) outputRoots.put(SourceTreePlugins.moduleRelative(output, baseDir), row);
         List<String> testExcludes = excludes(plugin, TEST_GOALS);
-        List<String> testSrcs = testSourceRoots(plugin, baseDir, testExcludes);
-        if (protos.isEmpty() && testSrcs.isEmpty()) return new Mapped(null, outputRoots, Set.of());
+        List<String> testSrcs = testSourceRoots(plugin, ascopes, baseDir, testExcludes, report);
+        if (protos.isEmpty() && testSrcs.isEmpty()) {
+            reportElsewhere(srcs, baseDir, report);
+            return new Mapped(null, outputRoots, Set.of());
+        }
 
         Map<String, Object> values = new LinkedHashMap<>();
         String version = version(model, configs, report);
@@ -134,7 +127,7 @@ final class ProtobufPlugin {
         plugins.putAll(binaryMavenPlugins(configs, report));
         if (!plugins.isEmpty()) values.put(PluginConfig.ENTRIES, plugins);
         reportOtherGoals(plugin, report);
-        reportUncovered(configs, report);
+        PluginElements.report(ARTIFACT, configs, report);
         Set<String> consumed = replacer.consumed() ? Set.of(ReplacerPlugin.ARTIFACT) : Set.of();
         return new Mapped(new PluginConfig("protobuf", values), outputRoots, consumed);
     }
@@ -151,7 +144,7 @@ final class ProtobufPlugin {
             String version = parts.length >= 3 ? PluginFacts.usable(parts[2]) : null;
             if (version != null) return version;
         }
-        String protocVersion = value(configs, "protocVersion");
+        String protocVersion = protocVersion(configs);
         if (protocVersion != null && Character.isDigit(protocVersion.charAt(0))) return protocVersion;
         for (Dependency d : model.getDependencies()) {
             if (PROTOBUF_GROUP.equals(d.getGroupId()) && PROTOBUF_JAVA.equals(d.getArtifactId())) {
@@ -164,6 +157,34 @@ final class ProtobufPlugin {
         report.error(ARTIFACT + ": no protocArtifact or protobuf-java version; set [java.protobuf] version to the"
                 + " protoc release");
         return null;
+    }
+
+    /** ascopes' {@code <protocVersion>}, which its later releases spell {@code <protoc>}, a value or a {@code <version>} in it. */
+    private static @Nullable String protocVersion(List<Xpp3Dom> configs) {
+        String version = value(configs, "protocVersion");
+        if (version != null) return version;
+        for (Xpp3Dom config : configs) {
+            Xpp3Dom protoc = config.getChild("protoc");
+            if (protoc == null) continue;
+            String named = PluginFacts.child(protoc, "version");
+            version = named == null ? PluginFacts.usable(protoc.getValue()) : named;
+        }
+        return version;
+    }
+
+    /**
+     * A row when the module holds {@code .proto} files and none is where the plugin was taken to read
+     * them: without it the module would compile what is generated from nothing.
+     */
+    private static void reportElsewhere(List<String> srcs, @Nullable Path baseDir, ImportReport.Builder report) {
+        if (baseDir == null) return;
+        Path sources = baseDir.resolve("src");
+        List<Path> elsewhere = protos(sources, List.of(), report);
+        if (elsewhere.isEmpty()) return;
+        String first = baseDir.relativize(elsewhere.getFirst()).toString().replace('\\', '/');
+        report.warning(ARTIFACT + ": no .proto file under " + String.join(", ", srcs) + ", and " + first
+                + (elsewhere.size() == 1 ? " is" : " and " + (elsewhere.size() - 1) + " more are")
+                + " elsewhere: nothing generates Java from them. If the build does, set [java.protobuf] src");
     }
 
     /**
@@ -241,21 +262,27 @@ final class ProtobufPlugin {
 
     /**
      * The module-relative proto roots: xolstice's {@code <protoSourceRoot>}, else ascopes' {@code
-     * <sourceDirectories>}, else Maven's {@code src/main/proto}.
+     * <sourceDirectories>}, else the plugin's {@code defaultRoot}.
      */
-    private static List<String> sourceRoots(List<Xpp3Dom> configs, @Nullable Path baseDir) {
+    private static List<String> sourceRoots(List<Xpp3Dom> configs, String defaultRoot, @Nullable Path baseDir) {
         String root = value(configs, "protoSourceRoot");
         if (root != null) return List.of(SourceTreePlugins.moduleRelative(root, baseDir));
+        Set<String> roots = directories(configs, "sourceDirectories", baseDir);
+        return roots.isEmpty() ? List.of(defaultRoot) : List.copyOf(roots);
+    }
+
+    /** The module-relative directories of ascopes' {@code list}. */
+    private static Set<String> directories(List<Xpp3Dom> configs, String list, @Nullable Path baseDir) {
         Set<String> roots = new LinkedHashSet<>();
         for (Xpp3Dom config : configs) {
-            Xpp3Dom declared = config.getChild("sourceDirectories");
+            Xpp3Dom declared = config.getChild(list);
             if (declared == null) continue;
             for (Xpp3Dom dir : declared.getChildren()) {
                 String v = PluginFacts.usable(dir.getValue());
                 if (v != null) roots.add(SourceTreePlugins.moduleRelative(v, baseDir));
             }
         }
-        return roots.isEmpty() ? List.of(DEFAULT_SRC) : List.copyOf(roots);
+        return roots;
     }
 
     /** {@code group:artifact:version} out of a plugin artifact coordinate, null when a segment is missing. */
@@ -280,11 +307,16 @@ final class ProtobufPlugin {
 
     /**
      * The module-relative roots of the test protos a {@code test-compile} (xolstice) or {@code
-     * generate-test} (ascopes) execution compiles: its {@code <protoTestSourceRoot>}, else Maven's
-     * {@code src/test/proto}; only roots holding a {@code .proto} file no exclude names, so a test
+     * generate-test} (ascopes) execution compiles: its {@code <protoTestSourceRoot>} or {@code
+     * <sourceDirectories>}, else the plugin's default; only roots holding a {@code .proto} file no exclude names, so a test
      * goal over nothing writes no {@code test-src}.
      */
-    private static List<String> testSourceRoots(Plugin plugin, @Nullable Path baseDir, List<String> excludes) {
+    private static List<String> testSourceRoots(
+            Plugin plugin,
+            boolean ascopes,
+            @Nullable Path baseDir,
+            List<String> excludes,
+            ImportReport.Builder report) {
         Set<String> roots = new LinkedHashSet<>();
         for (PluginExecution execution : plugin.getExecutions()) {
             if (execution.getGoals().stream().noneMatch(TEST_GOALS::contains)) continue;
@@ -292,25 +324,20 @@ final class ProtobufPlugin {
             if (plugin.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
             if (execution.getConfiguration() instanceof Xpp3Dom dom) configs.add(dom);
             String root = value(configs, "protoTestSourceRoot");
-            roots.add(root == null ? DEFAULT_TEST_SRC : SourceTreePlugins.moduleRelative(root, baseDir));
+            if (root != null) {
+                roots.add(SourceTreePlugins.moduleRelative(root, baseDir));
+                continue;
+            }
+            Set<String> declared = directories(configs, "sourceDirectories", baseDir);
+            if (declared.isEmpty()) roots.add(ascopes ? DEFAULT_TEST_SRC + "buf" : DEFAULT_TEST_SRC);
+            else roots.addAll(declared);
         }
         List<String> out = new ArrayList<>();
         for (String root : roots) {
-            if (baseDir != null && !protos(baseDir.resolve(root), excludes).isEmpty()) out.add(root);
+            if (baseDir != null
+                    && !protos(baseDir.resolve(root), excludes, report).isEmpty()) out.add(root);
         }
         return out;
-    }
-
-    /** Every configuration element the preset has no key or row for, as one row. */
-    private static void reportUncovered(List<Xpp3Dom> configs, ImportReport.Builder report) {
-        Set<String> names = new LinkedHashSet<>();
-        for (Xpp3Dom config : configs) {
-            for (Xpp3Dom child : config.getChildren()) {
-                if (!COVERED.contains(child.getName())) names.add("<" + child.getName() + ">");
-            }
-        }
-        if (names.isEmpty()) return;
-        report.warning(ARTIFACT + " " + String.join(", ", names) + " have no [java.protobuf] key; not imported");
     }
 
     /**
@@ -364,7 +391,7 @@ final class ProtobufPlugin {
      * when it is not a directory. A glob matches the file's path relative to {@code dir}, and one
      * starting {@code **&#47;} matches at the root too, as Maven's {@code <excludes>} do.
      */
-    private static List<Path> protos(Path dir, List<String> excludes) {
+    private static List<Path> protos(Path dir, List<String> excludes, ImportReport.Builder report) {
         List<Path> protos = new ArrayList<>();
         if (!Files.isDirectory(dir)) return protos;
         List<PathMatcher> excluded = new ArrayList<>();
@@ -381,7 +408,8 @@ final class ProtobufPlugin {
                 protos.add(path);
             });
         } catch (IOException e) {
-            // An unreadable proto tree owns no protos the import can see; the plugin row still names it.
+            report.warning(
+                    ARTIFACT + ": could not read " + dir + " (" + e.getMessage() + "); its protos are not imported");
         }
         protos.sort(null);
         return protos;

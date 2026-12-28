@@ -5,6 +5,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
+import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
@@ -336,6 +337,7 @@ public final class PomImporter {
                 reactorSupplied);
         PomDependencies.processorPaths(processorPaths, byScope, report);
         ImportedJUnit.tooOld(byScope, Map.of(), report);
+        ImportedLombok.tooOld(byScope, Map.of(), project.jdk() == null ? 0 : ImportJdk.feature(project.jdk()), report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(
@@ -344,7 +346,7 @@ public final class PomImporter {
                     ImportedCompiler.accepted(LanguageCompiler.KOTLIN, from, ImportReport.builder()),
                     report);
         });
-        LanguagePlugins.raiseLibraries(project, byScope, report);
+        LanguagePlugins.raiseLibraries(em.model(), project, byScope, report);
         ProfileMapping.Mapped profiles =
                 ProfileMapping.map(em, report, PomDependencies.profileBoms(resolver, report), aggregators);
         var renamedHandles = OptionalProfileDeps.add(byScope, profiles.optionalDeps(), profiles.optionalDepFeatures());
@@ -358,6 +360,7 @@ public final class PomImporter {
         TestPlugins.TestSettings tests = TestPlugins.map(em.model(), reactorRoot(em, inherited), report);
         if (helidon != null) tests = helidon.tests(tests);
         MigrationPlugins.report(em.model(), report);
+        PluginElements.report(em, libDir.consumed(), report);
         PackagingPlugins.Packaging packaging = PackagingPlugins.map(em, mainClass, report);
         JkBuild.Application application = mainClass != null
                 ? new JkBuild.Application(

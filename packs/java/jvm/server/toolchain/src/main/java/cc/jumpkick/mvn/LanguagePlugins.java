@@ -206,20 +206,47 @@ final class LanguagePlugins {
             @Nullable String version,
             ImportReport.Builder report) {
         File dir = model.getProjectDirectory();
-        if (dir == null ? !compiled : !hasSources(dir.toPath(), suffix)) return null;
+        if (dir == null ? !compiled : !inMain(model, dir.toPath(), suffix)) return null;
         if (version != null) return ImportedCompiler.accepted(compiler, VersionSelector.parse(version), report);
         return compiled ? ImportedCompiler.unnamed(compiler, report) : null;
     }
 
-    /** The Groovy and Scala libraries of {@code deps} older than the compilers written for {@code project} move with them. */
+    /**
+     * The Groovy and Scala libraries of {@code deps} older than the compilers written for {@code
+     * project} move with them. A language only the tests are written in has no compiler in the
+     * manifest, for that would put its library beside the main classes: it is the tests' own
+     * dependency, raised when jk does not drive its version.
+     */
     static void raiseLibraries(
-            Project project, Map<Scope, List<cc.jumpkick.model.Dependency>> deps, ImportReport.Builder report) {
+            Model model,
+            Project project,
+            Map<Scope, List<cc.jumpkick.model.Dependency>> deps,
+            ImportReport.Builder report) {
         if (project.groovy() != null) {
             ImportedCompiler.raiseLibraries(LanguageCompiler.GROOVY, deps, project.groovy(), report);
+        } else {
+            raiseTestLibraries(LanguageCompiler.GROOVY, model, ".groovy", GROOVY_LIBRARIES, deps, report);
         }
         if (project.scala() != null) {
             ImportedCompiler.raiseLibraries(LanguageCompiler.SCALA, deps, project.scala(), report);
+        } else {
+            raiseTestLibraries(LanguageCompiler.SCALA, model, ".scala", SCALA_LIBRARIES, deps, report);
         }
+    }
+
+    private static void raiseTestLibraries(
+            LanguageCompiler compiler,
+            Model model,
+            String suffix,
+            List<String> libraries,
+            Map<Scope, List<cc.jumpkick.model.Dependency>> deps,
+            ImportReport.Builder report) {
+        File dir = model.getProjectDirectory();
+        if (dir == null || !inTests(model, dir.toPath(), suffix)) return;
+        String version = libraryVersion(model, libraries);
+        if (version == null) version = ImportedCompiler.testLibraryFor(compiler, deps);
+        if (version != null)
+            ImportedCompiler.raiseTestLibraries(compiler, deps, VersionSelector.parse(version), report);
     }
 
     /** The version of the first of {@code modules} the POM depends on or manages. */
@@ -239,9 +266,15 @@ final class LanguagePlugins {
         return null;
     }
 
-    private static boolean hasSources(Path dir, String suffix) {
+    private static boolean inMain(Model model, Path dir, String suffix) {
         return Languages.anySourceUnder(dir.resolve("src/main"), suffix)
-                || Languages.anySourceUnder(dir.resolve("src/test"), suffix);
+                || Languages.anySourceUnder(dir.resolve(PluginFacts.mainSourceDirectory(model)), suffix);
+    }
+
+    private static boolean inTests(Model model, Path dir, String suffix) {
+        String declared = PluginFacts.testSourceDirectory(model);
+        return Languages.anySourceUnder(dir.resolve("src/test"), suffix)
+                || declared != null && Languages.anySourceUnder(dir.resolve(declared), suffix);
     }
 
     private static List<String> values(@Nullable Xpp3Dom list) {
