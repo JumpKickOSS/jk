@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -274,12 +275,62 @@ func TestPlainHeartbeatSaysWhatAWaitingStepWaitsFor(t *testing.T) {
 	got := out.String()
 	for _, w := range []string{
 		"jk: * Test > shop :: 0% (ETA ~1m 30s) - start",
-		"jk: * Test > e2e :: 9% (ETA ~59s) - running tests = Waiting for a free daemon thread...",
+		"jk: * Test > e2e :: waiting 31s for a free daemon thread",
 		"jk: x Test > Failed to test test is not implemented yet",
 	} {
 		if !strings.Contains(got, w+"\n") {
 			t.Errorf("missing %q in\n%s", w, got)
 		}
+	}
+}
+
+// A run whose every step waits says so within seconds, with the reason, on a terminal and in a log
+// alike; one with a step at work, and -q, say nothing.
+func TestAPlainRunSaysWhatItWaitsFor(t *testing.T) {
+	const reason = "slot: kept for big:java:test, which waited longer and starts after slow:build"
+	for _, tt := range []struct {
+		name     string
+		terminal bool
+		quiet    bool
+		working  bool
+		want     []string
+	}{
+		{name: "on a terminal", terminal: true, want: []string{"5s", "35s"}},
+		{name: "in a log", want: []string{"5s", "35s"}},
+		{name: "a step works", working: true},
+		{name: "quiet", quiet: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var out bytes.Buffer
+			clock := newClock()
+			r := newAppend(Options{Title: "Build", Quiet: tt.quiet, Console: NewConsole(&out, &out, Plain, Plain), Now: clock.Now, NoTicker: true}, tt.terminal)
+			var seq int64
+			send := func(e protocol.JobEvent) { r.Event(ev(3, &seq, e)) }
+			send(&protocol.JobStarted{Verb: "build", Dir: "/w/shop"})
+			if tt.working {
+				send(&protocol.StepStarted{StepRef: protocol.StepRef{Member: "m2", Step: "compile"}, Kind: "go:build"})
+			}
+			send(&protocol.StepWaiting{StepRef: protocol.StepRef{Member: "m1", Step: "compile"}, For: reason})
+			for range 40 {
+				clock.Advance(time.Second)
+				if !tt.quiet { // no ticker under -q
+					r.Tick()
+				}
+			}
+			var got []string
+			for line := range strings.Lines(out.String()) {
+				if line = strings.TrimSuffix(line, "\n"); strings.Contains(line, "waiting ") {
+					if len(line) > 80 || !strings.Contains(line, "for a free slot: kept for big:java:test") {
+						t.Errorf("line %q", line)
+					}
+					_, after, _ := strings.Cut(line, "waiting ")
+					got = append(got, strings.Fields(after)[0])
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("told at %q, want %q, in\n%s", got, tt.want, out.String())
+			}
+		})
 	}
 }
 

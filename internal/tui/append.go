@@ -12,6 +12,9 @@ import (
 // again where it is.
 const HeartbeatInterval = 30 * time.Second
 
+// BlockedAfter is how long a plain run whose every step waits says nothing of it.
+const BlockedAfter = 5 * time.Second
+
 // Lines a plain run prints about memory holds and suspends.
 const (
 	holdStartedLine = "JumpKick build paused - Waiting for system memory to become available..."
@@ -44,6 +47,10 @@ type appendRenderer struct {
 	lastStatus      string
 	lastPrinted     time.Time
 	downloadsAt     time.Time
+
+	// blockedAt is when the wait blockedFor was last told (tellBlocked).
+	blockedAt  time.Time
+	blockedFor string
 }
 
 func newAppend(o Options, cadence bool) *appendRenderer {
@@ -52,7 +59,7 @@ func newAppend(o Options, cadence bool) *appendRenderer {
 		a.t = Plain
 	}
 	o.Console.Begin()
-	if cadence && !o.NoTicker {
+	if !o.Quiet && !o.NoTicker {
 		a.stop = startTicker(time.Second, a.Tick)
 	}
 	return a
@@ -175,10 +182,13 @@ func (a *appendRenderer) memberFinished(ev *protocol.MemberFinished) {
 func (a *appendRenderer) Tick() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.done || !a.cadence {
+	if a.done {
 		return
 	}
 	now := a.run.now()
+	if a.tellBlocked(now) || !a.cadence {
+		return
+	}
 	if held := a.run.held(); held >= 0 {
 		if now.Sub(a.lastPrinted) < HeartbeatInterval {
 			return
@@ -197,11 +207,6 @@ func (a *appendRenderer) Tick() {
 		return
 	}
 	status := a.currentStatus()
-	if w := a.newestWaiting(); w != nil {
-		subject := a.run.memberName(w.member)
-		a.snapshot(a.percent(), status, false, subject, waitingDetail(w.waiting), true)
-		return
-	}
 	switch status {
 	case statusPrepare, statusDone, statusBuilt, statusStarting, "compiling", statusRunningTests:
 		return
@@ -209,14 +214,24 @@ func (a *appendRenderer) Tick() {
 	a.snapshot(a.percent(), status, false, a.currentSubject(), "", true)
 }
 
-func (a *appendRenderer) newestWaiting() *row {
-	var last *row
-	for _, w := range a.run.rows {
-		if w.state == rowActive && waitingDetail(w.waiting) != "" {
-			last = w
-		}
+// tellBlocked says what the run waits for, once every step of it that could run has waited for
+// BlockedAfter (another run has what it needs), and again when that changes or a heartbeat later.
+func (a *appendRenderer) tellBlocked(now time.Time) bool {
+	w := a.run.blockedOn()
+	if w == nil || a.run.held() >= 0 {
+		a.blockedFor = ""
+		return false
 	}
-	return last
+	since := now.Sub(w.waitingSince)
+	quiet := now.Sub(a.blockedAt)
+	if since < BlockedAfter || a.blockedFor != "" && (quiet < BlockedAfter || a.blockedFor == w.waiting && quiet < HeartbeatInterval) {
+		return a.blockedFor != ""
+	}
+	a.blockedAt, a.blockedFor = now, w.waiting
+	line := PlainWedge(PlainPulse, a.run.Title, joinLabel(a.run.memberName(w.member),
+		fmt.Sprintf("waiting %ds for %s", since/time.Second, stepWaitPhrase(w.waiting))))
+	a.printPlain(clipPlain(line, 80))
+	return true
 }
 
 func (a *appendRenderer) printStarting() {

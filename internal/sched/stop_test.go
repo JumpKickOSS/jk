@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 // A step granted while its job handles a failure gives back what it was granted: the grant is in
@@ -53,8 +54,8 @@ func TestAStopGivesBackAGrantTheJobHasNotRead(t *testing.T) {
 	})
 
 	t.Run("the stop itself frees room", func(t *testing.T) {
-		// big waits for two slots and, passed over once by d, reserves them; with it withdrawn,
-		// last fits.
+		// big waits for two slots and, passed over once by d, has them reserved until a ends, before
+		// what is left would; with it withdrawn, last fits.
 		s := New(Config{Slots: 2, StarveAfter: 1})
 		fail := make(chan struct{})
 		sink := SinkFunc(func(e Event) {
@@ -74,9 +75,11 @@ func TestAStopGivesBackAGrantTheJobHasNotRead(t *testing.T) {
 			}
 			return nil
 		})
-		res, err := s.Run(context.Background(), Job{ID: "j", Runner: run, Sink: sink, Graph: mustGraph(t,
-			&Node{ID: "a", Needs: Needs{Slots: 1}}, &Node{ID: "big", Needs: Needs{Slots: 2}},
-			&Node{ID: "d", Needs: Needs{Slots: 1}}, &Node{ID: "last", Needs: Needs{Slots: 1}})})
+		price := fixedPrice{"a": 5 * time.Second, "big": time.Second, "d": time.Second, "last": time.Minute,
+			"after-a": 9 * time.Minute, "after-big": 6 * time.Minute, "after-d": 3 * time.Minute}
+		res, err := s.Run(context.Background(), Job{ID: "j", Runner: run, Sink: sink, Price: price, Graph: mustGraph(t,
+			node("a"), &Node{ID: "big", Needs: Needs{Slots: 2}}, node("d"), node("last"),
+			node("after-a", "a"), node("after-big", "big"), node("after-d", "d"))})
 		if err != nil || res.Nodes["last"].Status != SkippedStatus || len(ran) != 0 {
 			t.Fatalf("%+v %v, ran %v", res, err, ran)
 		}

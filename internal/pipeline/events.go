@@ -133,10 +133,12 @@ func (r *run) schedEvent(e sched.Event) {
 	sr := protocol.StepRef{Member: ref.member, Step: ref.step}
 	switch e.Kind {
 	case sched.Held:
+		w := &protocol.StepWaiting{StepRef: sr}
 		if e.Hold.Reason != sched.HoldNone {
 			r.memberStarted(ref.member)
-			r.emit(&protocol.StepWaiting{StepRef: sr, For: strings.TrimSpace(string(e.Hold.Reason) + ": " + e.Hold.Detail)})
+			w.For = strings.TrimSpace(string(e.Hold.Reason) + ": " + e.Hold.Detail)
 		}
+		r.emit(w)
 	case sched.Started:
 		r.memberStarted(ref.member)
 		r.emit(&protocol.StepStarted{StepRef: sr, Kind: ref.kind})

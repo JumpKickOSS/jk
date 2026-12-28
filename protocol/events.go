@@ -194,7 +194,7 @@ type StepPhase struct {
 	Bytes int64 `json:"bytes,omitempty"`
 }
 
-// StepWaiting: a step waits for something.
+// StepWaiting: a step waits for something; an empty For says the wait of a running step ended.
 type StepWaiting struct {
 	EventHeader
 	StepRef
