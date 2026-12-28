@@ -480,6 +480,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   says of any other key of its table has its place too.
 - **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,
   the tests failed, and the answer said "Nothing is left".
+- **A rename, a delete, a move or a signature change by a name that unrelated declarations share edits nothing**, and
+  lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
+  every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
+  of one type, file or package are still changed together. `usages` says how many declarations it answers for.
 
 ## 0.75.0
 

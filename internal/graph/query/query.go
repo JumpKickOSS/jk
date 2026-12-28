@@ -1156,6 +1156,11 @@ func resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 			}
 		}
 	}
+	if calls := func(n graph.Node) bool {
+		return n.Kind == graph.KindMethod || n.Kind == graph.KindFunction || n.Kind == graph.KindConstructor
+	}; strings.HasSuffix(q, "()") && slices.ContainsFunc(nodes, calls) {
+		nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !calls(n) }) // size(), not the field size
+	}
 	slices.SortFunc(nodes, func(a, b graph.Node) int { return strings.Compare(a.ID, b.ID) })
 	if len(nodes) == 0 && leaf != "" {
 		near, _ := g.Prefix(leaf[:min(3, len(leaf))], 40)
@@ -1529,10 +1534,33 @@ func Annotated(g *graph.Graph, id string, set map[string]bool) bool {
 	return false
 }
 
-// sameOwner reports whether every node has the same parent (overloads of one method, say).
-func sameOwner(ns []graph.Node) bool {
+// Scope is what n is declared in, by its id: a type or another declaration; for one at the top level
+// the package or the file its language scopes it to, whatever unit its compiler makes of it (a
+// function of two files of one package has one scope).
+func Scope(n graph.Node) string {
+	of := n.Parent
+	if of == "" {
+		of = n.ID
+	}
+	s, err := graph.ParseSymbol(of)
+	if err != nil {
+		return n.Parent
+	}
+	i := 0
+	for i < len(s.Descriptors) && s.Descriptors[i].Kind == graph.Namespace {
+		i++
+	}
+	if n.Parent != "" && i < len(s.Descriptors) {
+		return n.Parent
+	}
+	s.Descriptors = s.Descriptors[:i]
+	return s.String()
+}
+
+// overloads reports whether every node is declared in one scope: the overloads of one method, say.
+func overloads(ns []graph.Node) bool {
 	for _, n := range ns[1:] {
-		if n.Parent != ns[0].Parent {
+		if Scope(n) != Scope(ns[0]) {
 			return false
 		}
 	}
@@ -1593,7 +1621,7 @@ func (r UsagesResult) Text(budget int) string {
 		}
 	}
 	subject := r.Targets[0].Label()
-	several := len(r.Targets) > 1 && !sameOwner(r.Targets)
+	several := len(r.Targets) > 1 && !overloads(r.Targets)
 	if len(r.Targets) > 1 {
 		if i := strings.IndexByte(subject, '('); i >= 0 {
 			subject = subject[:i] + "()"
@@ -2882,6 +2910,8 @@ type ImpactResult struct {
 	through   map[string]string // interface methods dependents go through: id -> label
 	// Calls says the walk followed calls only ([Callers]).
 	Calls bool
+	// several counts the declarations the one name asked of names in several scopes, 0 for one.
+	several int
 }
 
 // impactRels are the relations a dependency follows: every one but
@@ -2945,6 +2975,13 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 		for _, n := range nodes {
 			asked = append(asked, n.ID)
 			addTree(n)
+		}
+		// A type's constructors answer to its name and are its members.
+		own := slices.DeleteFunc(slices.Clone(nodes), func(n graph.Node) bool {
+			return slices.ContainsFunc(nodes, func(t graph.Node) bool { return t.ID == n.Parent })
+		})
+		if len(own) > 1 && !overloads(own) {
+			r.several = len(own)
 		}
 	}
 	// One breadth-first walk per grade, admitting edges of that grade or
@@ -3092,6 +3129,8 @@ func (r ImpactResult) Text(budget int) string {
 	subject := r.Seeds[0].Label()
 	if len(r.Query) > 1 {
 		subject = strings.Join(r.Query, ", ")
+	} else if r.several > 0 {
+		subject = fmt.Sprintf("%s (%d declarations of that name, taken together)", r.Query[0], r.several)
 	}
 	// A test reaches the change only to check it: the main sources' dependents come first, and the
 	// tests' after them, so that a budget too small for both cuts the tests (said by count, with
