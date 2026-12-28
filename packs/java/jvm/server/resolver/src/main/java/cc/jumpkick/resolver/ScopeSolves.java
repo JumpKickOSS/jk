@@ -122,6 +122,9 @@ final class ScopeSolves {
     /** Every conditional dependency that joined a graph, in the order they joined. */
     private final Set<Joined> joined = new LinkedHashSet<>();
 
+    /** The versions the test graph's JUnit artifacts are held at: one release's ({@link JUnitTrain}). */
+    private final Map<String, String> junit = new HashMap<>();
+
     /** One sentence per test-scope exact pin that gave way to main's version. */
     private final List<String> overrides = new ArrayList<>();
 
@@ -225,6 +228,7 @@ final class ScopeSolves {
                         break;
                     }
                     origins.added(derived, Objects.requireNonNull(main), resolution);
+                    holdJUnit(derived);
                     graphRoots = withRoots(graphRoots, derived);
                     // The joins of the pass being replaced are not the graph's: the next pass records its own.
                     joined.removeIf(j -> j.graph() == LockRoots.GraphGroup.TEST);
@@ -239,6 +243,7 @@ final class ScopeSolves {
                 prefs.putIfAbsent(e.getKey(), e.getValue().version());
             }
             solved.put(graph, resolution);
+            junit.clear();
         }
         // ORDER names every group, so each has a resolution by now
         return new Solved(
@@ -247,6 +252,22 @@ final class ScopeSolves {
                 Objects.requireNonNull(solved.get(LockRoots.GraphGroup.PROCESSOR)),
                 settledTestRoots,
                 new ArrayList<>(joined));
+    }
+
+    /**
+     * Holds every edge of the test graph onto a JUnit artifact {@code roots} pin at that version: a
+     * library's own request for a newer one is no floor, since JUnit runs as one release.
+     */
+    private void holdJUnit(List<Dependency> roots) {
+        for (Dependency root : roots) {
+            if (!JUnitTrain.isJUnit(root.module()) || !(root.version() instanceof VersionSelector.Exact exact))
+                continue;
+            if (origins.declares(root) && junit.put(root.module(), exact.version()) == null) {
+                overrides.add(root.module() + ": test pin ignored, tests use " + exact.version()
+                        + ", of the JUnit release the main dependencies bring; declare that one");
+            }
+            junit.put(root.module(), exact.version());
+        }
     }
 
     /** One graph solved from {@code graphRoots}, its conditional dependencies followed (the processor has none). */
@@ -471,6 +492,7 @@ final class ScopeSolves {
         for (var e : inheritedPins.entrySet()) {
             if (!exact.containsKey(e.getKey())) governing.put(e.getKey(), e.getValue());
         }
+        governing.putAll(junit);
         sharedSource.setGoverningVersions(governing);
         // exclusion state is per-graph; main's clean paths must not bleed into
         // the test/processor solves.

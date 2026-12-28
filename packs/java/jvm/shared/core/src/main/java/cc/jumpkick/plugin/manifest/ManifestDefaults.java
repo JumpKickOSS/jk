@@ -58,7 +58,7 @@ final class ManifestDefaults {
             if (!key.equals("when")) throw new JkBuildParseException(where + ": unknown key `" + key + "` (when)");
         }
         PluginDescriptor.Condition when = PluginConditions.parse(t, where);
-        if (when instanceof PluginDescriptor.Condition.ClasspathHas) {
+        if (when != null && when.readsClasspath()) {
             throw new JkBuildParseException(
                     where + ": classpath-has cannot gate the layout (it is decided before resolution)");
         }

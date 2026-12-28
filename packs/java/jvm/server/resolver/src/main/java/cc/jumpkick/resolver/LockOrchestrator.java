@@ -12,7 +12,6 @@ import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.UnmappedPolicy;
-import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.GradleModuleMetadata;
 import cc.jumpkick.repo.Pom;
@@ -833,8 +832,8 @@ public final class LockOrchestrator {
                 kmp,
                 floorPin,
                 conditionals,
-                main -> JupiterLine.raised(project, bomConstraints, ga -> versionOf(main, ga)),
-                testRoots(project),
+                main -> JupiterLine.raised(project, bomConstraints, ga -> JUnitTrain.held(main, ga)),
+                testRoots(project, bomConstraints),
                 declaredKeys(project));
         if (mainDecided != null) {
             // The main graph alone, as a solve whose test and processor graphs hold nothing.
@@ -866,17 +865,30 @@ public final class LockOrchestrator {
     /**
      * The roots jk adds to {@code project}'s test graph, read off the solved main and test graphs as
      * Surefire reads the resolved test classpath ({@link TestEngines#injectedRoots(JkBuild,
-     * Function, Function)}); main's version of a module is the one that classpath holds.
+     * Function, Function)}); main's version of a module is the one that classpath holds, and JUnit's
+     * artifacts are all of one release ({@link JUnitTrain}).
      */
-    private static ScopeSolves.TestRoots testRoots(JkBuild project) {
-        return (main, test) -> TestEngines.injectedRoots(
-                project,
-                keys -> LockfileAssembler.reachableFrom(keys, main, test),
-                ga -> {
-                    String held = versionOf(main, ga);
-                    return held != null ? held : versionOf(test, ga);
-                },
-                ga -> versionOf(main, ga));
+    private static ScopeSolves.TestRoots testRoots(JkBuild project, Map<String, String> managed) {
+        return (main, test) -> {
+            JUnitTrain train = JUnitTrain.of(project, managed, main, test);
+            List<Dependency> roots = new ArrayList<>(TestEngines.injectedRoots(
+                    project,
+                    keys -> LockfileAssembler.reachableFrom(keys, main, test),
+                    ga -> {
+                        String mains = JUnitTrain.held(main, ga);
+                        String held = mains != null ? mains : JUnitTrain.held(test, ga);
+                        String aligned = held == null || train == null ? null : train.versionOf(ga);
+                        return aligned != null ? aligned : held;
+                    },
+                    ga -> JUnitTrain.held(main, ga)));
+            if (train == null) return roots;
+            Set<String> injected = new HashSet<>();
+            for (Dependency root : roots) injected.add(root.packageKey());
+            for (Dependency root : train.moved(project, main, test)) {
+                if (injected.add(root.packageKey())) roots.add(root);
+            }
+            return roots;
+        };
     }
 
     /** The package keys of every dependency {@code project} declares, in any scope. */
@@ -886,13 +898,6 @@ public final class LockOrchestrator {
             for (Dependency d : project.dependencies().of(scope)) keys.add(d.packageKey());
         }
         return keys;
-    }
-
-    /** The version {@code graph} resolved for {@code group:artifact}'s jar, or null. */
-    private static @Nullable String versionOf(Resolution graph, String ga) {
-        Resolution.ResolvedModule held =
-                graph.modules().get(new Dependency(ga, VersionSelector.parse("latest")).packageKey());
-        return held == null ? null : held.version();
     }
 
     /**

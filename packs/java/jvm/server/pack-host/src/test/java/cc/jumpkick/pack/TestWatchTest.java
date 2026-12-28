@@ -77,7 +77,7 @@ class TestWatchTest {
         assertThat(w.running()).extracting(TestWatch.Running::display).containsExactly("m()");
         w.line();
         assertThat(w.overdue()).isFalse();
-        w.ended("[class:a.B]/[method:m()]");
+        w.ended("[class:a.B]/[method:m()]", true);
         assertThat(w.running()).isEmpty();
         assertThat(new TestWatch(0).overdue()).isFalse();
     }
@@ -105,7 +105,7 @@ class TestWatchTest {
         TestWatch w = new TestWatch(50);
         w.started("[class:a.B]/[method:m()]", "m()");
         w.started("[class:a.B]/[method:m()]", "m()");
-        w.ended("[class:a.B]/[method:m()]");
+        w.ended("[class:a.B]/[method:m()]", true);
         TestWatch.Report r = w.lost(null, CaseRun::testId);
         assertThat(r).isNotNull();
         assertThat(r.why()).startsWith("lost results: a test that started never reported its end");
@@ -113,12 +113,30 @@ class TestWatchTest {
             assertThat(c.get("test")).isEqualTo(J.obj("container", List.of("a.B"), "case", "m()"));
             assertThat(c.get("outcome")).isEqualTo("aborted");
         });
-        w.ended("[class:a.B]/[method:m()]");
+        w.ended("[class:a.B]/[method:m()]", true);
         assertThat(w.lost(null, CaseRun::testId)).isNull();
         TestWatch.Report unread = w.lost("2 of the 9 events were not read", CaseRun::testId);
         assertThat(unread).isNotNull();
         assertThat(unread.named()).containsExactly("the suite");
         assertThat(unread.why()).contains("2 of the 9 events were not read");
+    }
+
+    /** The innermost container that never ended is the one named, unless one above it ended red. */
+    @Test
+    void aContainerWithNoEndIsALostResult() {
+        TestWatch w = new TestWatch(50);
+        w.opened("[engine:e]", "E");
+        w.opened("[engine:e]/[class:a.B]", "B");
+        w.opened("[engine:e]/[class:a.B]/[nested-class:In]", "In");
+        TestWatch.Report r = w.lost(null, CaseRun::testId);
+        assertThat(r).isNotNull();
+        assertThat(r.why()).startsWith("lost results: a container that started never reported its end");
+        assertThat(r.cases())
+                .singleElement()
+                .satisfies(c -> assertThat(c.get("test")).isEqualTo(J.obj("container", List.of("a.B"), "case", "In")));
+        w.ended("[engine:e]/[class:a.B]", false);
+        w.ended("[engine:e]", true);
+        assertThat(w.lost(null, CaseRun::testId)).isNull();
     }
 
     /** A JVM slow to boot is not hung: the window counts from its runner's first start. */
@@ -127,7 +145,7 @@ class TestWatchTest {
         TestWatch w = new TestWatch(50, 400);
         Thread.sleep(80);
         assertThat(w.overdue()).isFalse();
-        w.begun();
+        w.opened("[engine:x]", "X");
         assertThat(w.overdue()).isFalse();
         Thread.sleep(80);
         assertThat(w.overdue()).isTrue();
@@ -150,7 +168,7 @@ class TestWatchTest {
     void aJvmWhoseRunnerReturnedIsNeverHung() throws Exception {
         TestWatch w = new TestWatch(50, 0, 300);
         w.started("[class:a.B]/[method:m()]", "m()");
-        w.ended("[class:a.B]/[method:m()]");
+        w.ended("[class:a.B]/[method:m()]", true);
         w.returned(0, 0);
         Thread.sleep(80);
         assertThat(w.overdue()).isFalse();
@@ -179,7 +197,7 @@ class TestWatchTest {
     void aCutThatLostTheRaceIsNoCut() throws Exception {
         AtomicInteger kills = new AtomicInteger();
         TestWatch returned = new TestWatch(50, 0, 60_000);
-        returned.begun();
+        returned.opened("[engine:x]", "X");
         Thread.sleep(80);
         assertThat(returned.due()).isEqualTo(TestWatch.Due.HUNG);
         returned.returned(1, 0);
@@ -195,14 +213,14 @@ class TestWatchTest {
         gone.getInputStream().transferTo(OutputStream.nullOutputStream());
         gone.waitFor();
         TestWatch exited = new TestWatch(50, 0, 60_000);
-        exited.begun();
+        exited.opened("[engine:x]", "X");
         Thread.sleep(80);
         assertThat(exited.due()).isEqualTo(TestWatch.Due.HUNG);
         assertThat(exited.act("dump", gone.toHandle(), kills::incrementAndGet)).isEqualTo(TestWatch.Acted.NONE);
         assertThat(kills).hasValue(0);
 
         TestWatch hung = new TestWatch(50, 0, 60_000);
-        hung.begun();
+        hung.opened("[engine:x]", "X");
         Thread.sleep(80);
         assertThat(hung.act("dump", ProcessHandle.current(), kills::incrementAndGet))
                 .isEqualTo(TestWatch.Acted.CUT);

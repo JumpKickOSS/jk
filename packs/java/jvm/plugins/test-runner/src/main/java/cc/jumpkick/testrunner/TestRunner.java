@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testrunner;
 
+import cc.jumpkick.host.Errors;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.process.Closing;
 import cc.jumpkick.plugin.process.CommandChannel;
@@ -106,13 +107,13 @@ public final class TestRunner {
                 System.err.println("  " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 return Exit.CONFIG;
             }
-            String header = "jk-test-runner: " + e.getClass().getName() + ": " + e.getMessage();
+            String header = header(e);
             System.err.println(header);
             e.printStackTrace(System.err);
             System.err.println(header);
             return Exit.SOFTWARE;
         } catch (Throwable t) {
-            String header = "jk-test-runner: " + t.getClass().getName() + ": " + t.getMessage();
+            String header = header(t);
             System.err.println(header);
             if (String.valueOf(t.getMessage()).contains("without at least one TestEngine")) {
                 System.err.println(
@@ -124,6 +125,18 @@ public final class TestRunner {
             System.err.println(header);
             return Exit.SOFTWARE;
         }
+    }
+
+    /**
+     * The one line that says what ended the runner: {@code t}, and what it started from where its own
+     * message does not say (the Platform's "TestEngine with ID … failed to discover tests").
+     */
+    static String header(Throwable t) {
+        String said = "jk-test-runner: " + t.getClass().getName() + ": " + t.getMessage();
+        Throwable root = Errors.rootCause(t);
+        String why = String.valueOf(root.getMessage()).lines().findFirst().orElse("");
+        if (root == t || said.contains(why)) return said;
+        return said + ": " + root.getClass().getSimpleName() + ": " + why;
     }
 
     private static int runOneShot(Args args, EventWriter writer) {
@@ -183,7 +196,8 @@ public final class TestRunner {
                 continue;
             }
             String className = line.substring(4).trim();
-            LauncherPath.runClass(launcher, className, args.methods, args.tags, args.workerId, writer);
+            LauncherPath.runClass(
+                    launcher, args.scanClasspath, className, args.methods, args.tags, args.workerId, writer);
             LauncherPath.emitReady(writer, args.workerId);
             nudge.run();
         }

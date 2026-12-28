@@ -200,6 +200,8 @@ type jobRun struct {
 	heights   []int64
 	costs     []int64
 	estimated bool
+	// priced says costs are times, in milliseconds: the price model knows some of the nodes.
+	priced bool
 	// offWork is the slot-time (cost × slots) of the nodes not yet settled; the scheduler reads it
 	// under its lock (Scheduler.settled), as the work a lead's headroom would delay.
 	offWork     int64
@@ -266,6 +268,10 @@ func (s *Scheduler) Run(ctx context.Context, job Job) (*Result, error) {
 	}
 	j := &jobRun{s: s, job: job, g: job.Graph, clock: s.cfg.Clock, wake: make(chan struct{}, 1)}
 	j.heights, j.costs, j.estimated = chainHeights(job.Graph, job.Price)
+	j.priced = job.Price != nil && slices.ContainsFunc(j.g.nodes, func(n *Node) bool {
+		_, ok := job.Price.Price(n)
+		return ok
+	})
 	j.settledWork = make([]bool, len(j.costs))
 	for i, c := range j.costs {
 		j.offWork += c * int64(j.slotsOf(i))

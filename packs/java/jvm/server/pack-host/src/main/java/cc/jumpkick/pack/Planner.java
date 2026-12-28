@@ -525,7 +525,7 @@ final class Planner {
         }
         ev.emit("label", J.obj("text", "planning " + m.name()));
         seams.picked().readDeclared(m);
-        if (!buildable(m, verb, want.runTests(), diags)) return;
+        if (!buildable(m, want.runTests(), diags)) return;
         if (!pluginsMayRun(m, seams.picked(), diags)) return;
         Want wantHere = want;
         if (wantHere.runTests() && !seams.picked().pick().runsTestsOf(m)) wantHere = wantHere.withoutTestRun();
@@ -560,14 +560,15 @@ final class Planner {
     }
 
     /**
-     * Whether the pack builds {@code m} under {@code verb}: what the module asks for that the pack
+     * Whether the pack builds {@code m}: what the module asks for that the pack
      * does not do leaves it unbuilt (a language, generator or battery; never plain Java in silence)
-     * or is said (a missing artifact or check, and what only the tests miss when {@code runsTests}),
-     * and a {@code jk assemble} with nothing to assemble is an error. Each finding goes to {@code
-     * diags}. An artifact a verb of its own builds ({@link Unsupported.Effect#OWN_VERB}) is never
+     * or is said (a missing artifact or check, and what only the tests miss when {@code runsTests}).
+     * Each finding goes to {@code diags}. A member {@code jk assemble} has no bundle to make of is
+     * built all the same: another's bundle holds its jar, and jkd refuses a job no member of which
+     * has one ({@link Delivered}). An artifact a verb of its own builds ({@link Unsupported.Effect#OWN_VERB}) is never
      * said: a build is not degraded for lacking what {@code jk image} makes.
      */
-    private static boolean buildable(Members.Member m, String verb, boolean runsTests, List<Object> diags) {
+    private static boolean buildable(Members.Member m, boolean runsTests, List<Object> diags) {
         boolean notBuilt = false;
         for (Unsupported.Finding f : Unsupported.findings(m)) {
             if (f.table().equals("node")) {
@@ -593,13 +594,7 @@ final class Planner {
                     "java:unsupported",
                     m.name() + (skip ? ": not built: " : ": built without " + f.table() + ": ") + f.message()));
         }
-        if (notBuilt) return false;
-        String nothing = Bundles.nothingToAssemble(m, verb);
-        if (nothing != null) {
-            diags.add(manifestDiagnostic(m, "error", "java:assemble", nothing));
-            return false;
-        }
-        return true;
+        return !notBuilt;
     }
 
     /**

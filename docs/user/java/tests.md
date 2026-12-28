@@ -24,6 +24,12 @@ another engine. JUnit 3 classes and Spock 1 run on Vintage too. Where only a lib
 `org.jetbrains.kotlin:kotlin-test` in the test dependencies gets the library of the module's framework
 (`kotlin-test-junit5`, `-junit` or `-testng`), as the Kotlin Gradle plugin adds it.
 
+The tests run on one JUnit release: Jupiter, Vintage, the Platform and its launcher are locked at
+versions released together, since those of different releases often fail to run any test. The release
+is that of the Jupiter you declare, or a BOM manages, for the tests; with neither, the newest any test
+library asks for (`archunit-junit5` asks for the Platform alone). If the main dependencies hold a newer one, or
+declare one, it is that. A declared version of another release does not stay, and `jk lock` says so.
+
 ## Selecting tests
 
 | Shell | MCP | What |
@@ -193,6 +199,15 @@ A test JVM that ends before its runner is done, with whatever status, is a faile
 `System.exit` or `Runtime.halt`, or a signal ended it, so the test that was running did not finish and no
 later one ran. The test fails by name (`java:test-exit`), and the tests that finished before it keep
 their results; run what exits in a process of its own.
+
+A test run is green only when everything that was to run says that it ended, whatever the exit status of
+the test JVM: each class found, each test begun, each engine and the launcher's session. An engine that
+fails (a wrong `junit-platform.properties`, a missing licence), a class that cannot be loaded, a listener or extension
+that throws, and a class that its engine passes over are failures, with the engine's own reason. No such
+run is cached. The same holds for Go and Node tests: a test that ends the program with status 0 is
+`aborted`, though `go test` or Jest calls the run passed. Maven's and Gradle's verdict stands, and
+failures they are set to ignore are a warning (`core:test-failures-ignored`). Gradle passes a test process
+that a test ends with status 0: jk names the classes it left no result of (`gradle:tests-unreported`).
 
 What tests print never touches their results, which the test JVM writes to a file of its own: a test
 may print without a newline, print from many threads, close or replace `System.out`, write to

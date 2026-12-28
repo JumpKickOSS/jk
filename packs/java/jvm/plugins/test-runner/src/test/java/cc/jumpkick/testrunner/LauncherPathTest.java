@@ -454,6 +454,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Parameterized.class.getName(),
                 List.of(),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -476,7 +477,13 @@ class LauncherPathTest {
     void siblings_of_one_display_name_are_numbered() {
         var events = new Recorder();
         LauncherPath.runClass(
-                LauncherFactory.create(), SameNames.class.getName(), List.of(), TagFilters.NONE, 0, events);
+                LauncherFactory.create(),
+                Path.of(""),
+                SameNames.class.getName(),
+                List.of(),
+                TagFilters.NONE,
+                0,
+                events);
         assertThat(events.finishedTests())
                 .extracting(p -> p.get("testMethod"), p -> p.get("display"), p -> p.get("status"))
                 .containsExactlyInAnyOrder(
@@ -506,6 +513,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 List.of(),
                 new TagFilters(List.of("slow"), List.of(), List.of()),
@@ -531,7 +539,13 @@ class LauncherPathTest {
     void a_class_disabled_whole_reports_each_of_its_tests_skipped() {
         var events = new Recorder();
         LauncherPath.runClass(
-                LauncherFactory.create(), DisabledWhole.class.getName(), List.of(), TagFilters.NONE, 0, events);
+                LauncherFactory.create(),
+                Path.of(""),
+                DisabledWhole.class.getName(),
+                List.of(),
+                TagFilters.NONE,
+                0,
+                events);
         assertThat(events.skippedTests())
                 .extracting(p -> p.get("testMethod"), p -> p.get("reason"))
                 .containsExactlyInAnyOrder(tuple("first()", "off here"), tuple("second()", "off here"));
@@ -543,7 +557,13 @@ class LauncherPathTest {
     void a_class_whose_before_all_assumption_fails_reports_each_of_its_tests_skipped() {
         var events = new Recorder();
         LauncherPath.runClass(
-                LauncherFactory.create(), AssumesFirst.class.getName(), List.of(), TagFilters.NONE, 0, events);
+                LauncherFactory.create(),
+                Path.of(""),
+                AssumesFirst.class.getName(),
+                List.of(),
+                TagFilters.NONE,
+                0,
+                events);
         assertThat(events.skippedTests())
                 .extracting(p -> p.get("testMethod"), p -> p.get("reason"))
                 .containsExactlyInAnyOrder(
@@ -556,6 +576,7 @@ class LauncherPathTest {
     void a_passing_run_reports_no_failures() {
         assertThat(LauncherPath.runClass(
                         LauncherFactory.create(),
+                        Path.of(""),
                         Tagged.class.getName(),
                         List.of(),
                         TagFilters.NONE,
@@ -569,6 +590,7 @@ class LauncherPathTest {
         var events = new Recorder();
         assertThat(LauncherPath.runClass(
                         LauncherFactory.create(),
+                        Path.of(""),
                         CaughtOutOfMemoryFixture.class.getName(),
                         List.of(),
                         new TagFilters(List.of(), List.of(), List.of()),
@@ -587,6 +609,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 selecting(Tagged.class, "slowOne"),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -600,6 +623,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 selecting(Tagged.class, "*One"),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -613,6 +637,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 WithNested.class.getName(),
                 selecting(WithNested.class, "inner"),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -626,6 +651,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 selecting(Parameterized.class, "plain"),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -766,6 +792,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 List.of(),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -792,6 +819,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 List.of(),
                 new TagFilters(
@@ -809,6 +837,7 @@ class LauncherPathTest {
         var events = new Recorder();
         LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 Tagged.class.getName(),
                 List.of(),
                 new TagFilters(include, exclude, List.of()),

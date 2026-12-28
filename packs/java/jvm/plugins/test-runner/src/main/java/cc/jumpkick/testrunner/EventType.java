@@ -27,7 +27,8 @@ public enum EventType {
     /**
      * Emitted once per top-level test class during discovery (one-shot, list-only, and parallel modes
      * all emit this up-front). Lets the parent build the work queue and populate the progress bar's
-     * total before any test runs. Payload: {@code {"class": "<fqcn>"}}.
+     * total before any test runs. Payload: {@code {"class": "<fqcn>", "guessed": true?}}: guessed
+     * when it was listed for its shape, no engine asked ({@link VintageNames}).
      */
     DISCOVERED,
 
@@ -51,6 +52,14 @@ public enum EventType {
      * e.g. "discovery found 0 tests but N class files exist". Payload: {@code {code, message}}.
      */
     WARNING,
+
+    /**
+     * A class that was to run and did not, as its plan's execution ended ({@link Due}). Payload:
+     * {@code {"class": "<name>", "engine": "<name>"?, "test": <boolean>?}}: the engine that found it
+     * and never said its end; without one, no engine found a test in the class this JVM was told to
+     * run, and {@code test} says whether its class file declares one.
+     */
+    UNRUN,
 
     /**
      * Emitted once per suite the run left tests to ({@code --left}), after its discovery. Payload:

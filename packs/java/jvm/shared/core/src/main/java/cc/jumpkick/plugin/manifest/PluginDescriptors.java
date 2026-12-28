@@ -469,7 +469,7 @@ public final class PluginDescriptors {
             String coordinate = requireString(t, "coordinate", where);
             Interpolation.validate(coordinate, schemaKeys, where);
             PluginDescriptor.Condition when = PluginConditions.parse(t, where);
-            if (when instanceof PluginDescriptor.Condition.ClasspathHas) {
+            if (when != null && when.readsClasspath()) {
                 // Platform deps inject at parse time, before resolution — there is no
                 // classpath to test yet. Fail at load, not mid-build.
                 throw new JkBuildParseException(where
@@ -539,7 +539,7 @@ public final class PluginDescriptors {
                 throw new JkBuildParseException(where + ".kind must be \"source\" or \"resource\" — got: " + kind);
             }
             PluginDescriptor.Condition when = PluginConditions.parse(t, where);
-            if (when instanceof PluginDescriptor.Condition.ClasspathHas) {
+            if (when != null && when.readsClasspath()) {
                 throw new JkBuildParseException(where + ": classpath-has cannot gate a source-root (roots are"
                         + " resolved before resolution)");
             }
@@ -608,7 +608,7 @@ public final class PluginDescriptors {
             String coordinate = requireString(t, "coordinate", where);
             Interpolation.validate(coordinate, schemaKeys, where);
             PluginDescriptor.Condition when = PluginConditions.parse(t, where);
-            if (when instanceof PluginDescriptor.Condition.ClasspathHas) {
+            if (when != null && when.readsClasspath()) {
                 throw new JkBuildParseException(
                         where + ": classpath-has cannot gate a packager-dependency (fetch decisions"
                                 + " precede packaging classpath evaluation)");
@@ -783,7 +783,7 @@ public final class PluginDescriptors {
             List<String> forSteps = parseForStep(t, key, where);
             for (String step : forSteps) Interpolation.validate(step, schemaKeys, entryKeys, where + ".for-step");
             PluginDescriptor.Condition when = PluginConditions.parse(t, where);
-            if (when instanceof PluginDescriptor.Condition.ClasspathHas) {
+            if (when != null && when.readsClasspath()) {
                 throw new JkBuildParseException(where + ": classpath-has cannot gate a " + key
                         + " (tool fetches are decided from config/facts, not the resolved classpath)");
             }

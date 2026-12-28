@@ -101,6 +101,8 @@ final class TestWatch {
     private volatile boolean begun;
 
     private final Map<String, Running> running = new ConcurrentHashMap<>();
+    /** The containers and engines started and not ended. */
+    private final Map<String, Running> open = new ConcurrentHashMap<>();
     /** Set once the JVM was taken for hung and its tests reported. */
     volatile boolean hung;
 
@@ -193,24 +195,43 @@ final class TestWatch {
         lastLine = Clock.SYSTEM.nanos();
     }
 
-    /** A container started: the runner is up, and the window counts from now. */
-    void begun() {
+    /** The runner is up, and the window counts from now. */
+    private void begun() {
         lastLine = Clock.SYSTEM.nanos();
         begun = true;
+    }
+
+    /** A container or an engine started. */
+    void opened(String uniqueId, @Nullable String display) {
+        begun();
+        start(open, uniqueId, display);
     }
 
     /** A test (not a container) started. */
     void started(String uniqueId, @Nullable String display) {
         begun();
-        running.merge(
+        start(running, uniqueId, display);
+    }
+
+    private static void start(Map<String, Running> in, String uniqueId, @Nullable String display) {
+        in.merge(
                 uniqueId,
                 new Running(uniqueId, display, Clock.SYSTEM.nanos(), 1),
                 (r, again) -> new Running(uniqueId, r.display(), r.startNanos(), r.times() + 1));
     }
 
-    /** A test or container finished or was skipped: one start of it is answered. */
-    void ended(String uniqueId) {
-        running.computeIfPresent(
+    /**
+     * A test or container finished or was skipped: one start of it is answered. One that did not
+     * {@code pass} answers for the containers under it, which its engine need not end.
+     */
+    void ended(String uniqueId, boolean pass) {
+        end(running, uniqueId);
+        end(open, uniqueId);
+        if (!pass) open.keySet().removeIf(id -> id.startsWith(uniqueId + "/"));
+    }
+
+    private static void end(Map<String, Running> in, String uniqueId) {
+        in.computeIfPresent(
                 uniqueId,
                 (id, r) -> r.times() == 1 ? null : new Running(id, r.display(), r.startNanos(), r.times() - 1));
     }
@@ -295,7 +316,11 @@ final class TestWatch {
 
     /** The tests running now, the longest-running first. */
     List<Running> running() {
-        List<Running> out = new ArrayList<>(running.values());
+        return longest(running);
+    }
+
+    private static List<Running> longest(Map<String, Running> of) {
+        List<Running> out = new ArrayList<>(of.values());
         out.sort(Comparator.comparingLong(Running::startNanos));
         return out;
     }
@@ -430,7 +455,7 @@ final class TestWatch {
             String before,
             BiFunction<String, String, @Nullable Map<String, Object>> testId) {
         String why = silence() + before;
-        return report(dump, held, testId, "java.util.concurrent.TimeoutException", why);
+        return report(running(), dump, held, testId, "java.util.concurrent.TimeoutException", why);
     }
 
     /**
@@ -440,6 +465,7 @@ final class TestWatch {
      */
     Report exitedEarly(int exit, String death, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
         return report(
+                running(),
                 "",
                 null,
                 testId,
@@ -453,22 +479,29 @@ final class TestWatch {
 
     /**
      * The report of this JVM, its runner returned and its results read to the end, when they do not
-     * add up: each test that started as often as it did not end, and what {@code missing} says was
+     * add up: each test that started as often as it did not end, else each innermost container, and what {@code missing} says was
      * not read ({@link ResultsTail#missing}). Null when they do. The cases are {@code aborted}: what
      * they did is not known, so none of them passed, and none failed.
      */
     @Nullable
     Report lost(@Nullable String missing, BiFunction<String, String, @Nullable Map<String, Object>> testId) {
-        if (running.isEmpty() && missing == null) return null;
-        String why = "lost results: a test that started never reported its end"
+        List<Running> left = running();
+        String what = left.isEmpty() ? "container" : "test";
+        if (left.isEmpty()) {
+            left = longest(open);
+            left.removeIf(c -> open.keySet().stream().anyMatch(id -> id.startsWith(c.uniqueId() + "/")));
+        }
+        if (left.isEmpty() && missing == null) return null;
+        String why = "lost results: a " + what + " that started never reported its end"
                 + ", so whether it passed is not known and the run fails";
         if (missing != null) why = "lost results: " + missing + ", so the run fails";
-        Report r = report("", null, testId, null, why);
+        Report r = report(left, "", null, testId, null, why);
         for (Map<String, Object> c : r.cases()) c.put("outcome", "aborted");
         return r;
     }
 
-    private Report report(
+    private static Report report(
+            List<Running> left,
             String dump,
             @Nullable String held,
             BiFunction<String, String, @Nullable Map<String, Object>> testId,
@@ -476,7 +509,7 @@ final class TestWatch {
             String why) {
         List<Map<String, Object>> cases = new ArrayList<>();
         List<String> named = new ArrayList<>();
-        for (Running t : running()) {
+        for (Running t : left) {
             String display = caseDisplay(t.uniqueId(), t.display());
             Map<String, Object> id = testId.apply(t.uniqueId(), display);
             named.add(display == null ? t.uniqueId() : display);

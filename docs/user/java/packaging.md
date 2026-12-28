@@ -104,6 +104,10 @@ by `[java.spring-boot] aot-args = ["--spring.profiles.active=prod"]`; `aot-jvm-a
 flags. `aot = false` refuses the image. No other verb runs the step: the boot jar, `jk run` and `jk
 image` start on a JVM without its output, and warn if the table says `aot = true`.
 
+The boot jar holds the tools that the release has: `java -Djarmode=tools -jar app.jar` from Spring Boot 3.3,
+`-Djarmode=layertools` from 2.3 to 3.2, none before. `[java.spring-boot] include-tools = false` leaves
+them out. `jk image` does not need them.
+
 What Spring Boot has for development is not shipped, though it is among the runtime dependencies
 (where `jk import` of a Maven project puts it): `spring-boot-devtools`, and jars whose manifest says
 they are an annotation processor, a starter without code or a development tool. The boot jar, the

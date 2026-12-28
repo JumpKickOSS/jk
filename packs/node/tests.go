@@ -792,7 +792,7 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	if format != ReportTests {
 		return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
 	}
-	reports, silent, err := reportFiles(in.Reports)
+	reports, silent, cut, err := reportFiles(in.Reports)
 	var res protocol.CollectResult
 	if err == nil {
 		res, err = collectReports(label, in.Root, dir, reports, sel)
@@ -800,7 +800,18 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	if err != nil {
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
-	written := len(reports) > 0
+	for _, name := range cut {
+		// Said of a failed run too: its script may go on after a runner that ended so.
+		c := []string{label, name}
+		res.Cases = append(res.Cases, protocol.TestResult{Test: protocol.TestID{Container: c, Case: "(the run)"}, Outcome: protocol.TestAborted,
+			Message: name + " ended before its tests did and wrote no report: something they ran exits the process (process.exit)", Selector: &protocol.TestSelector{}})
+		res.Containers = append(res.Containers, protocol.TestContainerResult{Container: c, Tests: 1, Failed: 1})
+	}
+	if mark == markSelection || related {
+		// A file none of whose tests was selected ran none, as it should.
+		res.Diagnostics = slices.DeleteFunc(res.Diagnostics, func(d protocol.Diagnostic) bool { return d.Code == codeNoTestRan })
+	}
+	written := len(reports)+len(cut) > 0
 	who := "its runner"
 	if len(silent) > 0 {
 		who = strings.Join(silent, " and ")

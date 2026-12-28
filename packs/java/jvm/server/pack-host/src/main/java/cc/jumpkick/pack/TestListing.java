@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -27,10 +29,15 @@ import org.jspecify.annotations.Nullable;
  *
  * @param classes the classes, null when the JVM failed, or ended before its runner returned,
  *     or not all it listed was read
+ * @param guessed those of them listed for their shape alone, no engine asked
  * @param hung what was stopped and why when the JVM hung, else null
  * @param threads the hung JVM's threads
  */
-record TestListing(@Nullable List<String> classes, @Nullable String hung, String threads) {
+record TestListing(
+        @Nullable List<String> classes,
+        Set<String> guessed,
+        @Nullable String hung,
+        String threads) {
 
     /**
      * Run {@code jvm}, its results in the file {@code results} (of the JDK at {@code javaHome}) and read its listing; {@code started} is told
@@ -46,6 +53,7 @@ record TestListing(@Nullable List<String> classes, @Nullable String hung, String
             BiConsumer<Long, Map<String, Object>> event)
             throws IOException, InterruptedException {
         List<String> classes = Collections.synchronizedList(new ArrayList<>());
+        Set<String> guessed = ConcurrentHashMap.newKeySet();
         try (ResultsTail tail = new ResultsTail(results)) {
             tail.attach(jvm);
             Process proc = ChildEnv.start(jvm);
@@ -56,7 +64,10 @@ record TestListing(@Nullable List<String> classes, @Nullable String hung, String
                 switch (J.str(e, "event", "")) {
                     case "discovered" -> {
                         String c = J.str(e, "class");
-                        if (c != null && !c.isBlank()) classes.add(c);
+                        if (c != null && !c.isBlank()) {
+                            classes.add(c);
+                            if (J.bool(e, "guessed")) guessed.add(c);
+                        }
                     }
                     case "peak", "warning", "suite_left" -> event.accept(proc.pid(), e);
                     case "returned" -> watch.returned((int) J.num(e, "exit", 0), J.num(e, "events", 0));
@@ -73,12 +84,12 @@ record TestListing(@Nullable List<String> classes, @Nullable String hung, String
             String threads = watch.dump == null ? "" : watch.dump;
             if (watch.acted() == TestWatch.Acted.CUT && !watch.hasReturned()) {
                 String hung = "test JVM " + proc.pid() + ", listing the suite's test classes, " + watch.silence();
-                return new TestListing(null, hung, threads);
+                return new TestListing(null, Set.of(), hung, threads);
             }
             // Ended after its runner returned: what it listed stands.
             if (watch.acted() != TestWatch.Acted.NONE) exit = watch.returnedExit();
             boolean whole = exit == 0 && watch.hasReturned() && tail.missing(watch.returnedEvents()) == null;
-            return new TestListing(whole ? List.copyOf(classes) : null, null, threads);
+            return new TestListing(whole ? List.copyOf(classes) : null, guessed, null, threads);
         }
     }
 

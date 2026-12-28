@@ -4,6 +4,20 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+- **A test run is green only when all of it ran and said that it ended.** An engine that failed
+  (`parallel.strategy=fixed` without a parallelism), a listener that threw, a class passed over, or a
+  shutdown before the end could leave "Tests passed" with no test run, above all where the tests are split over
+  several JVMs, or only "the test JVM exited 1".
+  They fail now, with the engine's reason. A Go or Jest test that exits the program with status 0 fails
+  too, and failures that Maven or Gradle are set to ignore are a warning.
+- **The tests run on one JUnit release.** A library that brought another version of the Platform
+  (`archunit-junit5` beside Jupiter 5.10) stopped them all. Run `jk lock` to have it.
+- **`jk assemble` works for a member that depends on other members.** It said that the member's own jar
+  "is not planned".
+- **Spring Boot 2.x and 3.0 to 3.2 build, run and make images.** jk asked for tools that came with 3.3;
+  `[java.spring-boot] include-tools = false` leaves them out.
+- **A large step no longer stops every build on the machine while it waits.** Steps that end before it
+  could start run ahead of it. A build that waits more than five seconds says for what in plain output.
 
 ## Unreleased
 

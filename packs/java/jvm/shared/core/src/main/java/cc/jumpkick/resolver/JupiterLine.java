@@ -40,11 +40,17 @@ public final class JupiterLine {
     public static final String LAUNCHER = "org.junit.platform:junit-platform-launcher";
     public static final String ENGINE = JUPITER_GROUP + ":junit-jupiter-engine";
     public static final String API = JUPITER_GROUP + ":junit-jupiter-api";
+    static final String VINTAGE = "org.junit.vintage:junit-vintage-engine";
     public static final String PLATFORM_ENGINE = "org.junit.platform:junit-platform-engine";
 
     /** The Platform version Jupiter {@code version} ships with: {@code 5.9.0 -> 1.9.0}, {@code 6.1.3 -> 6.1.3}. */
     public static String platformVersion(String version) {
         return version.startsWith("5.") ? "1." + version.substring(2) : version;
+    }
+
+    /** The Jupiter version of the release Platform {@code version} is of: {@code 1.9.0 -> 5.9.0}. */
+    static String jupiterVersion(String version) {
+        return version.startsWith("1.") ? "5." + version.substring(2) : version;
     }
 
     /**
@@ -82,15 +88,33 @@ public final class JupiterLine {
     }
 
     /** What every JUnit release publishes at its Jupiter's version, and what at its Platform's. */
-    private static final List<String> ON_JUPITER = List.of(
+    static final List<String> ON_JUPITER = List.of(
             JUPITER_GROUP + ":junit-jupiter",
             API,
             ENGINE,
             JUPITER_GROUP + ":junit-jupiter-params",
-            "org.junit.vintage:junit-vintage-engine");
+            JUPITER_GROUP + ":junit-jupiter-migrationsupport",
+            VINTAGE);
 
-    private static final List<String> ON_PLATFORM =
-            List.of("org.junit.platform:junit-platform-commons", PLATFORM_ENGINE, LAUNCHER);
+    static final List<String> ON_PLATFORM = List.of(
+            "org.junit.platform:junit-platform-commons",
+            PLATFORM_ENGINE,
+            LAUNCHER,
+            "org.junit.platform:junit-platform-console",
+            "org.junit.platform:junit-platform-jfr",
+            "org.junit.platform:junit-platform-reporting",
+            "org.junit.platform:junit-platform-runner",
+            "org.junit.platform:junit-platform-suite",
+            "org.junit.platform:junit-platform-suite-api",
+            "org.junit.platform:junit-platform-suite-commons",
+            "org.junit.platform:junit-platform-suite-engine",
+            "org.junit.platform:junit-platform-testkit");
+
+    /** The artifacts JUnit stopped publishing with 6. */
+    static final List<String> GONE_IN_6 = List.of(
+            "org.junit.platform:junit-platform-jfr",
+            "org.junit.platform:junit-platform-runner",
+            "org.junit.platform:junit-platform-suite-commons");
 
     /**
      * The roots that raise the JUnit {@code project}'s main dependencies bring in to the Jupiter its
@@ -214,7 +238,8 @@ public final class JupiterLine {
         return tests != null ? tests : declaredJupiter(project, TestEngines.CLASSPATH_SCOPES);
     }
 
-    private static @Nullable Dependency declaredJupiter(JkBuild project, List<Scope> scopes) {
+    /** The Jupiter artifact {@code project} declares in one of {@code scopes}, or null. */
+    static @Nullable Dependency declaredJupiter(JkBuild project, List<Scope> scopes) {
         for (Scope scope : scopes) {
             for (Dependency d : project.dependencies().of(scope)) {
                 if (d.module().startsWith(JUPITER_GROUP + ":junit-jupiter") && !d.isFile()) return d;

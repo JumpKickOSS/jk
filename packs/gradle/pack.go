@@ -115,6 +115,9 @@ func (p *Pack) Host() packsdk.Host {
 				return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: member %s of %s was not read", in.Member, in.Root)
 			}
 			res, err := collectResults(m, in.Reports)
+			if err == nil && !in.Failed && strings.HasSuffix(in.Action, ":build") { // the whole build, no selection
+				res.Diagnostics, err = unreported(m, in.Reports)
+			}
 			if err != nil {
 				return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 			}

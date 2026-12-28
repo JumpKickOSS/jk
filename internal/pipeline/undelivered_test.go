@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 	"testing"
@@ -35,6 +36,7 @@ func TestUndelivered(t *testing.T) {
 			t.Errorf("%s has no words", verb.name)
 		}
 		words := verbWords[verb.name]
+		remedy := cmp.Or(verbRemedies[verb.name], "the build verb builds what they have")
 		for _, c := range []struct {
 			name  string
 			acts  []act
@@ -43,11 +45,11 @@ func TestUndelivered(t *testing.T) {
 			left  []left
 		}{
 			{"only what leads up to it", []act{{id: "web:build", member: "web", pack: "two"}}, []string{"web"},
-				"nothing to " + words + ": the two pack plans none for web; nothing was run (the build verb builds what they have)", nil},
+				"nothing to " + words + ": the two pack plans none for web; nothing was run (" + remedy + ")", nil},
 			{"nothing planned, two packs", nil, []string{"web", "svc", "lib"},
-				"nothing to " + words + ": the one pack plans none for lib, the two pack plans none for svc, web; nothing was run (the build verb builds what they have)", nil},
+				"nothing to " + words + ": the one pack plans none for lib, the two pack plans none for svc, web; nothing was run (" + remedy + ")", nil},
 			{"made, but by a member nobody asked for", []act{{id: "app:x", member: "app", pack: "one", delivers: true}}, []string{"web"},
-				"nothing to " + words + ": the two pack plans none for web; nothing was run (the build verb builds what they have)", nil},
+				"nothing to " + words + ": the two pack plans none for web; nothing was run (" + remedy + ")", nil},
 			{"made of every member", []act{{id: "app:x", member: "app", pack: "one", delivers: true, reads: []string{"web:build"}},
 				{id: "web:build", member: "web", pack: "two"}}, []string{"app", "web"}, "", nil},
 			{"some left out", []act{{id: "app:x", member: "app", pack: "one", delivers: true}, {id: "web:build", member: "web", pack: "two"}},

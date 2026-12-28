@@ -32,15 +32,16 @@ import java.util.jar.Manifest;
  * <p>{@code [java.spring-boot]} keys: {@code aot} (the step runs when true; absent, it runs when
  * a native image is declared or asked for), {@code aot-jvm-args} (flags for the processor's JVM), {@code
  * aot-args} (arguments for the application under processing) and {@code include-tools} (nest the
- * jarmode tools jar; default true). Boot's {@code build-info.properties} is the core {@code
+ * jar of jarmode tools the Boot release has, if any; default true). Boot's {@code build-info.properties} is the core {@code
  * [java.build-info]} table's, written into the classes tree the Boot jar nests.
  */
 public final class SpringBootPlugin implements Plugin, BuildExtension, PackageExtension {
 
     private static final String AOT_PROCESSOR = "org.springframework.boot.SpringApplicationAotProcessor";
 
-    /** The engine-fetched jarmode tools artifact, and the group it belongs to. */
-    private static final String TOOLS_EXTRA = "spring-boot-jarmode-tools";
+    /** The artifacts of Boot's jarmode tools, one a release; the plugin's manifest says which is fetched. */
+    private static final List<String> TOOLS_EXTRAS =
+            List.of("spring-boot-jarmode-tools", "spring-boot-jarmode-layertools");
 
     private static final String BOOT_GROUP = "org.springframework.boot";
 
@@ -163,10 +164,11 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
         BootJarInputs inputs = BootJarInputs.read(io);
         List<BootJarPackager.Lib> libs = new ArrayList<>(inputs.libs());
         if (boot.bool("include-tools", true)) {
-            Path tools = io.extra(TOOLS_EXTRA)
-                    .orElseThrow(() -> new IOException(
-                            TOOLS_EXTRA + " artifact missing from the packager inputs (include-tools is on)"));
-            libs.add(new BootJarPackager.Lib(toolsFileName(tools), tools, false, BOOT_GROUP));
+            for (String artifact : TOOLS_EXTRAS) {
+                Path tools = io.extra(artifact).orElse(null);
+                if (tools == null) continue;
+                libs.add(new BootJarPackager.Lib(toolsFileName(artifact, tools), tools, false, BOOT_GROUP));
+            }
         }
 
         byte[] sbom = new byte[0];
@@ -226,18 +228,18 @@ public final class SpringBootPlugin implements Plugin, BuildExtension, PackageEx
     }
 
     /**
-     * {@code spring-boot-jarmode-tools-<version>.jar}, the name {@code bootJar} nests it under. The
+     * {@code <artifact>-<version>.jar}, the name {@code bootJar} nests it under. The
      * tools jar resolves against its own selector, so its version is read off the bytes that
      * arrived — the jar's {@code Implementation-Version} — never off the closure's Boot version.
      * A jar that does not state one is nested unversioned.
      */
-    static String toolsFileName(Path tools) throws IOException {
+    static String toolsFileName(String artifact, Path tools) throws IOException {
         try (JarFile jf = new JarFile(tools.toFile(), false)) {
             Manifest manifest = jf.getManifest();
             String version = manifest == null
                     ? null
                     : manifest.getMainAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION);
-            return version == null || version.isBlank() ? TOOLS_EXTRA + ".jar" : TOOLS_EXTRA + "-" + version + ".jar";
+            return version == null || version.isBlank() ? artifact + ".jar" : artifact + "-" + version + ".jar";
         }
     }
 }

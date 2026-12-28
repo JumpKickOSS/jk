@@ -2,8 +2,9 @@
 // exactly as it is written, whatever it chains: the process that is a test runner gives itself jk's
 // reporter and jk test -S's selection. The other processes only pass the environment on.
 //
-// JK_NODE_TESTS     the directory a runner writes its report in, one file a run, beside a .run file
-//                   that says the runner started: with no report of its name, its cases are unknown
+// JK_NODE_TESTS     the directory a runner writes its report in, one file a run, beside a file that says
+//                   the runner started: with no report of its name, its cases are unknown (.run), or it
+//                   did not run to its end (.owed: it writes one whatever its tests do, when it ends)
 // JK_NODE_OPTIONS   what jk added to NODE_OPTIONS
 // JK_NODE_RUNNERS   by runner, the arguments it is given (JSON); ng is a runner only when named here, and
 //                   react-scripts stands for the tools that start Jest themselves
@@ -27,12 +28,15 @@ function packageOf(program) {
 
 const pkg = dir && process.argv[1] ? packageOf(process.argv[1]) : "";
 
+// What Jest is asked for in place of a run.
+const asked = /^(-v|--version|-h|--help|--init|--clearCache|--showConfig|--listTests)$/;
+
 function runner() {
   if (process.execArgv.includes("--test")) return "node";
   const first = process.argv[2] || "";
   switch (pkg) {
     case "vitest": return ["bench", "init", "list"].includes(first) ? "" : "vitest";
-    case "jest": case "jest-cli": return "jest";
+    case "jest": case "jest-cli": return process.argv.some((a) => asked.test(a)) ? "" : "jest";
     case "mocha": return "mocha"; // has no reporter that writes a file beside what it shows
     case "@angular/cli": return given.ng && (first === "test" || first === "t") ? "ng" : "";
   }
@@ -57,7 +61,9 @@ if (dir && isMainThread) {
   if (name) {
     const args = given[name] || [];
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(report("run"), name);
+    const own = (flag) => process.argv.slice(2).some((a) => a === flag || a.startsWith(flag + "=") || a.startsWith(flag + "."));
+    // Vitest's own configuration may name its file; Jest's cannot, and node's is reporter.mjs.
+    fs.writeFileSync(report(name === "node" || (name === "jest" && !own("--outputFile")) ? "owed" : "run"), name);
     // What the runner starts, and what its tests start, runs in the environment the script gave it.
     const options = (env.NODE_OPTIONS || "").replace(env.JK_NODE_OPTIONS, "").trim();
     if (options) env.NODE_OPTIONS = options; else delete env.NODE_OPTIONS;
@@ -70,7 +76,6 @@ if (dir && isMainThread) {
       if (files.length) argv.splice(1, argv.length, ...files);
       process.execArgv.push(...args.filter((a) => a.startsWith("--")));
     } else if (reporting[name]) {
-      const own = (flag) => argv.slice(2).some((a) => a === flag || a.startsWith(flag + "=") || a.startsWith(flag + "."));
       const end = argv.indexOf("--", 2);
       argv.splice(end < 0 ? argv.length : end, 0, ...reporting[name](own), ...args);
     }

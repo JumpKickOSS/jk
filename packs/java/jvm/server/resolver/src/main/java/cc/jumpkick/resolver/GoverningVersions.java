@@ -18,7 +18,8 @@ import org.jspecify.annotations.Nullable;
  * The versions an earlier graph fixed on this graph's classpath, keyed {@code group:artifact →
  * version}: the test graph's classpath carries main's, so every test-graph edge onto one of these
  * modules takes main's version. An edge that version does not satisfy is remembered as an override
- * so the lock can say so. Empty for the main graph.
+ * so the lock can say so. Empty for the main graph. JUnit's artifacts are governed by the release
+ * the tests run on ({@link JUnitTrain}).
  */
 final class GoverningVersions {
 
@@ -47,7 +48,13 @@ final class GoverningVersions {
 
     /** One line per governed module: its version, then every dependency it overrode and what each asked for. */
     static String render(String module, String pin, List<Override> overrides) {
-        StringBuilder out = new StringBuilder(module).append(' ').append(pin).append(": tests use the main version; ");
+        StringBuilder out = new StringBuilder(module)
+                .append(' ')
+                .append(pin)
+                .append(
+                        JUnitTrain.isJUnit(module)
+                                ? ": tests use one JUnit release; "
+                                : ": tests use the main version; ");
         if (overrides.size() == 1) {
             out.append(overrides.getFirst().asking());
         } else {

@@ -25,6 +25,7 @@ type row struct {
 	state        rowState
 	message      string
 	waiting      string
+	waitingSince time.Time
 	brief        string
 	seq          int64
 	// remainingTests is the plain "running N tests" count, -1 when the step has none.
@@ -311,7 +312,11 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 			return changeStep
 		}
 	case *protocol.StepWaiting:
-		r.row(ev.Member, ev.Step).waiting = ev.For
+		w := r.row(ev.Member, ev.Step)
+		if w.waiting == "" || ev.For == "" {
+			w.waitingSince = r.now()
+		}
+		w.waiting = ev.For
 	case *protocol.StepProgress:
 		// The aggregate bar is the daemon's; a step's own count only keeps a plain "running N
 		// tests" fresh for the next line that prints it, and a live restore's files moving.
@@ -613,19 +618,39 @@ func sameFamily(a, b string) bool {
 	return a == b || (isRunningTests(a) && isRunningTests(b)) || (isCompileSources(a) && isCompileSources(b))
 }
 
-// stepWaitPhrase is what a waiting step waits for, in words.
+// blockedOn is the step that waited longest where every step of the run that is under way waits,
+// so that nothing of it runs; nil otherwise.
+func (r *Run) blockedOn() *row {
+	var out *row
+	for _, w := range r.rows {
+		switch {
+		case w.state != rowActive:
+		case w.waiting == "":
+			return nil
+		case out == nil || w.waitingSince.Before(out.waitingSince):
+			out = w
+		}
+	}
+	return out
+}
+
+// stepWaitPhrase is what a waiting step waits for, in words: the reason's name, and its detail
+// after a colon.
 func stepWaitPhrase(reason string) string {
-	switch reason {
+	name, detail, more := strings.Cut(reason, ": ")
+	switch name {
 	case "":
 		return ""
 	case "slot":
-		return "a free slot"
+		name = "a free slot"
 	case "memory":
-		return "memory"
 	case "thread":
-		return "a free daemon thread"
+		name = "a free daemon thread"
 	}
-	return reason
+	if more {
+		return name + ": " + detail
+	}
+	return name
 }
 
 func waitingDetail(reason string) string {

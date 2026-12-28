@@ -44,7 +44,7 @@ class ClassSelectionTest {
     /** The tests' thread is one for the JVM and keeps the loader it starts with: not one of these tests'. */
     @BeforeAll
     static void theTestsThreadHasTheSuitesLoader() {
-        LauncherPath.runClass(LauncherFactory.create(), JUPITER, List.of(), TagFilters.NONE, 0, new Events());
+        LauncherPath.runClass(LauncherFactory.create(), Path.of(""), JUPITER, List.of(), TagFilters.NONE, 0, new Events());
     }
 
     @BeforeEach
@@ -147,7 +147,8 @@ class ClassSelectionTest {
                 .enableTestEngineAutoRegistration(false)
                 .addTestEngines(new DeafEngineFixture())
                 .build());
-        LauncherPath.runClass(launcher, "cc.jumpkick.testrunner.OneSpec", List.of(), TagFilters.NONE, 1, pulled);
+        LauncherPath.runClass(
+                launcher, Path.of(""), "cc.jumpkick.testrunner.OneSpec", List.of(), TagFilters.NONE, 1, pulled);
         assertThat(pulled.warnings())
                 .as("a pull worker's class")
                 .singleElement()

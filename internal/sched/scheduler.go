@@ -6,10 +6,11 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"time"
 )
 
 // DefaultStarveAfter is how many times a waiting node may be passed over for later, smaller ones
-// before it reserves what it needs and nothing else may take that.
+// before what it needs is reserved for it (reserve.go).
 const DefaultStarveAfter = 8
 
 // Config builds a Scheduler.
@@ -48,6 +49,8 @@ type Scheduler struct {
 	waiting   []*request
 	seq       uint64
 	jobSeq    uint64
+	grants    uint64 // how many requests were ever granted
+	looking   bool   // a look at the queue is due without an event (reconsiderLater)
 	shares    map[*jobRun]*share
 }
 
@@ -75,6 +78,17 @@ type request struct {
 	bypassed int
 	hold     Hold
 	granted  bool
+	// cost is how long the node is expected to run, 0 when nothing says.
+	cost time.Duration
+	// order and taken are when it was granted: after how many grants, and the time.
+	order uint64
+	taken time.Time
+	// starvedAt is how many grants there had been when it was reserved for, 0 while it is not: what
+	// was granted later did not hold it back then. patience and turns are the reservation's
+	// (reserve.go).
+	starvedAt uint64
+	patience  time.Time
+	turns     int
 }
 
 // New returns a scheduler.
@@ -135,6 +149,9 @@ func (s *Scheduler) leave(j *jobRun) {
 // lowered to it, so the node runs alone rather than never.
 func (s *Scheduler) newRequest(j *jobRun, node int, n *Node, prio int64) *request {
 	r := &request{job: j, node: node, prio: prio}
+	if j.priced {
+		r.cost = time.Duration(j.costs[node]) * time.Millisecond
+	}
 	r.slots = min(max(1, n.Needs.Slots), s.cfg.Slots)
 	if s.cfg.Memory > 0 {
 		r.mem = min(max(0, n.Needs.Memory), s.cfg.Memory)
@@ -201,42 +218,48 @@ func (s *Scheduler) releaseLocked(r *request) {
 	}
 }
 
-// dispatch grants every waiting request that fits, one at a time, fairest first. Under the lock.
+// dispatch grants every waiting request that fits, one at a time, fairest first, but what a
+// reservation keeps for a request that waited too long. Under the lock.
 func (s *Scheduler) dispatch() {
 	for {
+		now := s.cfg.Clock.Now()
 		order := slices.Clone(s.waiting)
 		slices.SortStableFunc(order, s.fairer)
-		freeSlots := s.cfg.Slots - s.usedSlots
-		freeMem := s.cfg.Memory - s.usedMem
-		reserved := map[string]bool{}
+		var kept *reservation
+		if first := s.starved(); first != nil {
+			if h, _ := s.fit(first); h.Reason == HoldNone {
+				s.take(first, now)
+				continue
+			}
+			kept = s.reserve(first, now)
+		}
 		var grant *request
 		var passed []*request
 		for _, r := range order {
-			h, own := s.fit(r, freeSlots, freeMem, reserved)
+			h, own := s.fit(r)
+			if h.Reason == HoldNone && kept != nil && !kept.admits(r) {
+				h = kept.hold()
+				s.reconsiderLater()
+			}
 			if h.Reason == HoldNone {
 				grant = r
 				break
 			}
 			s.setHold(r, h)
-			if own {
-				continue // its own job's limit: nothing another job could give it
-			}
-			passed = append(passed, r)
-			if s.cfg.StarveAfter > 0 && r.bypassed >= s.cfg.StarveAfter {
-				freeSlots -= r.slots
-				freeMem -= r.mem
-				for _, l := range r.locks {
-					reserved[l] = true
-				}
+			if !own { // its own job's limit is nothing another job could give it
+				passed = append(passed, r)
 			}
 		}
 		if grant == nil {
 			return
 		}
+		s.take(grant, now)
 		for _, p := range passed {
 			p.bypassed++
+			if s.cfg.StarveAfter > 0 && p.bypassed >= s.cfg.StarveAfter && p.starvedAt == 0 {
+				p.starvedAt = s.grants
+			}
 		}
-		s.take(grant)
 	}
 }
 
@@ -268,7 +291,8 @@ func (s *Scheduler) fairer(a, b *request) int {
 
 // fit says what holds r back, if anything; own is true when that is its own job's parallelism
 // limit.
-func (s *Scheduler) fit(r *request, freeSlots int, freeMem int64, reserved map[string]bool) (h Hold, own bool) {
+func (s *Scheduler) fit(r *request) (h Hold, own bool) {
+	freeSlots, freeMem := s.cfg.Slots-s.usedSlots, s.cfg.Memory-s.usedMem
 	sh := s.shares[r.job]
 	if sh != nil && r.job.limited(sh) {
 		return Hold{HoldSlots, fmt.Sprintf("job limit (%d/%d running)", sh.running, r.job.job.MaxParallel)}, true
@@ -287,9 +311,6 @@ func (s *Scheduler) fit(r *request, freeSlots int, freeMem int64, reserved map[s
 	for _, l := range r.locks {
 		if h := s.locks[l]; h != nil {
 			return Hold{HoldLock, fmt.Sprintf("%s held by %s/%s", l, h.job.job.ID, h.job.g.nodes[h.node].ID)}, false
-		}
-		if reserved[l] {
-			return Hold{HoldLock, l + " reserved for a node waiting longer"}, false
 		}
 	}
 	return Hold{}, false
@@ -387,11 +408,12 @@ func (s *Scheduler) setHold(r *request, h Hold) {
 	r.job.post(msg{kind: msgHold, node: r.node, hold: h})
 }
 
-func (s *Scheduler) take(r *request) {
+func (s *Scheduler) take(r *request, now time.Time) {
 	if i := slices.Index(s.waiting, r); i >= 0 {
 		s.waiting = slices.Delete(s.waiting, i, i+1)
 	}
-	r.granted = true
+	s.grants++
+	r.granted, r.order, r.taken = true, s.grants, now
 	s.usedSlots += r.slots
 	s.usedMem += r.mem
 	for _, l := range r.locks {

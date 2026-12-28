@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
@@ -29,6 +30,7 @@ class TestThreadTest {
     void noFrameOfTheRunnerSitsBelowATest() {
         boolean failed = LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 StackFrameFixture.class.getName(),
                 List.of(),
                 new TagFilters(List.of(), List.of(), List.of()),
@@ -124,6 +126,7 @@ class TestThreadTest {
 
         boolean ran = LauncherPath.runClass(
                 LauncherFactory.create(),
+                Path.of(""),
                 StackFrameFixture.class.getName(),
                 List.of(),
                 new TagFilters(List.of(), List.of(), List.of()),

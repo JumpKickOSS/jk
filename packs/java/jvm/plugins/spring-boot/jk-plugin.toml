@@ -85,7 +85,13 @@ coordinate = "org.springframework.boot:spring-boot-loader:${config.version}"
 [[contribute.packager-dependency]]
 artifact   = "spring-boot-jarmode-tools"
 coordinate = "org.springframework.boot:spring-boot-jarmode-tools:${config.version}"
-when       = { config = "include-tools", equals = "true" }
+when       = [{ config = "include-tools", equals = "true" }, { config = "version", at-least = "3.3" }]
+
+# What the tools were before 3.3, for layers alone; Boot had neither before 2.3.
+[[contribute.packager-dependency]]
+artifact   = "spring-boot-jarmode-layertools"
+coordinate = "org.springframework.boot:spring-boot-jarmode-layertools:${config.version}"
+when       = [{ config = "include-tools", equals = "true" }, { config = "version", at-least = "2.3" }, { config = "version", below = "3.3" }]
 
 # ---- Import — jk import's Gradle-plugin mappings (plan row 10). The Gradle Boot
 # plugin's declared version IS the Boot version -> the owned table's `version` key (which
