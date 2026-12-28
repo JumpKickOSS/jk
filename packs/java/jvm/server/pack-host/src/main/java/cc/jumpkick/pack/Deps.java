@@ -180,7 +180,7 @@ final class Deps {
             List<Object> paths = new ArrayList<>();
             for (Reached reached : reached(LockGraph.classPaths(eff, r.lock(), m.dir(), features(p)), query)) {
                 if (edges == null) edges = new EdgeSelectors(resolutions.repositories(m), r.lock());
-                String rule = rule(reached.graph(), edges, reached.path(), reached.row());
+                String rule = rule(reached, r.lock(), edges);
                 paths.add(J.obj("chain", reached.chain(), "scope", scopes(reached.row()), "rule", rule));
             }
             if (!paths.isEmpty()) out.add(J.obj("member", id, "pack", "java", "paths", paths));
@@ -230,9 +230,11 @@ final class Deps {
      * platform; declared by the manifest; else the selector its parent's POM declares, and the
      * version the resolution picked when the selector named another.
      */
-    private static String rule(LockGraph g, EdgeSelectors edges, Provenance.Path path, Lockfile.Artifact a) {
+    private static String rule(Reached reached, Lockfile lock, EdgeSelectors edges) {
+        LockGraph g = reached.graph();
+        Lockfile.Artifact a = reached.row();
         if (a.pinnedBy() != null && !a.pinnedBy().isBlank()) return "pinned by " + a.pinnedBy();
-        List<Provenance.Task> steps = path.steps();
+        List<Provenance.Task> steps = reached.path().steps();
         if (steps.size() <= 1) {
             String sel = g.rootSelector(a.name());
             return "declared " + (sel == null ? a.version() : sel) + " in jk.toml";
@@ -243,9 +245,31 @@ final class Deps {
         String by = LockGraph.ga(parent.module()) + "@" + parent.version();
         if (sel == null || sel.isBlank()) return "a dependency of " + by;
         if (sel.equals(a.version())) return "declared " + sel + " by " + by;
-        return "declared " + sel + " by " + by + "; resolved to " + a.version()
-                + ", the version the whole graph agrees on";
+        return "declared " + sel + " by " + by + "; resolved to " + a.version() + ", " + pickedAs(reached, lock);
     }
+
+    /**
+     * Whose version a class path has: its own resolution's, or main's where the tests' own resolution
+     * came to another, since the tests run against what main was built with ({@link LockView}).
+     */
+    static String pickedAs(Reached reached, Lockfile lock) {
+        Lockfile.Artifact row = reached.row();
+        boolean mains = reached.graph().rootedIn(Scope.TEST) && row.inAnyScope(LockView.MAIN);
+        String own = !mains
+                ? null
+                : lock.artifacts().stream()
+                        .filter(other -> other.name().equals(row.name())
+                                && !other.version().equals(row.version())
+                                && other.inAnyScope(TESTS))
+                        .map(Lockfile.Artifact::version)
+                        .findFirst()
+                        .orElse(null);
+        return own == null
+                ? "the version the whole graph agrees on"
+                : "the version main has; the tests' own dependencies alone come to " + own;
+    }
+
+    private static final Set<Scope> TESTS = Set.of(Scope.TEST, Scope.TEST_DEV);
 
     // ---- deps/outdated -----------------------------------------------------------------------
 

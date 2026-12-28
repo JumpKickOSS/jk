@@ -433,9 +433,43 @@ class GenerateOpsTest {
         assertThat(file(out, "core/build.gradle.kts")).contains("version = \"1.0.0\"");
     }
 
+    /** A tool without features gets what a plain build has; an optional dependency no feature names is that too. */
+    @Test
+    void what_no_default_feature_turns_on_is_left_out_and_named() throws IOException {
+        write("jk.toml", ROOT + """
+                [java.features]
+                default = ["h2"]
+
+                [java.features.h2]
+                deps = ["h2"]
+
+                [java.features.mysql]
+                deps = ["mysql-old"]
+
+                [java.runtime-dependencies]
+                h2 = { group = "com.h2database", version = "2.3.232", optional = true }
+                hsqldb = { group = "org.hsqldb", version = "2.7.4", optional = true }
+                mysql-old = { group = "mysql", name = "mysql-connector-java", version = "8.1.0", optional = true }
+                """);
+
+        for (String kind : List.of("export-maven", "export-gradle")) {
+            GeneratedFiles out = GenerateOps.generate(dir, kind, Map.of(), d -> null);
+            assertThat(file(out, kind.equals("export-maven") ? "pom.xml" : "build.gradle.kts"))
+                    .as(kind)
+                    .contains("h2", "hsqldb")
+                    .doesNotContain("mysql-connector-java");
+            assertThat(out.notes())
+                    .as(kind)
+                    .anyMatch(n -> n.startsWith(
+                            "warning|[java.features] dropped, with what no default feature turns on (mysql-old)"));
+        }
+    }
+
     @Test
     void a_root_without_sources_gives_its_name_to_the_member_that_has_it() throws IOException {
         write("jk.toml", ROOT + "[workspace]\nmembers = [\"lib\"]\n");
+        // jbock: a src/ of the root's that holds no source.
+        write("src/docs/index.md", "docs\n");
         write("lib/jk.toml", member("acme", ""));
 
         GeneratedFiles maven = GenerateOps.generate(dir, "export-maven", Map.of(), d -> null);

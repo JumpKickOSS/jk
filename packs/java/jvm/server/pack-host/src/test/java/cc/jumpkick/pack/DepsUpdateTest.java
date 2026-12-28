@@ -279,4 +279,31 @@ class DepsUpdateTest {
                             List.of("maven:org.demo:proc@1.0", "maven:org.demo:guava@30.0"));
         }
     }
+
+    /** The tests have main's version where their own dependencies alone would have another, and why says so. */
+    @Test
+    void why_says_whose_version_the_tests_have() throws Exception {
+        Members.Member m = member("app", """
+                [java.dependencies]
+                curator = "org.demo:curator:5.9"
+                [java.test-dependencies]
+                nop = "org.demo:nop:2.0.20"
+                """);
+        Lockfile locked = LockRows.lock(
+                row("org.demo:curator", "5.9", "org.demo:api:jar:@2.0.13", Scope.MAIN),
+                row("org.demo:api", "2.0.13", "", Scope.MAIN),
+                row("org.demo:api", "2.0.20", "", Scope.TEST),
+                row("org.demo:nop", "2.0.20", "org.demo:api:jar:@2.0.20", Scope.TEST));
+        List<LockGraph> paths = LockGraph.classPaths(m.build(), locked, m.dir(), FeatureSelection.DEFAULTS);
+
+        assertThat(Deps.reached(paths, "api"))
+                .extracting(Deps.Reached::chain, r -> Deps.pickedAs(r, locked))
+                .containsExactly(
+                        tuple(
+                                List.of("maven:org.demo:curator@5.9", "maven:org.demo:api@2.0.13"),
+                                "the version the whole graph agrees on"),
+                        tuple(
+                                List.of("maven:org.demo:nop@2.0.20", "maven:org.demo:api@2.0.13"),
+                                "the version main has; the tests' own dependencies alone come to 2.0.20"));
+    }
 }

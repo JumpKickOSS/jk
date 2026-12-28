@@ -2,6 +2,7 @@
 package cc.jumpkick.config;
 
 import cc.jumpkick.host.StatIdentity;
+import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.NodeShape;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.DeclaredSuite;
@@ -31,6 +32,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -429,11 +431,12 @@ public final class WorkspaceLoader {
      * [java.build] order-after} or {@code test-plugin-jars} names it, because that edge is spelled by name alone and would otherwise
      * pick one member silently; an edge that also names the {@code group} picks one member and is
      * refused only when no member carries that pair. The root counts as a unit when it declares a
-     * name of its own.
+     * name of its own and has sources: without them it builds and publishes nothing, so a member may
+     * have its name.
      */
     private static void checkIdentityCollisions(Path workspaceRoot, JkBuild root, Map<Path, JkBuild> modules) {
         List<Entry> all = new ArrayList<>(modules.size() + 1);
-        if (!root.project().name().isBlank()) all.add(new Entry(null, root));
+        if (!root.project().name().isBlank() && hasSources(workspaceRoot)) all.add(new Entry(null, root));
         for (Map.Entry<Path, JkBuild> e : modules.entrySet()) all.add(new Entry(e.getKey(), e.getValue()));
 
         Map<String, Entry> byCoord = new LinkedHashMap<>();
@@ -468,6 +471,11 @@ public final class WorkspaceLoader {
                         + "`, which matches " + paths + "; add group = " + groups + " to the dependency");
             }
         }
+    }
+
+    private static boolean hasSources(Path dir) {
+        Path src = dir.resolve("src");
+        return Stream.of(".java", ".kt", ".groovy", ".scala").anyMatch(ext -> Languages.anySourceUnder(src, ext));
     }
 
     /**
