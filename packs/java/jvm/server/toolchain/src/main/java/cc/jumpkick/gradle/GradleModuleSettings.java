@@ -77,6 +77,8 @@ final class GradleModuleSettings {
                     "javac arguments " + String.join(" ", dropped)
                             + " name a path on this machine and are not imported; add what the build needs to [java.javac] args");
         }
+        main = unprocessed(main, build);
+        test = unprocessed(test, build);
         if (main.isEmpty() && test.isEmpty()) return build;
         JavacConfig javac = main.equals(test)
                 ? new JavacConfig(Map.of(), main)
@@ -104,6 +106,23 @@ final class GradleModuleSettings {
             build = build.withDependencyScopes(byScope);
         }
         return NullnessImport.map(build, local);
+    }
+
+    /**
+     * {@code args}, with {@code -proc:none} where warnings are errors ({@code -Werror}) and the
+     * build declares no processor. Gradle looks for none on the class path; jk does, as javac and
+     * Maven do, and the lints of a processor found there (log4j-core's, in junit-pioneer's tests)
+     * would fail a compile Gradle's passes.
+     */
+    private static List<String> unprocessed(List<String> args, JkBuild build) {
+        if (!args.contains("-Werror") || args.stream().anyMatch(a -> a.startsWith("-proc:"))) return args;
+        if (args.stream().anyMatch(a -> a.startsWith("-Xplugin:"))) return args;
+        for (Scope scope : List.of(Scope.PROCESSOR, Scope.TEST_PROCESSOR)) {
+            if (!build.dependencies().byScope().getOrDefault(scope, List.of()).isEmpty()) return args;
+        }
+        List<String> out = new ArrayList<>(args);
+        out.add("-proc:none");
+        return out;
     }
 
     private static final String ERROR_PRONE_PLUGIN = "-Xplugin:ErrorProne";
