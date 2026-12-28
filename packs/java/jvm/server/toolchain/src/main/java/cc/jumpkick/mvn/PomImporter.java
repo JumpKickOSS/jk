@@ -2,7 +2,6 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
-import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedLombok;
@@ -33,7 +32,6 @@ import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.model.Workspace;
 import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.resolver.stall.StallWatch;
-import cc.jumpkick.version.LanguageCompiler;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -343,7 +341,7 @@ public final class PomImporter {
             ImportedKotlin.raisePins(
                     byScope,
                     from,
-                    ImportedCompiler.accepted(LanguageCompiler.KOTLIN, from, ImportReport.builder()),
+                    ImportedKotlin.managed(from, LanguagePlugins.kotlinLibrary(em.model()), ImportReport.builder()),
                     report);
         });
         LanguagePlugins.raiseLibraries(em.model(), project, byScope, report);
@@ -1049,7 +1047,7 @@ public final class PomImporter {
             report.warning("kotlin-maven-plugin: no version found; kotlin = latest, pinned by jk lock");
             return VersionSelector.parse("latest");
         }
-        return ImportedCompiler.accepted(LanguageCompiler.KOTLIN, VersionSelector.parse(version), report);
+        return ImportedKotlin.managed(VersionSelector.parse(version), LanguagePlugins.kotlinLibrary(model), report);
     }
 
     /**
