@@ -893,6 +893,7 @@
         "separator": {"type": "string", "minLength": 1, "description": "Joins a qualifier and a member's name in a use."},
         "docSeparator": {"type": "string", "description": "Joins a qualifier and a member's name in a documentation link, when the language has another."},
         "static": {"type": "string", "minLength": 1, "description": "The modifier word that makes a member belong to its type; only such members move."},
+        "public": {"type": "string", "minLength": 1, "description": "The modifier word of a member seen everywhere: a move writes it before the static word on a member that is public without it, as its old type implies."},
         "import": {"type": "string", "minLength": 1, "description": "The line importing a type, {name} its qualified name."},
         "staticImport": {"type": "string", "description": "The line importing a type's member: {name} is the type's qualified name, the separator and the member's name."},
         "package": {"type": "string", "description": "How the line naming a file's namespace starts: imports go after it when a file has none."},

@@ -52,7 +52,8 @@ import org.objectweb.asm.tree.MethodNode;
  *
  * <p>Class files give each instruction's line, not its column. A fact's span is its name's token on
  * that line of the source (comments and string text masked, a Kotlin string template's code kept):
- * a call of {@code register} is the next {@code register} token on its line. An instruction whose
+ * a call of {@code register} is the next {@code register} token on its line, a constructor's the
+ * next one written as a call of one. An instruction whose
  * name no token spells there is the compiler's own (a null check, a string concatenation, an
  * iterator) and gives no fact. Declarations are found the same way from the source text: a
  * function's {@code fun} line before its first instruction, a property's {@code val} or {@code
@@ -78,6 +79,9 @@ import org.objectweb.asm.tree.MethodNode;
  * linker grades. A call Kotlin writes by a convention that spells no name ({@code a[i]}, {@code a +
  * b}, a delegated property's {@code getValue}) is a lead on its whole line, inferred.
  *
+ * <p>A type a source spells where no instruction names it (a local's, a type argument, a cast the
+ * compiler left out) is found by the source's names too ({@link LangTypeNames}).
+ *
  * <p>A constant of another class (Java's {@code static final}) that either language copies is found by
  * the source's names ({@link LangConstants}).
  *
@@ -95,7 +99,7 @@ final class LangFacts {
     private LangFacts() {}
 
     /** Changes whenever the facts written for some source change. */
-    static final String VERSION = "6";
+    static final String VERSION = "7";
 
     static final String EXTRACTOR = "jvm-classes";
 
@@ -120,6 +124,25 @@ final class LangFacts {
     private static final int PARTIAL = 1 << 30;
 
     private static final Set<String> KOTLIN_MEMBER_WORDS = Set.of("fun", "val", "var");
+
+    /** What a Groovy field's name follows when it is no class's name. */
+    private static final Set<String> GROOVY_FIELD_WORDS = Set.of(
+            "def",
+            "final",
+            "static",
+            "private",
+            "protected",
+            "public",
+            "volatile",
+            "transient",
+            "boolean",
+            "byte",
+            "char",
+            "short",
+            "int",
+            "long",
+            "float",
+            "double");
 
     private static final Set<String> KOTLIN_MODIFIERS = Set.of(
             "public",
@@ -361,7 +384,26 @@ final class LangFacts {
                 Tok at = holder == null ? null : declared.get(holder);
                 codeRefs.copy(cn, holder, at, line -> inlineBody(line, holder));
             });
-            new LangConstants(src, cls).read(codeRefs.holders);
+            LangNames names = new LangNames(src, cls);
+            new LangTypeNames(src, cls, names).read(this::holderAt);
+            new LangConstants(src, cls, names).read(codeRefs.holders);
+        }
+
+        /** The declaration a type's name at {@code t} is part of: the one whose code or name is on its line, else its class. */
+        private @Nullable String holderAt(Tok t) {
+            String on = codeRefs.holders.get(t.line());
+            if (on != null) return on;
+            for (Map.Entry<String, Tok> d : declared.entrySet())
+                if (d.getValue().line() == t.line()) return d.getKey();
+            String inner = null;
+            int at = -1;
+            for (Map.Entry<String, int[]> e : extents.entrySet()) {
+                int[] x = e.getValue();
+                if (t.start() < x[0] || t.start() >= x[1] || x[0] <= at) continue;
+                at = x[0];
+                inner = e.getKey();
+            }
+            return inner == null ? null : cls.typeId(inner);
         }
 
         /** The declaration whose code asked for a copy. */
@@ -465,7 +507,7 @@ final class LangFacts {
 
         private final Map<String, Tok> typeToks = new HashMap<>();
         private final Map<String, int[]> extents = new HashMap<>();
-        private final Map<String, Tok> declared = new HashMap<>(); // a declaration's name, by its symbol
+        private final Map<String, Tok> declared = new LinkedHashMap<>(); // a declaration's name, by its symbol
         private final Map<String, int[]> inlineBodies = new HashMap<>(); // the inline functions' extents
 
         private void declareClass(ClassNode cn) {
@@ -814,7 +856,7 @@ final class LangFacts {
                     char after = src.after(t.end());
                     if (enumConstant && (before == '{' || before == ',') && fallback == null) fallback = t;
                     if (p != null
-                            && (after == '=' || after == ';' || after == '\n' || after == 0 || after == '}')
+                            && (after == '=' || after == ';' || after == 0 || after == '}' || declaresAlone(p, t))
                             && p.line() == t.line()
                             && !p.text().equals("return")
                             && !p.text().equals("new")) {
@@ -823,6 +865,13 @@ final class LangFacts {
                 }
             }
             return fallback;
+        }
+
+        /** Whether {@code name} ends its line after a type or a modifier: a Groovy property with no value. */
+        private boolean declaresAlone(Tok before, Tok name) {
+            String rest = src.code.substring(name.end(), lineEnd(name.end()));
+            return rest.isBlank()
+                    && (Character.isUpperCase(before.text().charAt(0)) || GROOVY_FIELD_WORDS.contains(before.text()));
         }
 
         /** A function's name: Kotlin's after {@code fun} on its line, Groovy's followed by {@code (}, nearest before its first line. */

@@ -51,6 +51,9 @@ final class LangSource {
     /** The targets bound by the compiler, each with the span it is bound at. */
     private final Set<String> bound = new HashSet<>();
 
+    /** The spans something is bound at. */
+    private final Set<String> boundSpans = new HashSet<>();
+
     /** A Kotlin function's {@code @JvmName}: the name its classes have, and what stands before it. */
     private static final Pattern JVM_NAME = Pattern.compile("@JvmName\\s*\\(\\s*\"([^\"$]+)\"\\s*\\)");
 
@@ -186,7 +189,10 @@ final class LangSource {
 
     /** A reference from {@code from} (null: the file) to {@code to}, at {@code span}. */
     void ref(@Nullable String from, String to, String rel, String span, @Nullable String ctx, @Nullable String grade) {
-        if (grade == null) bound.add(to + "\0" + span);
+        if (grade == null) {
+            bound.add(to + "\0" + span);
+            boundSpans.add(span);
+        }
         JsonFields r = JsonFields.object();
         if (from != null) r.number("from", sym(from));
         refs.add(r.number("to", sym(to))
@@ -200,6 +206,11 @@ final class LangSource {
     /** Whether the compiled code refers to {@code to} at {@code span}. */
     boolean bound(String to, String span) {
         return bound.contains(to + "\0" + span);
+    }
+
+    /** Whether the compiled code refers to anything at {@code span}. */
+    boolean boundAt(String span) {
+        return boundSpans.contains(span);
     }
 
     /** A read of some constant named {@code name}, its class unknown ({@code ctx} says why): every one is a lead. */

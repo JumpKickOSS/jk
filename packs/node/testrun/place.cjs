@@ -2,7 +2,8 @@
 // exactly as it is written, whatever it chains: the process that is a test runner gives itself jk's
 // reporter and jk test -S's selection. The other processes only pass the environment on.
 //
-// JK_NODE_TESTS     the directory a runner writes its report in, one file a run
+// JK_NODE_TESTS     the directory a runner writes its report in, one file a run, beside a .run file
+//                   that says the runner started: with no report of its name, its cases are unknown
 // JK_NODE_OPTIONS   what jk added to NODE_OPTIONS
 // JK_NODE_RUNNERS   by runner, the arguments it is given (JSON); ng is a runner only when named here
 "use strict";
@@ -29,6 +30,7 @@ function runner() {
   switch (process.argv[1] ? packageOf(process.argv[1]) : "") {
     case "vitest": return ["bench", "init", "list"].includes(first) ? "" : "vitest";
     case "jest": case "jest-cli": return "jest";
+    case "mocha": return "mocha"; // has no reporter that writes a file beside what it shows
     case "@angular/cli": return given.ng && (first === "test" || first === "t") ? "ng" : "";
   }
   return "";
@@ -41,24 +43,26 @@ const reporting = {
   ng: (own) => own("--output-file") || own("--outputFile") ? [] : [...(own("--reporters") ? [] : ["--reporters=default"]), "--reporters=junit", "--output-file=" + report("xml")],
   jest: (own) => own("--outputFile") ? [] : [...(own("--json") ? [] : ["--json"]), "--outputFile=" + report("json")],
 };
-const report = (ext) => path.join(dir, Date.now() + "-" + process.pid + "." + ext);
+const at = dir && path.join(dir, Date.now() + "-" + process.pid), report = (ext) => at + "." + ext;
 
 if (dir && isMainThread) {
   const name = runner();
   if (name) {
     const args = given[name] || [];
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(report("run"), name);
     // What the runner starts, and what its tests start, runs in the environment the script gave it.
     const options = (env.NODE_OPTIONS || "").replace(env.JK_NODE_OPTIONS, "").trim();
     if (options) env.NODE_OPTIONS = options; else delete env.NODE_OPTIONS;
     delete env.JK_NODE_TESTS, delete env.JK_NODE_OPTIONS, delete env.JK_NODE_RUNNERS;
     const argv = process.argv;
     if (name === "node") {
-      globalThis[Symbol.for("jumpkick.tests")] = dir; // reporter.mjs, in this process
+      globalThis[Symbol.for("jumpkick.report")] = report("xml"); // reporter.mjs, in this process
       // The files, in place of the script's; the options as the processes of the test files take them.
       const files = args.filter((a) => !a.startsWith("--"));
       if (files.length) argv.splice(1, argv.length, ...files);
       process.execArgv.push(...args.filter((a) => a.startsWith("--")));
-    } else {
+    } else if (reporting[name]) {
       const own = (flag) => argv.slice(2).some((a) => a === flag || a.startsWith(flag + "=") || a.startsWith(flag + "."));
       const end = argv.indexOf("--", 2);
       argv.splice(end < 0 ? argv.length : end, 0, ...reporting[name](own), ...args);

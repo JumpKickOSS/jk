@@ -295,6 +295,20 @@ for `node --test` and Mocha, jk passes the test files whose import closure (from
 the changed files. Selection is never claimed for a runner jk cannot ask; the answer says the whole
 suite ran.
 
+**Counts and unknown cases.** `packs/node/testrun/place.cjs` is loaded into every Node process of a
+test script (`NODE_OPTIONS`), however the script starts its runner (`npm-run-all`, `concurrently`,
+`cross-env`, nx), and leaves a mark when a runner starts, beside the report the runner writes. A
+mark with no report is a runner whose cases are not in the count, and the verdict names it; a script
+that starts none where jk can see (turbo keeps `NODE_OPTIONS` from its tasks) has cases unknown,
+never none. The report of `node --test` is jk's own (`reporter.mjs`): Node's JUnit writer escapes
+quotes in a name twice, writes control characters no XML reader takes, and on Node 20 and 22
+says nothing of a case's file. A test that only holds subtests is a suite there and no case.
+
+**A workspace root's `test` script** runs after every package's build and is keyed on the whole tree,
+unless all it does is to hand over to the packages (`pnpm -r test`, `turbo run test`), whose own
+scripts run then. A root script that runs one runner over all packages and packages with scripts of
+their own run a test twice, as the project's own commands do.
+
 **Built** (branch `tk-ts-build`, 2026-12-10): workspaces with no `jk.toml` from `workspaces` and
 `pnpm-workspace.yaml` (each package a member; the root installs, its packages use its tree and
 build after the packages they depend on); npm, pnpm, Yarn 1, Yarn 2+ (Plug'n'Play and

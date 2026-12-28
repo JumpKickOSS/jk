@@ -90,7 +90,7 @@ class LangCopiesTest {
                 .contains(
                         "3 Sorted#d(). Named#getName(). call inferred a Kotlin inline function",
                         "3 Sorted#d(). Named#getCode(). call inferred a Kotlin inline function")
-                .noneMatch(u -> u.endsWith("bound") && u.contains("Named#"));
+                .noneMatch(u -> u.endsWith("call bound") && u.contains("Named#"));
     }
 
     @Test

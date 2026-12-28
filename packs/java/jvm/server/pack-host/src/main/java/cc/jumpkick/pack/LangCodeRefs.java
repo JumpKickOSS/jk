@@ -330,14 +330,14 @@ final class LangCodeRefs {
             if (mi.name.equals("<init>")) {
                 if (mi.owner.equals("java/lang/Object")) return;
                 String simple = cls.simpleName(mi.owner);
-                Tok t = take(line, simple);
+                boolean superCall = m.name.equals("<init>")
+                        && mi.getOpcode() == Opcodes.INVOKESPECIAL
+                        && (mi.owner.equals(cn.superName) || mi.owner.equals(cn.name));
+                Tok t = superCall ? take(line, simple) : takeNew(line, simple);
                 if (t == null) return;
                 String to = cls.methodId(mi.owner, "<init>", mi.desc);
                 String type = cls.typeId(mi.owner);
                 String span = src.span(t.start(), t.end());
-                boolean superCall = m.name.equals("<init>")
-                        && mi.getOpcode() == Opcodes.INVOKESPECIAL
-                        && (mi.owner.equals(cn.superName) || mi.owner.equals(cn.name));
                 if (type != null && !superCall) src.ref(from, type, "type", span, null, null);
                 if (to != null) src.ref(from, to, "call", span, null, null);
                 return;
@@ -603,6 +603,28 @@ final class LangCodeRefs {
     }
 
     /** The next token spelling {@code name} on {@code line} (or the line after or before). */
+    /** The name of a constructor's call: the next one written as a call, before one that is a type or a cast. */
+    private @Nullable Tok takeNew(int line, String name) {
+        for (int l : new int[] {line, line + 1, line + 2, line - 1}) {
+            List<Tok> made = new ArrayList<>(src.byLine.getOrDefault(l, List.of()));
+            made.removeIf(t -> !t.text().equals(name) || src.claimed.contains(t) || !constructs(t));
+            if (made.isEmpty()) continue;
+            int i = src.cursor.merge(l + "\0new " + name, 1, Integer::sum) - 1;
+            return made.get(Math.min(i, made.size() - 1));
+        }
+        return take(line, name);
+    }
+
+    private boolean constructs(Tok t) {
+        if (src.kotlin) return src.after(t.end()) == '(';
+        Tok p = src.prev(t);
+        while (p != null && src.before(t.start()) == '.') {
+            t = p;
+            p = src.prev(t);
+        }
+        return p != null && p.text().equals("new");
+    }
+
     private @Nullable Tok take(int line, String name) {
         for (int l : new int[] {line, line + 1, line + 2, line - 1}) {
             Tok t = takeOn(l, name);

@@ -211,6 +211,80 @@ func TestPlanWorkspace(t *testing.T) {
 	}
 }
 
+// A workspace root's test script runs when it starts a runner itself, over the whole workspace and
+// after its packages are built; one that has the packages run their tests does not, and jk says so.
+func TestPlanWorkspaceRootTests(t *testing.T) {
+	for _, c := range []struct {
+		name, scripts, packages string
+		runs                    bool
+	}{
+		{"Vitest's projects", `"test":"vitest"`, `"test":"vitest run"`, true},
+		{"through a script of its own, beside what its packages run", `"test":"pnpm run -r prepare && pnpm run unit run","unit":"vitest --coverage"`, `"test":"vitest run"`, true},
+		{"a runner jk does not know", `"test":"tap packages"`, `"test":"tap"`, true},
+		{"npm's workspaces", `"test":"npm test --workspaces --if-present"`, `"test":"vitest run"`, false},
+		{"pnpm -r", `"test":"pnpm lint && pnpm -r test","lint":"eslint ."`, `"test":"vitest run"`, false},
+		{"yarn's foreach", `"test":"yarn workspaces foreach -A run test"`, `"test":"vitest run"`, false},
+		{"turbo", `"test":"turbo run test"`, `"test":"vitest run"`, false},
+		{"nx, through a script", `"test":"pnpm run test:ci","test:ci":"nx run-many --targets=test"`, `"test":"vitest run"`, false},
+		{"turbo, over scripts jk does not run", `"test":"turbo run test:unit"`, `"test:unit":"vitest run"`, true},
+		{"none", `"lint":"eslint ."`, `"test":"vitest run"`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, ws := monorepo(t, "npm")
+			write(t, root, map[string]string{"package.json": `{"name":"mono","workspaces":["packages/*"],"scripts":{` + c.scripts + `}}`,
+				"packages/web/package.json": `{"name":"web","scripts":{"build":"vite build",` + c.packages + `}}`,
+				"packages/web/a.test.ts":    "", "packages/lib/b.test.ts": ""})
+			p := New(Options{})
+			readWorkspace(t, p, root, ws)
+			res := planWorkspace(t, p, root, ws, "test", nil)
+			said := slices.ContainsFunc(res.Diagnostics, func(d protocol.Diagnostic) bool {
+				return strings.Contains(d.Message, `workspace root's "test" script is not run`)
+			})
+			if want := !c.runs && c.name != "none"; said != want {
+				t.Errorf("said that it is not run: %v (%+v)", said, res.Diagnostics)
+			}
+			a := action(res, ".:node:test")
+			if (a != nil) != c.runs {
+				t.Fatalf("planned %v, want %v", a != nil, c.runs)
+			}
+			if a == nil {
+				return
+			}
+			if want := []string{"packages/lib:node:build", "packages/web:node:build"}; !slices.Equal(slices.Sorted(slices.Values(a.Deps)), want) {
+				t.Errorf("runs after %v, want %v", a.Deps, want)
+			}
+			in := a.Inputs[0]
+			for f, source := range map[string]bool{"packages/web/src/main.ts": true, "packages/lib/b.test.ts": true, "packages/lib/lib/out.js": false, "packages/web/node_modules/x/i.js": false} {
+				if in.Glob != "**" || excluded(f, in.Exclude) == source {
+					t.Errorf("%s keys the root's tests: %v (%+v)", f, !source, in)
+				}
+			}
+			if len(a.Cost.Locks) != 4 {
+				t.Errorf("locks %v, want the root's and its packages' directories", a.Cost.Locks)
+			}
+		})
+	}
+}
+
+// A file of a package without a test script is the root's to select and to run again; one of a package
+// with its own is that package's.
+func TestSelectInWorkspaceRootTests(t *testing.T) {
+	root, ws := monorepo(t, "npm")
+	write(t, root, map[string]string{"package.json": `{"name":"mono","workspaces":["packages/*"],"scripts":{"test":"vitest run"}}`,
+		"packages/web/a.test.ts": "", "packages/lib/b.test.ts": ""})
+	p := cached(t)
+	readWorkspace(t, p, root, ws)
+	whole := p.wholeTree(root, p.members.Get(root, "."))
+	if got := whole.selectedFiles(root, []string{"packages/web/a.test.ts", "packages/lib/b.test.ts"}); !slices.Equal(got, []string{"packages/lib/b.test.ts"}) {
+		t.Errorf("the root selects %v", got)
+	}
+	for _, f := range []string{"packages/web/a.test.ts", "packages/lib/b.test.ts"} {
+		if got := whole.selector(root, runnerVitest, f, "adds"); got == nil || got.Container != f || got.Case != "adds" {
+			t.Errorf("%s runs again as %+v", f, got)
+		}
+	}
+}
+
 func (p *Pack) mustPlan(t *testing.T, root, verb string, ids ...string) protocol.PlanResult {
 	t.Helper()
 	var members []protocol.PlanInput

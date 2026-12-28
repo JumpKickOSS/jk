@@ -82,6 +82,54 @@ func scriptRuns(text, word string) bool {
 	return false
 }
 
+// packageScripts finds a script's command that runs the scripts of a workspace's packages.
+var packageScripts = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(^|[\s;&|(/])((turbo|nx|lerna|moon|rush|wsrun|wireit)(\s|$)|(npm|pnpm|yarn|bun)(\s[^;&|]*)?\s(-r|--recursive|--filter\S*|-F|-ws?|--workspaces?\S*|workspaces?|-C|--cwd|--prefix)(=|\s|$))`)
+})
+
+// runsTests reports whether jk test runs the member's test script. A workspace root's is run too (its
+// Vitest projects, its Mocha over every package), but one that only has the packages run their own,
+// which jk does: one that starts such a command, and itself no runner jk knows.
+func (p *Pack) runsTests(root string, m *member) bool {
+	if m.cfg.Test != "" || !m.root {
+		return m.cfg.Test != "" || m.pj.Scripts["test"] != ""
+	}
+	text := m.pj.Scripts["test"]
+	for seen := map[string]bool{"test": true}; ; {
+		// The scripts it runs of its own, in whatever way it names them.
+		more := ""
+		for _, w := range strings.Fields(quotedText().ReplaceAllString(text, " ")) {
+			if s, ok := m.pj.Scripts[w]; ok && !seen[w] {
+				seen[w] = true
+				more += " && " + s
+			}
+		}
+		if more == "" {
+			break
+		}
+		text += more
+	}
+	if text == "" || len(detectRunners(m, text)) > 0 || !packageScripts().MatchString(text) {
+		return text != ""
+	}
+	return !slices.ContainsFunc(p.members.In(root), func(u *member) bool {
+		return !u.root && osfile.Holds(m.dir, u.dir) && p.runsTests(root, u)
+	})
+}
+
+// wholeTree is a workspace's root as its test script sees it: every package's sources are its own, and
+// a test file is but one of a package that runs its own tests.
+func (p *Pack) wholeTree(root string, m *member) *member {
+	whole := *m
+	whole.whole, whole.nested = p.excludesBelow(root, m.dir), nil
+	for _, n := range m.nested {
+		if u := p.memberAt(root, filepath.Join(m.dir, filepath.FromSlash(n))); u != nil && u.id != m.id && p.runsTests(root, u) {
+			whole.nested = append(whole.nested, n)
+		}
+	}
+	return &whole
+}
+
 // singleCommand is the script's words when it is one command line jk may run in its stead
 // (no &&, ;, |, redirection or variable), else nil.
 func singleCommand(text string) []string {
@@ -140,7 +188,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	}
 	place, why := p.placement(text, runners)
 	if why != "" {
-		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: codeNoReport, Message: m.label + ": " + why})
+		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: codeNoReport, Message: m.label + ": " + why})
 	}
 	var extra []string    // what the runner is given beside its reporter
 	var exec []string     // the runner run directly in the script's stead (related mode)
@@ -377,7 +425,7 @@ func (m *member) selector(root, runner, file, cs string) *protocol.TestSelector 
 			abs = filepath.Join(m.dir, r)
 		}
 	}
-	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() || !osfile.Holds(m.dir, abs) || m.inNested(abs) {
+	if fi, err := os.Stat(abs); err != nil || !fi.Mode().IsRegular() || !osfile.Holds(m.dir, abs) || (m.whole == nil && m.inNested(abs)) {
 		return &protocol.TestSelector{}
 	}
 	base := m.dir
@@ -513,6 +561,9 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner string, pl
 		}
 		if relatedConfig().MatchString(f) || !relatedCode().MatchString(f) {
 			return nil, f + " changed, which no import reaches"
+		}
+		if u := p.memberAt(pc.root, filepath.Join(m.dir, filepath.FromSlash(f))); m.whole != nil && u != nil && u.id != m.id && u.pj.Scripts[u.buildScript()] != "" {
+			return nil, f + " changed, in a package whose tests may read what it builds"
 		}
 	}
 	(*pend).related = true
@@ -697,7 +748,9 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	label, dir := in.Member, ""
 	var sel selectFunc
 	if m := p.members.Get(in.Root, in.Member); m != nil {
-		label, dir = m.label, m.dir
+		if label, dir = m.label, m.dir; m.root {
+			m = p.wholeTree(in.Root, m)
+		}
 		runner := m.testRunner()
 		sel = func(file, cs string) *protocol.TestSelector { return m.selector(in.Root, runner, file, cs) }
 	}
@@ -713,7 +766,7 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	if format != ReportTests {
 		return protocol.CollectResult{}, rpc.Errorf(rpc.CodeInvalidParams, "test/collect: format %q is not the node pack's", in.Format)
 	}
-	reports, err := reportFiles(in.Reports)
+	reports, silent, err := reportFiles(in.Reports)
 	var res protocol.CollectResult
 	if err == nil {
 		res, err = collectReports(label, in.Root, dir, reports, sel)
@@ -722,6 +775,10 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
 	written := len(reports) > 0
+	who := "its runner"
+	if len(silent) > 0 {
+		who = strings.Join(silent, " and ")
+	}
 	switch {
 	case mark == markSelection && !written && !in.Failed:
 		// Nothing says the runner was given the selection: every test may have run, or none.
@@ -729,8 +786,11 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNoReport,
 			Message: label + ": the test script passed, but its runner wrote no report, so nothing says the selected tests ran: run jk test without -S"})
 	case !written && !in.Failed && !related:
-		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: codeNoReport,
-			Message: label + ": the test script passed, but its runner wrote no report, so its cases are unknown"})
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: codeNoReport,
+			Message: label + ": the test script passed, but " + who + " wrote no report, so its cases are unknown"})
+	case len(silent) > 0 && !in.Failed && !related:
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: codeNoReport,
+			Message: label + ": " + who + " ran too and wrote no report, so its cases are unknown and not in the count"})
 	case related && !written:
 		res.Uncacheable = "the run of the related tests wrote no report"
 		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: "node:related",

@@ -106,7 +106,10 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 	}
 	// The members move as written: a member of its type only (an instance member goes through a
 	// field or parameter, which this jkd does not plan).
-	static := regexp.MustCompile(`(^|[^\p{L}\p{N}_$])` + regexp.QuoteMeta(mv.Static) + `([^\p{L}\p{N}_$]|$)`)
+	word := func(w string) *regexp.Regexp {
+		return regexp.MustCompile(`(?:^|[^\p{L}\p{N}_$])(` + regexp.QuoteMeta(w) + `)(?:[^\p{L}\p{N}_$]|$)`)
+	}
+	static := word(mv.Static)
 	var first, last int
 	for _, n := range nodes {
 		head, ok := header(fs, n)
@@ -170,6 +173,15 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 	var hazards []string
 	requalified := map[string]int{} // file → qualifiers naming the old type that now name the new
 	for _, n := range nodes {
+		// Public because its old type says so of every member: said of it where the new one does not.
+		if head, _ := header(fs, n); mv.Public != "" && n.Visibility == graph.VisPublic && !word(mv.Public).MatchString(head) {
+			at := static.FindStringSubmatchIndex(head)[2]
+			line, col := n.Extent.Start.Line+strings.Count(head[:at], "\n"), at-strings.LastIndex(head[:at], "\n")-1
+			if line == n.Extent.Start.Line {
+				col += max(0, n.Extent.Start.Col-1)
+			}
+			edits[src.File] = appendEdit(edits[src.File], Edit{Path: src.File, Span: lineSpan(line, col, col), New: mv.Public + " "})
+		}
 		p.newIDs[n.ID] = dest.ID + strings.TrimPrefix(n.ID, src.ID)
 		if !strings.HasPrefix(n.ID, src.ID) {
 			return nil, refuse("Nothing was moved: %s's id does not extend its type's.", n.Label())
