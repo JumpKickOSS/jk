@@ -25,6 +25,8 @@ class ImportedClassPatternsTest {
         "**/perf*, p.perfTest, p.perf.ATest",
         "**/Outer$*.class, p.Outer$In, p.Outer",
         "**/*Test.java, ATest p.q.ATest, p.TestA",
+        "**/*Test.*, ATest p.q.ATest, p.TestA p.ATests",
+        "org/acme/FooTest.*, org.acme.FooTest, p.FooTest org.acme.FooTests",
     })
     void selects(String ant, String selected, String left) {
         String mapped = TestClassPatterns.ant(ant);

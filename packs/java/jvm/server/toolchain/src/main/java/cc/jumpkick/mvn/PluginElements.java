@@ -46,7 +46,8 @@ final class PluginElements {
             """;
 
     private static final String TESTS = """
-             groups excludedGroups includes excludes suiteXmlFiles additionalClasspathElements argLine$
+             groups excludedGroups includes excludes includesFile$ excludesFile$ test suiteXmlFiles
+            additionalClasspathElements argLine$
             systemPropertyVariables$ systemProperties$ forkCount reuseForks testFailureIgnore skip skipTests properties
             trimStackTrace useFile printSummary redirectTestOutputToFile reportFormat reportsDirectory reportNameSuffix
             disableXmlReport useSystemClassLoader useManifestOnlyJar useModulePath tempDir childDelegation runOrder
@@ -143,7 +144,7 @@ final class PluginElements {
             testSources/*/directory=src/test/groovy testSources/*/includes/*=**/*.groovy
             scala-maven-plugin: @scala
             maven-scala-plugin: @scala
-            maven-surefire-plugin: classpathDependencyExcludes environmentVariables$ excludesFile jdkToolchain
+            maven-surefire-plugin: classpathDependencyExcludes environmentVariables$ jdkToolchain
             workingDirectory""" + TESTS + """
 
             maven-failsafe-plugin: classesDirectory summaryFile skipITs=false""" + TESTS + """

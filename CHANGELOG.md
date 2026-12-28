@@ -223,6 +223,24 @@ under `## Unreleased`, which the commit that sets the version renames.
   output.** jkd read the Java pack's answers there, and a print without a line end took the answer after it;
   a processor that read standard input took jkd's request. Packs now speak on a channel of their own
   (`JK_PROTOCOL_IN`, `JK_PROTOCOL_OUT`; contract `pack/4`), and a pack of your own has to be rebuilt.
+- **An imported Maven or Gradle build keeps each compile's own level and options.** Gradle's
+  `compileJava { options.release = 8 }` held the tests to 8 too: the tests' level is now
+  `[java.javac.test] release`, and Maven's `<testSource>` and `<testTarget>` are read as well. An option
+  that names a module of the project (`--add-reads`) no longer reaches the tests on the class path, where
+  `-Werror` made it an error. What a source set or execution of its own asks for beyond that is said.
+- **A version that a platform, rule or constraint of a Gradle build decides is imported as Gradle resolves
+  it.** With any platform declared, a dependency versioned by another library's metadata was written with
+  no version and `jk lock` refused it. Forced, strict and substituted versions, and ranges, are written
+  as resolved, or named.
+- **`jk import` reads every form of Surefire's and Failsafe's test lists**: an empty `<exclude/>`, which lost
+  the nested tests, properties, `includesFile` and `excludesFile`, `<test>`, `!` and Failsafe's
+  `%regex[...]`. Gradle's `include "**/*Test.*"` selects the classes it names, where none ran. A Spock
+  moved to jk's Groovy brings the JUnit it needs along: under an older one no test ran.
+- **A source directory is imported once.** A `src/main/java11` that the POM adds and compiles for the
+  multi-release jar was written as both, and the build failed.
+- **`jk export gradle` holds what a BOM manages at the lock's version.** Gradle takes a newer one that a
+  library asks for: the Micronaut template got Jackson 3.2.3 where jk has 3.1.7. The processors' own
+  dependencies are at the lock's versions too, in both exports.
 - **`jk import` runs the tests that Maven or Gradle runs, or says which it does not.** Tests went missing
   without a word: suites that select others, invocations that share a name, source sets of their own, and
   a whole Gradle build that jk could not read, which was imported empty and passed. That last one is an

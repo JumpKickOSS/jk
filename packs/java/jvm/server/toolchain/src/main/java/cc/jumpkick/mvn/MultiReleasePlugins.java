@@ -33,9 +33,8 @@ final class MultiReleasePlugins {
     static List<ReleaseSources> map(Model model, ImportReport.Builder report) {
         Optional<Plugin> compiler = PluginFacts.lifecycleBoundPlugin(model, "maven-compiler-plugin");
         if (compiler.isEmpty()) return List.of();
-        int mainLevel = PluginFacts.compilerLevel(model)
-                .map(PluginFacts.CompilerLevel::release)
-                .orElse(Integer.MAX_VALUE);
+        int mainLevel =
+                CompilerLevels.main(model).map(CompilerLevels.Level::release).orElse(Integer.MAX_VALUE);
         Path baseDir = model.getProjectDirectory() == null
                 ? null
                 : model.getProjectDirectory().toPath();

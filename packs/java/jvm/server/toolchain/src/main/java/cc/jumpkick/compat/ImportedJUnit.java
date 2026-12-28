@@ -5,13 +5,16 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.resolver.JupiterLine;
+import cc.jumpkick.version.Versions;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
-/** A row for a build whose tests are on a JUnit older than jk's test runner: they compile, and do not run. */
+/** The JUnit an import writes: a row where it is older than jk's test runner, and the release a raised library needs. */
 public final class ImportedJUnit {
 
     private ImportedJUnit() {}
@@ -41,6 +44,35 @@ public final class ImportedJUnit {
         if (old.isEmpty()) return;
         report.warning(String.join(", ", old) + ": jk test needs JUnit Jupiter " + JupiterLine.OLDEST
                 + " or later; raise it before the tests can run");
+    }
+
+    /**
+     * Raises what {@code deps} pins of JUnit below Jupiter {@code jupiter} to that release, with a
+     * row that says why ({@code needs}): JUnit runs as one release, and another library was
+     * moved onto that one.
+     */
+    static void raise(Map<Scope, List<Dependency>> deps, String jupiter, String needs, ImportReport.Builder report) {
+        Set<String> raised = new TreeSet<>();
+        deps.replaceAll((scope, declared) -> declared.stream()
+                .map(d -> {
+                    String to = released(d.module(), jupiter);
+                    if (to == null
+                            || !(d.version() instanceof VersionSelector.Exact pin)
+                            || Versions.compare(pin.version(), to) >= 0) return d;
+                    raised.add(d.module() + " " + pin.version() + " -> " + to);
+                    return d.withVersion(VersionSelector.parse(to));
+                })
+                .collect(Collectors.toCollection(ArrayList::new)));
+        if (!raised.isEmpty()) report.warning(String.join(", ", raised) + ": " + needs + " it");
+    }
+
+    /** The version {@code module} has in the release of Jupiter {@code jupiter}; null when it is not JUnit's. */
+    private static @Nullable String released(String module, String jupiter) {
+        if (module.startsWith("org.junit.platform:")) return JupiterLine.platformVersion(jupiter);
+        boolean same = module.startsWith("org.junit.jupiter:")
+                || module.startsWith("org.junit.vintage:")
+                || module.equals(BOM);
+        return same ? jupiter : null;
     }
 
     private static @Nullable String managed(String module, Map<String, String> resolved, @Nullable String bom) {

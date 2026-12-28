@@ -401,16 +401,18 @@ class PomTestPluginImportTest {
                 .containsExactly(Map.entry(
                         "integration",
                         DeclaredSuite.ofClasses(
-                                List.of("*IntegrationTest", "com.ex.smoke.*"), List.of("*SlowIntegrationTest"))));
+                                List.of("*IntegrationTest", "com.ex.smoke.*", "regex:.*Flow.*"),
+                                List.of("*SlowIntegrationTest"))));
         assertThat(messages)
-                .anyMatch(m -> m.startsWith("maven-failsafe-plugin <includes> %regex[.*Flow.*]: not imported"));
-        assertThat(messages).noneMatch(m -> m.startsWith("maven-failsafe-plugin <excludes>"));
+                .noneMatch(m -> m.startsWith("maven-failsafe-plugin <includes>"))
+                .anyMatch(m -> m.startsWith("maven-failsafe-plugin <excludes> take the place of the default exclude"));
         assertThat(result.jkBuild().build().testExcludeClasses())
                 .as("Failsafe's excludes narrow its own pass; they do not leave a class out of every suite")
                 .isEmpty();
         assertThat(JkBuildRenderer.render(result.jkBuild()))
-                .contains("\n[java.test.suites.integration]\nclasses = [\"*IntegrationTest\", \"com.ex.smoke.*\"]\n"
-                        + "exclude-classes = [\"*SlowIntegrationTest\"]\n")
+                .contains(
+                        "\n[java.test.suites.integration]\nclasses = [\"*IntegrationTest\", \"com.ex.smoke.*\", \"regex:.*Flow.*\"]\n"
+                                + "exclude-classes = [\"*SlowIntegrationTest\"]\n")
                 .doesNotContain("\n[test]\n");
     }
 

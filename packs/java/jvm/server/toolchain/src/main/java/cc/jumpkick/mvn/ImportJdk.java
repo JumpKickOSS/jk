@@ -106,9 +106,11 @@ record ImportJdk(int feature, String why) {
         /** Takes one module's declarations; {@code where} names it in the reason ({@code assertj-tests}). */
         void add(Model model, String where) {
             if (PluginFacts.toolchainJdk(model).isEmpty()) {
-                PluginFacts.compilerLevel(model)
+                CompilerLevels.main(model)
                         .ifPresent(l -> raise(l.release(), where + ": " + l.origin() + " " + l.release()));
-                PluginFacts.testLevel(model).ifPresent(l -> raise(l, where + ": test level " + l));
+                CompilerLevels.tests(model)
+                        .map(CompilerLevels.Level::release)
+                        .ifPresent(l -> raise(l, where + ": test level " + l));
             }
             for (String range : requiredJavaVersions(model)) enforce(range, where);
         }

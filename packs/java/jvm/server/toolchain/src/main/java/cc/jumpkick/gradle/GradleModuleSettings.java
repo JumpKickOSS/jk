@@ -2,6 +2,7 @@
 package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.compat.TestClassPatterns;
 import cc.jumpkick.config.JavaRelease;
@@ -69,15 +70,21 @@ final class GradleModuleSettings {
     static JkBuild compilerArgs(
             GradleModel.Project p, JkBuild build, boolean suites, PortablePaths paths, ImportReport.Builder local) {
         Set<String> dropped = new LinkedHashSet<>();
+        Set<String> own = new LinkedHashSet<>();
         List<String> main = p.mainCompilerArgs() == null
                 ? List.of()
-                : withoutPaths(ownedByJk(p.mainCompilerArgs()), paths, dropped);
-        List<String> test =
-                p.testCompilerArgs() == null ? main : withoutPaths(ownedByJk(p.testCompilerArgs()), paths, dropped);
+                : withoutPaths(ownedByJk(p.mainCompilerArgs(), own), paths, dropped);
+        List<String> test = p.testCompilerArgs() == null
+                ? main
+                : withoutPaths(ownedByJk(p.testCompilerArgs(), own), paths, dropped);
         if (!dropped.isEmpty()) {
             local.warning(
                     "javac arguments " + String.join(" ", dropped)
                             + " name a path on this machine and are not imported; add what the build needs to [java.javac] args");
+        }
+        if (!own.isEmpty()) {
+            local.warning("javac arguments " + String.join(" ", own)
+                    + ": not imported; JumpKick reads sources as UTF-8 and gives javac its paths itself");
         }
         if (suites && test.contains("-Werror")) {
             test = test.stream().filter(a -> !a.equals("-Werror")).toList();
@@ -156,15 +163,27 @@ final class GradleModuleSettings {
             "-sourcepath",
             "--source-path");
 
-    /** {@code args} without what jk sets itself: the level, the encoding, the paths and output directories. */
-    private static List<String> ownedByJk(List<String> args) {
+    /** Of {@link #JK_OWNED_WITH_VALUE}, those that say something Gradle would not by itself. */
+    private static final Set<String> SAYS_MORE = Set.of(
+            "-encoding",
+            "-processorpath",
+            "--processor-path",
+            "--processor-module-path",
+            "-sourcepath",
+            "--source-path");
+
+    /**
+     * {@code args} without what jk sets itself: the level, the encoding, the paths and output
+     * directories. Those a build has a reason to write go to {@code dropped}.
+     */
+    static List<String> ownedByJk(List<String> args, Set<String> dropped) {
         List<String> out = new ArrayList<>();
-        for (int i = 0; i < args.size(); i++) {
-            String a = args.get(i);
-            if (JK_OWNED_WITH_VALUE.contains(a)) {
-                i++;
-            } else if (!a.startsWith("--release=")) {
-                out.add(a);
+        for (List<String> option : JavacOptions.options(args)) {
+            String name = option.getFirst();
+            if (JK_OWNED_WITH_VALUE.contains(name)) {
+                if (SAYS_MORE.contains(name) && !"UTF-8".equalsIgnoreCase(option.getLast())) dropped.add(name);
+            } else if (!name.startsWith("--release=")) {
+                out.addAll(option);
             }
         }
         return out;

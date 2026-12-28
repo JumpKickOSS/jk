@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.mvn;
 
+import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaRelease;
@@ -107,9 +108,11 @@ final class PluginFacts {
 
     private static final String COMPILER = "maven-compiler-plugin";
     private static final String JAR = "maven-jar-plugin";
-    private static final List<String> COMPILER_PROPERTIES =
-            List.of("maven.compiler.release", "maven.compiler.target", "maven.compiler.source");
-    private static final List<String> COMPILER_CONFIG = List.of("release", "target", "source");
+    /** The compiler plugin's bytecode level. */
+    static final String COMPILER_TARGET = "target";
+    /** The compiler plugin's level parameters, the first given deciding. */
+    static final List<String> COMPILER_CONFIG = List.of("release", COMPILER_TARGET, "source");
+
     private static final List<String> MAIN_CLASS_PROPERTIES =
             List.of("start-class", "exec.mainClass", "main.class", "mainClass");
     /** Compiler plugin switches and the javac flag each one means. */
@@ -119,6 +122,12 @@ final class PluginFacts {
             Map.entry("failOnWarning", "-Werror"));
     /** javac options that take the following token as their value and that {@code java =} already states. */
     private static final Set<String> LEVEL_OPTIONS = Set.of("--release", "-source", "-target", "--source", "--target");
+
+    /** Whether {@code arg} is one of them, with its value ({@code --release=17}) or before it. */
+    static boolean levelOption(String arg) {
+        int eq = arg.indexOf('=');
+        return LEVEL_OPTIONS.contains(eq < 0 ? arg : arg.substring(0, eq));
+    }
 
     private PluginFacts() {}
 
@@ -178,66 +187,6 @@ final class PluginFacts {
             lifecycleBoundPlugin(model, JAR).ifPresent(out::add);
         }
         return out;
-    }
-
-    /** A declared compiler level and the key that declared it ({@code maven.compiler.source}, {@code <release>}). */
-    record CompilerLevel(int release, String origin) {}
-
-    /**
-     * The Java level: {@code maven.compiler.*} properties, else the highest the compiler plugin's
-     * configuration compiles the shipped classes at ({@link CompilerRuns#shipping}).
-     */
-    static Optional<CompilerLevel> compilerLevel(Model model) {
-        Properties props = model.getProperties();
-        for (String key : COMPILER_PROPERTIES) {
-            Optional<Integer> level = javaLevel(props.getProperty(key));
-            if (level.isPresent()) return Optional.of(new CompilerLevel(level.get(), key));
-        }
-        CompilerLevel highest = null;
-        for (CompilerRuns.Run run : CompilerRuns.shipping(model, false)) {
-            if (run.config() == null) continue;
-            for (String key : COMPILER_CONFIG) {
-                Optional<Integer> level = javaLevel(text(run.config().getChild(key)));
-                if (level.isEmpty()) continue;
-                if (highest == null || level.get() > highest.release())
-                    highest = new CompilerLevel(level.get(), "<" + key + ">");
-                break;
-            }
-        }
-        return Optional.ofNullable(highest);
-    }
-
-    /**
-     * Whether Maven compiles the module with {@code -source}/{@code -target} against the build JDK's
-     * API: its level comes from {@code <source>}/{@code <target>} (or {@code maven.compiler.source},
-     * {@code .target}) and nothing names a {@code release}.
-     */
-    static boolean compilesAgainstJdk(Model model) {
-        return compilerLevel(model).map(l -> !l.origin().contains("release")).orElse(false);
-    }
-
-    /**
-     * The test compile's own level: {@code maven.compiler.testRelease} (or {@code testTarget},
-     * {@code testSource}), else the compiler plugin's {@code <testRelease>} ({@code <testTarget>},
-     * {@code <testSource>}) on the plugin or an execution. Empty when the tests compile at the
-     * module's level.
-     */
-    static Optional<Integer> testLevel(Model model) {
-        Properties props = model.getProperties();
-        for (String key :
-                List.of("maven.compiler.testRelease", "maven.compiler.testTarget", "maven.compiler.testSource")) {
-            Optional<Integer> level = javaLevel(props.getProperty(key));
-            if (level.isPresent()) return level;
-        }
-        Optional<Plugin> compiler = lifecycleBoundPlugin(model, COMPILER);
-        if (compiler.isEmpty()) return Optional.empty();
-        for (Xpp3Dom config : configurations(compiler.get())) {
-            for (String key : List.of("testRelease", "testTarget", "testSource")) {
-                Optional<Integer> level = javaLevel(text(config.getChild(key)));
-                if (level.isPresent()) return level;
-            }
-        }
-        return Optional.empty();
     }
 
     /** The level one compiler configuration names: its {@code <release>}, else {@code <target>}, else {@code <source>}. */
@@ -396,20 +345,19 @@ final class PluginFacts {
         collectLegacyCompilerArgs(config, args);
         Xpp3Dom list = config.getChild("compilerArgs");
         if (list == null) return;
-        boolean skipValue = false;
+        List<String> given = new ArrayList<>();
         for (Xpp3Dom arg : list.getChildren()) {
             String v = usable(arg.getValue());
-            if (v == null) continue;
-            if (skipValue) {
-                skipValue = false;
-                continue;
-            }
-            if (LEVEL_OPTIONS.contains(v)) {
-                skipValue = true;
-                continue;
-            }
-            if (!args.contains(v)) args.add(v);
+            if (v != null) given.add(v);
         }
+        addOptions(args, given);
+    }
+
+    /** The options of {@code given} that {@code args} has not, less the level's. */
+    private static void addOptions(List<String> args, List<String> given) {
+        List<String> own = new ArrayList<>();
+        for (List<String> option : JavacOptions.options(given)) if (!levelOption(option.getFirst())) own.addAll(option);
+        JavacOptions.addMissing(args, own);
     }
 
     /**
@@ -423,30 +371,13 @@ final class PluginFacts {
         if (map != null) {
             for (Xpp3Dom child : map.getChildren()) {
                 String key = child.getName().startsWith("-") ? child.getName() : "-" + child.getName();
-                if (LEVEL_OPTIONS.contains(key)) continue;
                 String value = usable(text(child));
-                if (key.startsWith("-A") && value != null) {
-                    addOnce(args, key + "=" + value.trim());
-                } else {
-                    addOnce(args, key);
-                    if (value != null) args.add(value.trim());
-                }
+                if (key.startsWith("-A") && value != null) addOptions(args, List.of(key + "=" + value.trim()));
+                else addOptions(args, value == null ? List.of(key) : List.of(key, value.trim()));
             }
         }
         String single = usable(text(config.getChild("compilerArgument")));
-        if (single == null) return;
-        String[] words = single.trim().split("\\s+");
-        for (int i = 0; i < words.length; i++) {
-            if (LEVEL_OPTIONS.contains(words[i])) {
-                i++;
-                continue;
-            }
-            addOnce(args, words[i]);
-        }
-    }
-
-    private static void addOnce(List<String> args, String arg) {
-        if (!args.contains(arg)) args.add(arg);
+        if (single != null) addOptions(args, List.of(single.trim().split("\\s+")));
     }
 
     /**

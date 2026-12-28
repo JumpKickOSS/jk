@@ -102,6 +102,12 @@ record GradleModel(
             @Nullable Avro avro,
             /** {@code group:artifact} → the highest version the project's classpaths resolve it to. */
             Map<String, String> resolved,
+            /** {@code group:artifact} → the versions its own platforms, and those they import, give it. */
+            Map<String, Set<String>> supplied,
+            /** {@code group:artifact} → the version a rule or a force of the build gives it. */
+            Map<String, String> ruledVersions,
+            /** {@code group:artifact} → what a substitution puts in its place. */
+            Map<String, String> substituted,
             /** What it runs with and ships: {@code group:artifact} of a module, the path of a project. */
             Set<String> shipped,
             /** What {@code compileJava} hands javac, argument providers included; null without the task. */
@@ -188,9 +194,18 @@ record GradleModel(
             "org.jetbrains.kotlin.jvm",
             "org.jetbrains.kotlin.multiplatform");
 
-    /** The java extension: toolchain language version, source/target compatibility, {@code --release}. */
-    /** {@code vendor} is the toolchain's {@code JvmVendorSpec} when the build names one, else null. */
-    record Java(int toolchain, @Nullable String vendor, int source, int target, int release) {}
+    /**
+     * The java extension: toolchain language version, source and target compatibility. {@code vendor}
+     * is the toolchain's {@code JvmVendorSpec} when the build names one, else null; {@code runs} is
+     * the JDK Gradle runs on, which compiles where there is no toolchain.
+     */
+    record Java(int toolchain, @Nullable String vendor, int source, int target, int runs) {}
+
+    /**
+     * A source set's Java compile task: its {@code options.release} ({@code 0} for none), its own
+     * source and target compatibility, and what it hands javac.
+     */
+    record Compile(String task, int release, int source, int target, List<String> args) {}
 
     /**
      * The {@code com.github.bjornvester.xjc} extension: the schema directory, the one package the
@@ -269,7 +284,9 @@ record GradleModel(
             List<String> classes,
             List<OutputDir> outputs,
             List<String> includes,
-            List<String> excludes) {
+            List<String> excludes,
+            /** Null where Gradle has no Java compile for it, or could not say. */
+            @Nullable Compile compile) {
 
         /** The roots a language that compiles with Java's reads: {@code groovy} or {@code scala}. */
         List<String> rootsOf(LanguageCompiler compiler) {
@@ -620,7 +637,8 @@ record GradleModel(
                     Jsonl.strArray(s, CLASSES),
                     outputs,
                     Jsonl.strArray(s, JAVA_INCLUDES),
-                    Jsonl.strArray(s, JAVA_EXCLUDES)));
+                    Jsonl.strArray(s, JAVA_EXCLUDES),
+                    compile(Jsonl.nested(s, "compile"))));
         }
         List<Configuration> configurations = new ArrayList<>();
         for (String c : Jsonl.objectArray(p, CONFIGURATIONS)) {
@@ -663,7 +681,7 @@ record GradleModel(
                         Jsonl.str(javaJson, VENDOR),
                         major(Jsonl.str(javaJson, SOURCE_COMPATIBILITY)),
                         major(Jsonl.str(javaJson, TARGET_COMPATIBILITY)),
-                        Jsonl.intValue(javaJson, RELEASE, 0));
+                        major(Jsonl.str(javaJson, "runs")));
         return new Project(
                 str(p, "path"),
                 str(p, "projectName"),
@@ -691,6 +709,9 @@ record GradleModel(
                 xjc(Jsonl.nested(p, XJC)),
                 avro(Jsonl.nested(p, AVRO)),
                 resolved(Jsonl.strArray(p, RESOLVED)),
+                supplied(strings(p, "supplied")),
+                resolved(strings(p, "ruledVersions")),
+                substituted(p),
                 Set.copyOf(strings(p, "shipped")),
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_JAVA)
                         ? null
@@ -888,6 +909,33 @@ record GradleModel(
                 if (values instanceof Map<?, ?> m) out.put(String.valueOf(id), (Map<String, Object>) m);
             });
         }
+        return out;
+    }
+
+    private static @Nullable Compile compile(@Nullable String c) {
+        if (c == null) return null;
+        return new Compile(
+                str(c, TASK),
+                Jsonl.intValue(c, RELEASE, 0),
+                major(Jsonl.str(c, SOURCE_COMPATIBILITY)),
+                major(Jsonl.str(c, TARGET_COMPATIBILITY)),
+                strings(c, "args"));
+    }
+
+    /** {@code group:artifact@version} rows as every version each module has. */
+    private static Map<String, Set<String>> supplied(List<String> rows) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (String row : rows) {
+            int at = row.lastIndexOf('@');
+            if (at > 0)
+                out.computeIfAbsent(row.substring(0, at), m -> new HashSet<>()).add(row.substring(at + 1));
+        }
+        return out;
+    }
+
+    private static Map<String, String> substituted(String project) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String s : Jsonl.objectArray(project, "substituted")) out.put(str(s, "module"), str(s, "by"));
         return out;
     }
 

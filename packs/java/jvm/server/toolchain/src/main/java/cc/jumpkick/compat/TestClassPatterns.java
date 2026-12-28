@@ -28,6 +28,9 @@ public final class TestClassPatterns {
         p = p.replace('\\', '/');
         if (p.endsWith(".java")) p = p.substring(0, p.length() - ".java".length());
         else if (p.endsWith(".class")) p = p.substring(0, p.length() - ".class".length());
+        else if (p.endsWith(".*") && p.indexOf('.', p.lastIndexOf('/') + 1) == p.length() - 2) {
+            p = p.substring(0, p.length() - ".*".length()); // a file name's any extension
+        }
         if (p.endsWith("/")) p += "**";
         boolean anywhere = false;
         while (p.startsWith("**/")) {
