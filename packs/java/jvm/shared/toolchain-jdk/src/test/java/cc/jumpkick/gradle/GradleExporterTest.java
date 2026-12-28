@@ -282,8 +282,9 @@ class GradleExporterTest {
                 .doesNotContain("options.release");
     }
 
+    /** Gradle's {@code compileOnly} leaves on the runtime class path what another dependency brings there. */
     @Test
-    void what_is_provided_is_on_the_tests_class_path() {
+    void what_is_provided_is_on_the_tests_class_path_and_in_nothing_that_ships() {
         JkBuild b = parse("""
                 name  = "app"
                 version = "1.0.0"
@@ -294,11 +295,20 @@ class GradleExporterTest {
 
                 [java.provided-dependencies]
                 servlet = "jakarta.servlet:jakarta.servlet-api:6.1.0"
+                slf4j-api = "org.slf4j:slf4j-api:2.0.17"
+
+                [java.runtime-dependencies]
+                slf4j-api = "org.slf4j:slf4j-api:2.0.17"
                 """);
 
         assertThat(GradleExporter.export(b, Map.of()).buildFiles().get(""))
                 .contains("    compileOnly(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")")
-                .contains("    testImplementation(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")");
+                .contains("    testImplementation(\"jakarta.servlet:jakarta.servlet-api:6.1.0\")")
+                .contains("""
+                        configurations.runtimeClasspath {
+                            exclude(group = "jakarta.servlet", module = "jakarta.servlet-api")
+                        }
+                        """);
     }
 
     /** A Quarkus test asks the Gradle plugin for its application, and fails without it. */

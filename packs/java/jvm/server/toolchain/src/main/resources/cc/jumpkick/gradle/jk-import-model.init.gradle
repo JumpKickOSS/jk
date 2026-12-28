@@ -49,6 +49,7 @@ gradle.allprojects { Project p ->
         t.doLast {
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
+            m.shipped = shipped(p)
             projectFile(p).text = JsonOutput.toJson(m)
             println("jk-import: described " + p.path)
         }
@@ -232,6 +233,26 @@ def resolvedVersions(Project p, Map m) {
     }
     if (included) m.fromIncluded = included.sort()
     return resolved.sort()
+}
+
+// What the project runs with, less what the war plugin leaves out of the war: `group:artifact` for
+// a module, the path for a project of this build.
+def shipped(Project p) {
+    def named = { String name ->
+        def out = [] as Set
+        try {
+            p.configurations.findByName(name)?.incoming?.resolutionResult?.allComponents?.each { component ->
+                def id = component.id
+                if (id instanceof ModuleComponentIdentifier) out << (id.group + ':' + id.module)
+                else if (!ofAnotherBuild(id)) out << id.projectPath
+            }
+        } catch (Throwable ignored) {
+        }
+        return out
+    }
+    def out = named('runtimeClasspath') - p.path
+    if (out) out -= named('providedRuntime')
+    return out.sort()
 }
 
 // Whether a resolved component is a project of an included build.
