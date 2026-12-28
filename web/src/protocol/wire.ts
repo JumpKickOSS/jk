@@ -553,6 +553,7 @@ export interface Rerun {
   members: number;
   passed: number;
   tests?: string[];
+  wider?: boolean;
 }
 
 export interface RunCommand {

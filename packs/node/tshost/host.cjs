@@ -1,7 +1,7 @@
 'use strict';
 // jk's TypeScript host: one Node process per workspace that jkd starts on demand, leases, trims and
 // idles out (docs/design/runtime-hosts.md 5.6, docs/design/typescript.md 4). It speaks the worker
-// contract on stdin and stdout (newline-delimited JSON-RPC 2.0; protocol/README.md, "Worker
+// contract on the channel jkd gave it (newline-delimited JSON-RPC 2.0; protocol/README.md, "Worker
 // contract") and holds, per tsconfig project, the project's own TypeScript compiler and the last
 // program it checked, so the next check after an edit reparses the edited files and checks the
 // files the edit can affect, as `tsc --watch` does. It never runs the project's code: it loads the
@@ -27,6 +27,7 @@
 // whose options parse them alike. jkd may hand it several at once (its slots); they queue here.
 
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const v8 = require('node:v8');
 const crypto = require('node:crypto');
@@ -41,19 +42,29 @@ const { proveChange } = require('./proof.cjs');
 
 const CONTRACT = '__JK_CONTRACT__';
 
-// stdout carries the protocol and nothing else.
-console.log = console.error;
-console.info = console.error;
-console.warn = console.error;
-
 function log(msg) {
   process.stderr.write(`tshost: ${msg}\n`);
 }
 
 // ---- wire
 
+// The two files of the channel, by the names jkd gave them; no process this one starts is told them.
+const channelIn = process.env.JK_PROTOCOL_IN;
+const channelOut = process.env.JK_PROTOCOL_OUT;
+delete process.env.JK_PROTOCOL_IN;
+delete process.env.JK_PROTOCOL_OUT;
+if (!channelIn || !channelOut) throw new Error('JK_PROTOCOL_IN and JK_PROTOCOL_OUT are not set: jkd starts this program and names its channel there');
+
+const out = fs.openSync(channelOut, fs.constants.O_WRONLY);
+
+// write writes text whole before it returns, so what is said during a long check is read during it.
+function write(text) {
+  const b = Buffer.from(text);
+  for (let at = 0; at < b.length;) at += fs.writeSync(out, b, at);
+}
+
 function send(msg) {
-  process.stdout.write(JSON.stringify(msg) + '\n');
+  write(JSON.stringify(msg) + '\n');
 }
 
 function reply(id, result) {
@@ -85,11 +96,11 @@ function replyFragments(id, exec, result) {
       piece += (i > start ? ',' : '') + frags[i];
       i++;
       if (piece.length >= 1 << 20) {
-        process.stdout.write(piece);
+        write(piece);
         piece = '';
       }
     }
-    process.stdout.write(piece + ']}}\n');
+    write(piece + ']}}\n');
   }
   reply(id, rest);
 }
@@ -104,8 +115,15 @@ function notify(method, params) {
 }
 
 let buffered = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => {
+// Read on the event loop and not by fs, whose pending read of a pipe would hold the process's exit.
+const fd = /^\/dev\/fd\/(\d+)$/.exec(channelIn);
+const requests = fd ? new net.Socket({ fd: Number(fd[1]), readable: true, writable: false }) : net.connect(channelIn);
+requests.setEncoding('utf8');
+requests.on('error', (err) => {
+  log(`the channel failed: ${err.message}`);
+  process.exit(1);
+});
+requests.on('data', (chunk) => {
   buffered += chunk;
   let nl;
   while ((nl = buffered.indexOf('\n')) >= 0) {
@@ -122,7 +140,7 @@ process.stdin.on('data', (chunk) => {
     onMessage(msg);
   }
 });
-process.stdin.on('end', () => process.exit(0));
+requests.on('end', () => process.exit(0));
 
 // ---- the worker contract
 
@@ -166,7 +184,8 @@ function onMessage(msg) {
       reply(id, trim(params || {}));
       return;
     case 'worker/shutdown':
-      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: {} }) + '\n', () => process.exit(0));
+      reply(id, {});
+      process.exit(0);
       return;
     default:
       if (id !== undefined) replyError(id, -32601, `method not found: ${method}`);

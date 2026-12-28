@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/protocol"
 )
@@ -217,9 +218,8 @@ func planWith(t *testing.T, p *Pack, dir string) protocol.PlanResult {
 // tsHost is a running host: the process and a connection speaking the worker contract to it.
 type tsHost struct {
 	t      *testing.T
-	cmd    *exec.Cmd
+	p      *proc.Process
 	conn   *rpc.Conn
-	in     *os.File // its stdin
 	stderr *lockedBuf
 	n      int
 	mu     sync.Mutex
@@ -274,29 +274,19 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 		t.Fatal(err)
 	}
 	h := &tsHost{t: t, stderr: &lockedBuf{}, events: map[string][]protocol.WorkerEvent{}}
-	h.cmd = exec.Command(node, "--max-old-space-size="+strconv.Itoa(heapMiB), "--expose-gc", script)
-	if len(env) > 0 {
-		h.cmd.Env = append(os.Environ(), env...)
-	}
-	h.cmd.Stderr = h.stderr
-	// The pipes are the test's own, not StdoutPipe's: Wait closes those while the connection may
-	// still read one, and on Windows a close waits for a read pending on the pipe.
-	inR, in, err := os.Pipe()
+	ch, err := proc.NewChannel()
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, outW, err := os.Pipe()
+	in, out := ch.Names()
+	h.p, err = proc.Start(context.Background(), proc.Spec{
+		Argv:    []string{node, "--max-old-space-size=" + strconv.Itoa(heapMiB), "--expose-gc", script},
+		Env:     append(append(os.Environ(), env...), protocol.ChannelInEnv+"="+in, protocol.ChannelOutEnv+"="+out),
+		Channel: ch,
+		Stderr:  func(line string) { fmt.Fprintln(h.stderr, line) },
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	h.cmd.Stdin, h.cmd.Stdout = inR, outW
-	h.cmd.WaitDelay = tsHostStopWait
-	err = h.cmd.Start()
-	_ = inR.Close()
-	_ = outW.Close()
-	if err != nil {
-		_ = in.Close()
-		_ = out.Close()
+		_ = ch.Close()
 		t.Fatal(err)
 	}
 	mux := rpc.NewMux()
@@ -306,8 +296,8 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 		h.mu.Unlock()
 	}))
 	mux.Register("worker/report", rpc.Notification(func(context.Context, protocol.WorkerReport) {}))
-	h.conn, h.in = rpc.NewConn(out, in, rpc.Options{Handler: mux}), in
-	t.Cleanup(func() { h.stop(in) })
+	h.conn = rpc.NewConn(ch, ch, rpc.Options{Handler: mux, Closer: ch})
+	t.Cleanup(h.stop)
 	var hello protocol.WorkerHelloResult
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -315,7 +305,7 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 		MemoryBudgetBytes: int64(heapMiB) << 20}, &hello); err != nil {
 		t.Fatal(err)
 	}
-	if hello.Contract != protocol.ContractVersion || hello.PID != h.cmd.Process.Pid || hello.Concurrency != 2 || !strings.HasPrefix(hello.Runtime, "node v") {
+	if hello.Contract != protocol.ContractVersion || hello.PID != h.p.PID() || hello.Concurrency != 2 || !strings.HasPrefix(hello.Runtime, "node v") {
 		t.Fatalf("hello %+v", hello)
 	}
 	return h
@@ -324,56 +314,40 @@ func startTSHost(t *testing.T, heapMiB int, env ...string) *tsHost {
 // tsHostStopWait bounds each step of stopping a host in a test.
 const tsHostStopWait = 30 * time.Second
 
-// stop ends the host as jkd's stop does, each step bounded: end-of-input on its stdin, on which
-// it exits; a kill when it has not within tsHostStopWait; then its stdout reaches its end, and
-// only then is the connection closed. The connection is never closed first: on Windows closing
-// stdout's read end waits for the read pending on it, and when the cancel that is to end that
-// read misses (the read starts just after it) the close waits for a host that, its stdin still
-// open, never exits (JK-KKGTF). A step that does not end fails the test, saying what it waited
-// on, with the end of the host's stderr. A failed test says how its host ended.
-func (h *tsHost) stop(in *os.File) {
+// stop ends the host as jkd's stop does: its channel is closed, on which it exits; a kill when it has
+// not within tsHostStopWait, which fails the test with the end of the host's stderr. A failed test
+// says how its host ended.
+func (h *tsHost) stop() {
 	t := h.t
-	how, stuck := h.end(in)
-	if len(stuck) > 0 {
-		t.Errorf("stopping the TypeScript host: %s; the end of its stderr:\n%s", strings.Join(stuck, "; "), tail(h.stderr.String(), 40))
+	how, exited := h.end()
+	if !exited {
+		t.Errorf("%s; the end of its stderr:\n%s", how, tail(h.stderr.String(), 40))
 	} else if t.Failed() {
 		t.Logf("%s; its stderr:\n%s", how, h.stderr.String())
 	}
 }
 
 // end is stop's steps: how the host ended (its exit status or signal, and whether it went before it
-// was asked to), and the steps that did not end.
-func (h *tsHost) end(in *os.File) (how string, stuck []string) {
+// was asked to), and whether it did so by itself.
+func (h *tsHost) end() (how string, exited bool) {
 	when := "the host ended when it was stopped"
 	select {
 	case <-h.conn.Done():
 		when = "the host was gone before it was stopped"
 	default:
 	}
-	go func() { _ = in.Close() }()
-	waited := make(chan error, 1)
-	go func() { waited <- h.cmd.Wait() }()
-	select {
-	case <-waited:
-	case <-time.After(tsHostStopWait):
-		stuck = append(stuck, fmt.Sprintf("the host (pid %d) did not exit within %s of end-of-input on its stdin, so it was killed", h.cmd.Process.Pid, tsHostStopWait))
-		_ = h.cmd.Process.Kill()
-		select {
-		case <-waited:
-		case <-time.After(tsHostStopWait):
-			stuck = append(stuck, fmt.Sprintf("the killed host's Wait did not return within %s", tsHostStopWait))
-		}
-	}
-	select {
-	case <-h.conn.Done():
-	case <-time.After(tsHostStopWait):
-		stuck = append(stuck, fmt.Sprintf("the host's stdout did not reach its end within %s of it exiting (a process it started holds it?)", tsHostStopWait))
-	}
 	go func() { _ = h.conn.Close() }()
-	if len(stuck) > 0 {
-		return when, stuck // Wait may still be writing the state
+	select {
+	case <-h.p.Done():
+	case <-time.After(tsHostStopWait):
+		h.p.Kill()
+		return fmt.Sprintf("the host (pid %d) did not exit within %s of its channel's end, so it was killed", h.p.PID(), tsHostStopWait), false
 	}
-	return fmt.Sprintf("%s (pid %d: %s)", when, h.cmd.Process.Pid, h.cmd.ProcessState), nil
+	exit, err := h.p.Wait()
+	if err != nil {
+		return fmt.Sprintf("%s: %v", when, err), false
+	}
+	return fmt.Sprintf("%s: %s", when, exit), true
 }
 
 // A host that dies in the middle of a request leaves its exit status for the failure to name: its
@@ -381,19 +355,23 @@ func (h *tsHost) end(in *os.File) (how string, stuck []string) {
 func TestTSHostSaysHowItEnded(t *testing.T) {
 	t.Parallel()
 	h := startTSHost(t, 128)
-	if err := h.cmd.Process.Kill(); err != nil {
+	other, err := os.FindProcess(h.p.PID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.conn.Call(context.Background(), "worker/trim", nil, &protocol.WorkerReport{}); err == nil {
 		t.Fatal("a killed host answered")
 	}
-	want := "signal: killed"
+	want := "was killed"
 	if runtime.GOOS == "windows" {
-		want = "exit status 1"
+		want = "exited 1"
 	}
-	how, stuck := h.end(h.in)
-	if len(stuck) > 0 || !strings.Contains(how, "gone before it was stopped") || !strings.Contains(how, want) {
-		t.Errorf("a killed host ended: %q %q, want %q", how, stuck, want)
+	how, exited := h.end()
+	if !exited || !strings.Contains(how, "gone before it was stopped") || !strings.Contains(how, want) {
+		t.Errorf("a killed host ended: %q %v, want %q", how, exited, want)
 	}
 }
 
@@ -495,12 +473,10 @@ func TestTSHostContract(t *testing.T) {
 	if err := h.conn.Call(ctx, "worker/shutdown", protocol.WorkerShutdownParams{}, &protocol.WorkerShutdownResult{}); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- h.cmd.Wait() }()
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("exit after shutdown: %v", err)
+	case <-h.p.Done():
+		if exit, err := h.p.Wait(); err != nil || !exit.Success() {
+			t.Errorf("exit after shutdown: %v %v", exit, err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Error("the host did not exit after worker/shutdown")
