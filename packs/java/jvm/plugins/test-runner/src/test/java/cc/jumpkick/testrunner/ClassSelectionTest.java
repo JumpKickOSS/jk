@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +40,12 @@ class ClassSelectionTest {
 
     private @Nullable ClassLoader before;
     private Path root = Path.of("");
+
+    /** The tests' thread is one for the JVM and keeps the loader it starts with: not one of these tests'. */
+    @BeforeAll
+    static void theTestsThreadHasTheSuitesLoader() {
+        LauncherPath.runClass(LauncherFactory.create(), JUPITER, List.of(), TagFilters.NONE, 0, new Events());
+    }
 
     @BeforeEach
     void theDeafEngineBesideJupiter() throws IOException {
