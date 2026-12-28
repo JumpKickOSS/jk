@@ -30,6 +30,12 @@ public final class DeafEngineFixture implements TestEngine {
 
     static volatile boolean stoneDeaf;
 
+    /** Answers a scan of the root with nothing, as Kotest 6.0 does, and class selectors as ever. */
+    static volatile boolean mute;
+
+    /** The classes the last request with class selectors named. */
+    static volatile Set<String> asked = Set.of();
+
     @Override
     public String getId() {
         return "deaf";
@@ -39,7 +45,14 @@ public final class DeafEngineFixture implements TestEngine {
     public TestDescriptor discover(EngineDiscoveryRequest request, UniqueId id) {
         Set<String> named = new LinkedHashSet<>();
         for (ClassSelector s : request.getSelectorsByType(ClassSelector.class)) named.add(s.getClassName());
-        EngineDescriptor engine = new EngineDescriptor(id, "Deaf");
+        EngineDescriptor engine = new EngineDescriptor(id, "Deaf") {
+            @Override
+            public boolean mayRegisterTests() {
+                return true;
+            }
+        };
+        if (!named.isEmpty()) asked = Set.copyOf(named);
+        if (mute && named.isEmpty()) return engine;
         for (String spec : SPECS) {
             if (!stoneDeaf && !named.isEmpty() && !named.contains(spec)) continue;
             engine.addChild(

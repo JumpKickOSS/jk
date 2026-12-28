@@ -827,7 +827,15 @@ public final class LockOrchestrator {
                 : new ConditionalDependencies(
                         conditionalRules, sharedSource != null ? sharedSource::reposFor : pkg -> repos, bomConstraints);
         ScopeSolves scopeSolves = new ScopeSolves(
-                resolverOverride, sharedSource, pomBuilder, kmp, floorPin, conditionals, testRoots(project));
+                resolverOverride,
+                sharedSource,
+                pomBuilder,
+                kmp,
+                floorPin,
+                conditionals,
+                main -> JupiterLine.raised(project, bomConstraints, ga -> versionOf(main, ga)),
+                testRoots(project),
+                declaredKeys(project));
         if (mainDecided != null) {
             // The main graph alone, as a solve whose test and processor graphs hold nothing.
             Resolution none = new Resolution(Map.of());
@@ -866,6 +874,15 @@ public final class LockOrchestrator {
                     String held = versionOf(main, ga);
                     return held != null ? held : versionOf(test, ga);
                 });
+    }
+
+    /** The package keys of every dependency {@code project} declares, in any scope. */
+    private static Set<String> declaredKeys(JkBuild project) {
+        Set<String> keys = new HashSet<>();
+        for (Scope scope : LockRoots.SCOPES) {
+            for (Dependency d : project.dependencies().of(scope)) keys.add(d.packageKey());
+        }
+        return keys;
     }
 
     /** The version {@code graph} resolved for {@code group:artifact}'s jar, or null. */

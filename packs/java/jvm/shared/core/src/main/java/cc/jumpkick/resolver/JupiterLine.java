@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -80,6 +81,65 @@ public final class JupiterLine {
         };
     }
 
+    /** What every JUnit release publishes at its Jupiter's version, and what at its Platform's. */
+    private static final List<String> ON_JUPITER = List.of(
+            JUPITER_GROUP + ":junit-jupiter",
+            API,
+            ENGINE,
+            JUPITER_GROUP + ":junit-jupiter-params",
+            "org.junit.vintage:junit-vintage-engine");
+
+    private static final List<String> ON_PLATFORM =
+            List.of("org.junit.platform:junit-platform-commons", PLATFORM_ENGINE, LAUNCHER);
+
+    /**
+     * The roots that raise the JUnit {@code project}'s main dependencies bring in to the Jupiter its
+     * tests declare, one for each artifact {@code main} holds at an older version; none when it
+     * declares none for its tests, or a line of its own for main. Main's version of a module is the
+     * one on the test classpath, and JUnit runs as one release: an API of main's below the tests'
+     * Jupiter gives them neither. Maven settles one version for both classpaths too, the tests' as
+     * the nearer. A Jupiter main brings in newer is the tests' as it is, and a version a platform
+     * decides ({@code managed}) is the platform's.
+     *
+     * @param main the version the main graph holds a {@code group:artifact} at, or null
+     */
+    public static List<Dependency> raised(
+            JkBuild project, Map<String, String> managed, Function<String, @Nullable String> main) {
+        Dependency jupiter = declaredJupiter(project, List.of(Scope.TEST, Scope.TEST_DEV));
+        if (jupiter == null || declaredJupiter(project, TestEngines.CLASSPATH_SCOPES) != null) return List.of();
+        String declared = number(jupiter.version());
+        if (declared == null) return List.of();
+        List<Dependency> roots = new ArrayList<>();
+        for (String module : ON_JUPITER) raise(module, false, declared, jupiter, managed, main, roots);
+        for (String module : ON_PLATFORM) raise(module, true, platformVersion(declared), jupiter, managed, main, roots);
+        roots.removeIf(root -> TestEngines.declaredClasspathKeys(project).contains(root.packageKey()));
+        return roots;
+    }
+
+    private static void raise(
+            String module,
+            boolean platform,
+            String floor,
+            Dependency jupiter,
+            Map<String, String> managed,
+            Function<String, @Nullable String> main,
+            List<Dependency> roots) {
+        String held = main.apply(module);
+        if (held == null || managed.containsKey(module) || Versions.compare(held, floor) >= 0) return;
+        roots.add(new Dependency(module, onLine(jupiter.version(), platform)));
+    }
+
+    /** The version an exact, caret or tilde selector names; null for any other. */
+    private static @Nullable String number(VersionSelector selector) {
+        String named = switch (selector) {
+            case VersionSelector.Exact e -> e.version();
+            case VersionSelector.Caret c -> c.version();
+            case VersionSelector.Tilde t -> t.version();
+            default -> null;
+        };
+        return named == null || named.isBlank() ? null : named;
+    }
+
     private static VersionSelector latest() {
         return VersionSelector.parse("latest");
     }
@@ -93,13 +153,8 @@ public final class JupiterLine {
     public static @Nullable String trainVersion(JkBuild project, Map<String, String> managed) {
         Dependency jupiter = declaredJupiter(project);
         if (jupiter != null) {
-            String declared = switch (jupiter.version()) {
-                case VersionSelector.Exact e -> e.version();
-                case VersionSelector.Caret c -> c.version();
-                case VersionSelector.Tilde t -> t.version();
-                default -> null;
-            };
-            if (declared != null && !declared.isBlank()) return declared;
+            String declared = number(jupiter.version());
+            if (declared != null) return declared;
         }
         for (var e : managed.entrySet()) {
             if (e.getKey().startsWith(JUPITER_GROUP + ":junit-jupiter")) return e.getValue();
@@ -155,8 +210,11 @@ public final class JupiterLine {
      * holds as well.
      */
     static @Nullable Dependency declaredJupiter(JkBuild project) {
-        List<Scope> scopes = new ArrayList<>(List.of(Scope.TEST, Scope.TEST_DEV));
-        scopes.addAll(TestEngines.CLASSPATH_SCOPES);
+        Dependency tests = declaredJupiter(project, List.of(Scope.TEST, Scope.TEST_DEV));
+        return tests != null ? tests : declaredJupiter(project, TestEngines.CLASSPATH_SCOPES);
+    }
+
+    private static @Nullable Dependency declaredJupiter(JkBuild project, List<Scope> scopes) {
         for (Scope scope : scopes) {
             for (Dependency d : project.dependencies().of(scope)) {
                 if (d.module().startsWith(JUPITER_GROUP + ":junit-jupiter") && !d.isFile()) return d;

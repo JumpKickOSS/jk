@@ -8,6 +8,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicReference;
@@ -133,6 +134,44 @@ class TestThreadTest {
         assertThat(StackFrameFixture.childDaemon)
                 .as("a new Thread() in the test")
                 .isFalse();
+    }
+
+    @Test
+    void aZoneTheJvmWorkedOutIsAskedForAgainAndOneTheProjectSetStays() {
+        String property = System.getProperty("user.timezone");
+        TimeZone before = TimeZone.getDefault();
+        try {
+            System.setProperty("user.timezone", "Asia/Tokyo");
+            TimeZone.setDefault(null);
+            assertThat(TimeZone.getDefault().getID()).isEqualTo("Asia/Tokyo");
+            TestThread.reopenZone();
+            System.setProperty("user.timezone", "Europe/Paris");
+            assertThat(TimeZone.getDefault().getID()).as("worked out").isEqualTo("Europe/Paris");
+
+            TimeZone.setDefault(TimeZone.getTimeZone("America/Lima"));
+            TestThread.reopenZone();
+            assertThat(TimeZone.getDefault().getID()).as("set").isEqualTo("America/Lima");
+        } finally {
+            if (property == null) System.clearProperty("user.timezone");
+            else System.setProperty("user.timezone", property);
+            TimeZone.setDefault(before);
+        }
+    }
+
+    /** A {@code Condition}'s wait would start the common pool before a test class sets its width. */
+    @Test
+    void theIdleTestsThreadWaitsOnAMonitor() throws Exception {
+        TestThread.Tasks tasks = new TestThread.Tasks();
+        Thread idle = new Thread(TestThread.looping(tasks), "idle tests' thread");
+        idle.start();
+        for (int i = 0; i < 1_000 && idle.getState() != Thread.State.WAITING; i++) Thread.sleep(10);
+
+        assertThat(idle.getStackTrace())
+                .isNotEmpty()
+                .noneMatch(frame -> frame.getClassName().startsWith("java.util.concurrent."));
+
+        tasks.end();
+        idle.join();
     }
 
     /** Once the runner's thread ends, the tests' queue ends: its idle thread holds no JVM. */

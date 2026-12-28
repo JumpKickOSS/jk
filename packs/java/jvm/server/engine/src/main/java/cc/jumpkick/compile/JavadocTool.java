@@ -127,6 +127,11 @@ public final class JavadocTool {
                     lines.add(Classpaths.join(modulePath));
                 }
                 lines.addAll(patchOwnClasses(sources, classpath));
+            } else {
+                // As javac, javadoc reads a source a dependency's jar carries in place of its class
+                // unless it has a source path; in a module it takes none it is not to document from.
+                lines.add("-sourcepath");
+                lines.add("");
             }
         }
         for (Path src : sources) lines.add(src.toAbsolutePath().toString());

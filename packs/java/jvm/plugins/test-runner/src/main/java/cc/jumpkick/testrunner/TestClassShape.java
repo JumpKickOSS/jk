@@ -73,6 +73,15 @@ final class TestClassShape {
     }
 
     /**
+     * True when {@code binaryName}'s own class file makes it a test class: read, concrete, and no
+     * mere holder of nested classes that declare tests.
+     */
+    boolean declaresTests(String binaryName) {
+        TestClassRule.Type type = type(binaryName);
+        return type != null && TestClassRule.runsTests(type, List.of(), this::type, false);
+    }
+
+    /**
      * The words of a class file that make it a JUnit 3 or 4 test to the Vintage engine's builders:
      * a JUnit 4 annotation ({@code @Test}, {@code @RunWith}, which is inherited, {@code @Ignore}),
      * JUnit 3's {@code Test}, {@code TestCase} or {@code TestSuite}, and a {@code suite()} method's

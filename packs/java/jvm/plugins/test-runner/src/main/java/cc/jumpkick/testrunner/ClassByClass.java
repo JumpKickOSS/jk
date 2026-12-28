@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -34,17 +36,17 @@ final class ClassByClass {
 
     private ClassByClass() {}
 
-    /** The engines registered for a loader: whether Vintage is among them, and whether any other is. */
-    record Engines(boolean vintage, boolean others) {}
+    /** The engines registered for a loader: whether Vintage is among them, and the ids of the others. */
+    record Engines(boolean vintage, Set<String> others) {}
 
     /** The engines {@code loader} registers, as the launcher finds them ({@link ServiceLoader}). */
     static Engines engines(@Nullable ClassLoader loader) {
         ClassLoader l = loader != null ? loader : ClassLoader.getSystemClassLoader();
         boolean vintage = false;
-        boolean others = false;
+        Set<String> others = new LinkedHashSet<>();
         for (TestEngine engine : ServiceLoader.load(TestEngine.class, l)) {
             if (MemberClasses.VINTAGE_ID.equals(engine.getId())) vintage = true;
-            else others = true;
+            else others.add(engine.getId());
         }
         return new Engines(vintage, others);
     }

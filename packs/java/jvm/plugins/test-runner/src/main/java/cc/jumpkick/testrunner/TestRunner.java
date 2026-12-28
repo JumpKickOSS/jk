@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.testrunner;
 
-import cc.jumpkick.host.Log;
 import cc.jumpkick.model.command.Exit;
 import cc.jumpkick.plugin.process.Closing;
 import cc.jumpkick.plugin.process.CommandChannel;
@@ -11,7 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.UnaryOperator;
+import java.util.TimeZone;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.core.LauncherFactory;
@@ -40,9 +39,16 @@ public final class TestRunner {
         return where.contains("junit/platform") || where.contains("junit.platform");
     }
 
-    /** The test JVM's entry: {@link #run}, and its status as the JVM's. */
+    /**
+     * The test JVM's entry: {@link #run}, and its status as the JVM's. What the JDK settles once per
+     * JVM is the tests' to settle, as it is under Surefire, so nothing here asks for a logger ({@code
+     * System.Logger}, {@code java.util.logging}), a provider or a default. The one default read
+     * before this is forgotten again: the flight recorder a suite may start with ({@code
+     * SuiteReads}) asks for the time zone, and a test class that sets {@code user.timezone} as it
+     * loads would set it for nothing.
+     */
     public static void main(String[] args) {
-        Log.install(System.Logger.Level.INFO, UnaryOperator.identity());
+        TimeZone.setDefault(null);
         System.exit(run(args));
     }
 
