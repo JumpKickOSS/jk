@@ -69,6 +69,17 @@
             "inferred",
             "ambiguous"
           ]
+        },
+        "how": {
+          "type": "string",
+          "enum": [
+            "positional",
+            "converted",
+            "promoted",
+            "counted",
+            "repeated"
+          ],
+          "description": "How a use that does not write the name makes it: a field set by its place in a literal, or of a type a value is converted to or from; an embedded field a member is reached through; a constant whose place or expression gives another its value."
         }
       },
       "required": [

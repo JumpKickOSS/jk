@@ -159,6 +159,10 @@ func TestRenameDone(t *testing.T) {
 			"Nothing is left: the compiler finds no use of the old name. Not searched: strings, comments, names built at run time, files jk does not read."},
 		{"files whose strings jk does not parse", g(), &Plan{Renames: rs, prose: true, strs: true, unread: []string{"a.kt", "b.kt", "c.kt"}},
 			none + ". Not searched: names built at run time, strings in 3 files jk does not parse (a.kt, b.kt, …), files jk does not read."},
+		{"another type's member its values may be passed for", g(), &Plan{Renames: rs, prose: true, strs: true, fits: []string{"B.read (src/b.ts:2)"}},
+			"Left to check by hand: B.read (src/b.ts:2), of a type whose values may be passed as the renamed one's or the other way, which no build refuses. The compiler finds no use of the old name, and no string or comment writes it as one."},
+		{"read by names made at run time", g(), &Plan{Renames: rs, prose: true, strs: true, unseen: []string{"a member of its type is read by a name made at run time (src/b.ts:2)"}},
+			"Not searched: names built at run time (a member of its type is read by a name made at run time (src/b.ts:2)), files"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			lo := ""

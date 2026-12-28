@@ -188,7 +188,11 @@ func (p *Plan) unsearched() string {
 	if !p.prose {
 		not = append(not, "comments")
 	}
-	not = append(not, "names built at run time")
+	built := "names built at run time"
+	if len(p.unseen) > 0 {
+		built += " (" + strings.Join(p.unseen, "; ") + ")"
+	}
+	not = append(not, built)
 	if len(p.unread) > 0 {
 		not = append(not, fmt.Sprintf("strings in %d file%s jk does not parse (%s)", len(p.unread), plural(len(p.unread)), strings.Join(firstN(p.unread, 2), ", ")))
 	}
@@ -215,13 +219,17 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 // declarations g (the graph after the edits; nil: not said) holds that keep the old name, which an
 // agent searching the text finds next, and what was not searched. A parameter or local of the old
 // name is not counted: the ones a field's rename weighed are said where it weighed them ("Left as
-// they are", summaryLines), and any other is a body's own name, not this declaration's.
+// they are", summaryLines), and any other is a body's own name, not this declaration's. Where the
+// members of another type may be the renamed one's (Plan.fits), something is left.
 func renameDone(g *graph.Graph, p *Plan, lo string) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
 	prose := slices.ContainsFunc(p.Candidates, isProse)
 	if prose {
 		none = "Nothing is left in code: the compiler finds no use of the old name"
+	}
+	if len(p.fits) > 0 {
+		none = fmt.Sprintf("Left to check by hand: %s, of a type whose values may be passed as the renamed one's or the other way, which no build refuses. The compiler finds no use of the old name", andList(firstN(p.fits, 4)))
 	}
 	switch {
 	case p.strs && p.prose && !prose:

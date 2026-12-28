@@ -26,6 +26,9 @@ type GraphSite struct {
 	Holder string `json:"holder,omitempty"` // the id of the declaration the use is in
 	Rel    string `json:"rel"`
 	Grade  string `json:"grade"` // bound, declared, inferred, ambiguous
+	// How is how a use that does not write the name makes it: positional, converted, promoted,
+	// counted, repeated.
+	How string `json:"how,omitempty"`
 }
 
 // GraphStringUse is a place in a string literal that names a symbol.

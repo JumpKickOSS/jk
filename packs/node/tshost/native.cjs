@@ -289,6 +289,10 @@ function view(mods, version, proj) {
     getShorthandAssignmentValueSymbol: (n) => wrap(checker.getShorthandAssignmentValueSymbol(n)),
     getExportSpecifierLocalTargetSymbol: (n) => wrap(checker.getExportSpecifierLocalTargetSymbol(n)),
     getTypeAtLocation: (n) => checker.getTypeAtLocation(n),
+    // symbolOf is a type's symbol (Type.getSymbol) as the others are.
+    symbolOf: wrap,
+    getTypeArguments: (t) => (t.isTypeReference() ? checker.getTypeArguments(t) : []),
+    getPropertiesOfType: (t) => checker.getPropertiesOfType(t).map(wrap),
     getContextualType: (n) => checker.getContextualType(n),
     getPropertyOfType: (t, name) => wrap(checker.getPropertyOfType(t, name)),
     getExportsOfModule: (s) => checker.getExportsOfModule(s.raw).map(wrap),

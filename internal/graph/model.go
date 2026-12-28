@@ -312,7 +312,10 @@ const (
 const (
 	MayReflect = "reflect" // a type a value of which is given where any is taken: its fields may be read there
 	MayLayout  = "layout"  // a type whose values' memory is read as such
-	MayTag     = "tag"     // a field whose declaration tells code that reads types at run time of it
+	MayKey     = "key"     // a type whose members are read by names made at run time (o[k])
+	MayCopy    = "copy"    // a type whose values' members are copied to another value whole ({ ...o })
+	MayPart    = "part"    // a type another asks some of the members of (Partial<T>)
+	MayTag     = "tag"     // a declaration with a mark (a struct tag, a decorator) for code that reads it at run time
 	MayLink    = "link"    // a function a directive gives to the linker or to another language
 	MayEnter   = "enter"   // a function the runtime or a test runner calls
 )

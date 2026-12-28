@@ -52,7 +52,7 @@ func TestDeleteRefusesWhatABuildPasses(t *testing.T) {
 		{"B", "the value of C would change"},
 		{"C", ""},
 		{"X", "X shares its declaration with Y (p/a.x:6)"},
-		{"T.f", "its declaration has a tag (p/a.x:8)"},
+		{"T.f", "its declaration has a mark (a tag or a decorator, p/a.x:8)"},
 		{"T.g", "a value of its type is given where any is taken (p/a.x:12)"},
 		{"link", "a directive gives it to the linker"},
 		{"alone", ""},

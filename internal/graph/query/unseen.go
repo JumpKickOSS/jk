@@ -18,6 +18,15 @@ var howUsed = map[string]string{
 	graph.UseRepeated:   "a value that repeats its expression",
 }
 
+// Unwritten is how use e uses what it does without writing its name ([graph.UsePositional] and its
+// like), "" for one that writes it.
+func Unwritten(e graph.Edge) string {
+	if howUsed[e.Context] == "" {
+		return ""
+	}
+	return e.Context
+}
+
 // Counted are the constants whose values change once n is gone: those that count from its place or
 // repeat its expression.
 func Counted(g *graph.Graph, n graph.Node) []graph.Node {
@@ -64,46 +73,114 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 		at := fmt.Sprintf("%s:%d", e.File, e.Span.Line())
 		switch e.Context {
 		case graph.MayTag:
-			out = append(out, "its declaration has a tag ("+at+") that code reading types at run time goes by")
+			out = append(out, "its declaration has a mark (a tag or a decorator, "+at+") that code reading it at run time goes by")
+		case graph.MayReflect: // a member's own, of a literal no type names: a type's is its members'
+			if !typeKind(n.Kind) {
+				out = append(out, givenAny(at))
+			}
+		case graph.MayKey, graph.MayCopy:
+			if !typeKind(n.Kind) {
+				out = append(out, byWhole(e.Context, at))
+			}
 		case graph.MayLink:
 			out = append(out, "a directive gives it to the linker or to another language ("+at+")")
 		case graph.MayEnter:
 			out = append(out, "the runtime or a test runner calls it")
 		}
 	}
-	if n.Kind == graph.KindField && n.Parent != "" {
-		switch at, how := fieldsRead(g, n.Parent); how {
-		case graph.MayReflect:
-			out = append(out, "a value of its type is given where any is taken ("+at+"), and its fields may be read there at run time (encoding, printing)")
-		case graph.MayLayout:
-			out = append(out, "the memory of a value of its type is read as such ("+at+"), which every field of it lays out")
+	owner := n.Parent
+	if owner == "" { // a module's: read off the module as off a value
+		if s, err := graph.ParseSymbol(n.ID); err == nil && len(s.Descriptors) == 1+namespaces(s) {
+			s.Descriptors = s.Descriptors[:len(s.Descriptors)-1]
+			owner = s.String()
 		}
+	}
+	if owner != "" {
+		out = append(out, wholeUses(g, owner, n.Kind == graph.KindField || n.Kind == graph.KindProperty)...)
 	}
 	return out
 }
 
-// maxHolders bounds the types [fieldsRead] looks through.
+// namespaces is how many of s's first descriptors are namespaces.
+func namespaces(s graph.Symbol) int {
+	i := slices.IndexFunc(s.Descriptors, func(d graph.Descriptor) bool { return d.Kind != graph.Namespace })
+	if i < 0 {
+		return len(s.Descriptors)
+	}
+	return i
+}
+
+func typeKind(k graph.DeclKind) bool {
+	return k == graph.KindType || k == graph.KindInterface || k == graph.KindEnum || k == graph.KindModule
+}
+
+func givenAny(at string) string {
+	return "a value of its type is given where any is taken (" + at + "), and its fields may be read there at run time (encoding, printing)"
+}
+
+func byWhole(how, at string) string {
+	if how == graph.MayCopy {
+		return "every member of its type is copied to another value (" + at + ")"
+	}
+	return "a member of its type is read by a name made at run time (" + at + ")"
+}
+
+// maxHolders bounds the types [wholeUses] looks through.
 const maxHolders = 500
 
-// fieldsRead is a place where the fields of a value of typ, or of a type with a field that holds
-// one, may be read without a name, and how ([graph.MayReflect], [graph.MayLayout]); "" for none.
-func fieldsRead(g *graph.Graph, typ string) (at, how string) {
-	seen := map[string]bool{typ: true}
-	for todo := []string{typ}; len(todo) > 0 && len(seen) < maxHolders; todo = todo[1:] {
-		for _, e := range g.Incoming(todo[0], graph.RelMayUse, graph.RelTypeRef) {
-			if e.Rel == graph.RelMayUse {
-				if e.Context == graph.MayReflect || e.Context == graph.MayLayout {
-					return fmt.Sprintf("%s:%d", e.File, e.Span.Line()), e.Context
+// wholeUses are the ways a member of owner may be used through a use of the whole of a value: of
+// owner's or of a type that inherits from it, and, where the value's own members are read in turn
+// (given as any, its memory read), of a type with a field that holds one. data says the member is a
+// value's data, which alone such a reader sees.
+func wholeUses(g *graph.Graph, owner string, data bool) []string {
+	var out []string
+	said := map[string]bool{}
+	say := func(how, clause string) {
+		if !said[how] {
+			said[how] = true
+			out = append(out, clause)
+		}
+	}
+	held := map[string]bool{} // by type: whether it is reached as one that holds owner's
+	held[owner] = false
+	for todo := []string{owner}; len(todo) > 0 && len(held) < maxHolders; todo = todo[1:] {
+		id := todo[0]
+		for _, e := range g.Incoming(id, graph.RelMayUse, graph.RelTypeRef, graph.RelImplements, graph.RelInherits) {
+			next := ""
+			at := fmt.Sprintf("%s:%d", e.File, e.Span.Line())
+			switch {
+			case e.Rel == graph.RelMayUse:
+				switch e.Context {
+				case graph.MayReflect:
+					if data {
+						say(e.Context, givenAny(at))
+					}
+				case graph.MayLayout:
+					if data {
+						say(e.Context, "the memory of a value of its type is read as such ("+at+"), which every field of it lays out")
+					}
+				case graph.MayKey, graph.MayCopy:
+					if !held[id] {
+						say(e.Context, byWhole(e.Context, at))
+					}
 				}
+			case e.Rel == graph.RelTypeRef:
+				if f, ok := g.Node(e.From); ok && data && (f.Kind == graph.KindField || f.Kind == graph.KindProperty) {
+					next = f.Parent
+				}
+			default:
+				next = e.From
+			}
+			if next == "" {
 				continue
 			}
-			if f, ok := g.Node(e.From); ok && f.Kind == graph.KindField && f.Parent != "" && !seen[f.Parent] {
-				seen[f.Parent] = true
-				todo = append(todo, f.Parent)
+			if _, ok := held[next]; !ok {
+				held[next] = held[id] || e.Rel == graph.RelTypeRef
+				todo = append(todo, next)
 			}
 		}
 	}
-	return "", ""
+	return out
 }
 
 // unseenOf is [Unseen] over an answer's targets, each clause once.

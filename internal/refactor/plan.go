@@ -113,6 +113,9 @@ type Plan struct {
 	// alike are the declarations of the old names on types whose values may be passed as a renamed
 	// member's (query.Alike, query.Unjudged), which the rename leaves and no check judges.
 	alike map[string]bool
+	// fits are those of alike with their places, and unseen the ways the renamed declarations may
+	// be used that no use shows (query.Unseen): what the closing line leaves to a person.
+	fits, unseen []string
 	// form is the channel's call form, for the calls the answer names.
 	form callform.Form
 }
@@ -529,6 +532,18 @@ func disambiguator(id string) string {
 	return d[len(d)-1].Disambiguator
 }
 
+// fit records n, a declaration of an old name on a type whose values and the renamed one's may be
+// passed as each other.
+func (p *Plan) fit(n graph.Node) {
+	if p.alike == nil {
+		p.alike = map[string]bool{}
+	}
+	if !p.alike[n.ID] {
+		p.alike[n.ID] = true
+		p.fits = append(p.fits, fmt.Sprintf("%s (%s:%d)", n.Label(), n.File, n.Span.Start.Line))
+	}
+}
+
 // sites lays out the edits: every declaration's name and every exact occurrence that spells the
 // old name; exact occurrences that do not (this(…), super(…)) stay and are expected by the proof;
 // name matches no type checker confirmed are candidates, or refuse the rename when the file is one
@@ -597,10 +612,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		uses := g.Occurrences(rn.Old)
 		for _, a := range query.Alike(g, n) {
 			if !query.IsLiteralMember(a) {
-				if p.alike == nil {
-					p.alike = map[string]bool{}
-				}
-				p.alike[a.ID] = true
+				p.fit(a)
 				continue
 			}
 			s := a.Span
@@ -610,10 +622,12 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			uses = append(uses, graph.Edge{To: rn.Old, Rel: graph.RelWrite, File: a.File, Span: s, Grade: graph.Inferred})
 		}
 		for _, s := range query.Unjudged(g, n) {
-			if p.alike == nil {
-				p.alike = map[string]bool{}
+			p.fit(s)
+		}
+		for _, u := range query.Unseen(g, n) {
+			if !slices.Contains(p.unseen, u) {
+				p.unseen = append(p.unseen, u)
 			}
-			p.alike[s.ID] = true
 		}
 		for _, e := range uses {
 			if e.File == "" || !e.Span.Start.Known() || e.Rel == graph.RelOverrides {

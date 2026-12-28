@@ -1223,6 +1223,9 @@ type UsagesResult struct {
 	Wire       []graph.Node
 	Mirrors    []graph.Node
 	MirrorRows []Usage
+	// unseen are the ways the targets, which something uses, may be used that no use shows
+	// ([Unseen]): no site is missing for them, and the text says them.
+	unseen []string
 	// hist is, for an anchor in files that apply in turn (migrations), what their order leaves.
 	hist *anchorHist
 	// read is, for an anchor nothing uses, what the graph read.
@@ -1435,8 +1438,10 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		})...)
 		r.gaps.shapes = append(r.gaps.shapes, slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return isTarget[n.ID] || via[n.ID] })...)
 	}
-	if len(r.Sites) == 0 {
-		r.gaps.unseen = unseenOf(g, r.Targets)
+	if unseen := unseenOf(g, r.Targets); len(r.Sites) == 0 {
+		r.gaps.unseen = unseen
+	} else {
+		r.unseen = unseen
 	}
 	r.Complete = len(r.Targets) > 0 && !r.gaps.doubted() && r.Tally.CompleteOver(r.Coverage)
 	return r
@@ -1586,6 +1591,9 @@ func (r UsagesResult) Text(budget int) string {
 			lines = append(lines, "Nothing uses it.")
 		}
 		return strings.Join(append(append(lines, r.wireLines()...), r.gaps.searchedLine(r.Coverage)), "\n")
+	}
+	if len(r.unseen) > 0 {
+		lines = append(lines, "Beside these: "+strings.Join(r.unseen[:min(2, len(r.unseen))], "; ")+".")
 	}
 	var rows []string
 	leads, through := false, ""

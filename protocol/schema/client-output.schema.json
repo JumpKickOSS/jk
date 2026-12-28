@@ -1952,6 +1952,9 @@
         "holder": {
           "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/holder"
         },
+        "how": {
+          "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/how"
+        },
         "line": {
           "$ref": "client-graph.schema.json#/$defs/GraphSite/properties/line"
         },

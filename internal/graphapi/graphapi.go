@@ -110,7 +110,7 @@ func syms(ns []graph.Node) []protocol.GraphSymbol {
 
 func site(e graph.Edge) protocol.GraphSite {
 	return protocol.GraphSite{File: e.File, Line: e.Span.Start.Line, Col: e.Span.Start.Col, Target: e.To, Holder: e.From,
-		Rel: e.Rel, Grade: e.Grade.String()}
+		Rel: e.Rel, Grade: e.Grade.String(), How: query.Unwritten(e)}
 }
 
 func tally(t graph.Tally) protocol.GraphTally {
