@@ -327,7 +327,7 @@ final class Planner {
         if (want.program()) {
             for (Map<String, Object> in : J.maps(p, "members")) {
                 String id = J.str(in, "member", ".");
-                for (Members.Member s : members.closure(id, false)) {
+                for (Members.Member s : members.closure(id, WorkspaceClasspath.COMPILE_SCOPES)) {
                     if (!s.id().equals(id)) dependedOn.add(s.id());
                 }
             }

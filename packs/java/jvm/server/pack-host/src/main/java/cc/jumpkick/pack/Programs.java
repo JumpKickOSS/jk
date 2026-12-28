@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.model.JkBuild;
 import java.nio.file.Path;
 import java.util.List;
@@ -60,7 +61,7 @@ final class Programs {
         // program planned by another call answers for the libraries of this one.
         if (!J.strs(p, "later").isEmpty()) return new Choice(Set.of(), null);
         boolean first = asked.stream()
-                .flatMap(id -> members.closure(id, false).stream())
+                .flatMap(id -> members.closure(id, WorkspaceClasspath.COMPILE_SCOPES).stream())
                 .allMatch(s -> asked.contains(s.id()));
         if (!first && members.all().keySet().stream().anyMatch(id -> ships(members, id, sought)))
             return new Choice(Set.of(), null);

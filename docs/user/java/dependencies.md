@@ -16,8 +16,11 @@ A package is `group:artifact` (`org.slf4j:slf4j-api`), or the artifact alone whe
 `maven:group:artifact` is the same. A version in `[java.dependencies]` is an exact pin; a
 platform's BOM can manage it. Scopes: `main`, `test` (`[java.test-dependencies]`), `runtime`,
 `provided`, `processor`, `dev` (`[java.dev-dependencies]`, `[java.test-dev-dependencies]`): beside
-the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. A workspace member may be a
-processor (`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
+the program `jk run` and `jk dev` start, and in no jar, `lib/` or image. `provided` is for what the
+place the program runs in brings: on the class paths that compile and test the module, in nothing it
+ships, and not passed on to what depends on it. That holds for a workspace member as for a package
+(`[java.provided-dependencies]`, `name.workspace = true`). A workspace member may be a processor
+(`[java.processor-dependencies]`, `name.workspace = true`). A workspace's shared versions live in `[workspace.java.dependencies]`.
 
 **Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
 is out of the graph wherever that package comes in through another one, beside what the POM that asks for

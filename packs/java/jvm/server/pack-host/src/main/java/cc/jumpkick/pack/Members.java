@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.JavaTable;
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.SnapshotQualifier;
+import cc.jumpkick.config.WorkspaceClasspath;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
@@ -58,6 +60,8 @@ final class Members {
 
     /**
      * A member as read: its manifest model, directory, siblings it depends on. {@code
+     * providedSiblings} are on its own compile and test class paths alone: not where it runs, not in
+     * what it ships, and no consumer's, as Maven has a provided dependency. {@code
      * assetSiblings} are members of another pack (a Node front end) whose static files the member
      * carries under {@code static/}: a workspace dependency on one, or {@code [java.node] dir}.
      * {@code processorSiblings} run as annotation processors in its compiles, and {@code
@@ -71,6 +75,7 @@ final class Members {
             String name,
             String declaredVersion,
             List<String> mainSiblings,
+            List<String> providedSiblings,
             List<String> testSiblings,
             List<String> assetSiblings,
             List<String> testOutputSiblings,
@@ -83,6 +88,16 @@ final class Members {
             if (!tests) return processorSiblings;
             if (!build.dependencies().testProcessorsInherit()) return testProcessorSiblings;
             Set<String> all = new LinkedHashSet<>(processorSiblings);
+            all.addAll(testProcessorSiblings);
+            return List.copyOf(all);
+        }
+
+        /** Every member it is built after, but for a front end: each edge, whatever class path it is on. */
+        List<String> dependsOn() {
+            Set<String> all = new LinkedHashSet<>(mainSiblings);
+            all.addAll(providedSiblings);
+            all.addAll(testSiblings);
+            all.addAll(processorSiblings);
             all.addAll(testProcessorSiblings);
             return List.copyOf(all);
         }
@@ -112,6 +127,7 @@ final class Members {
                     name,
                     declaredVersion,
                     mainSiblings,
+                    providedSiblings,
                     testSiblings,
                     assetSiblings,
                     testOutputSiblings,
@@ -199,12 +215,7 @@ final class Members {
             List<String> next = new ArrayList<>();
             for (SourceDeps.Provider p : providers.getOrDefault(id, Map.of()).values()) next.add(p.member());
             Member m = byId.get(id);
-            if (m != null && !SourceDeps.ownId(id).equals(id)) {
-                next.addAll(m.mainSiblings());
-                next.addAll(m.testSiblings());
-                next.addAll(m.processorSiblings());
-                next.addAll(m.testProcessorSiblings());
-            }
+            if (m != null && !SourceDeps.ownId(id).equals(id)) next.addAll(m.dependsOn());
             for (String n : next) if (keep.add(n)) reached.add(n);
         }
         List<Member> gone =
@@ -445,7 +456,7 @@ final class Members {
     }
 
     /**
-     * The members from {@code from} to {@code to} over sibling edges (main and test), both ends
+     * The members from {@code from} to {@code to} over sibling edges of every scope, both ends
      * included; empty when {@code to} is not reached.
      */
     private List<String> pathOf(String from, String to) {
@@ -463,33 +474,27 @@ final class Members {
             }
             Member m = byId.get(at);
             if (m == null) continue;
-            List<String> next = new ArrayList<>(m.mainSiblings());
-            next.addAll(m.testSiblings());
-            next.addAll(m.processorSiblings());
-            next.addAll(m.testProcessorSiblings());
-            for (String n : next) {
+            for (String n : m.dependsOn()) {
                 if (parent.putIfAbsent(n, at) == null) queue.add(n);
             }
         }
         return List.of();
     }
 
-    /** Whether member {@code from} reaches {@code to} over sibling edges (main and test). */
+    /** Whether member {@code from} reaches {@code to} over sibling edges of every scope. */
     boolean reaches(String from, String to) {
         return !pathOf(from, to).isEmpty();
     }
 
     /**
      * Member {@code id} with workspace edges onto the included members its resolved graph reaches
-     * through a published artifact or its own dependencies ({@code main} on its main graph, {@code
-     * test} on its test graph only), as if it named them: their classes on its classpaths, their
+     * through a published artifact or its own dependencies ({@code reached}, by the scope it reaches
+     * each in: main, provided or test), as if it named them: their classes on its classpaths, their
      * dependencies in its solve. One that reaches {@code id} back is a cycle, refused naming it.
      */
-    synchronized Member reach(String id, List<SourceDeps.Provider> main, List<SourceDeps.Provider> test) {
+    synchronized Member reach(String id, Map<SourceDeps.Provider, Scope> reached) {
         Member m = byId.get(id);
-        List<SourceDeps.Provider> all = new ArrayList<>(main);
-        all.addAll(test);
-        for (SourceDeps.Provider p : all) {
+        for (SourceDeps.Provider p : reached.keySet()) {
             List<String> back = pathOf(p.member(), id);
             if (!back.isEmpty()) {
                 List<String> cycle = new ArrayList<>(List.of(id));
@@ -501,21 +506,21 @@ final class Members {
         }
         Map<Scope, List<Dependency>> byScope =
                 new LinkedHashMap<>(m.build().dependencies().byScope());
-        List<String> mainSiblings = new ArrayList<>(m.mainSiblings());
-        List<String> testSiblings = new ArrayList<>(m.testSiblings());
-        for (SourceDeps.Provider p : main) {
-            List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(Scope.MAIN, List.of()));
+        Set<String> mainSiblings = new LinkedHashSet<>(m.mainSiblings());
+        Set<String> providedSiblings = new LinkedHashSet<>(m.providedSiblings());
+        Set<String> testSiblings = new LinkedHashSet<>(m.testSiblings());
+        reached.forEach((p, scope) -> {
+            List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(scope, List.of()));
             ds.add(SourceDeps.workspaceEdge(p.name()));
-            byScope.put(Scope.MAIN, ds);
-            if (!mainSiblings.contains(p.member())) mainSiblings.add(p.member());
-            testSiblings.remove(p.member());
-        }
-        for (SourceDeps.Provider p : test) {
-            List<Dependency> ds = new ArrayList<>(byScope.getOrDefault(Scope.TEST, List.of()));
-            ds.add(SourceDeps.workspaceEdge(p.name()));
-            byScope.put(Scope.TEST, ds);
-            if (!mainSiblings.contains(p.member()) && !testSiblings.contains(p.member())) testSiblings.add(p.member());
-        }
+            byScope.put(scope, ds);
+            (switch (scope) {
+                        case MAIN -> mainSiblings;
+                        case PROVIDED -> providedSiblings;
+                        default -> testSiblings;
+                    })
+                    .add(p.member());
+        });
+        strongest(mainSiblings, providedSiblings, testSiblings);
         Member out = new Member(
                 m.id(),
                 m.dir(),
@@ -524,6 +529,7 @@ final class Members {
                 m.name(),
                 m.declaredVersion(),
                 List.copyOf(mainSiblings),
+                List.copyOf(providedSiblings),
                 List.copyOf(testSiblings),
                 m.assetSiblings(),
                 m.testOutputSiblings(),
@@ -554,16 +560,19 @@ final class Members {
     }
 
     /**
-     * The members {@code id} reaches over sibling edges, nearest first, itself excluded: over main
-     * edges only, or main and test edges of {@code id} itself (then main edges below it).
+     * The members on a class path of {@code id}, nearest first, itself excluded: over its own edges
+     * of {@code scopes} (main; {@link WorkspaceClasspath#COMPILE_SCOPES} the provided ones too,
+     * {@link WorkspaceClasspath#TEST_SCOPES} the tests' as well), then main edges below it. What
+     * runs or ships reads {@link ClasspathResolver#RUNTIME}: a provided member is not in it.
      */
-    List<Member> closure(String id, boolean withTests) {
+    List<Member> closure(String id, Set<Scope> scopes) {
         Set<String> seen = new LinkedHashSet<>();
         List<String> queue = new ArrayList<>();
         Member self = byId.get(id);
         if (self == null) return List.of();
-        queue.addAll(self.mainSiblings());
-        if (withTests) queue.addAll(self.testSiblings());
+        if (scopes.contains(Scope.MAIN)) queue.addAll(self.mainSiblings());
+        if (scopes.contains(Scope.PROVIDED)) queue.addAll(self.providedSiblings());
+        if (scopes.contains(Scope.TEST)) queue.addAll(self.testSiblings());
         while (!queue.isEmpty()) {
             String next = queue.removeFirst();
             if (next.equals(id) || !seen.add(next)) continue;
@@ -753,8 +762,9 @@ final class Members {
         List<Object> diags = edges.diags();
         diags.addAll(sources.diags());
         Set<String> mainSiblings = edges.mainSiblings();
+        Set<String> providedSiblings = edges.providedSiblings();
         Set<String> testSiblings = edges.testSiblings();
-        testSiblings.removeAll(mainSiblings);
+        strongest(mainSiblings, providedSiblings, testSiblings);
         Set<String> assetSiblings = edges.assetSiblings();
         frontEndDir(id, p, dir, pack, assetSiblings, diags);
         // A front end is no package to resolve: its files ride in the classes (assetSiblings).
@@ -775,6 +785,7 @@ final class Members {
                 name,
                 version,
                 List.copyOf(mainSiblings),
+                List.copyOf(providedSiblings),
                 List.copyOf(testSiblings),
                 List.copyOf(assetSiblings),
                 List.copyOf(edges.testOutputSiblings()),
@@ -783,11 +794,8 @@ final class Members {
                 List.copyOf(edges.testProcessorSiblings()),
                 rootGroup);
         byId.put(id, m);
-        List<Object> dependsOn = new ArrayList<>(mainSiblings);
-        dependsOn.addAll(testSiblings);
+        List<Object> dependsOn = new ArrayList<>(m.dependsOn());
         for (String a : assetSiblings) if (!dependsOn.contains(a)) dependsOn.add(a);
-        for (Set<String> ps : List.of(edges.processorSiblings(), edges.testProcessorSiblings()))
-            for (String a : ps) if (!dependsOn.contains(a)) dependsOn.add(a);
         String release = Integer.toString(m.release());
         List<Object> toolchains =
                 J.list(J.obj("kind", JdkToolchain.KIND, "request", release, "level", release), TestJdk.request(m));
@@ -914,10 +922,18 @@ final class Members {
         return s.isEmpty() ? "." : s;
     }
 
+    /** Leaves each sibling in the strongest scope that names it: main, then provided, then test. */
+    private static void strongest(Set<String> main, Set<String> provided, Set<String> test) {
+        provided.removeAll(main);
+        test.removeAll(main);
+        test.removeAll(provided);
+    }
+
     /** A member's edges as its own manifest states them: siblings and refusals. */
     private record Edges(
             List<Object> diags,
             Set<String> mainSiblings,
+            Set<String> providedSiblings,
             Set<String> testSiblings,
             Set<String> assetSiblings,
             Set<String> frontEndNames,
@@ -928,8 +944,8 @@ final class Members {
 
     /**
      * The member's dependencies from its own text ({@code local}, where a sibling is still a
-     * workspace reference): the Java members it reaches over main
-     * and test edges, and a diagnostic for each edge the pack does not follow. {@code catalog} is the
+     * workspace reference): the Java members it reaches over main,
+     * provided and test edges, and a diagnostic for each edge the pack does not follow. {@code catalog} is the
      * names of the workspace root's version catalog.
      */
     private static Edges edges(String id, Map<String, Object> p, JkBuild local, Set<String> catalog) {
@@ -947,6 +963,7 @@ final class Members {
         Set<String> frontEndNames = new LinkedHashSet<>();
         List<Object> diags = new ArrayList<>();
         Set<String> mainSiblings = new LinkedHashSet<>();
+        Set<String> providedSiblings = new LinkedHashSet<>();
         Set<String> testSiblings = new LinkedHashSet<>();
         // kind = "tests": the siblings whose test classes the member's tests read (a Maven
         // test-jar, Mill's testModuleDeps), beside their main classes.
@@ -972,6 +989,7 @@ final class Members {
                     String sibling = siblingByName.get(ref);
                     if (sibling != null) {
                         (switch (e.getKey()) {
+                                    case PROVIDED -> providedSiblings;
                                     case PROCESSOR -> processorSiblings;
                                     case TEST_PROCESSOR -> testProcessorSiblings;
                                     default -> test ? testSiblings : mainSiblings;
@@ -1014,6 +1032,7 @@ final class Members {
         return new Edges(
                 diags,
                 mainSiblings,
+                providedSiblings,
                 testSiblings,
                 assetSiblings,
                 frontEndNames,

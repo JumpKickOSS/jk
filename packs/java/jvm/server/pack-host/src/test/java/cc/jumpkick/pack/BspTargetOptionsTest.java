@@ -62,6 +62,15 @@ class BspTargetOptionsTest {
 
     @Test
     void the_classpath_carries_only_the_module_s_own_libraries() {
+        // A provided module is compiled and tested against, and is not where the module runs.
+        IdeWireModel provided = model(IdeWireModel.SCOPE_PROVIDED);
+        IdeWireModel compile = model(IdeWireModel.SCOPE_COMPILE);
+        assertThat(BspTargetOptions.classpath(provided, 1)).isEqualTo(BspTargetOptions.classpath(compile, 1));
+        assertThat(BspTargetOptions.runtimeClasspath(provided, 1, true))
+                .isEqualTo(BspTargetOptions.runtimeClasspath(compile, 1, true));
+        assertThat(BspTargetOptions.runtimeClasspath(provided, 1, false))
+                .isEqualTo(BspTargetOptions.runtimeClasspath(model(IdeWireModel.SCOPE_TEST), 1, false))
+                .isNotEqualTo(BspTargetOptions.runtimeClasspath(compile, 1, false));
         assertThat(BspTargetOptions.classpath(model(IdeWireModel.SCOPE_COMPILE), 1))
                 .anySatisfy(entry -> assertThat(entry).contains("/cache/b.jar"))
                 .noneSatisfy(entry -> assertThat(entry).contains("/cache/a.jar"));

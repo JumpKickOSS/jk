@@ -132,6 +132,28 @@ class WorkspaceModuleClasspathTest {
     }
 
     @Test
+    void what_a_provided_sibling_brings_is_compiled_and_tested_against_and_never_run() throws Exception {
+        Files.writeString(application.resolve("jk.toml"), """
+                name = "application"
+                version = "1.0"
+
+                [java]
+                group = "com.ex"
+
+                [java.provided-dependencies]
+                library = { workspace = true }
+                """);
+        lock = new Lockfile(List.of(
+                row("com.lib:boot", boot, List.of(Scope.PROVIDED), "com.lib:core:jar:@1.0"),
+                row("com.lib:core", core, List.of(Scope.PROVIDED))));
+
+        assertThat(classpath(application, ClasspathResolver.COMPILE_MAIN)).containsExactly(jar(boot), jar(core));
+        assertThat(classpath(application, ClasspathResolver.COMPILE_TEST)).containsExactly(jar(boot), jar(core));
+        assertThat(classpath(application, ClasspathResolver.TEST)).containsExactly(jar(boot), jar(core));
+        assertThat(classpath(application, ClasspathResolver.RUNTIME)).isEmpty();
+    }
+
+    @Test
     void a_siblings_test_dependencies_do_not_ride_to_its_consumer() throws Exception {
         Files.writeString(application.resolve("jk.toml"), """
                 name = "application"

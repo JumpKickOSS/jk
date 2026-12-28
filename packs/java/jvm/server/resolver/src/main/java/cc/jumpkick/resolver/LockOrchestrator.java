@@ -849,7 +849,7 @@ public final class LockOrchestrator {
         if (sharedSource != null) {
             for (String line : sharedSource.governingOverrides()) observer.onOverride(line);
             for (String line : sharedSource.workspaceSubstitutionNotes()) observer.onNote(line);
-            for (String line : sharedSource.unreadProfiles()) observer.onWarning(line);
+            for (String line : sharedSource.leftOut()) observer.onWarning(line);
             declaredRepositories.putAll(sharedSource.declaredRepositoriesByUrl());
         }
         return new Solve(constraints, roots.withTest(solved.testRoots()), solved, sharedSource, kmp);

@@ -46,6 +46,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -217,8 +218,8 @@ public final class MavenPackageSource implements PackageSource {
     /** Per workspace coordinate a POM edge asked for, the sentence naming the first such edge. */
     private final Map<String, String> workspaceSubstitutionNotes = new ConcurrentHashMap<>();
 
-    /** One sentence per profile of a decided package's POM that only some machines activate and whose modules the graph lacks. */
-    private final Set<String> unreadProfiles = ConcurrentHashMap.newKeySet();
+    /** One sentence per profile, or per POM, of a decided package whose modules the graph lacks; see {@link #leftOut()}. */
+    private final Set<String> leftOut = ConcurrentHashMap.newKeySet();
 
     /** Package key → why a version of it was left out: its POM does not read as one. */
     private final Map<String, Set<String>> unreadablePoms = new ConcurrentHashMap<>();
@@ -389,9 +390,12 @@ public final class MavenPackageSource implements PackageSource {
         return List.copyOf(out);
     }
 
-    /** One sentence per profile a decided package's POM brings dependencies in with and only some machines activate, sorted. */
-    public List<String> unreadProfiles() {
-        return unreadProfiles.stream().sorted().toList();
+    /**
+     * What the POMs of the decided packages depend on and the graph lacks, sorted: a sentence per
+     * profile only some machines activate, and per POM that gives a dependency no version.
+     */
+    public List<String> leftOut() {
+        return leftOut.stream().sorted().toList();
     }
 
     /** Refresh soft-prefer lock pins for a subsequent scope solve (does not clear version/deps caches). */
@@ -964,10 +968,9 @@ public final class MavenPackageSource implements PackageSource {
                     fixturesPkg, constraintForManagedEdge(fixturesPkg, f.version()), Set.of(), f.version()));
         }
         for (Pom.Dep dep : pom.dependencies()) {
-            if (dep.optional()) continue;
             if (kmpDropped.contains(dep.module())) continue;
-            String scope = dep.scope();
-            if (scope != null && !scope.isEmpty() && !FOLLOWED_SCOPES.contains(scope)) continue;
+            if (!followed(dep)) continue;
+            // Said once the package is decided (settled).
             if (dep.version() == null || dep.version().isBlank()) continue;
             String memberVersion = members.get(dep.module());
             if (memberVersion != null) {
@@ -997,9 +1000,30 @@ public final class MavenPackageSource implements PackageSource {
         return read;
     }
 
+    /** Whether a consumer of the POM takes {@code dep}, by its scope and as no optional one. */
+    private static boolean followed(Pom.Dep dep) {
+        String scope = dep.scope();
+        return !dep.optional() && (scope == null || scope.isEmpty() || FOLLOWED_SCOPES.contains(scope));
+    }
+
+    /** The modules {@code pom}, of {@code pkg}, depends on with no version from it or what manages it, less those its platform's variant replaces. */
+    private List<String> versionless(String pkg, String version, EffectivePom pom)
+            throws IOException, InterruptedException {
+        List<String> out = pom.dependencies().stream()
+                .filter(dep ->
+                        followed(dep) && (dep.version() == null || dep.version().isBlank()))
+                .map(Pom.Dep::module)
+                .distinct()
+                .toList();
+        if (out.isEmpty()) return out;
+        Set<String> replaced =
+                kmp.selectionFor(pkg, version).map(s -> s.allTargets()).orElse(Set.of());
+        return out.stream().filter(ga -> !replaced.contains(ga)).toList();
+    }
+
     /**
      * Say what the POMs of a solved graph say: which platforms reached a package, which edges a
-     * member of the workspace serves, and which profiles were left out. Read off the packages the
+     * member of the workspace serves, and which dependencies were left out. Read off the packages the
      * solve ended with, so a POM that was only read, ahead of the solver or on a path it took back,
      * says nothing.
      */
@@ -1014,15 +1038,22 @@ public final class MavenPackageSource implements PackageSource {
             Set<String> dropped = new HashSet<>(excluded);
             PlatformConstraints.BomExclusions managed = bomExclusions.get(gaOf(pkg));
             if (managed != null) dropped.addAll(managed.patterns());
-            for (Pom.UnreadProfile profile : read.pom() == null
-                    ? List.<Pom.UnreadProfile>of()
-                    : read.pom().unreadProfiles()) {
+            if (read.pom() != null) {
                 // What the graph holds by another edge, or an exclusion keeps off it, is not missing.
-                List<String> left = profile.modules().stream()
-                        .filter(ga -> !held.contains(ga)
-                                && !isExcluded(PackageId.ofGa(ga).key(), dropped))
+                Predicate<String> missing = ga ->
+                        !held.contains(ga) && !isExcluded(PackageId.ofGa(ga).key(), dropped);
+                for (Pom.UnreadProfile profile : read.pom().unreadProfiles()) {
+                    List<String> left =
+                            profile.modules().stream().filter(missing).toList();
+                    if (!left.isEmpty()) leftOut.add(profile.leavesOut(left));
+                }
+                List<String> bare = versionless(pkg, decision.getValue(), read.pom()).stream()
+                        .filter(missing)
                         .toList();
-                if (!left.isEmpty()) unreadProfiles.add(profile.leavesOut(left));
+                if (!bare.isEmpty())
+                    leftOut.add("the POM of " + gaOf(pkg) + ":" + decision.getValue() + " depends on "
+                            + String.join(", ", bare)
+                            + " and gives no version; the lock leaves it out: declare it if you need it");
             }
             for (RawEdge edge : read.edges()) {
                 String depPkg = edge.depPkg();

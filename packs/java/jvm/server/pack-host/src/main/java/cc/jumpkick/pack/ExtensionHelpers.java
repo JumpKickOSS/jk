@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 /**
  * What the code of a sibling runs on when a compile runs that code: an annotation processor (or
@@ -39,7 +40,8 @@ final class ExtensionHelpers {
         Map<String, Members.Member> all = members.all();
         for (Members.Member m : all.values()) {
             List<Object> on = new ArrayList<>();
-            for (String id : m.mainSiblings()) {
+            for (String id : Stream.concat(m.mainSiblings().stream(), m.providedSiblings().stream())
+                    .toList()) {
                 Members.Member s = all.get(id);
                 if (s != null) on.add(compileOf(s));
             }
