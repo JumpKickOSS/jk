@@ -238,7 +238,8 @@ class JkBuildParserProjectTest {
         refused(dir, "kotlin", "2.1.21", "2.4.10", "2.4.10");
         refused(dir, "kotlin", "~2.3", "2.4.10", "2.4.10");
         refused(dir, "groovy", "4.0.24", "5.0", "6.0.2");
-        refused(dir, "scala", "2.13.16", "3.0", "3.10.1");
+        refused(dir, "scala", "2.13.16", "3.1.2", "3.10.1");
+        refused(dir, "scala", "3.1.1", "3.1.2", "3.10.1");
         assertThat(JkBuildParser.parse(PROJECT + "kotlin = \"^2.2\"\n")
                         .project()
                         .kotlin())

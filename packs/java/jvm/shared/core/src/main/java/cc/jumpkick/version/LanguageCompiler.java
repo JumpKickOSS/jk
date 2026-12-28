@@ -27,8 +27,11 @@ public enum LanguageCompiler {
     /** jk's compiler worker runs the Groovy 5 compiler APIs. */
     GROOVY("groovy", "5.0", "6.0.2", "6.0.2"),
 
-    /** Scala 3's published sbt bridge matches the compiler version Zinc loads. */
-    SCALA("scala", "3.0", "3.10.1", "3.10.1");
+    /**
+     * Scala 3's published sbt bridge matches the compiler version Zinc loads. A compiler before 3.1.2
+     * cannot read the class files of the JDK jk compiles on ({@code error while loading ElementType}).
+     */
+    SCALA("scala", "3.1.2", "3.10.1", "3.10.1");
 
     private final String key;
     private final String floor;

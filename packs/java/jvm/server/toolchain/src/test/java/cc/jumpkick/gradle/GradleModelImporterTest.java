@@ -1124,7 +1124,7 @@ class GradleModelImporterTest {
                         "Groovy 3.0.25 is below JumpKick's minimum 5.0; wrote groovy = \"6.0.2\". Check for new compiler"
                                 + " warnings and errors",
                         "org.codehaus.groovy:groovy-json 3.0.25 raised to 6.0.2, the Groovy that compiles the module",
-                        "Scala 2.13.16 is below JumpKick's minimum 3.0; wrote scala = \"3.10.1\". Check for new compiler"
+                        "Scala 2.13.16 is below JumpKick's minimum 3.1.2; wrote scala = \"3.10.1\". Check for new compiler"
                                 + " warnings and errors",
                         "org.scala-lang:scala-library 2.13.16 raised to 3.10.1, the Scala that compiles the module");
     }

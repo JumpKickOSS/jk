@@ -96,7 +96,8 @@ class LanguagePluginsTest {
         read = JkBuildParser.parse(JkBuildRenderer.render(scala.jkBuild()));
         assertThat(read.project().scala()).isEqualTo(v("3.10.1"));
         assertThat(TestImporters.messages(scala))
-                .anyMatch(m -> m.startsWith("Scala 2.13.16 is below JumpKick's minimum 3.0; wrote scala = \"3.10.1\""))
+                .anyMatch(
+                        m -> m.startsWith("Scala 2.13.16 is below JumpKick's minimum 3.1.2; wrote scala = \"3.10.1\""))
                 .noneMatch(m -> m.contains("not imported"));
     }
 
