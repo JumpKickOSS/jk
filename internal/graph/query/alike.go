@@ -82,7 +82,7 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 	var out []graph.Node
 	for _, n := range nodes {
 		local := isLocal(n.ID)
-		if n.Name != t.Name || n.ID == t.ID || !local && (n.Parent == t.Parent || n.Parent == "") || IsLiteralMember(n) || !speaks(g, n, scheme) || related(g, n.ID, t.ID) {
+		if n.Name != t.Name || n.ID == t.ID || !local && (n.Parent == t.Parent || n.Parent == "") || IsLiteralMember(n) || !local && !ofScheme(n, scheme) {
 			continue
 		}
 		part := asksPart(g, n)
@@ -93,6 +93,10 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 			has = membersOf(g, t.Parent)
 		}
 		if !part && t.Subkind != openLiteral && slices.ContainsFunc(requires(g, n), func(m string) bool { return !has[m] }) {
+			continue
+		}
+		// Last, what reads more than n's own edges: a local's language, all of its file's.
+		if related(g, n.ID, t.ID) || local && !speaks(g, n, scheme) {
 			continue
 		}
 		if slices.ContainsFunc(g.Occurrences(n.ID), func(e graph.Edge) bool {
