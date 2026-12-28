@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
 )
@@ -67,8 +68,8 @@ func (p *Pipeline) packsServing(method string) []protocol.Descriptor {
 //
 // The asker's environment is carried on ctx (asked) by each project/* method, as a job's:
 // the pack host is started on a toolchain its homes name (toolchain.Hints) and fetched from the
-// release site it names (packDir), whichever step starts it first. The pack is sent its proxies
-// alone, for the tools it starts itself (another build tool, git).
+// release site it names (packDir), whichever step starts it first. The pack answers in it too: it
+// asks for it (job/env), as for any other request of its.
 func (p *Pipeline) callPack(ctx context.Context, mgr *pack.Manager, packName, method string, params, result any) error {
 	h, err := mgr.Host(packName)
 	if err != nil {
@@ -90,8 +91,7 @@ func asked(ctx context.Context, env map[string]string, offline bool) context.Con
 // ProjectTemplates answers project/templates: every serving pack's templates, each tagged with
 // its pack.
 func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesParams) (protocol.TemplatesResult, error) {
-	ctx = asked(ctx, in.Env, in.Offline)
-	in.Env = netproxy.Asked(ctx)
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	out := protocol.TemplatesResult{Templates: []protocol.TemplateInfo{}}
 	packs := p.packsServing("project/templates")
 	if len(packs) == 0 {
@@ -123,8 +123,7 @@ func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesPa
 // project it joins as a member, unless NoMember. The pack renders the template into the target;
 // jkd then lists the member in the root's [workspace] members.
 func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams) (protocol.NewProjectResult, error) {
-	ctx = asked(ctx, in.Env, in.Offline)
-	in.Env = netproxy.Asked(ctx)
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.NewProjectResult
 	if in.Target == "" || !filepath.IsAbs(in.Target) {
 		return out, fmt.Errorf("project/new: target must be an absolute directory, got %q", in.Target)
@@ -295,8 +294,7 @@ func joinedRoot(target string, getenv func(string) string) string {
 
 // ProjectLint answers project/lint: every serving pack's lint over the paths, joined.
 func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintParams) (protocol.TemplateLintResult, error) {
-	ctx = asked(ctx, in.Env, in.Offline)
-	in.Env = netproxy.Asked(ctx)
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.TemplateLintResult
 	packs := p.packsServing("project/lint")
 	if len(packs) == 0 {
@@ -323,8 +321,8 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 // it.
 func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
 	var out protocol.ImportResult
-	ctx = asked(ctx, in.Env, in.Offline)
-	in.Env = netproxy.Asked(ctx)
+	held := p.askerSecrets(in.Env)
+	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	packName, source, err := p.importer(in)
 	if err != nil {
 		return out, err
@@ -346,7 +344,23 @@ func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) 
 		out.Notes = append(out.Notes, said...)
 	}
 	out.Pack, out.Source = packName, source
-	return out, nil
+	return secrets.Masked(held, out)
+}
+
+// askerSecrets is what of env must be in no answer, log or record: the values of its variables whose
+// names say they are secret, and its proxies' logins. The tool an import runs may print either.
+func (p *Pipeline) askerSecrets(env map[string]string) *secrets.Set {
+	set := p.cfg.Held.Part()
+	var values []string
+	for k, v := range env {
+		if secrets.LooksSecret(k) || secrets.Own(k) {
+			values = append(values, secrets.Of(k, v)...)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	set.Add(secrets.OutsidePaths(values, home, p.cfg.Home), nil)
+	set.Add(netproxy.Logins(env))
+	return set
 }
 
 // managerForImport is the pack manager an import of source runs on. An import that writes the

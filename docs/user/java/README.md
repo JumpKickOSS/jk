@@ -46,13 +46,19 @@ agent how to go about it. The old build's files stay where they are, so the two 
 `jk import` writes `jk.toml` from a Maven or Gradle build. Its first line says what it runs: a
 Gradle build's own scripts are evaluated to read the model (they are the project's code); a Maven
 build is read from its POMs, no Maven runs. The Gradle run gets a minimal environment: `PATH`,
-`HOME`, user, locale, `TZ`, temp and proxy variables, `JAVA_HOME` and Gradle's user home. What
+`HOME`, user, locale, `TZ`, temp and proxy variables, `JAVA_HOME` and Gradle's user home:
+the terminal's `GRADLE_USER_HOME`, or `~/.gradle` where it is not set. What
 Gradle reads itself stays reachable (a repository's login in `gradle.properties` in Gradle's user
 home); a variable the build reads a login from does not pass unless you name it in your own
 configuration: `[import] env = ["ARTIFACTORY_USER", "ARTIFACTORY_PASSWORD"]` in
 `<home>/config.toml`, or `JK_IMPORT_ENV=ARTIFACTORY_USER,ARTIFACTORY_PASSWORD` in the shell that runs
 jk. jk's own secrets never pass. An agent's `import` over MCP runs as
 yours does ([../mcp.md](../mcp.md)).
+
+Every variable that jk reads for a resolve or an import is the one of the terminal you ask from, whichever
+terminal started the daemon: `GRADLE_USER_HOME`, the proxies, `JK_REPO_<NAME>_*`,
+`${env.X}` in `settings.xml`, `M2_HOME` and `MAVEN_HOME` (whose `conf/settings.xml` is read too).
+No Maven runs, so `MAVEN_OPTS` and `MAVEN_USER_HOME` change nothing here; `jk mvn` hands them to Maven.
 
 The Gradle a wrapper names is used only when its `distributionUrl` is the official distribution of
 that version (services.gradle.org, or the Gradle mirror in your `[mirrors]`), shared with jk's

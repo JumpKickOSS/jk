@@ -28,7 +28,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts and for its answer: the pack asks for it with job/env."
         }
       },
       "additionalProperties": false
@@ -134,7 +134,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts and for its answer: the pack asks for it with job/env."
         }
       },
       "required": [
@@ -209,7 +209,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts and for its answer: the pack asks for it with job/env."
         }
       },
       "additionalProperties": false
@@ -273,7 +273,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts. No pack is sent it."
+          "description": "The asker's environment (jk sends its own), as a job's, for the pack host this request starts and for its answer: the pack asks for it with job/env."
         }
       },
       "additionalProperties": false

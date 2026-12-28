@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.StampedMemo;
-import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.util.MinimalXml;
 import java.nio.file.Files;
@@ -35,7 +35,7 @@ public final class M2Dirs {
     private M2Dirs() {}
 
     public static Path localRepository() {
-        return localRepository(ProcessEnv.get("JK_M2_LOCAL"));
+        return localRepository(BuildEnv.get("JK_M2_LOCAL"));
     }
 
     /**

@@ -874,7 +874,7 @@ func (p *hostProc) answersFor(token, root string) (*Manager, error) {
 // none. Both are refused, sending nothing, when jkd is offline or
 // the request they serve asked for no network (off: by its token, or while an offline call that
 // carries none is in flight on the connection); a fetch is recorded in watches (nil: nowhere) under
-// its token while it runs. job/env answers variables of that call's job environment. With a Config.Home it also serves trust/plugins:
+// its token while it runs. job/env answers variables of that call's job environment, or all of them. With a Config.Home it also serves trust/plugins:
 // the plugin trust list under <Home>/state, checked and read by jkd.
 func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callWatches, route func(token, root string) (*Manager, error)) func(*rpc.Mux) {
 	return func(mux *rpc.Mux) {
@@ -904,6 +904,12 @@ func (m *Manager) registryMethods(pack string, off *offlineCalls, watches *callW
 				return protocol.JobEnvResult{}, err
 			}
 			env := off.jobOf(p.Token).env
+			if p.All {
+				if env == nil {
+					return protocol.JobEnvResult{Vars: netproxy.Asked(context.Background()), Unknown: true}, nil
+				}
+				return protocol.JobEnvResult{Vars: env}, nil
+			}
 			r := protocol.JobEnvResult{Vars: map[string]string{}, Unknown: env == nil}
 			for _, n := range p.Names {
 				if v, ok := env[n]; ok {

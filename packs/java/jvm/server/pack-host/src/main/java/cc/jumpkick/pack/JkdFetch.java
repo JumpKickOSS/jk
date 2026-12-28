@@ -6,7 +6,9 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.forge.ForgeKind;
 import cc.jumpkick.host.AtomicWrites;
+import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HttpStatusException;
@@ -381,8 +383,21 @@ final class JkdFetch implements RepoTransport {
     }
 
     /**
+     * The whole environment of whoever asked for the request this thread serves (job/env). One who sent
+     * none (HTTP, MCP) gets this process's own, with the proxies jkd goes through, which it does not name.
+     */
+    static Map<String, String> askersEnv(Rpc rpc) throws InterruptedException {
+        Map<String, Object> answer =
+                rpc.call("job/env", J.obj("all", true, "token", Rpc.requestToken(), "root", Rpc.requestRoot()));
+        Map<String, String> out = ChildEnv.map();
+        if (J.bool(answer, "unknown")) out.putAll(ProcessEnv.all());
+        J.map(answer, "vars").forEach((k, v) -> out.put(k, String.valueOf(v)));
+        return out;
+    }
+
+    /**
      * The caller's shell as jkd holds it for the job this request serves, each variable asked for
-     * once: a request that resolves carries no environment of its own. Where jkd has none, this
+     * once: a worker's execution carries no environment of its own. Where jkd has none, this
      * process's.
      */
     static Function<String, @Nullable String> shell(@Nullable Caller through) {

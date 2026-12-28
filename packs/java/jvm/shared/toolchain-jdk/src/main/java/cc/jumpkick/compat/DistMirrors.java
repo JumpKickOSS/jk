@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.GlobalConfig;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositoryMirror;
@@ -70,7 +70,7 @@ public final class DistMirrors {
     /** The origin {@code dist} downloads from. */
     public static DownloadOrigin origin(Dist dist) {
         List<RepositoryMirror> natives = dist.repository == null ? List.of() : GlobalConfig.repositoryMirrors();
-        return origin(dist, JkDirs::env, GlobalConfig.mirrors(), natives, MavenSettings.current());
+        return origin(dist, BuildEnv::get, GlobalConfig.mirrors(), natives, MavenSettings.current());
     }
 
     /** As {@link #origin(Dist)} with no native mirrors, for tests. */

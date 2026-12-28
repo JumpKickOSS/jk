@@ -3,8 +3,8 @@ package cc.jumpkick.jdk;
 
 import cc.jumpkick.compat.DownloadOrigin;
 import cc.jumpkick.compat.DownloadOrigins;
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.GlobalConfig;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.m2.MavenSettings;
 import java.net.URI;
@@ -30,7 +30,7 @@ public record JdkMirror(@Nullable DownloadOrigin origin) {
 
     /** The mirror this process's configuration names. */
     public static JdkMirror current() {
-        return of(JkDirs::env, GlobalConfig.mirrors(), MavenSettings.current());
+        return of(BuildEnv::get, GlobalConfig.mirrors(), MavenSettings.current());
     }
 
     /** As {@link #current()} against explicit inputs, for tests. */

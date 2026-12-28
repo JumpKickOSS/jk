@@ -2118,7 +2118,7 @@
       "pack.job_env.params": {
         "name": "job/env",
         "title": "job/env params",
-        "summary": "Variables of the environment of the job a pack's request serves, by name.",
+        "summary": "Variables of the environment of the job a pack's request serves, by name or all of them.",
         "contentType": "application/json",
         "payload": {
           "schemaFormat": "application/schema+json;version=draft-2020-12",
@@ -4576,7 +4576,7 @@
         "$ref": "#/channels/pack"
       },
       "title": "job/env (request, pack → jkd)",
-      "summary": "Variables of the environment of the job a pack's request serves, by name.",
+      "summary": "Variables of the environment of the job a pack's request serves, by name or all of them.",
       "messages": [
         {
           "$ref": "#/channels/pack/messages/pack.job_env.params"

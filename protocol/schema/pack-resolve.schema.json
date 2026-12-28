@@ -254,6 +254,13 @@
         },
         "offline": {
           "type": "boolean"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The asker's environment (jk sends its own), as a job's: the pack asks for it with job/env."
         }
       },
       "required": [
@@ -980,7 +987,7 @@
       "additionalProperties": false
     },
     "JobEnvParams": {
-      "description": "job/env (pack → jkd, request): variables of the environment of the job or request token names, by name.",
+      "description": "job/env (pack → jkd, request): variables of the environment of the job or request token names: those names lists, or every one of them (all).",
       "type": "object",
       "properties": {
         "names": {
@@ -990,6 +997,9 @@
             "minLength": 1
           }
         },
+        "all": {
+          "type": "boolean"
+        },
         "token": {
           "type": "string"
         },
@@ -997,11 +1007,10 @@
           "type": "string"
         }
       },
-      "required": ["names"],
       "additionalProperties": false
     },
     "JobEnvResult": {
-      "description": "The names that are set. unknown: jkd holds no environment for the call.",
+      "description": "The names that are set. unknown: jkd holds no environment for the call; to all, vars are then the proxies of jkd's own requests.",
       "type": "object",
       "properties": {
         "vars": {

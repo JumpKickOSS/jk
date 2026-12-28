@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -18,7 +18,7 @@ public final class JabbaProbe extends HomeListProbe {
     private final Path jdkRoot;
 
     public JabbaProbe() {
-        this(JkDirs::env, System.getProperty("user.home"));
+        this(BuildEnv::get, System.getProperty("user.home"));
     }
 
     JabbaProbe(Function<String, @Nullable String> env, String userHome) {

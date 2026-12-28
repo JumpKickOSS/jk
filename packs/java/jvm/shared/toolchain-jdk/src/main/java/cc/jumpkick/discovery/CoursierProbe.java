@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.Os;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -19,7 +19,7 @@ public final class CoursierProbe extends HomeListProbe {
     private final Path cacheDir;
 
     public CoursierProbe() {
-        this(JkDirs::env, System.getProperty("user.home"), Os.name());
+        this(BuildEnv::get, System.getProperty("user.home"), Os.name());
     }
 
     CoursierProbe(Function<String, @Nullable String> env, String userHome, String osName) {

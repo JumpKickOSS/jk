@@ -10,6 +10,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.forge.ForgeKind;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
@@ -499,7 +500,9 @@ class JkdFetchTest {
                     "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32000,\"message\":\"u: HTTP 401\",\"data\":{\"status\":401,\"login\":\"realm corp: no login\"}}}",
                     "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"scheme\":\"basic\",\"username\":\"ci\",\"secret\":\"made-up\"}}",
                     "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"scheme\":\"bearer\",\"secret\":\"made-up\"}}",
-                    "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}")) {
+                    "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}",
+                    "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"vars\":{\"GRADLE_USER_HOME\":\"/g\",\"MY_TOKEN\":\"made-up\"}}}",
+                    "{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"vars\":{\"HTTPS_PROXY\":\"http://p:1\"},\"unknown\":true}}")) {
                 answers.add(line);
             }
             Thread serving = Thread.ofPlatform().start(() -> {
@@ -521,6 +524,12 @@ class JkdFetchTest {
             assertThat(answering(peer, 2, () -> jkd.forgeToken(ForgeKind.GITHUB, "github.com")))
                     .contains("made-up");
             assertThat(answering(peer, 3, () -> jkd.login("corp", at))).isEqualTo(RepoCredential.ANONYMOUS);
+            // The asker's variables and no other; of one who sent none, this host's with jkd's proxies.
+            assertThat(answering(peer, 4, () -> JkdFetch.askersEnv(rpc)))
+                    .isEqualTo(Map.of("GRADLE_USER_HOME", "/g", "MY_TOKEN", "made-up"));
+            assertThat(answering(peer, 5, () -> JkdFetch.askersEnv(rpc)))
+                    .containsAllEntriesOf(ProcessEnv.all())
+                    .containsEntry("HTTPS_PROXY", "http://p:1");
             peer.close();
             serving.join(Duration.ofSeconds(10));
         }

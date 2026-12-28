@@ -16,6 +16,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   runs now fails the run, which was green.
 - **`jk test -I fast` no longer warns that `-S` named a class the tags leave out when nothing was named.**
   Where `-S` did name one, the warning says which class and what to do.
+- **`jk import` uses your terminal's `GRADLE_USER_HOME`**, and leaves `~/.gradle` alone when it is set. The daemon
+  kept the environment of the terminal that started it for imports, dependency commands, `jkx` and
+  JDK discovery: `GRADLE_USER_HOME`, `M2_HOME`, `JK_REPO_<NAME>_*`, `${env.X}` in `settings.xml`, `JK_IMPORT_ENV`,
+  `JK_JDK_PATHS`. They now come from the terminal that asks.
 - **Secrets a build prints are masked in every file jk keeps, before it is written.** A test that printed a
   value of `.env` or a proxy's password left it in the test report under `target` or the jk home, in the
   cache and in jkd's log, where the terminal showed `***`. Captured output, the test runners' reports,

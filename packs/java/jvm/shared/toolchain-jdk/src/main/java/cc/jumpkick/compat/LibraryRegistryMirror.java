@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.GlobalConfig;
-import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.repo.LibraryRegistryClient;
 import java.net.URI;
@@ -36,7 +36,7 @@ public record LibraryRegistryMirror(@Nullable DownloadOrigin origin) {
 
     /** The mirror this process's configuration names. */
     public static LibraryRegistryMirror current() {
-        return of(JkDirs::env, GlobalConfig.mirrors(), MavenSettings.current());
+        return of(BuildEnv::get, GlobalConfig.mirrors(), MavenSettings.current());
     }
 
     /** As {@link #current()} against explicit inputs, for tests. */

@@ -272,9 +272,9 @@ final class Projects {
     }
 
     /**
-     * Where Gradle keeps its user home for an import: the caller's {@code GRADLE_USER_HOME}, else
-     * {@code .gradle} under this host's {@code user.home} (HOME as jkd gave it), so a jkd under a
-     * private home never writes the account's {@code ~/.gradle}.
+     * Where Gradle keeps its user home for an import: the {@code GRADLE_USER_HOME} of the terminal
+     * that asked, else {@code .gradle} under this host's {@code user.home} (HOME as jkd gave it), so a
+     * jkd under a private home never writes the account's {@code ~/.gradle}.
      */
     static Path gradleUserHome() {
         String set = BuildEnv.get("GRADLE_USER_HOME");

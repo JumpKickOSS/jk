@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.discovery;
 
-import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jdk.IntellijJdkDir;
 import cc.jumpkick.jdk.JdkHit;
@@ -26,7 +26,7 @@ public final class GradleProbe implements LocalToolProbe {
     private final Path jdksRoot;
 
     public GradleProbe() {
-        this(gradleUserHome(JkDirs::env, System.getProperty("user.home")).resolve("jdks"));
+        this(gradleUserHome(BuildEnv::get, System.getProperty("user.home")).resolve("jdks"));
     }
 
     GradleProbe(Path jdksRoot) {
