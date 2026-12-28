@@ -332,7 +332,7 @@ public final class PomImporter {
                 bomSupplied,
                 reactorSupplied);
         PomDependencies.processorPaths(processorPaths, byScope, report);
-        ImportedJUnit.tooOld(byScope, report);
+        ImportedJUnit.tooOld(byScope, Map.of(), report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(byScope, from, ImportedKotlin.floored(from, ImportReport.builder()), report);

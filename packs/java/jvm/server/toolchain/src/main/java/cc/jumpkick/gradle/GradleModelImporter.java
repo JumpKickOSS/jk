@@ -380,7 +380,7 @@ final class GradleModelImporter {
         boolean platformed = bomPlatforms(p, applied, deps, local);
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         PomDependencies.uniquifyHandles(deps, local);
-        ImportedJUnit.tooOld(deps, local);
+        ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
             VersionSelector declared = VersionSelector.parse(p.kotlinVersion());
             ImportedKotlin.raisePins(

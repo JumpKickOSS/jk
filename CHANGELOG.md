@@ -117,6 +117,8 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **An imported Gradle build runs the static nested test classes Gradle runs**: the import writes
   `[java.test] nested-classes = true` in modules with tests. Those of a class under JUnit 4's `Enclosed`
   run once.
+- **`jk import` no longer says that a JUnit version a BOM manages is too old.** It judges the version the
+  build resolves, and says nothing where it knows none.
 
 ## 0.75.0
 
