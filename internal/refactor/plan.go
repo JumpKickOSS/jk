@@ -269,7 +269,7 @@ func companionName(tmpl, name string) string {
 // built reports whether the member holding a file has exact facts (a build compiles it), so a
 // file there without them is one the rename cannot see into.
 func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
-	address = strings.TrimSpace(strings.ReplaceAll(address, "#", "."))
+	address = normAddress(address)
 	to = strings.TrimSpace(to)
 	nodes, closest := query.Resolve(g, address)
 	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })

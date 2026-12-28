@@ -439,6 +439,37 @@ func TestPlanDelete(t *testing.T) {
 	}
 }
 
+// A method a type gains by embedding another is no use of it, at the type's own name or as a
+// signature's edit by hand, and the imports only a deleted declaration used go with it.
+func TestPlanDeleteGo(t *testing.T) {
+	const src = "package lib\n\nimport (\n\t\"fmt\"\n\tstr \"strings\"\n)\n\ntype Base struct{}\n\nfunc (Base) Say() { fmt.Println(str.ToUpper(\"x\")) }\n\ntype Emb struct{ Base }\n\nfunc Low() string { return str.ToLower(\"X\") }\n"
+	const pkg = "go . . . `m/lib`/"
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("lib/lib.go", src, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: pkg + "Base#", Kind: graph.KindType, Name: "Base", Span: span(src, 8, "Base", 0)},
+		{Symbol: pkg + "Base#Say().", Kind: graph.KindMethod, Name: "Say", Parent: pkg + "Base#", Span: span(src, 10, "Say", 0),
+			Extent: graph.Span{Start: graph.Pos{Line: 10, Col: 1}, End: graph.Pos{Line: 10, Col: 54}}},
+		{Symbol: pkg + "Emb#", Kind: graph.KindType, Name: "Emb", Span: span(src, 12, "Emb", 0)},
+	}
+	f.Refs = []graph.Ref{{From: pkg + "Emb#", To: pkg + "Base#Say().", Rel: "promotes", Span: span(src, 12, "Emb", 0)}}
+	d, err := planDelete(tr.graph(), tr.root, langRules, "Base.Say", "", noneBuilt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(strings.Replace(src, "\t\"fmt\"\n", "", 1), "func (Base) Say() { fmt.Println(str.ToUpper(\"x\")) }\n\n", "", 1)
+	if got := string(d.changes[0].text); got != want || !slices.Equal(d.imports["lib/lib.go"], []string{"fmt"}) {
+		t.Errorf("imports dropped %q:\n%s", d.imports, got)
+	}
+	p, err := planSignature(tr.graph(), tr.root, "Base.Say", []string{"n int <- 1"}, noneBuilt, nil, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.notDone) > 0 {
+		t.Errorf("edits by hand: %+v", p.notDone)
+	}
+}
+
 // A file of a built member that no build compiles (a guard source, a template) is matched by
 // name; one that had facts and lost them refuses the rename.
 func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {

@@ -1111,16 +1111,7 @@ func (p *sigPlan) fixImports(path string, src []byte, fe *fileEdits, sc *sigScop
 		}
 	}
 	final := []byte(fe.text(syntactic.Range{Start: 0, End: len(src)}))
-	before, after := syntactic.Qualifiers(path, src), syntactic.Qualifiers(path, final)
-	var drop []string
-	for _, im := range imps {
-		if im.Name == "_" || im.Name == "." || im.Path == "C" {
-			continue
-		}
-		if before[im.Name] > 0 && after[im.Name] == 0 {
-			drop = append(drop, im.Path)
-		}
-	}
+	drop := unusedImports(path, src, final)
 	for _, e := range syntactic.ImportEdits(path, src, add, drop) {
 		fe.add(e.Start, e.End, e.New)
 	}
@@ -1131,6 +1122,24 @@ func (p *sigPlan) fixImports(path string, src []byte, fe *fileEdits, sc *sigScop
 		p.imports = append(p.imports, sigImport{path: path, pkg: d})
 	}
 	return nil
+}
+
+// unusedImports is the packages the file p imports, reading was, whose name was writes and is does
+// not: those a change of the one to the other leaves unused, in a language that refuses one
+// (syntactic.Qualified).
+func unusedImports(p string, was, is []byte) []string {
+	_, imps, ok := syntactic.Imports(p, was)
+	if !ok {
+		return nil
+	}
+	before, after := syntactic.Qualifiers(p, was), syntactic.Qualifiers(p, is)
+	var out []string
+	for _, im := range imps {
+		if im.Name != "_" && im.Name != "." && im.Path != "C" && before[im.Name] > 0 && after[im.Name] == 0 {
+			out = append(out, im.Path)
+		}
+	}
+	return out
 }
 
 // sigImport is an import a change added to or dropped from a file.

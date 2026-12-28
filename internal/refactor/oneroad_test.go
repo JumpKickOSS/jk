@@ -4,10 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
@@ -158,4 +160,40 @@ func treeText(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	return b.String()
+}
+
+// took is how long an answer says its proof took.
+var took = regexp.MustCompile(` \([0-9.]+m?s\)`)
+
+// Every refactoring takes a declaration's symbol id, as an answer or a find lists it, for its
+// address: it reaches what the name does.
+func TestEveryRefactoringTakesASymbolID(t *testing.T) {
+	for _, c := range everyRefactoring {
+		t.Run(c.name, func(t *testing.T) {
+			run := func(byID bool) (answer, tree string) {
+				fx := c.setup(t)
+				jobs := &scriptedJobs{}
+				g := &rebuilt{root: fx.root, rules: fx.rules, jobs: jobs, index: func(n int) *graph.Graph { return fx.index(n).graph() }}
+				name := fx.req.Address
+				if byID {
+					ns, _ := query.Resolve(g.index(0), name)
+					if len(ns) != 1 {
+						t.Fatalf("%s is %+v", name, ns)
+					}
+					fx.req.Address = ns[0].ID
+				}
+				fx.req.Dir = fx.root
+				e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+				res, err := e.Refactor(context.Background(), fx.req)
+				if err != nil || res.IsError {
+					t.Fatalf("%s: %v\n%s", fx.req.Address, err, res.Text)
+				}
+				return took.ReplaceAllString(strings.ReplaceAll(res.Text, fx.req.Address, name), ""), treeText(t, fx.root)
+			}
+			want, tree := run(false)
+			if got, gotTree := run(true); got != want || gotTree != tree {
+				t.Errorf("by its id:\n%s\nby its name:\n%s", got, want)
+			}
+		})
+	}
 }

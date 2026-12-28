@@ -240,7 +240,15 @@ func renameDone(g *graph.Graph, p *Plan, lo string) string {
 	return none + keep + "." + p.unsearched()
 }
 
-func normAddress(a string) string { return strings.TrimSpace(strings.ReplaceAll(a, "#", ".")) }
+// normAddress is an address as a plan reads it: a symbol id as it is, a name with # as the dot it
+// stands for.
+func normAddress(a string) string {
+	a = strings.TrimSpace(a)
+	if _, err := graph.ParseSymbol(a); err == nil {
+		return a
+	}
+	return strings.ReplaceAll(a, "#", ".")
+}
 
 func touchedPaths(edits map[string][]Edit, moves []Move) []string {
 	var out []string

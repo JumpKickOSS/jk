@@ -36,7 +36,7 @@ func boundUses(g *graph.Graph, n graph.Node) map[string]int {
 	out := map[string]int{}
 	ds := declSpans(g, n)
 	for _, oc := range g.Occurrences(n.ID) {
-		if oc.Grade != graph.Bound || oc.File == "" || !oc.Span.Start.Known() || oc.Rel == graph.RelOverrides || slices.ContainsFunc(ds, func(d graph.Edge) bool { return d.File == oc.File && d.Span == oc.Span }) {
+		if oc.Grade != graph.Bound || oc.File == "" || !oc.Span.Start.Known() || oc.Rel == graph.RelOverrides || atUser(g, oc) || slices.ContainsFunc(ds, func(d graph.Edge) bool { return d.File == oc.File && d.Span == oc.Span }) {
 			continue
 		}
 		out[oc.File]++

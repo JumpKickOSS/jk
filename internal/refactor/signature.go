@@ -798,7 +798,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 			}
 			p.uses[n.ID] = map[string]int{}
 			for _, oc := range g.Occurrences(n.ID) {
-				if oc.File == "" || !oc.Span.Start.Known() || oc.Rel == graph.RelOverrides || slices.ContainsFunc(ds, func(d graph.Edge) bool { return d.File == oc.File && d.Span == oc.Span }) {
+				if oc.File == "" || !oc.Span.Start.Known() || oc.Rel == graph.RelOverrides || atUser(g, oc) || slices.ContainsFunc(ds, func(d graph.Edge) bool { return d.File == oc.File && d.Span == oc.Span }) {
 					continue
 				}
 				if oc.Grade != graph.Bound {
