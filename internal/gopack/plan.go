@@ -1201,7 +1201,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	}
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
 	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
-	inputs = append(inputs, pc.testEnvInputs()...)
+	env := pc.testEnv()
+	inputs = append(inputs, pc.testEnvInputs(env)...)
 	inputs = append(inputs, pc.pgoInputs()...) // a default.pgo is in the tree
 	// The module root, where go's test cache checks what a test read (a package's module root).
 	inputs = append(inputs, protocol.Input{Role: "tree", Path: ".", Tree: true})
@@ -1254,7 +1255,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		Outputs:   outputs,
 		Reports:   reports,
 		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
-		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.testEnv())},
+		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), env)},
 		Cacheable: cacheable,
 		Cost:      &protocol.Cost{Weight: weight(inputs)},
 	}
@@ -1320,11 +1321,12 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // go does not say which it read. So a variable that names the person or the machine (HOME, JK_HOME,
 // PATH, a terminal's own) is in the key, and a result passes only between places where they are
 // alike, as go's own cache has it for the ones a test read. What no test can read is left out
-// (testReplayIgnored).
-func (pc *planCtx) testEnvInputs() []protocol.Input {
+// (testReplayIgnored), and so are the variables that jk gives go test itself (set): an env input's
+// value is the job's, which would take the place of jk's.
+func (pc *planCtx) testEnvInputs(set map[string]string) []protocol.Input {
 	var in []protocol.Input
 	for _, n := range slices.Sorted(maps.Keys(pc.jobEnv)) {
-		if !pc.testReplayIgnored(n) {
+		if _, jks := set[n]; !jks && !pc.testReplayIgnored(n) {
 			in = append(in, protocol.Input{Role: "env", Env: n})
 		}
 	}
@@ -1332,11 +1334,12 @@ func (pc *planCtx) testEnvInputs() []protocol.Input {
 }
 
 // testReplayIgnored are the variables a test cannot read as the job has them: PWD, which the go
-// command sets to the package's directory for each test binary; jk's own secrets, which jkd takes
+// command sets to the package's directory for each test binary; GOROOT, which it sets to its own, the
+// bound toolchain's (the job's may name another install, whose compiler the bound go refuses); jk's own secrets, which jkd takes
 // out of every process it starts; and how this one jk command answers, which jk gotest takes out of
 // the go test it runs (testwatch.Withheld).
 func (pc *planCtx) testReplayIgnored(name string) bool {
-	return name == "PWD" || secrets.Own(name) || pc.watch != "" && testwatch.Withheld(name)
+	return name == "PWD" || name == "GOROOT" || secrets.Own(name) || pc.watch != "" && testwatch.Withheld(name)
 }
 
 // boundsTimeout reports whether go test flags (the request's, or GOFLAGS) set -timeout: the

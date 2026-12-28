@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/service"
 	"jumpkick.build/jk/internal/transport"
 )
@@ -24,12 +25,8 @@ func TestDaemonService(t *testing.T) {
 	dry := filepath.Join(shortTempDir(t), "units")
 	hook := []string{service.EnvDryRun + "=" + dry}
 	jk := filepath.Join(bin, exe("jk"))
-	// The unit runs the executable with its links resolved (a temporary directory is under one
-	// on macOS: /var is /private/var).
-	daemonExe, err := filepath.EvalSymlinks(jk)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The unit runs the executable by the path it was started with, no link resolved.
+	daemonExe := osfile.LongPath(jk)
 	work := t.TempDir()
 	logOf := func() string {
 		b, _ := os.ReadFile(filepath.Join(dry, "commands.log"))
