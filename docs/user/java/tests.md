@@ -78,15 +78,16 @@ that name.
 ## Which classes are tests
 
 By default every top-level class of the test sources an engine finds tests in runs; a static
-nested class an engine reports as a class of its own does not (Surefire's default `**/*$*` exclude,
-Gradle's detection). A build that says otherwise says it in `[java.test]`, which `jk import` writes
+nested class an engine reports as a class of its own does not (Surefire's default `**/*$*` exclude).
+Gradle runs those too, so `jk import` of a Gradle build writes `nested-classes = true` in every module
+with tests. A build that says otherwise says it in `[java.test]`, which `jk import` writes
 from Surefire's `<includes>`/`<excludes>` and Gradle's test task `include`/`exclude`:
 
 | Key | What |
 |---|---|
 | `include-classes = ["*Test"]` | Only classes these patterns name run (no key: every class) |
 | `exclude-classes = ["*PerformanceTest"]` | These classes, and their nested ones, never run |
-| `nested-classes = true` | Nested classes run as classes of their own (Surefire with `<excludes>` of the POM's own) |
+| `nested-classes = true` | Nested classes run as classes of their own (Gradle; Surefire with `<excludes>` of the POM's own) |
 | `on-jar = true` | The tests read the member's jar in place of its classes (Gradle with `java-test-fixtures`) |
 
 A class pattern is the `-S` syntax (a dotted name is qualified, a bare one any package's, `*` any

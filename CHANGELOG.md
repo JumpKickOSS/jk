@@ -114,6 +114,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`[test.suites.integration] tags = []` gives the built-in suite's tag up**, so tests tagged `integration`
   run with the others. `jk import` writes it where Maven or Gradle runs them, which leaves plain `jk test`
   with the tests `mvn test` and `gradle test` run.
+- **An imported Gradle build runs the static nested test classes Gradle runs**: the import writes
+  `[java.test] nested-classes = true` in modules with tests. Those of a class under JUnit 4's `Enclosed`
+  run once.
 
 ## 0.75.0
 

@@ -477,7 +477,7 @@ final class GradleModelImporter {
                 p, jkBuild, p.sourceSets().stream().anyMatch(s -> suiteRoot(p, s) != null), paths, local);
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
-        jkBuild = GradleModuleSettings.testScan(p, jkBuild, local);
+        jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
         jkBuild = GradleModuleSettings.sourceGlobs(p, jkBuild);
         jkBuild = GradleModuleSettings.publication(p, jkBuild);
@@ -1034,6 +1034,19 @@ final class GradleModelImporter {
      * variables becomes a {@code ~/.jk/config.toml} table naming them, since a project manifest may
      * read no variable but the repository's own {@code JK_REPO_<ID>_*}.
      */
+    /** Whether {@code p} has test sources: files of its test source set, or of one jk compiles with it. */
+    private boolean holdsTests(GradleModel.Project p) {
+        Path dir = buildRoot.resolve(p.dir());
+        for (GradleModel.SourceSet s : p.sourceSets()) {
+            if (!s.name().equals("test") && suiteRoot(p, s) == null) continue;
+            for (List<String> roots : List.of(s.java(), s.kotlin())) {
+                for (String root : roots) if (holdsFiles(dir.resolve(root))) return true;
+            }
+        }
+        // Groovy and Scala have source directory sets of their own, under src/test.
+        return holdsFiles(dir.resolve("src/test/groovy")) || holdsFiles(dir.resolve("src/test/scala"));
+    }
+
     private void repository(GradleModel.Repository repo) {
         String url = repo.url();
         if (GradleImporter.isCentral(url) && repositories.isEmpty()) centralFirst = true;
