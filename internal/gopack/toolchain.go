@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
@@ -150,7 +151,7 @@ func (r Request) floored() (Request, error) {
 
 // MemberRequest is the toolchain request a go.mod makes: the higher of its go and toolchain lines,
 // as a minimum (GOTOOLCHAIN=auto semantics), unless override (the [go] table's toolchain) is set.
-func MemberRequest(mf *ModFile, override string) (req Request, level string, err error) {
+func MemberRequest(mf *gomod.File, override string) (req Request, level string, err error) {
 	level = mf.Go
 	if override != "" {
 		req, err = ParseRequest(override)

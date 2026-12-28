@@ -439,6 +439,37 @@ func TestPlanDelete(t *testing.T) {
 	}
 }
 
+// A method a type gains by embedding another is no use of it, at the type's own name or as a
+// signature's edit by hand, and the imports only a deleted declaration used go with it.
+func TestPlanDeleteGo(t *testing.T) {
+	const src = "package lib\n\nimport (\n\t\"fmt\"\n\tstr \"strings\"\n)\n\ntype Base struct{}\n\nfunc (Base) Say() { fmt.Println(str.ToUpper(\"x\")) }\n\ntype Emb struct{ Base }\n\nfunc Low() string { return str.ToLower(\"X\") }\n"
+	const pkg = "go . . . `m/lib`/"
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("lib/lib.go", src, graph.Exact)
+	f.Decls = []graph.Decl{
+		{Symbol: pkg + "Base#", Kind: graph.KindType, Name: "Base", Span: span(src, 8, "Base", 0)},
+		{Symbol: pkg + "Base#Say().", Kind: graph.KindMethod, Name: "Say", Parent: pkg + "Base#", Span: span(src, 10, "Say", 0),
+			Extent: graph.Span{Start: graph.Pos{Line: 10, Col: 1}, End: graph.Pos{Line: 10, Col: 54}}},
+		{Symbol: pkg + "Emb#", Kind: graph.KindType, Name: "Emb", Span: span(src, 12, "Emb", 0)},
+	}
+	f.Refs = []graph.Ref{{From: pkg + "Emb#", To: pkg + "Base#Say().", Rel: "promotes", Span: span(src, 12, "Emb", 0)}}
+	d, err := planDelete(tr.graph(), tr.root, langRules, "Base.Say", "", noneBuilt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(strings.Replace(src, "\t\"fmt\"\n", "", 1), "func (Base) Say() { fmt.Println(str.ToUpper(\"x\")) }\n\n", "", 1)
+	if got := string(d.changes[0].text); got != want || !slices.Equal(d.imports["lib/lib.go"], []string{"fmt"}) {
+		t.Errorf("imports dropped %q:\n%s", d.imports, got)
+	}
+	p, err := planSignature(tr.graph(), tr.root, "Base.Say", []string{"n int <- 1"}, noneBuilt, nil, callform.MCP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.notDone) > 0 {
+		t.Errorf("edits by hand: %+v", p.notDone)
+	}
+}
+
 // A file of a built member that no build compiles (a guard source, a template) is matched by
 // name; one that had facts and lost them refuses the rename.
 func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {
@@ -466,7 +497,7 @@ func TestBuiltMembersLeavesOutFilesNoBuildCompiles(t *testing.T) {
 // refused for its syntax error when it does not, and where it cannot be read again the reason
 // says the parse stopped, never that the compiler reports problems.
 func TestCheckedClean(t *testing.T) {
-	files := []string{"a.x", "b.x", "c.ts", "d.ts"}
+	files := []string{"a.x", "b.x", "c.ts", "d.ts", "was.x", "moved.x"}
 	graphOf := func(partial ...string) *graph.Graph {
 		tr := &tree{t: t, root: t.TempDir()}
 		for _, p := range files {
@@ -494,11 +525,13 @@ func TestCheckedClean(t *testing.T) {
 		{"it had them before", []string{"a.x"}, []string{"a.x"}, nil, []string{"a.x"}, true, ""},
 		{"a file not edited, whose use broke", nil, []string{"b.x"}, nil, []string{"a.x"}, false, "the compiler reports problems in b.x"},
 		{"a file not edited, stopped", nil, []string{"b.x"}, []string{"b.x"}, []string{"a.x"}, true, ""},
+		{"a moved file, whole before and not now", nil, []string{"moved.x"}, nil, []string{"moved.x"}, false, "the compiler reports problems in moved.x"},
+		{"a moved file, not whole before either", []string{"was.x"}, []string{"moved.x"}, nil, []string{"moved.x"}, true, ""},
 		{"stopped, and it parses whole", nil, []string{"c.ts"}, []string{"c.ts"}, []string{"c.ts"}, true, ""},
 		{"stopped, and a syntax error", nil, []string{"d.ts"}, []string{"d.ts"}, []string{"d.ts"}, false, "the parser reports a syntax error in d.ts"},
 		{"stopped, in a language not read again", nil, []string{"a.x"}, []string{"a.x"}, []string{"a.x"}, false, "the graph's parse of a.x stopped at its limit"},
 	} {
-		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched, c.stopped, read)
+		ok, why := checkedClean(graphOf(c.before...), graphOf(c.after...), c.touched, []Move{{From: "was.x", To: "moved.x"}}, c.stopped, read)
 		if ok != c.ok || !strings.Contains(why, c.why) {
 			t.Errorf("%s: %v %q", c.name, ok, why)
 		}

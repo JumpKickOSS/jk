@@ -1,6 +1,7 @@
 package gomove
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go/ast"
@@ -52,9 +53,12 @@ type job struct {
 	needP              bool                         // the moved code names the old package
 	pQual              string                       // its qualifier there
 	usesOfP            []string                     // the old package's names the moved code uses
-	qquals             map[string]string            // file → the new package's qualifier there
+	qquals             map[occImport]string         // file and the path it imports the new package by → its qualifier there
 	unexported         []string                     // refusals' sites
 	seen               map[occKey]bool
+	pIn, qIn           string   // the two packages' directories in their module ("" its root)
+	ownNames           []string // the paths the modules it is built with import it by
+	modNames           []string // every path the module is imported by (unit.names)
 }
 
 type occKey struct {
@@ -62,13 +66,16 @@ type occKey struct {
 	off  int
 }
 
+// occImport is an import path in a file.
+type occImport struct{ file, path string }
+
 // MoveFile is the change moving the file from to to (workspace-relative paths): every
 // declaration in it to the package of to's directory.
 func MoveFile(ctx context.Context, ld Loader, from, to string) (*Change, error) {
 	if path.Dir(from) == path.Dir(to) {
 		return &Change{}, nil // within its package: nothing names a file
 	}
-	m, err := ld.load(ctx)
+	m, err := ld.load(ctx, from)
 	if err != nil {
 		return nil, err
 	}
@@ -95,18 +102,7 @@ func MoveFile(ctx context.Context, ld Loader, from, to string) (*Change, error) 
 	if err := j.fileMoveSet(u, f, fn); err != nil {
 		return nil, err
 	}
-	ch, err := j.plan()
-	if err != nil {
-		return nil, err
-	}
-	// The file move is proven by a build of its member: an edit in another module of the
-	// workspace would go unproven.
-	for _, e := range ch.Edits {
-		if !osfile.Holds(m.modDir, m.abs(e.Path)) {
-			return nil, refuse("%s uses what %s declares, and it is in another module of this workspace.\nTry: move the type with rename (which builds every module it edits), or move %s by hand.", e.Path, from, from)
-		}
-	}
-	return ch, nil
+	return j.plan(ctx)
 }
 
 // MoveType is the change moving the type symbol (a graph id, declared in file) to to, a qualified
@@ -126,7 +122,7 @@ func MoveType(ctx context.Context, ld Loader, symbol, file, to string) (*Change,
 	if name != tName {
 		return nil, refuse("a move keeps the type's name (%s), and %s names it %s.\nTry: move it as %s.%s, then rename it in place.", tName, to, name, qSpec, tName)
 	}
-	m, err := ld.load(ctx)
+	m, err := ld.load(ctx, file)
 	if err != nil {
 		return nil, err
 	}
@@ -149,13 +145,13 @@ func MoveType(ctx context.Context, ld Loader, symbol, file, to string) (*Change,
 	if err := j.typeMoveSet(pu, obj); err != nil {
 		return nil, err
 	}
-	return j.plan()
+	return j.plan(ctx)
 }
 
 func (m *module) newJob() *job {
 	return &job{m: m, names: map[string]bool{}, extents: map[string][]span{}, edits: map[string][]tedit{},
 		adds: map[string]map[string]string{}, drops: map[string]map[string]bool{}, destImports: map[string]string{},
-		qquals: map[string]string{}, seen: map[occKey]bool{}}
+		qquals: map[occImport]string{}, seen: map[occKey]bool{}}
 }
 
 // ---- the new package ----
@@ -397,6 +393,9 @@ func (j *job) typeMoveSet(pu *unit, obj *types.TypeName) error {
 						j.extents[fn] = append(j.extents[fn], declSpan(m.tf(f), src, d.Doc, d))
 					} else {
 						j.extents[fn] = append(j.extents[fn], declSpan(m.tf(f), src, ts.Doc, ts))
+						// One of a type ( … ) group: alone, it needs the word.
+						at := m.tf(f).Offset(ts.Pos())
+						j.edits[fn] = append(j.edits[fn], tedit{at, at, "type "})
 					}
 					files[fn] = true
 				}
@@ -635,23 +634,49 @@ func (j *job) declaredMoved(obj types.Object) bool {
 	return j.inMoved(p.Filename, p.Offset)
 }
 
-// movedObj reports whether obj is a package-level object that moves.
-func (j *job) movedObj(obj types.Object) bool {
-	return isPkgLevel(obj) && obj.Pkg().Path() == j.pPath && j.names[obj.Name()]
+// isP reports whether p is a path unit u imports the old package by.
+func (j *job) isP(u *unit, p string) bool {
+	return slices.ContainsFunc(u.names, func(n string) bool { return p == path.Join(n, j.pIn) })
+}
+
+// newPath is the new package's path where the old one is imported as p: of the module as p names it.
+func (j *job) newPath(p string) string {
+	return path.Join(strings.TrimSuffix(strings.TrimSuffix(p, j.pIn), "/"), j.qIn)
+}
+
+// canon is p, or for a path the old or the new package is imported by, the one its module gives it.
+func (j *job) canon(p string) string {
+	for _, n := range j.modNames {
+		switch p {
+		case path.Join(n, j.pIn):
+			return j.pPath
+		case path.Join(n, j.qIn):
+			return j.qPath
+		}
+	}
+	return p
+}
+
+// movedObj reports whether obj, as unit u names it, is a package-level object that moves.
+func (j *job) movedObj(u *unit, obj types.Object) bool {
+	return isPkgLevel(obj) && j.isP(u, obj.Pkg().Path()) && j.names[obj.Name()]
 }
 
 // inP reports whether file f of unit u is the old package's (not its external tests).
 func (j *job) inP(u *unit, f *ast.File) bool {
-	return u.pkg.PkgPath == j.pPath && f.Name.Name == j.pName
+	return !u.apart && u.pkg.PkgPath == j.pPath && f.Name.Name == j.pName
 }
 
 // inQ reports whether file f of unit u is the new package's (not its external tests).
 func (j *job) inQ(u *unit, f *ast.File) bool {
-	return u.pkg.PkgPath == j.qPath && f.Name.Name == j.qName
+	return !u.apart && u.pkg.PkgPath == j.qPath && f.Name.Name == j.qName
 }
 
-func (j *job) plan() (*Change, error) {
+func (j *job) plan(ctx context.Context) (*Change, error) {
 	m := j.m
+	if err := j.loadApart(ctx); err != nil {
+		return nil, err
+	}
 	if err := j.checkIgnored(); err != nil {
 		return nil, err
 	}
@@ -778,7 +803,7 @@ func (j *job) use(u *unit, f *ast.File, fn string, id *ast.Ident, obj types.Obje
 		j.unexported = append(j.unexported, fmt.Sprintf("%s uses %s (%s)", j.site(fn, off), obj.Name(), j.declSite(obj)))
 		return nil
 	}
-	if !j.movedObj(obj) {
+	if !j.movedObj(u, obj) {
 		return nil
 	}
 	if j.whole != "" && strings.HasSuffix(j.whole, "_test.go") {
@@ -789,14 +814,14 @@ func (j *job) use(u *unit, f *ast.File, fn string, id *ast.Ident, obj types.Obje
 		if sel != nil && sel.Sel == id {
 			if x, ok := sel.X.(*ast.Ident); ok {
 				j.edit(fn, tf.Offset(x.Pos()), off, "")
-				j.drop(fn, j.pPath)
+				j.drop(fn, obj.Pkg().Path())
 			}
 		}
 	case j.inP(u, f):
 		if sel != nil && sel.Sel == id {
 			return nil // a field or method selection named like it: not a qualified use
 		}
-		q := j.qualIn(u, f, fn)
+		q := j.qualIn(u, f, fn, j.qPath)
 		j.edit(fn, off, off, q+".")
 		j.add(fn, j.qPath, q)
 	default:
@@ -807,12 +832,31 @@ func (j *job) use(u *unit, f *ast.File, fn string, id *ast.Ident, obj types.Obje
 		if !ok {
 			return nil
 		}
-		q := j.qualIn(u, f, fn)
+		as := obj.Pkg().Path()
+		to := j.newPath(as)
+		if in, ok := internalTo(to); ok && !strings.HasPrefix(j.importer(u)+"/", in+"/") {
+			return refuse("%s uses %s, and %s would be internal to %s, which its package is outside of.\nTry: move it to a package that is not under an internal directory.", j.site(fn, off), obj.Name(), to, in)
+		}
+		q := j.qualIn(u, f, fn, to)
 		j.edit(fn, tf.Offset(x.Pos()), tf.Offset(x.End()), q)
-		j.add(fn, j.qPath, q)
-		j.drop(fn, j.pPath)
+		j.add(fn, to, q)
+		j.drop(fn, as)
 	}
 	return nil
+}
+
+// internalTo is the path whose packages alone may import p, when p is under an internal directory.
+func internalTo(p string) (string, bool) {
+	i := strings.LastIndex("/"+p+"/", "/internal/")
+	if i < 0 {
+		return "", false
+	}
+	return p[:max(i-1, 0)], true
+}
+
+// importer is the path the go command knows unit u's package by where it says who may import it.
+func (j *job) importer(u *unit) string {
+	return cmp.Or(u.pkg.ForTest, u.pkg.PkgPath)
 }
 
 func orDefault(s, d string) string {
@@ -854,7 +898,7 @@ func (j *job) literals(u *unit) error {
 				t = p.Elem()
 			}
 			nt, ok := types.Unalias(t).(*types.Named)
-			if !ok || !j.movedObj(nt.Obj()) {
+			if !ok || !j.movedObj(u, nt.Obj()) {
 				return true
 			}
 			if st, ok := nt.Underlying().(*types.Struct); ok {
@@ -902,27 +946,27 @@ func (j *job) drop(fn, p string) {
 	j.drops[fn][p] = true
 }
 
-// qualIn is the name file fn (of unit u) names the new package by: its import's, or the package's
+// qualIn is the name file fn (of unit u) names the new package, imported as to, by: its import's, or the package's
 // name unless the file or its package uses that name for something else.
-func (j *job) qualIn(u *unit, f *ast.File, fn string) string {
-	if q, ok := j.qquals[fn]; ok {
+func (j *job) qualIn(u *unit, f *ast.File, fn, to string) string {
+	if q, ok := j.qquals[occImport{fn, to}]; ok {
 		return q
 	}
 	for _, s := range f.Imports {
-		if p, _ := strconv.Unquote(s.Path.Value); p == j.qPath {
+		if p, _ := strconv.Unquote(s.Path.Value); p == to {
 			q := j.qName
 			if s.Name != nil {
 				q = s.Name.Name
 			}
-			j.qquals[fn] = q
+			j.qquals[occImport{fn, to}] = q
 			return q
 		}
 	}
 	taken := func(n string) bool {
-		return u.pkg.Types.Scope().Lookup(n) != nil || declares(u, f, n, nil) || importsAs(f, n)
+		return u.pkg.Types.Scope().Lookup(n) != nil || declares(u, f, n, nil) || importsAs(u, f, n)
 	}
 	q := free(j.qName, taken)
-	j.qquals[fn] = q
+	j.qquals[occImport{fn, to}] = q
 	return q
 }
 
@@ -939,7 +983,7 @@ func (j *job) freeQualForDest() string {
 		}
 		for fn := range j.extents {
 			u := m.primary[fn]
-			if declares(u, u.files[fn], n, func(off int) bool { return j.inMoved(fn, off) }) {
+			if importsAs(u, u.files[fn], n) || declares(u, u.files[fn], n, func(off int) bool { return j.inMoved(fn, off) }) {
 				return true
 			}
 		}
@@ -1002,7 +1046,11 @@ func (j *job) checkIgnored() error {
 		}
 		dir := filepath.Dir(fn)
 		inP := dir == j.pDir
-		importsP := slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { p, _ := strconv.Unquote(s.Path.Value); return p == j.pPath })
+		names, apart := m.ignoredNames[fn]
+		if !apart {
+			names = j.ownNames
+		}
+		importsP := importsAny(f, names, j.pIn)
 		inQ := dir == j.qDir
 		if !inP && !importsP && !inQ {
 			continue
@@ -1043,18 +1091,13 @@ func declares(u *unit, f *ast.File, n string, at func(off int) bool) bool {
 	return false
 }
 
-// importsAs reports whether f imports a package under the name n.
-func importsAs(f *ast.File, n string) bool {
-	for _, s := range f.Imports {
-		name := ""
+// importsAs reports whether file f (of unit u) names a package it imports n.
+func importsAs(u *unit, f *ast.File, n string) bool {
+	return slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool {
 		if s.Name != nil {
-			name = s.Name.Name
-		} else if p, err := strconv.Unquote(s.Path.Value); err == nil {
-			name = path.Base(p)
+			return s.Name.Name == n
 		}
-		if name == n {
-			return true
-		}
-	}
-	return false
+		pn, ok := u.pkg.TypesInfo.Implicits[s].(*types.PkgName)
+		return ok && pn.Name() == n
+	})
 }

@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
+	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -102,24 +103,111 @@ func proverOf(v graphsvc.View, members []string, id string) (member, pack string
 	return "", "", false
 }
 
-// graphProof is the second half of a symbol's proof, after the compiler's (a build, or a pack's
-// proof): the graph after the edits, settled, holds what check requires of it, and every file the
-// compiler read whole before them it still reads whole (checkedClean). why says how it does not.
-// apart is what the proof says of the projects its build did not cover ([apartOf]), names the ones
-// a use of what changed spells.
-func (e *Engine) graphProof(ctx context.Context, dir string, v graphsvc.View, touched, names []string, check func(g *graph.Graph) (bool, string)) (ok bool, why, apart string, err error) {
-	after, err := e.cfg.Graphs.Settled(ctx, dir)
-	if err != nil {
-		return false, "", "", err
+// check is what a refactoring's proof is made of: what the tree was, what is asked of it after the
+// change, and how the answer says it. It decides nothing by itself: [call.prove] is the one road
+// every refactoring's proof takes, whatever built it, and no field turns off what it reads.
+type check struct {
+	v     graphsvc.View // the tree before the change
+	what  string        // the change in words ("the edits", "the move")
+	names []string      // what a use of what changed spells
+	scope buildScope    // the members a build proves it by; more when the change edits another's file
+	// pack, when set, is the member and pack whose own proof stands for a build of members.
+	pack func(members []string) (member, pack string, ok bool)
+	// unbuilt says why no build proves the change ("no compiler reads the name"): the graph after
+	// it alone does.
+	unbuilt string
+	// planned reports whether the graph after the change is as planned, else why not, a clause:
+	// edits are the ones written, taken the candidates among them. Nil plans nothing of its own.
+	planned func(g *graph.Graph, edits map[string][]Edit, taken []Candidate) (ok bool, why string)
+	// built words a passed build of scope where it says more than that it passed.
+	built func(run tools.Run, scope buildScope) string
+	// found is what the graph after showed, after the build's or the pack's words.
+	found string
+}
+
+// changed is a change as it was written.
+type changed struct {
+	edits map[string][]Edit
+	taken []Candidate
+	moves []Move
+	// paths are the files it wrote, as they are named after it.
+	paths []string
+}
+
+// prove proves a change as written: a build of the members it reaches (or their pack's proof)
+// passes, and then, always, the graph after it, settled, is as planned, every file the compiler
+// read whole before it it still reads whole ([checkedClean]), and what the build does not cover is
+// said ([apartOf]). An error says nothing was judged; a graphUnread, that the build passed and the
+// graph after it could not be read.
+func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch changed) (proof, error) {
+	pr, passed, err := e.compiled(ctx, r, c, ch)
+	if err != nil || !pr.ok {
+		return pr, err
 	}
-	if ok, why = check(after.Graph); ok {
-		ok, why = checkedClean(v.Graph, after.Graph, touched, after.Stopped, fileReader(v.Root))
+	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	if err != nil {
+		return pr, &graphUnread{err}
+	}
+	ok, why := true, ""
+	if c.planned != nil {
+		ok, why = c.planned(after.Graph, ch.edits, ch.taken)
+	}
+	if ok {
+		ok, why = checkedClean(c.v.Graph, after.Graph, ch.paths, ch.moves, after.Stopped, fileReader(c.v.Root))
 	}
 	if !ok {
-		return false, why, "", nil
+		return proof{fail: failure{why: passed + why}, run: pr.run}, nil
 	}
-	apart, err = apartOf(v, after.Graph, touched, names)
-	return err == nil, "", apart, err
+	if c.unbuilt != "" {
+		pr.checked = strings.TrimPrefix(c.found+"; "+pr.checked, "; ")
+		return pr, nil
+	}
+	pr.checked += c.found
+	if pr.apart, err = apartOf(c.v, after.Graph, ch.paths, c.names); err != nil {
+		return pr, err
+	}
+	pr.checked += pr.apart
+	return pr, nil
+}
+
+// compiled is the first half of a proof, the compiler's: the pack's, or a build's. passed begins
+// what the second half finds wrong.
+func (e *call) compiled(ctx context.Context, r tools.RefactorRequest, c check, ch changed) (pr proof, passed string, err error) {
+	if c.unbuilt != "" {
+		return proof{ok: true, checked: c.unbuilt}, "", nil
+	}
+	scope := c.scope
+	for _, m := range members(c.v.Members, ch.paths) {
+		if scope.members != nil && !slices.Contains(scope.members, m) {
+			scope = buildScope{} // an edit outside the scope (a candidate's): check everything
+		}
+	}
+	if c.pack != nil {
+		if m, pk, ok := c.pack(scope.members); ok {
+			if pr, decided := e.packProof(ctx, r.Dir, m, pk, c.what, ch.edits, ch.moves); decided {
+				return pr, "the project type-checks, but ", nil
+			}
+		}
+	}
+	run, err := e.build(ctx, r, scope.members)
+	if err != nil {
+		return proof{}, "", err
+	}
+	if !run.Success() {
+		return proof{fail: e.buildFailure(ctx, run, c.what), run: run}, "", nil
+	}
+	said := ""
+	if c.built != nil {
+		said = c.built(run, scope)
+	} else {
+		said = e.buildPassed(ctx, r, run, scope.describe())
+	}
+	return proof{ok: true, checked: said, run: run}, "the build passed, but ", nil
+}
+
+// notPlanned is a [check.planned] whose reasons are of the compiler's references.
+func notPlanned(ok bool, why string) (bool, string) {
+	return ok, "the compiler's references are not the planned ones (" + why + ")"
 }
 
 // projects finds the project of its own a path is in, if any: the nearest directory above it,

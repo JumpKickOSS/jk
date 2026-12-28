@@ -1,4 +1,6 @@
-package gopack
+// Package gomod reads Go's module and workspace files (go.mod, go.work), and finds the directories
+// they name.
+package gomod
 
 import (
 	"fmt"
@@ -6,9 +8,9 @@ import (
 	"strings"
 )
 
-// ModFile is what the pack reads from a go.mod or go.work file. The native file stays the truth:
+// File is what the Go pack reads from a go.mod or go.work file. The native file stays the truth:
 // this is a reader, never a writer, and it reads only the directives the pack uses.
-type ModFile struct {
+type File struct {
 	Module    string    // module path (go.mod only)
 	Go        string    // the go line: the language version and minimum toolchain ("1.25", "1.25.0")
 	Toolchain string    // the toolchain line, without its "go" prefix ("1.27.3"); "" when absent
@@ -41,11 +43,11 @@ func isWindowsAbs(p string) bool {
 	return len(p) >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
 }
 
-// ParseModFile reads go.mod or go.work syntax: line directives and parenthesised blocks,
+// Parse reads go.mod or go.work syntax: line directives and parenthesised blocks,
 // // comments, double-quoted and back-quoted strings. Unknown directives are skipped, so a newer
 // go.mod still reads.
-func ParseModFile(name string, data []byte) (*ModFile, error) {
-	mf := &ModFile{}
+func Parse(name string, data []byte) (*File, error) {
+	mf := &File{}
 	lines := strings.Split(string(data), "\n")
 	var block string
 	for i, raw := range lines {
@@ -86,7 +88,7 @@ func ParseModFile(name string, data []byte) (*ModFile, error) {
 	return mf, nil
 }
 
-func (mf *ModFile) directive(verb string, args []string, comment string) error {
+func (mf *File) directive(verb string, args []string, comment string) error {
 	switch verb {
 	case "module":
 		if len(args) != 1 {

@@ -563,15 +563,19 @@ func freshForNames(v graphsvc.View, d string, names []string) bool {
 }
 
 // bareNames is the names a rename's text scan looks for before the graph can say more: the
-// address's last name (without a signature) and the new name's.
+// address's last name (a symbol id's own, a name's without its signature) and the new name's.
 func bareNames(address, to string) []string {
 	var out []string
 	for _, a := range []string{normAddress(address), strings.TrimSpace(to)} {
-		if i := strings.IndexByte(a, '('); i >= 0 {
-			a = a[:i]
-		}
-		if i := strings.LastIndexAny(a, "./:"); i >= 0 {
-			a = a[i+1:]
+		if sym, err := graph.ParseSymbol(a); err == nil && len(sym.Descriptors) > 0 {
+			a = sym.Descriptors[len(sym.Descriptors)-1].Name
+		} else {
+			if i := strings.IndexByte(a, '('); i >= 0 {
+				a = a[:i]
+			}
+			if i := strings.LastIndexAny(a, "./:"); i >= 0 {
+				a = a[i+1:]
+			}
 		}
 		a = strings.TrimPrefix(a, "@")
 		if a != "" && !slices.Contains(out, a) {

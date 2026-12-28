@@ -47,7 +47,16 @@ func Alike(g *graph.Graph, t graph.Node) []graph.Node {
 	scheme, _, _ := strings.Cut(t.ID, " ")
 	var required []string
 	read := false
-	nodes, _ := g.Find(t.Name, 0)
+	var nodes []graph.Node
+	if optional {
+		nodes, _ = g.Find(t.Name, 0)
+	} else {
+		for _, id := range namesakes(g, t.Name).literals {
+			if n, ok := g.Node(id); ok {
+				nodes = append(nodes, n)
+			}
+		}
+	}
 	var out []graph.Node
 	for _, n := range nodes {
 		literal := IsLiteralMember(n)
@@ -78,14 +87,16 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 	}
 	scheme, _, _ := strings.Cut(t.ID, " ")
 	var has map[string]bool
-	nodes, _ := g.Find(t.Name, 0)
 	var out []graph.Node
-	for _, n := range nodes {
-		local := isLocal(n.ID)
-		if n.Name != t.Name || n.ID == t.ID || !local && (n.Parent == t.Parent || n.Parent == "") || IsLiteralMember(n) || !local && !ofScheme(n, scheme) {
+	for _, a := range namesakes(g, t.Name).asked {
+		n, ok := g.Node(a.id)
+		if !ok {
 			continue
 		}
-		part := asksPart(g, n)
+		local, part := isLocal(n.ID), a.part
+		if n.ID == t.ID || !local && (n.Parent == t.Parent || n.Parent == "") || !local && !ofScheme(n, scheme) {
+			continue
+		}
 		if !part && n.Subkind != typeMember && !strings.HasPrefix(n.Subkind, optionalPrefix) && (n.Subkind != packageMember || t.Subkind == packageMember || samePackage(n.ID, t.ID)) {
 			continue
 		}
@@ -106,6 +117,43 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 		}
 	}
 	return out
+}
+
+// askedMember is a member something may ask a value for though it names no type of it: part says
+// something asks for some of its type's members alone ([asksPart]).
+type askedMember struct {
+	id   string
+	part bool
+}
+
+// sameName are the declarations of one name that [Alike] and [shapes] look among: the literals'
+// members no type names, and the others that something may ask for.
+type sameName struct {
+	literals []string
+	asked    []askedMember
+}
+
+// namesakes is what g holds under name, read once a graph: a rename asks it for every member it takes
+// with the first, and thousands may have one name (a generated package's methods).
+func namesakes(g *graph.Graph, name string) sameName {
+	return g.Memo("query: members named "+name, func() any {
+		var out sameName
+		nodes, _ := g.Find(name, 0)
+		for _, n := range nodes {
+			if n.Name != name {
+				continue
+			}
+			if IsLiteralMember(n) {
+				out.literals = append(out.literals, strings.Clone(n.ID))
+				continue
+			}
+			part := asksPart(g, n)
+			if part || n.Subkind == typeMember || n.Subkind == packageMember || strings.HasPrefix(n.Subkind, optionalPrefix) {
+				out.asked = append(out.asked, askedMember{strings.Clone(n.ID), part})
+			}
+		}
+		return out
+	}).(sameName)
 }
 
 // requires are the members a value of the type n is a member of must have: a type written in a body

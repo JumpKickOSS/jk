@@ -3,9 +3,11 @@ package refactor
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +27,12 @@ type rebuilt struct {
 }
 
 func (g *rebuilt) Settled(context.Context, string) (graphsvc.View, error) {
-	return graphsvc.View{Graph: g.index(len(g.jobs.runs)), Root: g.root, Members: []graphsvc.Member{{Dir: "."}}, Refactor: g.rules}, nil
+	return graphsvc.View{Graph: g.index(len(g.jobs.runs)), Root: g.root, Members: oneMember(g.rules), Refactor: g.rules}, nil
+}
+
+// oneMember is a workspace of one member, of the packs rules names.
+func oneMember(rules map[string]*protocol.RefactorRules) []graphsvc.Member {
+	return []graphsvc.Member{{Dir: ".", Packs: slices.Sorted(maps.Keys(rules))}}
 }
 
 func readTree(t *testing.T, root, p string) string {
@@ -44,7 +51,7 @@ const renameSrc = "package p\nclass A {\n  int run() { return 1; }\n  int use() 
 var methodName = regexp.MustCompile(`(?m)^  int (\w+)\(\) \{ return 1; \}$`)
 
 // renameTree is the exact facts of renameSrc as written under root now.
-func renameTree(t *testing.T, root string) *graph.Graph {
+func renameTree(t *testing.T, root string) *tree {
 	src := readTree(t, root, "p/A.x")
 	name := methodName.FindStringSubmatch(src)[1]
 	m := "lang . . . p/A#" + name + "()."
@@ -56,78 +63,84 @@ func renameTree(t *testing.T, root string) *graph.Graph {
 		{Symbol: "lang . . . p/A#use().", Kind: graph.KindMethod, Name: "use", Parent: "lang . . . p/A#", Span: span(src, 4, "use", 0)},
 	}
 	f.Refs = []graph.Ref{{From: "lang . . . p/A#use().", To: m, Rel: graph.RelCall, Span: span(src, 4, name, 0)}}
-	return tr.graph()
+	return tr
+}
+
+// refactored is a whole refactoring a build proves: its tree, the facts of it as the last build
+// left it, and the request.
+type refactored struct {
+	root  string
+	rules map[string]*protocol.RefactorRules
+	index func(builds int) *tree
+	req   tools.RefactorRequest
+	ns    string // the namespace of the kinds the packs run
+}
+
+// everyRefactoring is each refactoring of a declaration a build proves, but a type's move
+// (typeMoveGraphs), with its answer's proof line up to its build's words.
+var everyRefactoring = []struct {
+	name  string
+	setup func(t *testing.T) refactored
+	want  string
+}{
+	{"a member's rename", func(t *testing.T) refactored {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{"p/A.x": renameSrc})
+		return refactored{root, langRules, func(int) *tree { return renameTree(t, root) },
+			tools.RefactorRequest{Op: "rename", Address: "A.run", To: "walk"}, "lang"}
+	}, "Checked by JumpKick: build #8 passed"},
+	{"a change of parameters", func(t *testing.T) refactored {
+		root := t.TempDir()
+		chainTreeAt(t, root, chInvSrc, chShopSrc, chTestSrc)
+		index := func(int) *tree {
+			tr, _ := chainTreeAt(t, root, readTree(t, root, "inv/inv.go"), readTree(t, root, "shop/shop.go"), readTree(t, root, "shop/shop_test.go"))
+			return tr
+		}
+		rules := goRules("")
+		rules.Schemes = []string{"go"}
+		return refactored{root, map[string]*protocol.RefactorRules{"go": rules}, index,
+			tools.RefactorRequest{Op: "signature", Address: "inv.Inv.Reserve", Params: []string{"...", `reason string <- "auto"`}}, "go"}
+	}, "Checked by JumpKick: build #8 compiled every package it reaches, tests included"},
+	{"a move", func(t *testing.T) refactored {
+		tr, _ := moveTree(t)
+		// After: twice declared in Dest, with the two uses it had.
+		destAfter := "package q\n\nimport p.Util\n\nclass Dest {\n  int other() { return 1; }\n\n  /** Twice. */\n  static int twice(int x) { return x * Util.k; }\n}\n"
+		callerAfter := "package p\n\nimport q.Dest\n\nclass Caller {\n  int run() { return Dest.twice(3); }\n}\n"
+		utilAfter := "package p\n\nimport q.Dest\n\nclass Util {\n  public static int k = 2;\n  static int use() { return Dest.twice(1); }\n  int inst() { return 0; }\n}\n"
+		post := &tree{t: t, root: t.TempDir()}
+		const moved = "lang . . . q/Dest#twice(int)."
+		f := post.file("q/Dest.x", destAfter, graph.Exact)
+		f.Decls = []graph.Decl{{Symbol: sDest, Kind: graph.KindType, Name: "Dest", Span: span(destAfter, 5, "Dest", 0)},
+			{Symbol: moved, Kind: graph.KindMethod, Name: "twice", Parent: sDest, Span: span(destAfter, 9, "twice", 0)}}
+		f = post.file("p/Caller.x", callerAfter, graph.Exact)
+		f.Refs = []graph.Ref{{From: sCallerRun, To: moved, Rel: graph.RelCall, Span: span(callerAfter, 6, "twice", 0)}}
+		f = post.file("p/Util.x", utilAfter, graph.Exact)
+		f.Refs = []graph.Ref{{From: sUtilUse, To: moved, Rel: graph.RelCall, Span: span(utilAfter, 7, "twice", 0)}}
+		return refactored{tr.root, moveRules, phases(tr, post),
+			tools.RefactorRequest{Op: "move", Address: "Util.twice", To: "Dest"}, "lang"}
+	}, "Checked by JumpKick: build #8 passed"},
+	{"a pull up", func(t *testing.T) refactored {
+		tr, _ := pullTree(t)
+		post := &tree{t: t, root: t.TempDir()}
+		const pulled = "lang . . . p/Base#twice()."
+		baseAfter := "package p\n\nimport q.Helper\n\nclass Base {\n  int unit() { return 1; }\n\n  int twice() { return Helper.two() * unit(); }\n}\n"
+		f := post.file("p/Base.x", baseAfter, graph.Exact)
+		f.Decls = []graph.Decl{{Symbol: pulled, Kind: graph.KindMethod, Name: "twice", Parent: sBase, Span: span(baseAfter, 8, "twice", 0)}}
+		return refactored{tr.root, moveRules, phases(tr, post),
+			tools.RefactorRequest{Op: "pull-up", Address: "Sub.twice"}, "lang"}
+	}, "Checked by JumpKick: build #8 passed"},
+	{"a delete", func(t *testing.T) refactored {
+		tr, _ := shapes(t)
+		return refactored{tr.root, langRules, phases(tr, &tree{t: t, root: t.TempDir()}),
+			tools.RefactorRequest{Op: "delete", Address: "Sq.grow"}, "lang"}
+	}, "Checked by JumpKick: nothing in the workspace used it, and build #8 passed"},
 }
 
 // Every refactoring that a build proves says which check steps of its packs that build did not
 // run (buildPassed, notChecked), at each proof's own line: a member's rename, a change of
 // parameters, a move, a pull up and a delete. A run that ran them says nothing more.
 func TestEveryProofSaysTheCheckStepsNotRun(t *testing.T) {
-	type fixture struct {
-		root  string
-		rules map[string]*protocol.RefactorRules
-		index func(builds int) *graph.Graph
-		req   tools.RefactorRequest
-		ns    string // the namespace of the kinds the packs run
-	}
-	for _, c := range []struct {
-		name  string
-		setup func(t *testing.T) fixture
-		want  string // the proof's line up to its build's
-	}{
-		{"a member's rename", func(t *testing.T) fixture {
-			root := t.TempDir()
-			writeFiles(t, root, map[string]string{"p/A.x": renameSrc})
-			return fixture{root, langRules, func(int) *graph.Graph { return renameTree(t, root) },
-				tools.RefactorRequest{Op: "rename", Address: "A.run", To: "walk"}, "lang"}
-		}, "Checked by JumpKick: build #8 passed"},
-		{"a change of parameters", func(t *testing.T) fixture {
-			root := t.TempDir()
-			chainTreeAt(t, root, chInvSrc, chShopSrc, chTestSrc)
-			index := func(int) *graph.Graph {
-				_, g := chainTreeAt(t, root, readTree(t, root, "inv/inv.go"), readTree(t, root, "shop/shop.go"), readTree(t, root, "shop/shop_test.go"))
-				return g
-			}
-			rules := goRules("")
-			rules.Schemes = []string{"go"}
-			return fixture{root, map[string]*protocol.RefactorRules{"go": rules}, index,
-				tools.RefactorRequest{Op: "signature", Address: "inv.Inv.Reserve", Params: []string{"...", `reason string <- "auto"`}}, "go"}
-		}, "Checked by JumpKick: build #8 compiled every package it reaches, tests included"},
-		{"a move", func(t *testing.T) fixture {
-			tr, before := moveTree(t)
-			// After: twice declared in Dest, with the two uses it had.
-			destAfter := "package q\n\nimport p.Util\n\nclass Dest {\n  int other() { return 1; }\n\n  /** Twice. */\n  static int twice(int x) { return x * Util.k; }\n}\n"
-			callerAfter := "package p\n\nimport q.Dest\n\nclass Caller {\n  int run() { return Dest.twice(3); }\n}\n"
-			utilAfter := "package p\n\nimport q.Dest\n\nclass Util {\n  public static int k = 2;\n  static int use() { return Dest.twice(1); }\n  int inst() { return 0; }\n}\n"
-			post := &tree{t: t, root: t.TempDir()}
-			const moved = "lang . . . q/Dest#twice(int)."
-			f := post.file("q/Dest.x", destAfter, graph.Exact)
-			f.Decls = []graph.Decl{{Symbol: sDest, Kind: graph.KindType, Name: "Dest", Span: span(destAfter, 5, "Dest", 0)},
-				{Symbol: moved, Kind: graph.KindMethod, Name: "twice", Parent: sDest, Span: span(destAfter, 9, "twice", 0)}}
-			f = post.file("p/Caller.x", callerAfter, graph.Exact)
-			f.Refs = []graph.Ref{{From: sCallerRun, To: moved, Rel: graph.RelCall, Span: span(callerAfter, 6, "twice", 0)}}
-			f = post.file("p/Util.x", utilAfter, graph.Exact)
-			f.Refs = []graph.Ref{{From: sUtilUse, To: moved, Rel: graph.RelCall, Span: span(utilAfter, 7, "twice", 0)}}
-			after := post.graph()
-			return fixture{tr.root, moveRules, phases(before, after),
-				tools.RefactorRequest{Op: "move", Address: "Util.twice", To: "Dest"}, "lang"}
-		}, "Checked by JumpKick: build #8 passed"},
-		{"a pull up", func(t *testing.T) fixture {
-			tr, before := pullTree(t)
-			post := &tree{t: t, root: t.TempDir()}
-			const pulled = "lang . . . p/Base#twice()."
-			baseAfter := "package p\n\nimport q.Helper\n\nclass Base {\n  int unit() { return 1; }\n\n  int twice() { return Helper.two() * unit(); }\n}\n"
-			f := post.file("p/Base.x", baseAfter, graph.Exact)
-			f.Decls = []graph.Decl{{Symbol: pulled, Kind: graph.KindMethod, Name: "twice", Parent: sBase, Span: span(baseAfter, 8, "twice", 0)}}
-			return fixture{tr.root, moveRules, phases(before, post.graph()),
-				tools.RefactorRequest{Op: "pull-up", Address: "Sub.twice"}, "lang"}
-		}, "Checked by JumpKick: build #8 passed"},
-		{"a delete", func(t *testing.T) fixture {
-			tr, before := shapes(t)
-			return fixture{tr.root, langRules, phases(before, (&tree{t: t, root: t.TempDir()}).graph()),
-				tools.RefactorRequest{Op: "delete", Address: "Sq.grow"}, "lang"}
-		}, "Checked by JumpKick: nothing in the workspace used it, and build #8 passed"},
-	} {
+	for _, c := range everyRefactoring {
 		for _, ran := range []bool{false, true} {
 			name := c.name + ": vet not run"
 			if ran {
@@ -140,7 +153,7 @@ func TestEveryProofSaysTheCheckStepsNotRun(t *testing.T) {
 					kinds = append(kinds, fx.ns+":vet")
 				}
 				jobs := &scriptedJobs{ran: kinds}
-				g := &rebuilt{root: fx.root, rules: fx.rules, jobs: jobs, index: fx.index}
+				g := &rebuilt{root: fx.root, rules: fx.rules, jobs: jobs, index: func(n int) *graph.Graph { return fx.index(n).graph() }}
 				e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir(),
 					CheckSteps: func(string) map[string]string { return map[string]string{fx.ns + ":vet": "vet"} }})
 				fx.req.Dir = fx.root
@@ -162,8 +175,8 @@ func TestEveryProofSaysTheCheckStepsNotRun(t *testing.T) {
 
 // phases is a graph service's facts before the change's build and after it: the first build
 // plans, the second proves.
-func phases(before, after *graph.Graph) func(builds int) *graph.Graph {
-	return func(builds int) *graph.Graph {
+func phases(before, after *tree) func(builds int) *tree {
+	return func(builds int) *tree {
 		if builds >= 2 {
 			return after
 		}
@@ -223,7 +236,7 @@ func TestProofKeepsTheEditsWhateverItsCheckSays(t *testing.T) {
 			if c.findings != nil {
 				jobs.findings = c.findings(root)
 			}
-			g := &rebuilt{root: root, rules: langRules, jobs: jobs.scriptedJobs, index: func(int) *graph.Graph { return renameTree(t, root) }}
+			g := &rebuilt{root: root, rules: langRules, jobs: jobs.scriptedJobs, index: func(int) *graph.Graph { return renameTree(t, root).graph() }}
 			e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs.scriptedJobs}, StateDir: t.TempDir(),
 				CheckSteps: func(string) map[string]string { return map[string]string{"lang:vet": "vet"} },
 				CheckKinds: func() []string { return []string{"lang:vet", "lang:format"} }})

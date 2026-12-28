@@ -24,11 +24,18 @@ type typeMoveGraphs struct {
 	rules *protocol.RefactorRules
 	res   protocol.ExtractResult
 	asked *protocol.TypeMove
+	after func() *graph.Graph // when set, the facts of the tree as it is once moved, nil before
 }
 
 func (g *typeMoveGraphs) Settled(context.Context, string) (graphsvc.View, error) {
-	return graphsvc.View{Graph: g.g, Root: g.root, Members: []graphsvc.Member{{Dir: "."}},
-		Refactor: map[string]*protocol.RefactorRules{"lang": g.rules}}, nil
+	now := g.g
+	if g.after != nil {
+		if a := g.after(); a != nil {
+			now = a
+		}
+	}
+	rules := map[string]*protocol.RefactorRules{"lang": g.rules}
+	return graphsvc.View{Graph: now, Root: g.root, Members: oneMember(rules), Refactor: rules}, nil
 }
 
 func (g *typeMoveGraphs) OwnerOf(_ context.Context, _ string, p string) (graphsvc.FileOwner, error) {

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"jumpkick.build/jk/internal/proc"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -308,6 +309,9 @@ func TestGoRefactor(t *testing.T) {
 	t.Run("a file moved within its package and to another", func(t *testing.T) { goMoveFile(t, e.sub(t)) })
 	t.Run("a type moved to another package", func(t *testing.T) { goMoveType(t, e.sub(t)) })
 	t.Run("uses that write no name, and a module below", func(t *testing.T) { goUnnamedUses(t, e.sub(t)) })
+	t.Run("moves in modules of their own", func(t *testing.T) { goNestedMoves(t, e.sub(t)) })
+	t.Run("a module replaced by one of another path", func(t *testing.T) { goReplacedPath(t, e.sub(t)) })
+	t.Run("an embedded method, an import left unused, a symbol id", func(t *testing.T) { goEmbedded(t, e.sub(t)) })
 }
 
 // goUnnamedUses: what uses a Go declaration without writing its name is in the answers of usages
@@ -348,6 +352,120 @@ func goUnnamedUses(t *testing.T, e *env) {
 	ask(true, []string{"Renamed root.Only to Solo", "Not proven in far"}, "rename", "root.Only", "Solo")
 	if b := read(t, filepath.Join(dir, "sub", "sub.go")); !strings.Contains(b, "root.New().Core.ID + root.Solo()") {
 		t.Errorf("sub/sub.go:\n%s", b)
+	}
+}
+
+// goTree is the files under a new directory, a verb of jk code run there, and the go command's
+// vet of one of its modules.
+func goTree(t *testing.T, e *env, files map[string]string) (dir string, ask func(ok bool, want []string, args ...string) string, vet func(module string)) {
+	dir = t.TempDir()
+	for p, text := range files {
+		p = filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, p, text)
+	}
+	ask = func(ok bool, want []string, args ...string) string {
+		t.Helper()
+		r := e.jk(dir, append([]string{"code"}, args...)...)
+		for _, w := range want {
+			if !strings.Contains(r.stdout+r.stderr, w) {
+				t.Errorf("%v: want %q: %s", args, w, r)
+			}
+		}
+		if (r.code == 0) != ok {
+			t.Errorf("%v exited %d: %s", args, r.code, r)
+		}
+		return r.stdout
+	}
+	vet = func(module string) {
+		t.Helper()
+		c := proc.Command("go", "vet", "./...")
+		c.Dir = filepath.Join(dir, filepath.FromSlash(module))
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Errorf("go vet in %s: %v\n%s", module, err, out)
+		}
+	}
+	return dir, ask, vet
+}
+
+// goNestedMoves: a file and a type moved to another package take the uses in modules of their
+// own with them, those the member's build does not cover too, and a move one of them could not
+// follow is refused.
+func goNestedMoves(t *testing.T, e *env) {
+	dir, ask, vet := goTree(t, e, map[string]string{
+		"go.mod":        "module example.com/root\n\ngo 1.24\n",
+		"a/a.go":        "package a\n\n// F is one.\nfunc F() int { return 1 }\n",
+		"b/b.go":        "package b\n\n// T is moved.\ntype T struct{ N int }\n\n// Rest stays.\nconst Rest = 1\n",
+		"ext/go.mod":    "module example.com/root/ext\n\ngo 1.24\n\nreplace example.com/root => ../\n\nrequire example.com/root v0.0.0\n",
+		"ext/ext.go":    "package ext\n\nimport (\n\t\"example.com/root/a\"\n\t\"example.com/root/b\"\n)\n\nfunc Call() b.T { return b.T{N: a.F() + b.Rest} }\n",
+		"other/go.mod":  "module example.com/other\n\ngo 1.24\n\nreplace example.com/root => ../\n\nrequire example.com/root v0.0.0\n",
+		"other/main.go": "package other\n\nimport \"example.com/root/a\"\n\nvar V = a.F()\n",
+	})
+	ask(true, []string{"Moved a/a.go to c/a.go", "ext/ext.go", "other/main.go", "the build does not cover"}, "rename", "file:a/a.go", "c/a.go")
+	vet("ext")
+	vet("other")
+	ask(true, []string{"Moved b.T to", "ext/ext.go"}, "rename", "b.T", "example.com/root/d.T")
+	vet(".")
+	vet("ext")
+	ask(false, []string{"would be internal to", "other/main.go"}, "rename", "file:c/a.go", "internal/a/a.go")
+	vet("other")
+	if b := read(t, filepath.Join(dir, "ext", "ext.go")); !strings.Contains(b, "func Call() d.T { return d.T{N: c.F() + b.Rest} }") {
+		t.Errorf("ext/ext.go:\n%s", b)
+	}
+}
+
+// goReplacedPath: a module replaced by a directory whose own go.mod declares another path is one
+// set of symbols: what its importers use under the one path is what its source declares.
+func goReplacedPath(t *testing.T, e *env) {
+	dir, ask, vet := goTree(t, e, map[string]string{
+		"go.mod":      "module example.com/root\n\ngo 1.24\n",
+		"root.go":     "package root\n",
+		"lib/go.mod":  "module ex.com/lib/v2\n\ngo 1.24\n",
+		"lib/lib.go":  "package lib\n\n// Parse is s.\nfunc Parse(s string) string { return s }\n\n// Idle is used by none.\nfunc Idle() {}\n",
+		"use/go.mod":  "module example.com/use\n\ngo 1.24\n\nreplace ex.com/lib => ../lib\n\nrequire ex.com/lib v0.0.0\n",
+		"use/main.go": "package main\n\nimport \"ex.com/lib\"\n\nfunc main() { println(lib.Parse(\"x\")) }\n",
+		"two/go.mod":  "module example.com/two\n\ngo 1.24\n\nreplace ex.com/lib/v2 => ../lib\n\nrequire ex.com/lib/v2 v2.0.0\n",
+		"two/main.go": "package main\n\nimport \"ex.com/lib/v2\"\n\nfunc main() { println(lib.Parse(\"y\")) }\n",
+	})
+	for _, address := range []string{"ex.com/lib.Parse", "ex.com/lib/v2.Parse"} {
+		ask(true, []string{"lib/lib.go:4", "use/main.go", "two/main.go"}, "usages", address)
+		ask(false, []string{"Nothing was deleted", "use/main.go:5", "two/main.go:5"}, "delete", address)
+	}
+	ask(true, []string{"Renamed ex.com/lib.Parse to Read", "use/main.go", "two/main.go"}, "rename", "ex.com/lib.Parse", "Read")
+	ask(true, []string{"use/main.go", "two/main.go"}, "signature", "ex.com/lib/v2.Read", "s", "n int <- 1")
+	ask(true, []string{"lib/more/lib.go", "use/main.go", "two/main.go"}, "rename", "file:lib/lib.go", "lib/more/lib.go")
+	for _, m := range []string{"lib", "use", "two"} {
+		vet(m)
+	}
+	for p, w := range map[string]string{"use/main.go": "\"ex.com/lib/more\"", "two/main.go": "\"ex.com/lib/v2/more\""} {
+		if b := read(t, filepath.Join(dir, filepath.FromSlash(p))); !strings.Contains(b, w) || !strings.Contains(b, "more.Read(") {
+			t.Errorf("%s:\n%s", p, b)
+		}
+	}
+}
+
+// goEmbedded: a method a type gains by embedding another is no use of it there: a signature
+// leaves nothing to edit by hand, and a delete takes it. A delete drops the import only the deleted
+// function used, and every refactoring takes the id a find lists.
+func goEmbedded(t *testing.T, e *env) {
+	dir, ask, vet := goTree(t, e, map[string]string{
+		"go.mod":     "module example.com/box\n\ngo 1.24\n",
+		"lib/lib.go": "package lib\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\ntype Box[T any] struct{ v T }\n\nfunc (b *Box[T]) Put(v T) { b.v = v }\n\nfunc (b *Box[T]) Idle() {}\n\ntype IntBox struct{ Box[int] }\n\n// Say says.\nfunc Say() { fmt.Println(os.Args) }\n\nfunc Env() string { return os.Getenv(\"X\") }\n",
+		"main.go":    "package main\n\nimport \"example.com/box/lib\"\n\nfunc main() { b := &lib.IntBox{}; b.Put(3); println(lib.Env()) }\n",
+	})
+	const id = "go gomod example.com/box . `example.com/box/lib`/"
+	if out := ask(true, []string{"Nothing is left"}, "signature", id+"Box#Put().", "v", "n int <- 1"); strings.Contains(out, "Not done") {
+		t.Errorf("an edit by hand where none is needed: %s", out)
+	}
+	ask(true, []string{"Deleted"}, "delete", id+"Box#Idle().")
+	ask(true, []string{"Deleted lib.Say", "the import of fmt"}, "delete", "lib.Say")
+	ask(true, []string{"Renamed"}, "rename", id+"Box#Put().", "Set")
+	ask(true, []string{"Moved"}, "rename", id+"Box#", "example.com/box/crate.Box")
+	vet(".")
+	if b := read(t, filepath.Join(dir, "main.go")); !strings.Contains(b, "b.Set(3, 1)") {
+		t.Errorf("main.go:\n%s", b)
 	}
 }
 

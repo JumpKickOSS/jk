@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/gopack/testwatch"
 	"jumpkick.build/jk/internal/phases"
 	"jumpkick.build/jk/internal/rpc"
@@ -63,7 +64,7 @@ func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanR
 	var out protocol.PlanResult
 	if in.Request != nil && in.Request.Tests != nil {
 		// go test selects by package (containers) and -run (cases); it has no suites or tags.
-		out.AppliedTests = []string{protocol.TestSelectionContainers, protocol.TestSelectionCases}
+		out.AppliedTests = []string{protocol.TestSelectionContainers, protocol.TestSelectionCases, protocol.TestSelectionCoverage}
 	}
 	var reqSec RequestSection
 	if in.Request != nil {
@@ -133,7 +134,7 @@ type planCtx struct {
 	offline   bool
 	cacheProg string
 	watch     string // the jk gotest program a test action runs go test under ("" for none)
-	mod       *ModFile
+	mod       *gomod.File
 	pkgs      []*golist.Package
 	byID      map[string]*golist.Package
 	hasGoSum  bool
@@ -159,7 +160,7 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	st := p.members[m.Member]
 	p.mu.Unlock()
 	if st == nil || st.dir != m.Dir {
-		_, s, err := p.readMember(in.Root, m.Member, m.Dir, Config{})
+		_, s, err := p.readMember(in.Root, m.Member, m.Dir, Config{}, nil)
 		if err != nil {
 			return nil, nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:member"}}, nil
 		}
@@ -828,19 +829,19 @@ func (pc *planCtx) goSwitches() bool {
 	if name, _, _ := strings.Cut(setting, "+"); !slices.Contains([]string{"", "auto", "path", "local", "go" + bound}, name) {
 		return true
 	}
-	files := []*ModFile{pc.mod}
+	files := []*gomod.File{pc.mod}
 	if w := pc.goenv.work; w != "" {
 		b, err := os.ReadFile(w)
 		if err != nil {
 			return true
 		}
-		work, err := ParseModFile(w, b)
+		work, err := gomod.Parse(w, b)
 		if err != nil {
 			return true
 		}
 		files = append(files, work)
 	}
-	return slices.ContainsFunc(files, func(f *ModFile) bool {
+	return slices.ContainsFunc(files, func(f *gomod.File) bool {
 		return f.Go != "" && CompareVersions(f.Go, bound) > 0 || f.Toolchain != "" && CompareVersions(f.Toolchain, bound) > 0
 	})
 }
@@ -1221,6 +1222,16 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 			extra = append(extra, protocol.KeyItem{Name: "run", Value: str(r)})
 		}
 	}
+	outputs := []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}}
+	reports := []protocol.Report{{Output: "report", Format: FormatTestJSON}}
+	if pc.request != nil && pc.request.Tests != nil && pc.request.Tests.Coverage {
+		// go's own profile: each package's statements as its own tests run them. A build that
+		// fails writes none.
+		args = append(args, "-coverprofile", "${output:coverage}")
+		extra = append(extra, protocol.KeyItem{Name: "coverage", Value: str("true")})
+		outputs = append(outputs, protocol.OutputDecl{Name: "coverage", Path: "go/coverage.out", Kind: "file", Optional: true})
+		reports = append(reports, protocol.Report{Output: "coverage", Format: FormatCoverProfile})
+	}
 	if len(pc.req.TestFlags) > 0 {
 		args = append(args, pc.req.TestFlags...)
 		extra = append(extra, protocol.KeyItem{Name: "testFlags", Value: str(strings.Join(pc.req.TestFlags, " "))})
@@ -1240,8 +1251,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 	a := &protocol.Action{
 		ID: pc.id("go:test", ""), Member: pc.member, Kind: "go:test", Label: label, Stage: "test",
 		Inputs: inputs, Toolchain: pc.toolchain, Key: pc.keyMaterial(extra...),
-		Outputs:   []protocol.OutputDecl{{Name: "report", Path: "go/test.jsonl", Kind: "file"}},
-		Reports:   []protocol.Report{{Output: "report", Format: FormatTestJSON}},
+		Outputs:   outputs,
+		Reports:   reports,
 		Tests:     &protocol.TestReporting{Results: "native", FreshEnv: pc.freshTestEnv()},
 		Run:       protocol.Run{Exec: pc.captured("report", pc.testArgv(args), pc.testEnv())},
 		Cacheable: cacheable,

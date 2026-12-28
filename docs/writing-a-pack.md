@@ -188,6 +188,11 @@ name that reads as a test container, the `tests` selection that runs it. A
 job whose selection ran no test case at all fails after the run whatever the packs said, so report
 no stand-in case for a test file in which no test ran.
 
+`request.tests.coverage` (`jk test --coverage`) asks for the tests' coverage. List `coverage` in
+`appliedTests` when your test actions measure it, and report it as a notice of code `coverage` whose
+data is a finding of kind `coverage` with its counters and the report's path. A pack that does not
+list it has its tests run without, and jkd warns that `--coverage` does nothing for them.
+
 ### Your request section
 
 `request.packs.<your pack>` is yours: options the core never reads (the Go pack's `race`, `short`

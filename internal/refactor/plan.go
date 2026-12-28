@@ -15,6 +15,7 @@ import (
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
+	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -137,7 +138,8 @@ type Rename struct {
 // refusal is a plan's refusal: nothing is written and the answer says why.
 type refusal struct {
 	msg    string
-	undone restored // what undoing its write left; msg says it
+	undone restored   // what undoing its write left; msg says it
+	run    *tools.Run // the build that failed after its write, when one did
 }
 
 func (r *refusal) Error() string { return r.msg }
@@ -267,7 +269,7 @@ func companionName(tmpl, name string) string {
 // built reports whether the member holding a file has exact facts (a build compiles it), so a
 // file there without them is one the rename cannot see into.
 func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
-	address = strings.TrimSpace(strings.ReplaceAll(address, "#", "."))
+	address = normAddress(address)
 	to = strings.TrimSpace(to)
 	nodes, closest := query.Resolve(g, address)
 	nodes = slices.DeleteFunc(nodes, func(n graph.Node) bool { return !n.Declared() || n.Type != graph.SymbolNode })

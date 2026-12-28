@@ -630,6 +630,11 @@ func (p *Pipeline) runVerbOnce(ctx context.Context, job *daemon.Job, verb string
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
 		return protocol.JobOutcome{Status: protocol.JobFailed, ExitCode: protocol.ExitConfig, Errors: r.errors}, nil
 	}
+	if runsTests(verb, &req) {
+		if msg := uncovered(plan, req.Tests); msg != "" {
+			r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityWarning, Message: msg, Code: "core:coverage"})
+		}
+	}
 	if msg := unknownSuites(plan.UnknownSuites, plan.Suites, form); msg != "" && runsTests(verb, &req) {
 		r.diagnostic("", "", protocol.Diagnostic{Severity: protocol.SeverityError, Message: msg, Code: "core:test-selection"})
 		emit(&protocol.Phase{Phase: "plan", Status: "failed", Label: msg})
@@ -1046,6 +1051,27 @@ func unappliedSelection(plan *pack.Plan, sel *protocol.TestSelection, form callf
 		msg += suiteHints(sel.Suites, form)
 	}
 	return msg
+}
+
+// uncovered says which members' tests run without the coverage asked for, since their pack
+// measures none ("" for none): their tests answer all the same, so the job goes on.
+func uncovered(plan *pack.Plan, sel *protocol.TestSelection) string {
+	if sel == nil || !sel.Coverage {
+		return ""
+	}
+	members := map[string][]string{}
+	for _, a := range plan.Actions {
+		if a.Tests != nil && !slices.Contains(plan.AppliedTests[a.Pack], protocol.TestSelectionCoverage) && !slices.Contains(members[a.Pack], a.Member) {
+			members[a.Pack] = append(members[a.Pack], a.Member)
+		}
+	}
+	var lines []string
+	for _, pk := range slices.Sorted(maps.Keys(members)) {
+		ms := members[pk]
+		slices.Sort(ms)
+		lines = append(lines, fmt.Sprintf("--coverage does nothing for the tests of pack %s, which measures none (%s)", pk, someMembers(ms)))
+	}
+	return strings.Join(lines, "; ")
 }
 
 // snapshotOf is the version the packs of members give a snapshot of w's declared version

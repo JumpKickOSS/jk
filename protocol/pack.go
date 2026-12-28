@@ -1493,6 +1493,10 @@ const (
 	TestSelectionContainers  = "containers"
 	TestSelectionCases       = "cases"
 	TestSelectionGuard       = "guard"
+	// TestSelectionCoverage: the run measures coverage and reports it as a diagnostic of code
+	// "coverage" (Finding). A pack planning tests that does not list it has the tests run without,
+	// and the person told so.
+	TestSelectionCoverage = "coverage"
 )
 
 // Action is one unit of work with declared inputs and outputs.

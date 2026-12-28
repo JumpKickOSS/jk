@@ -400,6 +400,58 @@ func TestRuns(t *testing.T) {
 	}
 }
 
+// TestGoCoverage: jk test --coverage says what a Go member's tests cover and where go's profile
+// is, on a run, on one replayed from the cache and with one test selected; the plain run's result
+// is not taken for it, nor its result for the plain run's.
+func TestGoCoverage(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "go.mod"), "module example.com/cov\n\ngo 1.25\n")
+	write(t, filepath.Join(dir, "cov.go"), "package cov\n\nfunc A() int { return 1 }\n\nfunc B() int { return 2 }\n\nfunc C() int { return 3 }\n\nfunc D() int { return 4 }\n")
+	write(t, filepath.Join(dir, "cov_test.go"), "package cov\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { A() }\n\nfunc TestB(t *testing.T) { B(); C() }\n")
+	for _, c := range []struct {
+		args            []string
+		covered, missed float64 // 0, 0: no coverage in the answer
+		cached          bool
+	}{
+		{args: []string{"test"}},
+		{args: []string{"test", "--coverage"}, covered: 3, missed: 1},
+		{args: []string{"test", "-T"}, covered: 3, missed: 1, cached: true},
+		{args: []string{"test", "-T", "-S", "example.com/cov#TestA"}, covered: 1, missed: 3},
+		{args: []string{"test"}, cached: true},
+	} {
+		r := e.jk(dir, append([]string{"-O", "jsonl"}, c.args...)...)
+		if r.code != 0 || strings.Contains(r.stdout, "core:coverage") {
+			t.Fatalf("jk %v: %s", c.args, r)
+		}
+		if got := stepStatuses(t, r.stdout)[". go:test"] == "cached"; got != c.cached {
+			t.Errorf("jk %v: cached %v, want %v: %s", c.args, got, c.cached, r)
+		}
+		cov := findings(t, r.stdout)["coverage"]
+		if c.covered+c.missed == 0 {
+			if len(cov) != 0 {
+				t.Errorf("jk %v: %v", c.args, cov)
+			}
+			continue
+		}
+		if len(cov) != 1 {
+			t.Fatalf("jk %v: %d coverage findings: %s", c.args, len(cov), r)
+		}
+		covered, _ := cov[0]["covered"].(float64)
+		missed, _ := cov[0]["missed"].(float64)
+		if covered != c.covered || missed != c.missed {
+			t.Errorf("jk %v: %v", c.args, cov[0])
+		}
+		if p, _ := cov[0]["report"].(string); p == "" || !strings.HasPrefix(read(t, p), "mode: ") {
+			t.Errorf("jk %v: no profile at %q", c.args, p)
+		}
+	}
+	// A person sees the answer in plain output.
+	if r := e.jk(dir, "--no-ansi", "test", "-T"); r.code != 0 || !strings.Contains(r.stdout+r.stderr, "statements 75.0%") {
+		t.Errorf("plain output: %s", r)
+	}
+}
+
 // TestGoRedRerunHoldsTheKeyRed: a jk test --rerun or -F that goes red under the key a pass was
 // kept under holds that key red: the next jk test runs the tests (past go's own test cache too,
 // which may still hold the pass) rather than answering green, until a run of them passes, whose

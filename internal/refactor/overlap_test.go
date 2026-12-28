@@ -21,6 +21,9 @@ func TestBareNames(t *testing.T) {
 		{"cc.jumpkick.Hashing#fileHex", "Hashing.hexOf", []string{"fileHex", "hexOf"}},
 		{"@Guard", "Guarded", []string{"Guard", "Guarded"}},
 		{"store.PutBytes", "PutBytes", []string{"PutBytes"}},
+		{"lang . . . p/Shop#total(+1).", "sum", []string{"total", "sum"}},
+		{"lang . . . p/Shop#size.", "", []string{"size"}},
+		{"lang . . . `a.b/c`/Shop#", "Store", []string{"Shop", "Store"}},
 	} {
 		if got := bareNames(c.address, c.to); !slices.Equal(got, c.want) {
 			t.Errorf("bareNames(%q, %q) = %v, want %v", c.address, c.to, got, c.want)

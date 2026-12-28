@@ -238,8 +238,8 @@ func TestPathMentions(t *testing.T) {
 	}
 }
 
-// moveGraphs is the graph service as a rename of a file asks it: the walk, the owner (by the
-// file's extension) and the pack's edits.
+// moveGraphs is the graph service as a rename of a file asks it: the walk, the tree's facts as it
+// is, the owner (by the file's extension) and the pack's edits.
 type moveGraphs struct {
 	root  string
 	rules map[string]*protocol.RefactorRules // by extension
@@ -248,6 +248,10 @@ type moveGraphs struct {
 	proof *protocol.Proof // nil: the pack cannot tell
 	// proved is the change the pack was last asked to prove.
 	proved *protocol.Change
+	// partial, when set, says which files the compiler reports problems in now; declares, what each
+	// file declares, one name.
+	partial  func(p string) bool
+	declares map[string]string
 }
 
 func (g *moveGraphs) Prove(_ context.Context, _, _, _ string, ch protocol.Change) (protocol.Proof, error) {
@@ -258,8 +262,27 @@ func (g *moveGraphs) Prove(_ context.Context, _, _, _ string, ch protocol.Change
 	return *g.proof, nil
 }
 
-func (g *moveGraphs) Settled(context.Context, string) (graphsvc.View, error) {
-	return graphsvc.View{Root: g.root}, nil
+func (g *moveGraphs) Settled(ctx context.Context, dir string) (graphsvc.View, error) {
+	_, ms, paths, err := g.Files(ctx, dir)
+	if err != nil {
+		return graphsvc.View{}, err
+	}
+	l := graph.NewLinker("t")
+	for _, p := range paths {
+		b, err := os.ReadFile(filepath.Join(g.root, filepath.FromSlash(p)))
+		if err != nil {
+			return graphsvc.View{}, err
+		}
+		f := &graph.Fragment{Unit: p, Tier: graph.Exact, Extractor: "x", Version: "1",
+			Files: []graph.File{{Path: p, Digest: graph.Digest(b), Kind: "code", Partial: g.partial != nil && g.partial(p)}}}
+		if n := g.declares[p]; n != "" {
+			f.Decls = []graph.Decl{{Symbol: "ts . . . `" + p + "`/" + n + ".", Kind: graph.KindVariable, Name: n, Span: graph.SpanOn(1, 1, 1+len(n))}}
+		}
+		if err := l.Put(f); err != nil {
+			return graphsvc.View{}, err
+		}
+	}
+	return graphsvc.View{Graph: l.Graph(), Root: g.root, Members: ms, Refactor: g.rules}, nil
 }
 
 func (g *moveGraphs) Files(context.Context, string) (string, []graphsvc.Member, []string, error) {
@@ -271,11 +294,11 @@ func (g *moveGraphs) Files(context.Context, string) (string, []graphsvc.Member, 
 		}
 		return nil
 	})
-	return g.root, []graphsvc.Member{{Dir: "."}}, paths, nil
+	return g.root, oneMember(g.rules), paths, nil
 }
 
 func (g *moveGraphs) OwnerOf(_ context.Context, _ string, p string) (graphsvc.FileOwner, error) {
-	out := graphsvc.FileOwner{Root: g.root, Member: ".", Members: []graphsvc.Member{{Dir: "."}}}
+	out := graphsvc.FileOwner{Root: g.root, Member: ".", Members: oneMember(g.rules)}
 	if r, ok := g.rules[filepath.Ext(p)]; ok {
 		out.Pack, out.Rules = strings.TrimPrefix(filepath.Ext(p), "."), r
 	}

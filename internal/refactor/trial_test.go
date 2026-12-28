@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/protocol"
 )
 
 // scriptedJobs runs each test job with the next result of its script.
@@ -71,6 +72,57 @@ func (scriptedJournal) Verdict(_ context.Context, r tools.Run) (string, error) {
 	return "FAIL build app · 1 error\nE keys.ts:5:12 no property read\nNEXT After the fix, run the same call again.\n", nil
 }
 
+// scripted is the graph service of an attempt whose proofs are scripted: a pack that proves the
+// change (proven), or cannot tell, so that the next job of the jobs' script, a build, does (built),
+// and a graph after it that is as planned but for the proofs that say it is not (unplanned).
+type scripted struct {
+	root   string
+	proofs []proofKind
+	asked  int
+	saved  func() // when set, what happens while a proof runs
+}
+
+type proofKind int
+
+const (
+	proven proofKind = iota
+	built
+	unplanned
+)
+
+func (s *scripted) Settled(context.Context, string) (graphsvc.View, error) {
+	return graphsvc.View{Graph: (&tree{root: s.root}).graph(), Root: s.root, Members: []graphsvc.Member{{Dir: "."}}}, nil
+}
+
+func (s *scripted) Prove(context.Context, string, string, string, protocol.Change) (protocol.Proof, error) {
+	s.asked++
+	if s.saved != nil {
+		s.saved()
+	}
+	if s.asked > len(s.proofs) || s.proofs[s.asked-1] == built {
+		return protocol.Proof{Verdict: protocol.ProofUnknown}, nil
+	}
+	return protocol.Proof{Verdict: protocol.ProofProven, Said: "the project type-checks"}, nil
+}
+
+// check is the check whose proof is scripted; takes, when set, gets the candidates of each.
+func (s *scripted) check(t *testing.T, takes *[][]Candidate) check {
+	v, err := s.Settled(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return check{v: v, what: "the edits", pack: func([]string) (string, string, bool) { return ".", "lang", true },
+		planned: func(_ *graph.Graph, edits map[string][]Edit, taken []Candidate) (bool, string) {
+			if got := len(edits["a.ts"]); takes != nil && got != 1+len(taken) {
+				t.Errorf("proof %d: %d edits written, want %d", s.asked, got, 1+len(taken))
+			}
+			if takes != nil {
+				*takes = append(*takes, taken)
+			}
+			return notPlanned(s.proofs[s.asked-1] != unplanned, "x")
+		}}
+}
+
 // A rename is kept when it proves and restored when it does not: when its planned edits do not
 // prove and uses matched by name only remain, it is tried once more with them all and kept if that
 // proves, with the sites it took by name said; when neither proves every file is restored and the
@@ -84,10 +136,7 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 	const planned1, both = "value(); x[\"read\"]\n", "value(); x[\"value\"]\n"
 	planned := map[string][]Edit{"a.ts": {{Path: "a.ts", Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}}
 	cands := []Candidate{{ID: "c1", Path: "a.ts", Span: graph.SpanOn(1, 12, 16), Grade: graph.Inferred, Line: strings.TrimSuffix(orig, "\n"), Old: "read", New: "value"}}
-	built := proof{fail: failure{why: "after the edits the build failed", detail: "E keys.ts:5:12 no property read"}}
-	refs := proof{fail: failure{why: "the build passed, but the compiler's references are not the planned ones (x)"}}
-	cancelled := proof{fail: failure{why: "the build after the edits was cancelled before it finished", cancelled: true}}
-	ok := proof{ok: true, checked: "build #9 passed"}
+	broken, cut := testRun{status: "failed"}, testRun{status: "cancelled"}
 	pass := testRun{status: "succeeded", total: 3}
 	none := testRun{status: "succeeded"}
 	red := testRun{status: "failed", failed: []string{"svc#TestLoad", "svc#TestRed"}, total: 3}
@@ -97,47 +146,47 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 		name     string
 		cands    []Candidate
 		check    bool
-		proofs   []proof
-		tests    []testRun
-		proves   int    // calls of the prover
-		file     string // a.ts after
+		proofs   []proofKind
+		jobs     []testRun // the builds and the tests, as they run
+		proves   int       // calls of the prover
+		file     string    // a.ts after
 		want     []string
 		not      []string
 		refusing bool
 	}{
-		{"proven first time: one proof, the candidates left", cands, false, []proof{ok}, nil, 1, planned1,
-			[]string{"Checked by JumpKick: build #9 passed", "Not done"}, []string{"by name only ("}, false},
-		{"proven first time with its tests passing", cands, true, []proof{ok}, []testRun{pass}, 1, planned1,
+		{"proven first time: one proof, the candidates left", cands, false, []proofKind{proven}, nil, 1, planned1,
+			[]string{"Checked by JumpKick: the project type-checks", "Not done"}, []string{"by name only ("}, false},
+		{"proven first time with its tests passing", cands, true, []proofKind{proven}, []testRun{pass}, 1, planned1,
 			[]string{"Tests of the workspace: 3 passed in 0.0 s (build #7)."}, []string{"by name only ("}, false},
-		{"no test ran: said so, not as 0 passed", cands, true, []proof{ok}, []testRun{none}, 1, planned1,
+		{"no test ran: said so, not as 0 passed", cands, true, []proofKind{proven}, []testRun{none}, 1, planned1,
 			[]string{"No tests of the workspace ran (build #7)."}, []string{"0 passed"}, false},
-		{"the build fails without the candidates and passes with them", cands, false, []proof{built, ok}, nil, 2, both,
-			[]string{"Edited by name only (1): a.ts:1 (inferred); without them after the edits the build failed.", "Checked by JumpKick: build #9 passed"}, []string{"Not done", `x["read"]`}, false},
-		{"the build passes only with the candidates, whose tests fail: kept, with the verdict", cands, true, []proof{built, ok}, []testRun{red}, 2, both,
+		{"the build fails without the candidates and passes with them", cands, false, []proofKind{built, proven}, []testRun{broken}, 2, both,
+			[]string{"Edited by name only (1): a.ts:1 (inferred); without them after the edits the build failed.", "Checked by JumpKick: the project type-checks"}, []string{"Not done", `x["read"]`}, false},
+		{"the build passes only with the candidates, whose tests fail: kept, with the verdict", cands, true, []proofKind{built, proven}, []testRun{broken, red}, 2, both,
 			[]string{"Edited by name only (1)", "The tests of the workspace failed (the rename is kept", "F TestLoad"}, nil, false},
-		{"the tests fail without the candidates and pass with them", cands, true, []proof{ok, ok}, []testRun{red, pass}, 2, both,
+		{"the tests fail without the candidates and pass with them", cands, true, []proofKind{proven, proven}, []testRun{red, pass}, 2, both,
 			[]string{"Edited by name only (1): a.ts:1 (inferred); without them the tests of the workspace failed (build #7).", "Tests of the workspace: 3 passed in 0.0 s (build #8)."}, []string{"Not done"}, false},
-		{"the candidates fix some failing tests: kept with them, and what still fails", cands, true, []proof{ok, ok}, []testRun{red, lessRed}, 2, both,
+		{"the candidates fix some failing tests: kept with them, and what still fails", cands, true, []proofKind{proven, proven}, []testRun{red, lessRed}, 2, both,
 			[]string{"Edited by name only (1): a.ts:1 (inferred); without them the tests of the workspace failed (build #7).", "The tests of the workspace failed (the rename is kept", "run the tests again."},
 			[]string{"same call", "Not done"}, false},
-		{"the same tests fail with the candidates: the planned edits kept, with their verdict", cands, true, []proof{ok, ok}, []testRun{red, red}, 2, planned1,
+		{"the same tests fail with the candidates: the planned edits kept, with their verdict", cands, true, []proofKind{proven, proven}, []testRun{red, red}, 2, planned1,
 			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad", "run the tests again.",
 				"Edited with the 1 use matched by name only too, the tests failed as they did without them (build #8); so they were not kept.", "Not done"},
 			[]string{"same call", "Edited by name only ("}, false},
-		{"other tests fail with the candidates: the planned edits kept", cands, true, []proof{ok, ok}, []testRun{red, otherRed}, 2, planned1,
+		{"other tests fail with the candidates: the planned edits kept", cands, true, []proofKind{proven, proven}, []testRun{red, otherRed}, 2, planned1,
 			[]string{"so they were not kept.", "Not done"}, []string{"Edited by name only ("}, false},
-		{"the candidates break the build: the planned edits kept, red", cands, true, []proof{ok, built}, []testRun{red}, 2, planned1,
+		{"the candidates break the build: the planned edits kept, red", cands, true, []proofKind{proven, built}, []testRun{red, broken}, 2, planned1,
 			[]string{"The tests of the workspace failed (the rename is kept", "Edited with the 1 use matched by name only too, after the edits the build failed; so they were not kept."}, nil, false},
-		{"the tests fail with no candidates: kept, with the verdict", nil, true, []proof{ok}, []testRun{red}, 1, planned1,
+		{"the tests fail with no candidates: kept, with the verdict", nil, true, []proofKind{proven}, []testRun{red}, 1, planned1,
 			[]string{"The tests of the workspace failed (the rename is kept", "F TestLoad"}, []string{"Nothing was kept", "not kept"}, false},
-		{"neither builds: restored, both said", cands, false, []proof{built, built}, nil, 2, orig,
+		{"neither builds: restored, both said", cands, false, []proofKind{built, built}, []testRun{broken, broken}, 2, orig,
 			[]string{"Nothing was kept: after the edits the build failed; edited with the 1 use matched by name only too, after the edits the build failed; so every file was restored.",
 				"E keys.ts:5:12", "Matched by name only, edited in the second attempt and restored (1):", "  c1 inferred a.ts:1"}, nil, true},
-		{"the references fail, then the build: restored", cands, false, []proof{refs, built}, nil, 2, orig,
-			[]string{"Nothing was kept: the build passed, but the compiler's references are not the planned ones (x); edited with the 1 use matched by name only too, after the edits the build failed;"}, nil, true},
-		{"no candidates: one attempt, restored", nil, false, []proof{built}, nil, 1, orig,
+		{"the references fail, then the build: restored", cands, false, []proofKind{unplanned, built}, []testRun{broken}, 2, orig,
+			[]string{"Nothing was kept: the project type-checks, but the compiler's references are not the planned ones (x); edited with the 1 use matched by name only too, after the edits the build failed;"}, nil, true},
+		{"no candidates: one attempt, restored", nil, false, []proofKind{built}, []testRun{broken}, 1, orig,
 			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E keys.ts:5:12"}, []string{"second attempt"}, true},
-		{"cancelled: not tried again", cands, false, []proof{cancelled}, nil, 1, orig,
+		{"cancelled: not tried again", cands, false, []proofKind{built}, []testRun{cut}, 1, orig,
 			[]string{"was cancelled before it finished, so every file was restored; nothing says the edits are wrong, so ask again."}, []string{"second attempt"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,18 +195,13 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 			if err := os.WriteFile(fn, []byte(orig), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			jobs := &scriptedJobs{script: c.tests}
-			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
+			jobs := &scriptedJobs{script: c.jobs}
+			graphs := &scripted{root: root, proofs: c.proofs}
+			e := New(Config{Graphs: graphs, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			var takes [][]Candidate
 			tr := trial{r: tools.RefactorRequest{Address: "Col.read", To: "value", Check: c.check}, root: root,
 				members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: c.cands,
-				prove: func(_ context.Context, edits map[string][]Edit, taken []Candidate) (proof, error) {
-					if got := len(edits["a.ts"]); got != 1+len(taken) {
-						t.Errorf("proof %d: %d edits written, want %d", len(takes)+1, got, 1+len(taken))
-					}
-					takes = append(takes, taken)
-					return c.proofs[len(takes)-1], nil
-				}}
+				check: graphs.check(t, &takes)}
 			out, err := e.attempt(context.Background(), tr)
 			var text string
 			var r *refusal
@@ -176,8 +220,8 @@ func TestAttemptTriesTheCandidatesOnce(t *testing.T) {
 			if (r != nil) != c.refusing {
 				t.Errorf("refused %v, want %v:\n%s", r != nil, c.refusing, text)
 			}
-			if len(takes) != c.proves {
-				t.Errorf("%d proofs, want %d", len(takes), c.proves)
+			if graphs.asked != c.proves {
+				t.Errorf("%d proofs, want %d", graphs.asked, c.proves)
 			}
 			if len(takes) == 2 && len(takes[1]) != len(c.cands) {
 				t.Errorf("the second attempt took %d candidates, want all %d", len(takes[1]), len(c.cands))
@@ -219,7 +263,7 @@ func TestAttemptRunsTestsOnlyWhereTheProofIsShort(t *testing.T) {
 		not   []string
 	}{
 		{"a rename with nothing left: compile only", "rename", nil, false, 0,
-			[]string{"Checked by JumpKick: build #9 passed (", "). Tests not run: a rename needs only the proof above; build() runs them."}, []string{"Tests of", "tests ran"}},
+			[]string{"Checked by JumpKick: the project type-checks (", "). Tests not run: a rename needs only the proof above; build() runs them."}, []string{"Tests of", "tests ran"}},
 		{"a move (a file's, a type's): compile only", "rename:move", nil, false, 0,
 			[]string{"Tests not run: a move needs only the proof above; build() runs them."}, nil},
 		{"a change of parameters: compile only, said to change behaviour", "signature", nil, false, 0,
@@ -237,16 +281,15 @@ func TestAttemptRunsTestsOnlyWhereTheProofIsShort(t *testing.T) {
 				t.Fatal(err)
 			}
 			jobs := &scriptedJobs{}
-			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
+			graphs := &scripted{root: root, proofs: []proofKind{proven}}
+			e := New(Config{Graphs: graphs, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			r := tools.RefactorRequest{Op: c.op, Address: "Col.read", To: "value", Check: c.check}
 			move := c.op == "rename:move"
 			if move {
 				r.Op = "rename"
 			}
 			out, err := e.attempt(context.Background(), trial{r: r, root: root, members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: c.cands, move: move,
-				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
-					return proof{ok: true, checked: "build #9 passed"}, nil
-				}})
+				check: graphs.check(t, nil)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -286,12 +329,11 @@ func TestWideChangeRecordNamesEveryFile(t *testing.T) {
 				edits[p] = []Edit{{Path: p, Span: graph.SpanOn(1, 1, 5), Old: "read", New: "value"}}
 			}
 			jobs := &scriptedJobs{}
-			e := New(Config{Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
+			graphs := &scripted{root: root, proofs: []proofKind{proven}}
+			e := New(Config{Graphs: graphs, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			out, err := e.attempt(context.Background(), trial{r: tools.RefactorRequest{Address: "Col.read", To: "value"}, root: root,
 				members: []graphsvc.Member{{Dir: "."}}, edits: edits,
-				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
-					return proof{ok: true, checked: "build #9 passed"}, nil
-				}})
+				check: graphs.check(t, nil)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -573,29 +615,26 @@ func TestAttemptKeepsWhatIsSavedMeanwhile(t *testing.T) {
 	cands := []Candidate{{ID: "c1", Path: "a.ts", Span: graph.SpanOn(1, 12, 16), Grade: graph.Inferred, Old: "read", New: "value"}}
 	for _, tc := range []struct {
 		name   string
-		proof  proof
+		proof  proofKind
 		want   string
 		refuse bool
 	}{
-		{"the tests fail", proof{ok: true, checked: "build #9 passed"}, "Not tried with the 1 use matched by name only too, as a.ts changed while the tests ran.", false},
-		{"the proof fails", proof{fail: failure{why: "after the edits the build failed"}}, "so every file was restored but a.ts (it changed since), left as it was found; the text of each file before the edits is in ", true},
+		{"the tests fail", proven, "Not tried with the 1 use matched by name only too, as a.ts changed while the tests ran.", false},
+		{"the proof fails", unplanned, "so every file was restored but a.ts (it changed since), left as it was found; the text of each file before the edits is in ", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeFiles(t, root, map[string]string{"a.ts": "read(); x[\"read\"]\n"})
 			save := func() { writeFiles(t, root, map[string]string{"a.ts": "my new work\n"}) }
 			jobs := &scriptedJobs{script: []testRun{{status: "failed", failed: []string{"svc#TestLoad"}, total: 3}}}
-			e := New(Config{Jobs: &savingJobs{jobs, save}, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
-			proofs := 0
+			graphs := &scripted{root: root, proofs: []proofKind{tc.proof}}
+			if tc.proof != proven {
+				graphs.saved = save
+			}
+			e := New(Config{Graphs: graphs, Jobs: &savingJobs{jobs, save}, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()}).newCall()
 			out, err := e.attempt(context.Background(), trial{r: tools.RefactorRequest{Address: "Col.read", To: "value", Check: true}, root: root,
 				members: []graphsvc.Member{{Dir: "."}}, edits: planned, cands: cands,
-				prove: func(context.Context, map[string][]Edit, []Candidate) (proof, error) {
-					proofs++
-					if !tc.proof.ok {
-						save()
-					}
-					return tc.proof, nil
-				}})
+				check: graphs.check(t, nil)})
 			text := out.dropped
 			var r *refusal
 			if errors.As(err, &r) {
@@ -604,8 +643,8 @@ func TestAttemptKeepsWhatIsSavedMeanwhile(t *testing.T) {
 			if (err != nil) != tc.refuse || !strings.Contains(text, tc.want) {
 				t.Errorf("answered %v %q, want %q", err, text, tc.want)
 			}
-			if got := readTree(t, root, "a.ts"); got != "my new work\n" || proofs != 1 {
-				t.Errorf("a.ts %q after %d proofs", got, proofs)
+			if got := readTree(t, root, "a.ts"); got != "my new work\n" || graphs.asked != 1 {
+				t.Errorf("a.ts %q after %d proofs", got, graphs.asked)
 			}
 		})
 	}

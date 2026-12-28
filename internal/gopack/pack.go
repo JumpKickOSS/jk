@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"jumpkick.build/jk/internal/gopack/cacheprog"
 	"jumpkick.build/jk/internal/gopack/gograph"
 	"jumpkick.build/jk/internal/gopack/golist"
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/gopack/gomove"
 	"jumpkick.build/jk/internal/gopack/testjson"
 	"jumpkick.build/jk/internal/graph"
@@ -91,7 +93,7 @@ type Pack struct {
 
 type memberState struct {
 	dir    string
-	mod    *ModFile
+	mod    *gomod.File
 	config Config
 }
 
@@ -426,7 +428,7 @@ func (p *Pack) memberRead(ctx context.Context, in protocol.MemberReadParams) (pr
 	if err != nil {
 		return protocol.MemberReadResult{}, err
 	}
-	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg)
+	res, st, err := p.readMember(in.Root, in.Member, in.Dir, cfg, in.Workspace)
 	if err != nil {
 		return res, err
 	}
@@ -447,7 +449,7 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 	if err != nil {
 		return out, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 	}
-	wf, err := ParseModFile("go.work", data)
+	wf, err := gomod.Parse("go.work", data)
 	if err != nil {
 		out.Diagnostics = append(out.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityError, Message: err.Error(), Code: "go:work"})
 		return out, nil
@@ -465,8 +467,9 @@ func workspaceMembers(_ context.Context, in protocol.WorkspaceMembersParams) (pr
 	return out, nil
 }
 
-// readMember reads a member's go.mod (or go.work) into the neutral facts.
-func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.MemberReadResult, *memberState, error) {
+// readMember reads a member's go.mod (or go.work) into the neutral facts; siblings are the
+// workspace's members.
+func (p *Pack) readMember(root, member, dir string, cfg Config, siblings []protocol.WorkspaceMember) (protocol.MemberReadResult, *memberState, error) {
 	st := &memberState{dir: dir, config: cfg}
 	var res protocol.MemberReadResult
 	modData, modErr := os.ReadFile(filepath.Join(dir, "go.mod"))
@@ -475,20 +478,20 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 		if err != nil {
 			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%s: no go.mod or go.work", dir)
 		}
-		wf, err := ParseModFile("go.work", workData)
+		wf, err := gomod.Parse("go.work", workData)
 		if err != nil {
 			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 		}
 		st.mod = wf
 		res.Name = filepath.Base(dir)
 		for _, u := range wf.Use {
-			if m := memberOf(root, member, u); m != "" && m != member {
+			if m := siblingOf(root, member, u, siblings); m != "" {
 				res.DependsOn = append(res.DependsOn, m)
 			}
 		}
 		res.Section = packsdk.MustJSON(ProjectSection{Go: wf.Go, Toolchain: wf.Toolchain, Work: true, Use: wf.Use})
 	} else {
-		mf, err := ParseModFile("go.mod", modData)
+		mf, err := gomod.Parse("go.mod", modData)
 		if err != nil {
 			return res, nil, rpc.Errorf(rpc.CodeRequestFailed, "%v", err)
 		}
@@ -496,7 +499,7 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 		res.Name = mf.Module
 		for _, r := range mf.Replace {
 			if r.IsLocal() {
-				if m := memberOf(root, member, r.New); m != "" && m != member && !slices.Contains(res.DependsOn, m) {
+				if m := siblingOf(root, member, r.New, siblings); m != "" && !slices.Contains(res.DependsOn, m) {
 					res.DependsOn = append(res.DependsOn, m)
 				}
 			}
@@ -517,14 +520,15 @@ func (p *Pack) readMember(root, member, dir string, cfg Config) (protocol.Member
 	return res, st, nil
 }
 
-// memberOf maps a directory written relative to a member (a go.work use, a replace target) to a
-// workspace member name, when it lies inside the workspace rooted at root.
-func memberOf(root, member, rel string) string {
+// siblingOf maps a directory written relative to a member (a go.work use, a replace target) to the
+// other workspace member it is, "" for none: a module below or beside the member that no go.work
+// uses is no member, only sources the member's build reads.
+func siblingOf(root, member, rel string, siblings []protocol.WorkspaceMember) string {
 	if root == "" || filepath.IsAbs(rel) {
 		return ""
 	}
 	joined := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.FromSlash(member), filepath.FromSlash(rel))))
-	if joined == ".." || strings.HasPrefix(joined, "../") {
+	if joined == path.Clean(member) || !slices.ContainsFunc(siblings, func(m protocol.WorkspaceMember) bool { return path.Clean(m.Member) == joined }) {
 		return ""
 	}
 	return joined
@@ -590,6 +594,8 @@ const (
 	FormatTestJSON  = "go-test-json"
 	FormatBuildJSON = "go-build-json"
 	FormatVetJSON   = "go-vet-json"
+	// FormatCoverProfile is go test's -coverprofile file.
+	FormatCoverProfile = "go-coverprofile"
 )
 
 func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol.CollectResult, error) {
@@ -625,6 +631,12 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
 			}
 			out.Diagnostics = append(out.Diagnostics, d...)
+		case FormatCoverProfile:
+			d, err := coverage(data, path)
+			if err != nil {
+				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
+			}
+			out.Diagnostics = append(out.Diagnostics, d)
 		case FormatVetJSON:
 			out.Diagnostics = append(out.Diagnostics, testjson.ParseVetJSON(data)...)
 		default:

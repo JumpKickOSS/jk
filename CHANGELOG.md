@@ -100,6 +100,21 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A rename or a delete that reaches a Go module of its own below the project is checked there too.** The
   check build does not cover such a module; an error there now undoes the edit, and an answer that could
   not read it says "Not proven in" and its directory.
+- **A moved Go file, package or type takes its importers in every module of the repository with it.** One in a
+  module below that no build covers kept the old import and stopped compiling, and the answer said "Nothing
+  is left". Every refactoring now goes through one check, which such a module is part of. A type of a
+  `type ( … )` group can be moved too.
+- **A Go module replaced by one that declares another path is one module.** With
+  `replace ex.com/lib => ../lib`, whose `go.mod` says `ex.com/lib/v2`, `usages` and `rename` missed the
+  uses under the other path, and `delete` said there was no such declaration.
+- **`jk` builds a Go module that replaces a module below it with no `go.work`** (opentelemetry-go), where every
+  build said "depends on trace, which is not in the plan".
+- **`delete` removes the Go imports only the deleted code used**, where the build then failed and nothing was
+  kept. A method that a struct embedding its type has too is no longer a use that refuses the delete, nor
+  an edit that `signature` tells you to make.
+- **Refactorings take the symbol ids that `jk code find` lists**, with the `#` of a type's member too.
+- **`jk test --coverage` measures Go**, with `go test`'s own profile. For Node, and for Maven and Gradle
+  builds through their own tool, it still does nothing, and now says so.
 - **A project on TypeScript before 4.8 has type-checked answers.**
 - **The queries of `.sql` files count as uses of the tables and columns they name.** An answer about a
   table or column says that queries written in code are not read, in place of "Nothing uses it".

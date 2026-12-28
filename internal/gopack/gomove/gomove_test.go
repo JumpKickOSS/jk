@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"jumpkick.build/jk/internal/gopack/gomod"
 	"jumpkick.build/jk/internal/osfile/osfiletest"
 	"jumpkick.build/jk/protocol"
 )
@@ -216,6 +217,8 @@ func TestMove(t *testing.T) {
 		not     map[string][]string // path: substrings it must not hold
 		notes   []string
 		refusal []string
+		env     []string // beside testEnv
+		modules []string // the tree's nested modules, vetted too
 	}{
 		{name: "a type with its file, to a new package", tree: shop, mv: typeMove("stock.Inventory"),
 			want: map[string][]string{
@@ -366,11 +369,85 @@ func (i *Inventory) All() []catalog.SKU {
 			"inventory/doc.go": "package inventory\n\n// Kind says what [Inventory] and [Inventory.Reserve] are, and [New].\nconst Kind = \"ledger\"\n",
 		}), mv: typeMove("stock.Inventory"),
 			want: map[string][]string{"inventory/doc.go": {"[example.com/shop/stock.Inventory]", "[example.com/shop/stock.Inventory.Reserve]", "[example.com/shop/stock.New]"}}},
+		{name: "a use whose value has its package's name", tree: with(shop, map[string]string{
+			"inventory/example_test.go": "package inventory_test\n\nimport \"example.com/shop/inventory\"\n\nfunc Example() {\n\tinventory := inventory.New()\n\tinventory.Receive(\"a\", 1)\n}\n",
+		}), mv: move{from: "inventory/inventory.go", to: "stock/inventory.go"},
+			want: map[string][]string{"inventory/example_test.go": {"inventory := stock.New()\n\tinventory.Receive("}},
+			not:  map[string][]string{"inventory/example_test.go": {"shop/inventory\""}}},
+		{name: "a type of a group", tree: with(shop, map[string]string{
+			"inventory/group.go": "package inventory\n\ntype (\n\t// Bin holds.\n\tBin struct{ N int }\n\n\t// Rack holds bins.\n\tRack struct{ Bins []Bin }\n\n\tshelf int\n)\n",
+		}), mv: move{symbol: "go gomod example.com/shop . `example.com/shop/inventory`/Rack#", file: "inventory/group.go", to: "example.com/shop/racks.Rack"},
+			want: map[string][]string{"racks/rack.go": {"// Rack holds bins.\ntype Rack struct{ Bins []inventory.Bin }"}, "inventory/group.go": {"Bin struct{ N int }", "shelf int"}}},
+		{name: "a moved file that imports another package of its old one's name", tree: with(shop, map[string]string{
+			"other/inventory-go/i.go": "package inventory\n\n// Zero is none.\nconst Zero = 0\n",
+			"inventory/count.go":      "package inventory\n\nimport inventory \"example.com/shop/other/inventory-go\"\n\n// Max is the most.\nconst Max = inventory.Zero + 9\n",
+			"inventory/plain.go":      "package inventory\n\nimport \"example.com/shop/other/inventory-go\"\n\n// Least is the least, of Max.\nconst Least = inventory.Zero + Max - Max\n",
+		}), mv: move{from: "inventory/plain.go", to: "limits/plain.go"},
+			want: map[string][]string{"limits/plain.go": {"inventory2 \"example.com/shop/inventory\"", "inventory.Zero + inventory2.Max - inventory2.Max"}}},
+		// Modules the go command does not build with the one moved in (nested ones, no go.work): each
+		// that imports the package is edited, by the path it imports it by.
+		{name: "importers in nested modules", tree: with(shop, map[string]string{
+			"ext/go.mod":          "module example.com/shop/ext\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
+			"ext/ext.go":          "package ext\n\nimport \"example.com/shop/inventory\"\n\n// E is one, as [inventory.New] makes it.\nvar E = inventory.New()\n",
+			"ext/sub/ext_test.go": "package sub_test\n\nimport (\n\t\"testing\"\n\n\tinv \"example.com/shop/inventory\"\n)\n\nfunc TestE(t *testing.T) { _ = inv.New() }\n",
+			"apart/go.mod":        "module example.com/apart\n\ngo 1.22\n",
+			"apart/a.go":          "package apart\n",
+		}), mv: typeMove("stock.Inventory"), modules: []string{"ext", "apart"},
+			want: map[string][]string{
+				"ext/ext.go":          {"\"example.com/shop/stock\"", "[stock.New]", "stock.New()"},
+				"ext/sub/ext_test.go": {"\"example.com/shop/stock\"", "stock.New()"},
+			}, not: map[string][]string{"ext/ext.go": {"inventory"}}},
+		{name: "importers by the path their module replaces", tree: with(shop, map[string]string{
+			"other/go.mod": "module example.com/other\n\ngo 1.22\n\nrequire example.com/old/v2 v2.0.0\n\nreplace example.com/old/v2 v2.0.0 => ../\n",
+			"other/o.go":   "package main\n\nimport \"example.com/old/v2/catalog\"\n\n// main has a [catalog.SKU].\nfunc main() { _ = catalog.SKU(\"a\") }\n",
+			"third/go.mod": "module example.com/third\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
+			"third/t.go":   "package main\n\nimport \"example.com/shop/catalog\"\n\nfunc main() { _ = catalog.SKU(\"a\") }\n",
+		}), mv: move{symbol: "go gomod example.com/shop . `example.com/shop/catalog`/SKU#", file: "catalog/sku.go", to: "goods.SKU"}, modules: []string{"other", "third"},
+			want: map[string][]string{"other/o.go": {"\"example.com/old/v2/goods\"", "[goods.SKU]", "goods.SKU(\"a\")"}, "third/t.go": {"\"example.com/shop/goods\"", "goods.SKU"}},
+			not:  map[string][]string{"other/o.go": {"catalog", "example.com/shop"}}},
+		{name: "a file whose importers are in a nested module", tree: with(shop, map[string]string{
+			"inventory/fmt.go": "package inventory\n\n// Label is a label.\nfunc Label() string { return \"inv\" }\n",
+			"ext/go.mod":       "module example.com/ext\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
+			"ext/ext.go":       "package ext\n\nimport \"example.com/shop/inventory\"\n\n// E is both.\nvar E, F = inventory.New(), inventory.Label()\n",
+		}), mv: move{from: "inventory/fmt.go", to: "labels/fmt.go"}, modules: []string{"ext"},
+			want: map[string][]string{"ext/ext.go": {"\"example.com/shop/inventory\"", "\"example.com/shop/labels\"", "inventory.New(), labels.Label()"}}},
+		{name: "a type of a nested module, used by one beside it", tree: with(shop, map[string]string{
+			"lib/go.mod":  "module example.com/lib\n\ngo 1.22\n",
+			"lib/a/a.go":  "package a\n\n// T is one.\ntype T int\n",
+			"use/go.mod":  "module example.com/use\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+			"use/main.go": "package main\n\nimport \"example.com/lib/a\"\n\nfunc main() { var t a.T; _ = t }\n",
+		}), mv: move{symbol: "go gomod example.com/lib . `example.com/lib/a`/T#", file: "lib/a/a.go", to: "b.T"}, modules: []string{"lib", "use"},
+			want: map[string][]string{"lib/b/a.go": {"package b"}, "use/main.go": {"var t b.T"}}},
+		{name: "a package internal to where it goes", tree: with(shop, map[string]string{
+			"other/go.mod": "module example.com/other\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
+			"other/o.go":   "package main\n\nimport \"example.com/shop/inventory\"\n\nfunc main() { _ = inventory.New() }\n",
+		}), mv: typeMove("internal/stock.Inventory"), refusal: []string{"other/o.go:5 uses New", "example.com/shop/internal/stock would be internal to example.com/shop"}},
+		{name: "a nested module's file another platform builds", tree: with(shop, map[string]string{
+			"ext/go.mod":   "module example.com/ext\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
+			"ext/plan9.go": "//go:build plan9\n\npackage ext\n\nimport \"example.com/shop/inventory\"\n\nvar _ = inventory.New\n",
+		}), mv: typeMove("stock.Inventory"), refusal: []string{"ext/plan9.go is not built on this platform", "names New"}},
+		{name: "a nested module that does not compile", tree: with(shop, map[string]string{
+			"ext/go.mod": "module example.com/ext\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
+			"ext/ext.go": "package ext\n\nimport \"example.com/shop/inventory\"\n\nvar E int = inventory.New()\n",
+		}), mv: typeMove("stock.Inventory"), refusal: []string{"example.com/ext does not compile here"}},
+		// A go.work: the modules it uses are built as one, one by a path the other's replace gives it;
+		// one it does not use is not.
+		{name: "a go.work with a replace to another path, and a module outside it", tree: map[string]string{
+			"go.work":     "go 1.22\n\nuse (\n\t./lib\n\t./use\n)\n",
+			"lib/go.mod":  "module example.com/lib/v2\n\ngo 1.22\n",
+			"lib/a/a.go":  "package a\n\n// T is one.\ntype T int\n",
+			"use/go.mod":  "module example.com/use\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+			"use/main.go": "package main\n\nimport \"example.com/lib/a\"\n\nfunc main() { var t a.T; _ = t }\n",
+			"ex/go.mod":   "module example.com/ex\n\ngo 1.22\n\nrequire example.com/lib/v2 v2.0.0\n\nreplace example.com/lib/v2 => ../lib\n",
+			"ex/main.go":  "package main\n\nimport \"example.com/lib/v2/a\"\n\nfunc main() { var t a.T; _ = t }\n",
+		}, env: []string{"GOWORK=", "GOFLAGS="}, mv: move{symbol: "go gomod example.com/lib/v2 . `example.com/lib/v2/a`/T#", file: "lib/a/a.go", to: "b.T"}, modules: []string{"lib", "use", "ex"},
+			want: map[string][]string{"use/main.go": {"\"example.com/lib/b\"", "b.T"}, "ex/main.go": {"\"example.com/lib/v2/b\"", "b.T"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeTree(t, root, c.tree)
-			ld := Loader{GoBin: goBin, Env: testEnv, Root: root, Dir: root}
+			env := append(slices.Clone(testEnv), c.env...)
+			ld := Loader{GoBin: goBin, Env: env, Root: root, Dir: root}
 			var ch *Change
 			var err error
 			if c.mv.symbol != "" {
@@ -428,12 +505,21 @@ func (i *Inventory) All() []catalog.SKU {
 					}
 				}
 			}
-			for _, args := range [][]string{{"vet", "./..."}, {"test", "-count=1", "./..."}} {
-				cmd := exec.Command(goBin, args...)
-				cmd.Dir = root
-				cmd.Env = append(os.Environ(), testEnv...)
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("go %s after the move: %v\n%s\nchange: %+v", args[0], err, out, ch)
+			for _, mod := range append([]string{"."}, c.modules...) {
+				if _, ok := read(mod + "/go.mod"); !ok {
+					continue
+				}
+				apart, err := gomod.Apart(slices.Concat(os.Environ(), env), filepath.Join(root, mod))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, args := range [][]string{{"vet", "./..."}, {"test", "-count=1", "./..."}} {
+					cmd := exec.Command(goBin, args...)
+					cmd.Dir = filepath.Join(root, mod)
+					cmd.Env = slices.Concat(os.Environ(), env, apart)
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Errorf("go %s in %s after the move: %v\n%s\nchange: %+v", args[0], mod, err, out, ch)
+					}
 				}
 			}
 		})

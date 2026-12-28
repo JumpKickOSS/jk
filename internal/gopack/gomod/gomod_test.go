@@ -1,15 +1,15 @@
-package gopack
+package gomod
 
 import (
 	"reflect"
 	"testing"
 )
 
-func TestParseModFile(t *testing.T) {
+func TestParse(t *testing.T) {
 	tests := []struct {
 		name string
 		in   string
-		want ModFile
+		want File
 		err  bool
 	}{
 		{
@@ -38,7 +38,7 @@ tool golang.org/x/tools/cmd/stringer
 
 godebug default=go1.21
 `,
-			want: ModFile{
+			want: File{
 				Module: "example.com/m", Go: "1.25.0", Toolchain: "1.27.3",
 				Require: []Require{
 					{Path: "golang.org/x/sys", Version: "v0.50.0"},
@@ -56,17 +56,17 @@ godebug default=go1.21
 		{
 			name: "go.work",
 			in:   "go 1.26\n\nuse (\n\t./api\n\t./web\n)\nuse ./tools\n",
-			want: ModFile{Go: "1.26", Use: []string{"./api", "./web", "./tools"}},
+			want: File{Go: "1.26", Use: []string{"./api", "./web", "./tools"}},
 		},
 		{name: "unterminated block", in: "require (\n x v1\n", err: true},
 		{name: "bad require", in: "require x\n", err: true},
 		{name: "bad replace", in: "replace a b\n", err: true},
 		{name: "unterminated string", in: "module \"x\n", err: true},
-		{name: "comment slashes inside a string", in: "module \"a//b\"\n", want: ModFile{Module: "a//b"}},
+		{name: "comment slashes inside a string", in: "module \"a//b\"\n", want: File{Module: "a//b"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseModFile("go.mod", []byte(tt.in))
+			got, err := Parse("go.mod", []byte(tt.in))
 			if tt.err {
 				if err == nil {
 					t.Fatalf("no error, got %+v", got)

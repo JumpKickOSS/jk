@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/syntactic"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
@@ -21,6 +22,7 @@ type deletion struct {
 	Symbols []graph.Node
 	cuts    map[string][][2]int // path → [first, last] lines, 1-based inclusive
 	remove  []string            // files removed whole
+	imports map[string][]string // path → the packages whose import goes with it, only it using them there
 	changes []fileChange        // the files as planned from, and as they will read
 }
 
@@ -65,7 +67,7 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	if nodes[0].Kind == graph.KindModule || nodes[0].Kind == graph.KindConstructor {
 		return nil, refuse("Nothing was deleted: jkd deletes methods, fields and types, not a %s.", nodes[0].Kind)
 	}
-	d := &deletion{Address: address, Symbols: nodes, cuts: map[string][][2]int{}}
+	d := &deletion{Address: address, Symbols: nodes, cuts: map[string][][2]int{}, imports: map[string][]string{}}
 	r := rulesFor(rules, nodes[0].ID)
 	fs := newFiles(root)
 
@@ -105,7 +107,7 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	}
 	for id := range inside {
 		for _, e := range g.Occurrences(id) {
-			if e.File == "" || within(e) || inside[e.From] {
+			if e.File == "" || within(e) || inside[e.From] || atUser(g, e) {
 				continue
 			}
 			if counted[e.From] && (e.Context == graph.UseCounted || e.Context == graph.UseRepeated) {
@@ -210,6 +212,17 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	return d, d.render(fs)
 }
 
+// unimported is text, the file p's without the lines d cuts, without the imports that only those
+// lines of old used (unusedImports).
+func (d *deletion) unimported(p string, old, text []byte) []byte {
+	d.imports[p] = unusedImports(p, old, text)
+	es := syntactic.ImportEdits(p, text, nil, d.imports[p])
+	for i := len(es) - 1; i >= 0; i-- {
+		text = slices.Concat(text[:es[i].Start], []byte(es[i].New), text[es[i].End:])
+	}
+	return text
+}
+
 // render is the deletion as the changes a write takes, from the content its lines were read in.
 func (d *deletion) render(fs *files) error {
 	add := func(c fileChange) error {
@@ -225,7 +238,7 @@ func (d *deletion) render(fs *files) error {
 					b.WriteString(l)
 				}
 			}
-			c.text = []byte(b.String())
+			c.text = d.unimported(c.path, old, []byte(b.String()))
 		}
 		d.changes = append(d.changes, c)
 		return nil
@@ -326,14 +339,15 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	for _, n := range d.Symbols {
 		names = append(names, n.Name)
 	}
-	run, apart, err := e.proven(ctx, r, v, d.changes, "the delete", true, names, func(g *graph.Graph) (bool, string) {
-		for _, n := range d.Symbols {
-			if m, ok := g.Node(n.ID); ok && m.Declared() {
-				return false, n.Label() + " is still declared after the delete"
+	pr, err := e.proven(ctx, r, d.changes, true, check{v: v, what: "the delete", names: names,
+		planned: func(g *graph.Graph, _ map[string][]Edit, _ []Candidate) (bool, string) {
+			for _, n := range d.Symbols {
+				if m, ok := g.Node(n.ID); ok && m.Declared() {
+					return false, n.Label() + " is still declared after the delete"
+				}
 			}
-		}
-		return true, ""
-	})
+			return true, ""
+		}})
 	if err != nil && !errors.As(err, &unchecked) {
 		return "", err
 	}
@@ -350,11 +364,14 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 			rs = append(rs, fmt.Sprintf("%d-%d", c[0], c[1]))
 		}
 		fmt.Fprintf(&b, "\n  %s: lines %s removed", p, strings.Join(rs, ","))
+		if is := d.imports[p]; len(is) > 0 {
+			fmt.Fprintf(&b, ", and the import%s of %s, which nothing else there used", plural(len(is)), strings.Join(is, ", "))
+		}
 	}
 	for _, p := range d.remove {
 		fmt.Fprintf(&b, "\n  %s removed", p)
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", e.buildPassed(ctx, r, run, ""), since(start), apart)
+	fmt.Fprintf(&b, "\nChecked by JumpKick: nothing in the workspace used it, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", pr.build(), since(start), pr.apart)
 	if unchecked != nil {
 		// The build passed without the declaration, so the delete stands.
 		fmt.Fprintf(&b, "\nNot checked: whether the graph still finds %s declared, as reading it after the delete failed (%s).", d.Address, why(unchecked.err))

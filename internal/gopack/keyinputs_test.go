@@ -255,6 +255,7 @@ func TestGoKeyInputs(t *testing.T) {
 		{"-short", "key short", job{}, job{req: section(`{"short":true}`)}},
 		{"a test flag", "key testFlags", job{}, job{req: section(`{"testFlags":["-count=1"]}`)}},
 		{"the cases selected", "key run", job{}, job{req: &protocol.BuildRequest{Tests: &protocol.TestSelection{Cases: []string{"TestA"}}}}},
+		{"coverage", "key coverage", job{}, job{req: &protocol.BuildRequest{Tests: &protocol.TestSelection{Coverage: true}}}},
 	} {
 		whole = t.Run(c.name, func(t *testing.T) {
 			items := func(j job) packtest.Items {

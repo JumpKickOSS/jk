@@ -38,9 +38,14 @@ import (
 // proof is what a prover found after the edits were written.
 type proof struct {
 	ok      bool
-	checked string  // proven: what proved it, after "Checked by JumpKick: "
-	fail    failure // not proven
+	checked string    // proven: what proved it, after "Checked by JumpKick: "
+	fail    failure   // not proven
+	run     tools.Run // the build, when one ran
+	apart   string    // what checked ends with of the projects the build did not cover (apartOf)
 }
+
+// build is what checked says of the compiler's part: a build, and the steps it ran or did not.
+func (p proof) build() string { return strings.TrimSuffix(p.checked, p.apart) }
 
 // failure is why an attempt did not prove: a clause (after "Nothing was kept: ") and the failed
 // run's verdict, if any, read once the files are restored (its source lines are theirs).
@@ -63,7 +68,7 @@ func (e *Engine) buildFailure(ctx context.Context, run tools.Run, what string) f
 
 // refusal is the answer when f is the last attempt's failure, its edits undone.
 func (f failure) refusal() error {
-	return &refusal{msg: fmt.Sprintf("Nothing was kept: %s, so %s%s.%s", f.why, f.undone.said(), f.after(), f.trailer()), undone: f.undone}
+	return &refusal{msg: fmt.Sprintf("Nothing was kept: %s, so %s%s.%s", f.why, f.undone.said(), f.after(), f.trailer()), undone: f.undone, run: f.run}
 }
 
 // after is what the restored sentence adds: a cancelled run judged nothing.
@@ -82,7 +87,7 @@ func (f failure) trailer() string {
 }
 
 // trial is a rename ready to write: its planned edits and moves, the candidates it may take,
-// and how to prove the tree once written.
+// and what proves the tree once written.
 type trial struct {
 	r       tools.RefactorRequest
 	root    string
@@ -103,9 +108,7 @@ type trial struct {
 	// members' tests run whole.
 	graph *graph.Graph
 	seeds []string
-	// prove proves the tree as written: edits are the planned ones with taken (candidates edited
-	// too) among them.
-	prove func(ctx context.Context, edits map[string][]Edit, taken []Candidate) (proof, error)
+	check check
 }
 
 // tests reports whether t's proven attempts run the edited members' tests: asked (check), uses
@@ -138,51 +141,44 @@ func (g *graphUnread) Error() string {
 
 func (g *graphUnread) Unwrap() error { return g.err }
 
-// proven writes cs, the whole of what ("the move"), planned from v, and proves it: every member
-// builds, and the graph after passes check (whose reason is a clause) and [checkedClean]. names are
-// what a use of what changed spells: apart is what the proof says of the projects the build did not
-// cover ([apartOf]). Else it is undone and the
-// error says so. Where the build alone proves the change (buildProves), a graph that could not be
-// read leaves it, and the error is a graphUnread.
-func (e *call) proven(ctx context.Context, r tools.RefactorRequest, v graphsvc.View, cs []fileChange, what string, buildProves bool, names []string, check func(*graph.Graph) (bool, string)) (_ tools.Run, apart string, _ error) {
-	for _, c := range cs {
-		if d, ok := v.Digest(c.path); ok && d != graph.Digest(c.old) {
-			return tools.Run{}, "", refuse("Nothing was edited: %s changed since its facts were read; build and ask again.", c.path)
+// proven writes cs, the whole of a change planned from c.v, and proves it ([call.prove]); else it is
+// undone and the error says so. Where the build alone proves the change (buildProves), a graph that
+// could not be read leaves it, and the error is a graphUnread.
+func (e *call) proven(ctx context.Context, r tools.RefactorRequest, cs []fileChange, buildProves bool, c check) (proof, error) {
+	for _, f := range cs {
+		if d, ok := c.v.Digest(f.path); ok && d != graph.Digest(f.old) {
+			return proof{}, refuse("Nothing was edited: %s changed since its facts were read; build and ask again.", f.path)
 		}
 	}
-	u, err := writer{}.write(v.Root, e.stateDir(v.Root), cs)
+	u, err := writer{}.write(c.v.Root, e.stateDir(c.v.Root), cs)
 	if err != nil {
-		return tools.Run{}, "", err
+		return proof{}, err
 	}
 	e.keep(u)
-	run, err := e.build(ctx, r, nil)
-	if err != nil {
-		return run, "", undone(err, u.undo())
-	}
-	if !run.Success() {
-		return run, "", e.notKept(ctx, run, what, u.undo())
-	}
-	var touched []string
-	for _, c := range cs {
-		if c.to != "" {
-			touched = append(touched, c.to)
+	var ch changed
+	for _, f := range cs {
+		if f.to != "" {
+			ch.paths = append(ch.paths, f.to)
 		} else {
-			touched = append(touched, c.path)
+			ch.paths = append(ch.paths, f.path)
 		}
 	}
-	ok, why, apart, err := e.graphProof(ctx, r.Dir, v, touched, names, check)
-	if err != nil {
-		if !buildProves {
-			return run, "", undone(err, u.undo())
-		}
+	pr, err := e.prove(ctx, r, c, ch)
+	var unread *graphUnread
+	switch {
+	case errors.As(err, &unread) && buildProves:
 		u.forget()
-		return run, "", &graphUnread{err}
-	}
-	if !ok {
-		return run, "", refuse("Nothing was kept: the build passed, but %s, so %s.", why, u.undo().said())
+		return pr, err
+	case err != nil:
+		return pr, undone(err, u.undo())
+	case !pr.ok && pr.fail.run != nil:
+		return pr, e.notKept(ctx, pr.run, c.what, u.undo())
+	case !pr.ok:
+		pr.fail.undone = u.undo()
+		return pr, pr.fail.refusal()
 	}
 	u.forget()
-	return run, apart, nil
+	return pr, nil
 }
 
 // undone is err, what stopped a refactoring after its write, with what the undo left when it could
@@ -328,6 +324,12 @@ func (e *call) put(t trial, edits map[string][]Edit) (*undoRec, error) {
 	return u, err
 }
 
+// wrote are the files t with edits writes, as they are named after it.
+func (t trial) wrote(edits map[string][]Edit) []string {
+	out := touchedPaths(edits, t.moves)
+	return append(out, slices.Collect(maps.Keys(t.creates))...)
+}
+
 // write writes t's edits with taken, proves them and, when proven and asked, runs the edited
 // members' tests. Unless proven, it is undone before it returns.
 func (e *call) write(ctx context.Context, t trial, taken []Candidate) (written, error) {
@@ -337,7 +339,7 @@ func (e *call) write(ctx context.Context, t trial, taken []Candidate) (written, 
 		return written{}, err
 	}
 	w := written{u: u, edits: edits, taken: taken}
-	w.proof, err = t.prove(ctx, edits, taken)
+	w.proof, err = e.prove(ctx, t.r, t.check, changed{edits: edits, taken: taken, moves: t.moves, paths: t.wrote(edits)})
 	if err == nil && w.proof.ok && t.tests() {
 		w.tests, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
 	}
