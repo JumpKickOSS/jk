@@ -110,7 +110,7 @@ class ObjectStoreShipTest {
                 }
             });
             ObjectStore.Sender network = FakeObjectStore.direct(dir);
-            Thread.ofPlatform().daemon().start(() -> {
+            Thread answering = Thread.ofPlatform().daemon().start(() -> {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(fromWorker, StandardCharsets.UTF_8))) {
                     for (String line; (line = r.readLine()) != null; ) {
                         wire.add(line);
@@ -131,6 +131,9 @@ class ObjectStoreShipTest {
             } finally {
                 toWorker.close();
                 serving.join(5_000);
+                // The worker's last lines are read before a test looks at the wire.
+                out.close();
+                answering.join(5_000);
             }
         }
     }

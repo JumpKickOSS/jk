@@ -98,6 +98,16 @@ under `## Unreleased`, which the commit that sets the version renames.
   output.** jkd read the Java pack's answers there, and a print without a line end took the answer after it;
   a processor that read standard input took jkd's request. Packs now speak on a channel of their own
   (`JK_PROTOCOL_IN`, `JK_PROTOCOL_OUT`; contract `pack/4`), and a pack of your own has to be rebuilt.
+- **`jk import` runs the tests that Maven or Gradle runs, or says which it does not.** Tests went missing
+  without a word: suites that select others, invocations that share a name, source sets of their own, and
+  a whole Gradle build that jk could not read, which was imported empty and passed. That last one is an
+  error now. A wrapper before Gradle 7.3 runs on a JDK 8 or 11 that jk finds or fetches, a dynamic
+  version (`6.+`) is written as the one Gradle resolves, tests may declare the main module again, and a
+  JUnit older than Jupiter 5.8, which `jk test` cannot run, is named.
+- **`[java.build-info]` writes its files.** The table did nothing. The jar now has `git.properties`, and a
+  Spring Boot member's `META-INF/build-info.properties` too, with the commit's time in them. Delete `time`
+  from the table: it is no longer a key.
+- **Annotation processors run in the order the table declares them.** A workspace member's own ran first.
 
 ## 0.75.0
 
