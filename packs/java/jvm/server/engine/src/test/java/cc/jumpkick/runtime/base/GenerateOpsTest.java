@@ -249,7 +249,7 @@ class GenerateOpsTest {
         assertThat(GenerateOps.generate(dir, "export-gradle", Map.of(), d -> held)
                         .contents()
                         .get(1))
-                .contains("maven { url = uri(\"https://jumpkick.build/repo/\") }");
+                .contains("maven { url = uri(\"https://jumpkick.build/repo/\"); mavenContent { releasesOnly() } }");
     }
 
     /** Spring reads parameter names, and proxies classes Kotlin would write final: jk's compiles do both unasked. */
@@ -349,7 +349,114 @@ class GenerateOpsTest {
                     .contains(
                             "warning|core: [java.build-info] dropped",
                             "warning|core: [test.suites.slow] dropped; its tests are left out of the test run",
-                            "warning|core: src/fixtures: its sources dropped");
+                            "warning|core: src/fixtures: its sources dropped; the tests that use them will not compile");
+        }
+    }
+
+    private static final String ROOT = """
+            name = "acme"
+            version = "1.0.0"
+
+            [java]
+            group = "com.acme"
+            version = 25
+
+            """;
+
+    private static String member(String name, String more) {
+        return "name = \"" + name + "\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.acme\"\nversion = 25\n\n" + more;
+    }
+
+    private String file(GeneratedFiles out, String rel) {
+        assertThat(out.error()).isNull();
+        return out.contents().get(out.paths().indexOf(dir.resolve(rel).toString()));
+    }
+
+    /** A tool asks a member's own repositories alone. */
+    @Test
+    void a_member_has_the_roots_repositories() throws IOException {
+        write("jk.toml", ROOT + """
+                [workspace]
+                members = ["core"]
+
+                [java.repositories]
+                corp = "https://repo.example.com/m2"
+                """);
+        write("core/jk.toml", member("core", "[java.repositories]\nown = \"https://own.example.com/m2\"\n"));
+
+        assertThat(file(GenerateOps.generate(dir, "export-maven", Map.of(), d -> null), "core/pom.xml"))
+                .contains("<url>https://repo.example.com/m2</url>", "<url>https://own.example.com/m2</url>");
+        assertThat(file(GenerateOps.generate(dir, "export-gradle", Map.of(), d -> null), "core/build.gradle.kts"))
+                .contains("uri(\"https://repo.example.com/m2\")", "uri(\"https://own.example.com/m2\")");
+    }
+
+    /** What a sibling pins strictly, Gradle refuses another version of in its dependents. */
+    @Test
+    void a_dependent_holds_what_its_sibling_pins_at_its_own_version() throws IOException {
+        write("jk.toml", ROOT + "[workspace]\nmembers = [\"core\", \"app\"]\n");
+        write("core/jk.toml", member("core", "[java.managed-dependencies]\njackson = \"com.x:jackson:2.18.0\"\n"));
+        write("app/jk.toml", member("app", "[java.dependencies]\ncore.workspace = true\n"));
+        Lockfile core = new Lockfile(List.of(row("com.x:jackson", "2.18.0", Scope.MAIN)));
+        Lockfile app = new Lockfile(List.of(row("com.x:jackson", "2.19.0", Scope.MAIN)));
+
+        GeneratedFiles out = GenerateOps.generate(dir, "export-gradle", Map.of(), d -> d.endsWith("app") ? app : core);
+
+        assertThat(file(out, "core/build.gradle.kts")).contains("strictly(\"2.18.0\")");
+        assertThat(file(out, "app/build.gradle.kts")).contains("strictly(\"2.19.0\")");
+    }
+
+    @Test
+    void fixtures_left_out_are_named_wherever_they_lie() throws IOException {
+        write("jk.toml", ROOT + "[workspace]\nmembers = [\"core\", \"app\"]\n");
+        write("core/jk.toml", member("core", "[java.test]\nfixtures = \"src/testFixtures/java\"\n"));
+        write("app/jk.toml", member("app", "[java.test-dependencies]\ncore = { workspace = true, fixtures = true }\n"));
+
+        for (String kind : List.of("export-maven", "export-gradle")) {
+            assertThat(GenerateOps.generate(dir, kind, Map.of(), d -> null).notes())
+                    .as(kind)
+                    .contains(
+                            "warning|core: [java.test] fixtures: src/testFixtures/java: its sources dropped; the tests"
+                                    + " that use them will not compile",
+                            "warning|app: com.acme:core: fixtures of a workspace member written as the member itself");
+        }
+    }
+
+    /** The members are read as declared; so is the root, or the two are of two versions. */
+    @Test
+    void the_root_has_the_version_it_declares() throws IOException {
+        write("jk.toml", ROOT + "[workspace]\nmembers = [\"core\"]\n");
+        write("core/jk.toml", member("core", ""));
+
+        GeneratedFiles out = GenerateOps.generate(dir, "export-gradle", Map.of(), d -> null);
+
+        assertThat(file(out, "build.gradle.kts")).contains("version = \"1.0.0\"");
+        assertThat(file(out, "core/build.gradle.kts")).contains("version = \"1.0.0\"");
+    }
+
+    @Test
+    void a_root_without_sources_gives_its_name_to_the_member_that_has_it() throws IOException {
+        write("jk.toml", ROOT + "[workspace]\nmembers = [\"lib\"]\n");
+        write("lib/jk.toml", member("acme", ""));
+
+        GeneratedFiles maven = GenerateOps.generate(dir, "export-maven", Map.of(), d -> null);
+        assertThat(file(maven, "pom.xml")).contains("<artifactId>acme-parent</artifactId>");
+        assertThat(file(maven, "lib/pom.xml")).contains("<artifactId>acme</artifactId>");
+        assertThat(maven.notes()).contains("warning|name: acme is a member's too; the root is written as acme-parent");
+        GeneratedFiles gradle = GenerateOps.generate(dir, "export-gradle", Map.of(), d -> null);
+        assertThat(file(gradle, "settings.gradle.kts")).contains("rootProject.name = \"acme-parent\"");
+    }
+
+    /** A member inherits the root's tables: each is said once. */
+    @Test
+    void a_member_does_not_repeat_what_the_root_said() throws IOException {
+        write("jk.toml", ROOT + "[workspace]\nmembers = [\"core\"]\n\n[publish]\nsign = false\n");
+        write("core/jk.toml", member("core", ""));
+
+        for (String kind : List.of("export-maven", "export-gradle")) {
+            assertThat(GenerateOps.generate(dir, kind, Map.of(), d -> null).notes())
+                    .as(kind)
+                    .filteredOn(n -> n.contains("[publish]"))
+                    .containsExactly("warning|[publish] dropped");
         }
     }
 

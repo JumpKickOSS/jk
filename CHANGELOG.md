@@ -117,6 +117,15 @@ under `## Unreleased`, which the commit that sets the version renames.
   Java levels below 17 build. So do a Gradle workspace with several Kotlin members, multiplatform libraries
   (Ktor) in Maven, and a project that names no Java level. A member another pack builds and a plugin's
   own source folders (`grails-app`) are named; a Quarkus project has its Gradle plugin.
+- **What an exported Maven or Gradle build packages is what jk packages.** Its fat jar has every provider of a
+  service and no library's signature, which kept it from starting, and is `<name>-<version>-all.jar`
+  beside the plain jar. A member has the root's repositories. Gradle keeps an `optional = true`
+  dependency from dependents, holds a managed version where a library asks for a newer one, and names a
+  project and its jar by the artifact, so `libs/core` and `apps/core` build side by side. Maven's war
+  holds its own optional dependencies and needs no `web.xml`. The root has the version it declares, and
+  one without sources may share its name with a member.
+- **Every key an export leaves out is named**, `[java.test] fixtures`, repository logins and jk's own
+  tables among them; what the root says is said once, not for each member.
 - **A `kotlin`, `groovy` or `scala` older than jk compiles with is refused** at its line in `jk.toml`,
   with the version to write; jk used another version in silence before. The oldest are Kotlin 2.4.10,
   Groovy 5.0 and Scala 3.0. `jk import` writes a version jk accepts and reports the change, now for

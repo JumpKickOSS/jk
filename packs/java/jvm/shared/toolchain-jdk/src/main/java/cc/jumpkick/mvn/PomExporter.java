@@ -86,7 +86,7 @@ public final class PomExporter {
                 jkBuild.dependencies().of(Scope.MANAGED),
                 locked,
                 report);
-        appendDependencies(sb, p, jkBuild.dependencies(), siblings, locked, report);
+        appendDependencies(sb, p, jkBuild.dependencies(), jkBuild.build().war() != null, siblings, locked, report);
         appendBuild(sb, jkBuild, layout, locked, report);
         MAVEN.warnDropped(jkBuild, report);
         if (!jkBuild.applicationJvmArgs().isEmpty()) report.warning("[java.application] jvm-args dropped");
@@ -140,7 +140,8 @@ public final class PomExporter {
         sb.append("  </modules>\n");
     }
 
-    private static void appendRepositories(StringBuilder sb, List<RepositorySpec> repos) {
+    private static void appendRepositories(StringBuilder sb, List<RepositorySpec> declared) {
+        List<RepositorySpec> repos = declared.stream().filter(r -> !r.blocked()).toList();
         if (repos.isEmpty()) return;
         sb.append('\n');
         sb.append("  <repositories>\n");
@@ -148,6 +149,8 @@ public final class PomExporter {
             sb.append("    <repository>\n");
             sb.append("      <id>").append(PomXml.escape(r.name())).append("</id>\n");
             sb.append("      <url>").append(PomXml.escape(r.url().toString())).append("</url>\n");
+            if (!r.releases()) sb.append("      <releases><enabled>false</enabled></releases>\n");
+            if (!r.snapshots()) sb.append("      <snapshots><enabled>false</enabled></snapshots>\n");
             sb.append("    </repository>\n");
         }
         sb.append("  </repositories>\n");
@@ -176,6 +179,7 @@ public final class PomExporter {
             StringBuilder sb,
             Project p,
             JkBuild.Dependencies deps,
+            boolean war,
             Set<String> siblings,
             Map<String, String> locked,
             ImportReport.Builder report) {
@@ -196,12 +200,14 @@ public final class PomExporter {
         for (Scope s : order) {
             for (Dependency d : deps.of(s)) {
                 if (MAVEN.dropped(d, report)) continue;
+                if (siblings.contains(d.module())) MAVEN.warnTests(d, report);
                 String version = siblings.contains(d.module())
                                 && d.version() instanceof VersionSelector.Exact e
                                 && e.version().equals(p.version())
                         ? "${project.version}"
                         : MAVEN.version(d, locked, report);
-                PomXml.appendDependency(sb, d, version, PomXml.mavenScope(s));
+                // The war plugin leaves a war's own optional dependencies out of it; jk's war has them.
+                PomXml.appendDependency(sb, war ? d.withOptional(false) : d, version, PomXml.mavenScope(s));
             }
         }
         sb.append("  </dependencies>\n");
@@ -211,6 +217,7 @@ public final class PomExporter {
     private static final String TOOLCHAINS_PLUGIN = "4.5.0"; // org.mvnsearch:toolchains-maven-plugin (foojay)
     private static final String SHADE_PLUGIN = "3.6.2"; // org.apache.maven.plugins:maven-shade-plugin
     private static final String NATIVE_PLUGIN = "1.1.21"; // org.graalvm.buildtools:native-maven-plugin
+    private static final String WAR_PLUGIN = "3.5.1"; // org.apache.maven.plugins:maven-war-plugin
     private static final String JAR_PLUGIN = "3.5.1"; // org.apache.maven.plugins:maven-jar-plugin
     private static final String SUREFIRE_PLUGIN = "3.5.6"; // org.apache.maven.plugins:maven-surefire-plugin
     private static final String COMPILER_PLUGIN = "3.16.0"; // org.apache.maven.plugins:maven-compiler-plugin
@@ -260,8 +267,12 @@ public final class PomExporter {
             }
             if (toolchain) appendToolchainsPlugin(sb, p);
             if (jarManifest) appendJarPlugin(sb, jkBuild.mainClass(), jkBuild.manifest());
+            if (packaging(jkBuild).equals("war")) sb.append(WAR);
             // Map jk assemble packaging onto maven-shade-plugin (export only).
-            if (assembly) appendShadePlugin(sb);
+            if (assembly) {
+                sb.append(SHADE);
+                warnUnmerged(jkBuild, report);
+            }
             if (nativeImg) appendNativePlugin(sb, jkBuild);
             sb.append("    </plugins>\n");
         }
@@ -444,14 +455,81 @@ public final class PomExporter {
         sb.append("      </plugin>\n");
     }
 
-    private static void appendShadePlugin(StringBuilder sb) {
-        sb.append("      <plugin>\n");
-        sb.append("        <groupId>org.apache.maven.plugins</groupId>\n");
-        sb.append("        <artifactId>maven-shade-plugin</artifactId>\n");
-        sb.append("        <version>").append(SHADE_PLUGIN).append("</version>\n");
-        sb.append("        <executions><execution><phase>package</phase>")
-                .append("<goals><goal>shade</goal></goals></execution></executions>\n");
-        sb.append("      </plugin>\n");
+    /**
+     * jk's fat jar: {@code <name>-<version>-all.jar} beside the plain one, the files several jars have
+     * merged, and the signatures left out, which no merged jar satisfies.
+     */
+    private static final String SHADE = """
+                  <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-shade-plugin</artifactId>
+                    <version>%s</version>
+                    <executions><execution><phase>package</phase><goals><goal>shade</goal></goals></execution></executions>
+                    <configuration>
+                      <shadedArtifactAttached>true</shadedArtifactAttached>
+                      <shadedClassifierName>all</shadedClassifierName>
+                      <createDependencyReducedPom>false</createDependencyReducedPom>
+                      <transformers>
+                        <transformer implementation="%2$s.ServicesResourceTransformer"/>
+                        <transformer implementation="%2$s.ManifestResourceTransformer">
+                          <manifestEntries><Multi-Release>true</Multi-Release></manifestEntries>
+                        </transformer>
+                        <transformer implementation="%2$s.AppendingTransformer">
+                          <resource>reference.conf</resource>
+                        </transformer>
+                        <transformer implementation="%2$s.AppendingTransformer">
+                          <resource>META-INF/spring.handlers</resource>
+                        </transformer>
+                        <transformer implementation="%2$s.AppendingTransformer">
+                          <resource>META-INF/spring.schemas</resource>
+                        </transformer>
+                        <transformer implementation="%2$s.AppendingTransformer">
+                          <resource>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</resource>
+                        </transformer>
+                      </transformers>
+                      <filters>
+                        <filter>
+                          <artifact>*:*</artifact>
+                          <excludes>
+                            <exclude>META-INF/*.SF</exclude>
+                            <exclude>META-INF/*.DSA</exclude>
+                            <exclude>META-INF/*.RSA</exclude>
+                            <exclude>META-INF/*.EC</exclude>
+                            <exclude>META-INF/SIG-*</exclude>
+                            <exclude>META-INF/INDEX.LIST</exclude>
+                            <exclude>META-INF/maven/**</exclude>
+                            <exclude>**/module-info.class</exclude>
+                          </excludes>
+                        </filter>
+                      </filters>
+                    </configuration>
+                  </plugin>
+            """.formatted(SHADE_PLUGIN, "org.apache.maven.plugins.shade.resource");
+
+    /** A servlet program needs no web.xml; the war plugin asks for one where it sees no servlet API. */
+    private static final String WAR = """
+                  <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-war-plugin</artifactId>
+                    <version>%s</version>
+                    <configuration>
+                      <failOnMissingWebXml>false</failOnMissingWebXml>
+                    </configuration>
+                  </plugin>
+            """.formatted(WAR_PLUGIN);
+
+    /** Warns of the files jk's fat jar merges and no transformer of the shade plugin's own does. */
+    private static void warnUnmerged(JkBuild jkBuild, ImportReport.Builder report) {
+        Set<String> groups = new HashSet<>();
+        for (Scope s : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
+            for (Dependency d : jkBuild.dependencies().of(s)) groups.add(d.group());
+        }
+        if (groups.stream().anyMatch(g -> g.startsWith("org.springframework"))) {
+            report.warning("[java.application] assembly: META-INF/spring.factories not merged in Maven's fat jar");
+        }
+        if (groups.contains("org.apache.logging.log4j")) {
+            report.warning("[java.application] assembly: Log4j's Log4j2Plugins.dat not merged in Maven's fat jar");
+        }
     }
 
     private static void appendNativePlugin(StringBuilder sb, JkBuild jkBuild) {

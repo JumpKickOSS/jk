@@ -39,7 +39,7 @@ public final class JavaTable {
     static final TomlTable EMPTY = Toml.parse("");
 
     /** The top-level keys the manifest keeps for a project of any language. */
-    private static final Set<String> CORE = Set.of(
+    static final Set<String> CORE = Set.of(
             "name",
             "version",
             "description",
@@ -74,6 +74,14 @@ public final class JavaTable {
     /** The language pack the manifest {@code file} names as its member's; this one when it names none. */
     public static String pack(Path file) throws IOException {
         return JkBuildParser.document(file).get(List.of("pack")) instanceof String pack ? pack : NAME;
+    }
+
+    /** Those of {@code keys}, each a dotted path from the root, that the manifest {@code file} writes. */
+    public static List<String> written(Path file, List<String> keys) throws IOException {
+        TomlTable root = JkBuildParser.document(file);
+        return keys.stream()
+                .filter(key -> root.get(List.of(key.split("\\."))) != null)
+                .toList();
     }
 
     /** {@code [workspace.java]} of {@code root}, empty when absent. */

@@ -7,6 +7,7 @@ import cc.jumpkick.model.ImageTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.PluginDeclaration;
+import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.model.Variants;
@@ -156,6 +157,17 @@ public enum ExportTarget {
         return release == 8 ? "1.8" : String.valueOf(release);
     }
 
+    /** Warns when {@code d}, an edge onto a workspace member, is onto that member's tests or fixtures. */
+    public void warnTests(Dependency d, ImportReport.Builder report) {
+        if (d.fixtures()) {
+            report.warning(d.module() + ": fixtures of a workspace member written as the member itself");
+        } else if (d.isTestsKind() && this == MAVEN) {
+            report.warning(d.module() + ": tests of a workspace member written as a test-jar its pom does not build");
+        } else if (d.isTestsKind()) {
+            report.warning(d.module() + ": tests of a workspace member written as the member itself");
+        }
+    }
+
     /**
      * Warn about every {@code jk.toml} concern the exported build leaves out, by its table or key, so
      * nobody takes a build that lacks it for the whole project.
@@ -180,7 +192,36 @@ public enum ExportTarget {
         if (war != null && (war.name() != null || !BuildBlock.War.DEFAULT_WEBAPP.equals(war.webapp()))) {
             report.warning("[java.war] name and webapp dropped; the war plugin reads " + BuildBlock.War.DEFAULT_WEBAPP);
         }
+        for (RepositorySpec r : jk.repositories()) {
+            List<String> keys = unwritten(r);
+            if (keys.isEmpty() || r.blocked()) continue;
+            report.warning("[java.repositories." + r.name() + "] " + String.join(", ", keys) + " dropped");
+        }
+        String jdk = jk.project().jdk();
+        int major = jk.project().jdkMajor();
+        if (jdk != null && !jdk.equals(String.valueOf(major))) {
+            report.warning("[java] jdk: " + jdk + " written as "
+                    + (major > 0 ? "Java " + major : "Java " + jk.project().javaRelease()));
+        }
+        JkBuild.Application app = jk.application();
+        JkBuild.NativeConfig image = jk.nativeConfig();
+        if (this == GRADLE
+                && image != null
+                && image.mainClass() != null
+                && !image.mainClass().equals(app == null ? null : app.main())) {
+            report.warning("[java.native] main dropped");
+        }
         for (String said : unwritten(jk)) report.warning(said + " dropped");
+    }
+
+    /** What {@code r} says that neither export writes; a credential's place is the tool's own settings. */
+    private static List<String> unwritten(RepositorySpec r) {
+        if (r.equals(RepositorySpec.JUMPKICK)) return List.of();
+        List<String> out = new ArrayList<>();
+        if (r.credential() != null || r.objectStore() != null) out.add("credentials");
+        if (!r.claims().isEmpty()) out.add("groups");
+        if (r.publishUrl() != null) out.add("publish-url");
+        return out;
     }
 
     /** The tables and keys of {@code jk} neither export writes, each as {@code jk.toml} spells it. */
@@ -197,8 +238,11 @@ public enum ExportTarget {
         }
         when.accept(b.javac().test() != null, "[java.javac.test]");
         for (String id : ExportKotlin.of(jk).unknown()) out.add("[[java.kotlin-plugins]] " + id);
-        when.accept(!b.kspOptions().isEmpty() || b.kspVersion() != null, "[java.build] KSP settings");
+        when.accept(!b.kspOptions().isEmpty(), "[java.build] ksp-options");
+        when.accept(b.kspVersion() != null, "[java.build] ksp-version");
         when.accept(!b.extraSrc().isEmpty(), "[java.build] extra-src");
+        when.accept(!b.generatedSrc().isEmpty(), "[java.build] generated-src");
+        when.accept(b.debug() != none.debug(), "[java.build] debug");
         when.accept(!b.testExtraSrc().isEmpty(), "[java.test] extra-src");
         when.accept(!b.testExcludeSrc().isEmpty(), "[java.test] exclude-src");
         when.accept(!b.sourceGlobs().equals(none.sourceGlobs()), "include-src and exclude-src globs");
@@ -209,15 +253,28 @@ public enum ExportTarget {
         when.accept(b.testJvm().classesPerJvm() > 0, "[java.test] classes-per-jvm");
         when.accept(!b.testJvm().locale().equals(TestJvm.DEFAULT_LOCALE), "[test] locale");
         when.accept(!b.testJvm().timezone().equals(TestJvm.DEFAULT_TIMEZONE), "[test] timezone");
-        when.accept(!b.testPluginJars().isEmpty(), "[java.test] plugin jars");
+        when.accept(!b.testPluginJars().isEmpty(), "[java.build] test-plugin-jars");
         when.accept(b.buildInfo() != null, "[java.build-info]");
         when.accept(!b.multiRelease().isEmpty(), "[java.multi-release]");
-        when.accept(b.node() != null, "[java.node]");
+        when.accept(b.node() != null || !jk.project().nodeSpec().isEmpty(), "[java.node]");
         when.accept(!b.resources().equals(none.resources()), "[java.resources]");
         when.accept(b.jlink() != null, "[java.jlink]");
         when.accept(b.moduleServices(), "[java.build] module-services");
         when.accept(!b.jarExclude().isEmpty(), "[java.jar] exclude");
         when.accept(jk.nativeMode() == JkBuild.NativeMode.SUPPORTED, "[java.native]");
+        JkBuild.NativeConfig image = jk.nativeConfig();
+        if (image != null) {
+            when.accept(image.name() != null, "[java.native] name");
+            when.accept(!image.args().isEmpty(), "[java.native] args");
+            when.accept(!image.graal().isEmpty(), "[java.native] graal");
+        }
+        for (Dependency d : jk.dependencies().byScope().values().stream()
+                .flatMap(List::stream)
+                .filter(Dependency::hasFeatureSelection)
+                .toList()) {
+            out.add(d.module() + ": features and default-features");
+        }
+        when.accept(jk.application() != null && jk.application().config() != null, "[java.application] config");
         when.accept(jk.minified(), "[java.application] minified");
         when.accept(jk.libDir() != null, "[java.application] lib-dir");
         when.accept(!jk.relocate().isEmpty(), "[java.application] relocate");
