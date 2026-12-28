@@ -38,6 +38,12 @@ args = ["--no-fallback"]
 	b := newBuilder(t, f, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
+	// The caller's shell names the GraalVM; a member's own JDK with a native-image would be asked first.
+	for _, name := range []string{"native-image", "native-image.cmd", "native-image.exe"} {
+		if _, err := os.Stat(filepath.Join(f.home, "bin", name)); err == nil {
+			t.Skipf("the JDK the tests run on is a GraalVM itself (%s)", f.home)
+		}
+	}
 	// The caller's shell names the GraalVM; the member's own JDK has no native-image.
 	graal, launcher := standInGraalVM(t, "25.0.1")
 	plan, err := b.m.Plan(ctx, pack.PlanRequest{
