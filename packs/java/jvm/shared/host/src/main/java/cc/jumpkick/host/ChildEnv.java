@@ -59,6 +59,12 @@ public final class ChildEnv {
      */
     public static final String FORWARDED = "JK_ENV_FORWARDED";
 
+    /** Names the file a process of jkd's reads jkd's messages from; its own channel, no child's. */
+    public static final String CHANNEL_IN = "JK_PROTOCOL_IN";
+
+    /** Names the file a process of jkd's writes its messages to; its own channel, no child's. */
+    public static final String CHANNEL_OUT = "JK_PROTOCOL_OUT";
+
     /**
      * jk's own secrets, by name, the one definition jkd's {@code internal/secrets} OwnPattern holds
      * too (a Go test in {@code packs/java} keeps the two expressions equal): a repository's or
@@ -145,12 +151,13 @@ public final class ChildEnv {
 
     /**
      * Takes every {@link #withheld} name out of what {@code pb}'s child would get, under any
-     * spelling, but a credential its environment's {@link #FORWARDED} names.
+     * spelling, but a credential its environment's {@link #FORWARDED} names; and the names of this
+     * process's channel with jkd.
      */
     public static ProcessBuilder withhold(ProcessBuilder pb) {
         Map<String, String> env = pb.environment();
         Map<String, String> asked = Map.copyOf(env);
-        env.keySet().removeIf(name -> !kept(asked, name));
+        env.keySet().removeIf(name -> CHANNEL_IN.equals(name) || CHANNEL_OUT.equals(name) || !kept(asked, name));
         return pb;
     }
 

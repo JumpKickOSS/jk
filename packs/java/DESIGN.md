@@ -2,7 +2,7 @@
 
 The Java pack is the existing JumpKick Java code (`packs/java/jvm`, module `server/pack-host`, cut
 from branch `wip/pack-host` of the Java-only jk, now frozen as `~/src/oss/jk-java`) reached through the pack and worker contracts. One JVM host process speaks the
-pack contract on stdio; JVM workers of three pools speak the worker contract. Both are the same jar
+pack contract on the channel jkd gives it; JVM workers of three pools speak the worker contract. Both are the same jar
 set (`packs/java/lib/*`), started with different main classes.
 
 ## Processes

@@ -20,9 +20,9 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One test JVM's results, read as the JVM writes them: a file this host makes and the runner
- * appends to ({@link JsonEventWriter}), a JSON line an event. Nothing a test prints is in it, and
- * nothing else holds it open, so once the JVM has exited it is whole: what the JVM wrote before it
+ * What one child JVM tells this host, read as the JVM writes it: a file this host makes and the
+ * child appends to, a JSON line an event: a test JVM's results ({@link JsonEventWriter}), a plugin
+ * worker's replies ({@link PluginFork}). Nothing the child prints is in it, and nothing else holds it open, so once the JVM has exited it is whole: what the JVM wrote before it
  * died is read, however it died.
  *
  * <p>A look every {@value #LOOK_MS} ms finds what is new; {@link #look} asks for one now, for a JVM
@@ -60,6 +60,11 @@ final class ResultsTail implements AutoCloseable {
 
     /** Read from now on: {@code each} takes every event, in order, on a thread of the tail's. */
     void start(Consumer<Map<String, Object>> each) throws IOException {
+        startLines(line -> take(line, each));
+    }
+
+    /** {@link #start}, each event as the JSON it was written in. */
+    void startLines(Consumer<String> each) throws IOException {
         InputStream in = new FileInputStream(file.toFile());
         reader = JkThreads.platform().submit(() -> {
             try (in) {
@@ -70,7 +75,7 @@ final class ResultsTail implements AutoCloseable {
         });
     }
 
-    private void read(InputStream in, Consumer<Map<String, Object>> each) throws IOException {
+    private void read(InputStream in, Consumer<String> each) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         byte[] buf = new byte[64 << 10];
         while (true) {
@@ -82,7 +87,7 @@ final class ResultsTail implements AutoCloseable {
                     if (buf[i] != '\n') continue;
                     line.write(buf, from, i - from);
                     from = i + 1;
-                    take(line.toString(StandardCharsets.UTF_8), each);
+                    each.accept(line.toString(StandardCharsets.UTF_8));
                     line.reset();
                 }
                 line.write(buf, from, n - from);
@@ -147,6 +152,12 @@ final class ResultsTail implements AutoCloseable {
         String n = lost > 0 ? lost + " of the " + (said + 1) + " events the test JVM wrote were not read" : "";
         if (why == null) return n;
         return n.isEmpty() ? why : n + " (" + why + ")";
+    }
+
+    /** Why something the child wrote could not be read; null when all of it was. */
+    @Nullable
+    String unread() {
+        return unread;
     }
 
     /** Stop reading at what is there now, whatever the JVM still writes. */

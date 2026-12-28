@@ -1,5 +1,5 @@
 // Package packsdk writes a jk language pack in Go: a pack host (the pack contract) and workers
-// (the worker contract), speaking protocol/README.md over stdio or any pipe. It does the framing
+// (the worker contract), speaking protocol/README.md over the channel jkd gives it or any pipe. It does the framing
 // (newline-delimited JSON-RPC 2.0), $/cancel (a handler's context ends), the contract version
 // (protocol.ContractVersion in both handshakes, a peer of another version refused), the
 // omit-don't-null rule (the protocol types already omit), the optional-methods list and the
@@ -216,19 +216,53 @@ func serve(ctx context.Context, rwc io.ReadWriteCloser, h rpc.Handler, done <-ch
 	return nil
 }
 
-// Stdio is the process's standard input and output as one pipe: what jkd talks to a host or a
-// worker process over. Write logs to standard error, never standard output.
-func Stdio() io.ReadWriteCloser { return stdio{} }
+// Channel is the connection jkd gave this process, a pack host or a worker: the two files its
+// environment names (protocol.ChannelInEnv, protocol.ChannelOutEnv), taken out of the environment, so
+// no process it starts is handed them. Standard output and error are the process's log.
+func Channel() (io.ReadWriteCloser, error) {
+	in, err := openChannel(protocol.ChannelInEnv, os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	out, err := openChannel(protocol.ChannelOutEnv, os.O_WRONLY)
+	if err != nil {
+		in.Close()
+		return nil, err
+	}
+	return channel{in, out}, nil
+}
 
-type stdio struct{}
+type channel struct{ in, out *os.File }
 
-func (stdio) Read(p []byte) (int, error)  { return os.Stdin.Read(p) }
-func (stdio) Write(p []byte) (int, error) { return os.Stdout.Write(p) }
-func (stdio) Close() error                { return os.Stdin.Close() }
+func (c channel) Read(p []byte) (int, error)  { return c.in.Read(p) }
+func (c channel) Write(p []byte) (int, error) { return c.out.Write(p) }
+func (c channel) Close() error                { return errors.Join(c.in.Close(), c.out.Close()) }
 
-// RunHost serves h on stdio and exits: 0 after a clean end, 1 with the error on stderr.
+func openChannel(env string, flag int) (*os.File, error) {
+	name := os.Getenv(env)
+	if name == "" {
+		return nil, fmt.Errorf("%s is not set: jkd starts this program and names its channel there", env)
+	}
+	_ = os.Unsetenv(env)
+	f, err := openChannelFile(name, flag)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", env, err)
+	}
+	return f, nil
+}
+
+// serveChannel runs serve on the process's channel and exits.
+func serveChannel(serve func(io.ReadWriteCloser) error) {
+	c, err := Channel()
+	if err == nil {
+		err = serve(c)
+	}
+	exit(err)
+}
+
+// RunHost serves h on the process's channel and exits: 0 after a clean end, 1 with the error on stderr.
 func RunHost(h Host) {
-	exit(ServeHost(context.Background(), Stdio(), h))
+	serveChannel(func(c io.ReadWriteCloser) error { return ServeHost(context.Background(), c, h) })
 }
 
 func exit(err error) {

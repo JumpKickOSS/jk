@@ -43,6 +43,9 @@ type Spec struct {
 	// Stdin feeds the child. Nil gives it end-of-input at once: a child that reads stdin, and
 	// every child it starts, must never block on an open pipe nobody writes.
 	Stdin io.Reader
+	// Channel is a connection with the child beside its standard streams; nil for none. Start hands
+	// the child its ends; when Start fails the caller still closes it.
+	Channel *Channel
 	// Stdout and Stderr receive the child's output line by line, each on its own goroutine. Nil
 	// discards the stream. When MergeOutput is set, stderr goes to Stdout and Stderr is unused.
 	Stdout, Stderr LineFunc
@@ -213,6 +216,9 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 		}
 		cmd.Stderr = w
 	}
+	if spec.Channel != nil {
+		spec.Channel.attach(cmd)
+	}
 	p.sys = newSysProc(cmd, spec.KeepDescendants)
 	if err := startCmd(cmd); err != nil {
 		closeAll()
@@ -222,6 +228,9 @@ func Start(ctx context.Context, spec Spec) (*Process, error) {
 	p.lastLine.Store(p.started.UnixNano())
 	for _, w := range writers {
 		w.Close()
+	}
+	if spec.Channel != nil {
+		spec.Channel.started()
 	}
 	p.sys.afterStart(cmd.Process.Pid)
 	if !spec.KeepDescendants {
@@ -352,6 +361,9 @@ func (p *Process) wait(readers *sync.WaitGroup) {
 		// keeps the output open or holds memory nobody counts.
 		p.sys.kill()
 		trackExit(p.cmd.Process.Pid)
+	}
+	if p.spec.Channel != nil {
+		p.spec.Channel.childEnded()
 	}
 	if p.spec.OnExit != nil {
 		p.spec.OnExit(p.cmd.Process.Pid)

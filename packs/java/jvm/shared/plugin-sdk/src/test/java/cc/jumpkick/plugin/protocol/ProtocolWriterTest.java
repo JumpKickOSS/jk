@@ -43,7 +43,6 @@ class ProtocolWriterTest {
         writer.emit("{}");
         writer.emit(json);
 
-        assertThat(fd.calls)
-                .containsExactly("##JKTEST:{}" + System.lineSeparator(), "##JKTEST:" + json + System.lineSeparator());
+        assertThat(fd.calls).containsExactly("##JKTEST:{}" + "\n", "##JKTEST:" + json + "\n");
     }
 }

@@ -104,16 +104,22 @@ func env(k, def string) string {
 	return def
 }
 
-// Main runs the role named by JK_TOY_ROLE over stdio and exits. Call it from TestMain before
+// Main runs the role named by JK_TOY_ROLE, a host or a worker over the channel jkd gave it, and exits. Call it from TestMain before
 // m.Run when JK_TOY_ROLE is set.
 func Main() {
 	o := Options{}.fill()
 	var err error
 	switch os.Getenv("JK_TOY_ROLE") {
 	case "host":
-		err = ServeHost(context.Background(), packsdk.Stdio(), o)
+		var c io.ReadWriteCloser
+		if c, err = packsdk.Channel(); err == nil {
+			err = ServeHost(context.Background(), c, o)
+		}
 	case "worker":
-		err = ServeWorker(context.Background(), packsdk.Stdio(), o)
+		var c io.ReadWriteCloser
+		if c, err = packsdk.Channel(); err == nil {
+			err = ServeWorker(context.Background(), c, o)
+		}
 	case "exec":
 		err = execCopy(os.Args[1:])
 	case "lint":
@@ -860,6 +866,11 @@ func ServeWorker(ctx context.Context, rwc io.ReadWriteCloser, o Options) error {
 			return extract(ctx, o, hello, p)
 		},
 		Report: func() protocol.WorkerReport {
+			// JK_TOY_NOISE: the worker prints beside each report, a line with no end and one
+			// shaped like an answer.
+			if os.Getenv("JK_TOY_NOISE") != "" {
+				fmt.Print("{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":1,\"message\":\"printed\"}}\nhalf a line")
+			}
 			// JK_TOY_RETIRE=1: the worker keeps nothing warm, and says so (WorkerReport.Retire).
 			return protocol.WorkerReport{RSSBytes: 1 << 20, Retire: os.Getenv("JK_TOY_RETIRE") == "1"}
 		},

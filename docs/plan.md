@@ -23,7 +23,7 @@ Mine, made so the plan can proceed; each is cheap to reverse before the phase th
 | # | Decision | Reverse by |
 |---|---|---|
 | D5 | Migration is **clean design, staged cutover** (section 3). | start of phase 2 |
-| D6 | The protocols stay **newline-delimited JSON over stdio and local sockets**. No WebSockets. | — |
+| D6 | The protocols stay **newline-delimited JSON over pipes and local sockets**. No WebSockets. | — |
 | D7 | Messages are described in **JSON Schema 2020-12**, with an AsyncAPI 3 document generated over them for reading. The envelope becomes **JSON-RPC 2.0** if the phase 0 measurement allows (section 5). | end of phase 0 |
 | D8 | **One MCP server, one tool list**, language-neutral names. Packs supply capabilities behind the tools, never tools of their own. | — |
 | D9 | Other languages keep the depths already chosen: TypeScript delegates install to npm/pnpm/bun and the lockfile stays theirs; Go, Rust and C/C++ intercept; C# owns SDK-style projects. jk writes its own installer or resolver for an ecosystem only after a scoreboard shows it winning. | per language |
@@ -162,8 +162,8 @@ Three contracts, all in `protocol/`, all the same framing:
 | Contract | Between | Transport |
 |---|---|---|
 | Client | `jk`, editors, web UI ↔ `jkd` | Unix socket (loopback TCP + token on Windows); the same messages over HTTP + SSE |
-| Pack | `jkd` ↔ pack host | stdio |
-| Worker | `jkd` ↔ worker | stdio |
+| Pack | `jkd` ↔ pack host | a channel of its own (two pipes) |
+| Worker | `jkd` ↔ worker | a channel of its own (two pipes) |
 
 - **Framing: one JSON object per line.** Every language has a JSON library and stdio; nothing
   needs a web client. WebSockets would add a dependency to every worker and buy nothing locally.
@@ -3210,7 +3210,7 @@ s). macOS and Windows not run.
 
 **The pack and worker contracts** (review K1–K9, branch `contracts`; `protocol/README.md`,
 `docs/writing-a-pack.md`). Done, each with a test that failed before:
-- *Version.* `pack/3` in both handshakes, required; jkd refuses another version or none. Before
+- *Version.* `pack/4` in both handshakes, required; jkd refuses another version or none. Before
   1.0 jkd and its packs change together, so nothing reads an earlier version (`protocol/README.md`).
 - *Where inputs and outputs live (K1).* Path and glob inputs relative to the workspace root
   (`base: workspace`, keyed `//<path>`), glob `exclude`; outputs in the source tree (`base:
@@ -3410,7 +3410,7 @@ package manager's scripts as keyed actions; plain JavaScript compiler-inferred p
 Of it, the install, build and test through the package managers is built (above), and the facts
 on the project's own compiler: 6.x's JS API, 7's native API.
 
-**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/3`) but not
+**Phase 6 — 1.0.** Not started; the pack and worker contracts are versioned (`pack/4`) but not
 frozen.
 
 **Kotlin, Scala and Groovy (branch `langs`, worker C2, 2026-11-28; `e2e/BENCH.md` "Branch

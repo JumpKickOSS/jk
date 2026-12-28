@@ -11,7 +11,6 @@ import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.model.command.Exit;
 import java.io.FileDescriptor;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -39,7 +38,7 @@ public final class PackHostMain {
     static final String VERSION = "0.75.0";
 
     /** The pack and worker contract this host and its workers speak (protocol.ContractVersion in jkd). */
-    static final String CONTRACT = "pack/3";
+    static final String CONTRACT = "pack/4";
 
     /**
      * Java's rules for jkd's refactorings (descriptor graph.refactor): an identifier that is no
@@ -178,7 +177,7 @@ public final class PackHostMain {
     private PackHostMain() {}
 
     /**
-     * Speaks the pack contract on stdio; with {@code --describe}, prints the pack/describe answer
+     * Speaks the pack contract on the channel jkd gave it ({@link ProtocolChannel}); with {@code --describe}, prints the pack/describe answer
      * and exits instead (the pack's build writes it beside pack.json as describe.json, which jkd
      * reads before any host runs).
      */
@@ -186,19 +185,17 @@ public final class PackHostMain {
         Rpc.homeFromEnvironment();
         // The pack's own plugin folder, by real path, as it is now: what may run in this JVM.
         InHostPlugins.origin();
-        PrintStream protocolOut =
-                new PrintStream(new FileOutputStream(FileDescriptor.out), false, StandardCharsets.UTF_8);
-        PrintStream err = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
-        System.setOut(err);
         if (args.length > 0 && "--describe".equals(args[0])) {
-            protocolOut.println(MiniJson.write(PackHost.descriptor()));
-            protocolOut.flush();
+            PrintStream answer =
+                    new PrintStream(new FileOutputStream(FileDescriptor.out), false, StandardCharsets.UTF_8);
+            ProtocolChannel.printToLog();
+            answer.println(MiniJson.write(PackHost.descriptor()));
+            answer.flush();
             System.exit(Exit.SUCCESS);
         }
-        Rpc rpc = new Rpc(new FileInputStream(FileDescriptor.in), protocolOut, err);
+        Rpc rpc = ProtocolChannel.open();
         new PackHost(rpc).register();
         rpc.serve();
-        protocolOut.flush();
         System.exit(Exit.SUCCESS);
     }
 

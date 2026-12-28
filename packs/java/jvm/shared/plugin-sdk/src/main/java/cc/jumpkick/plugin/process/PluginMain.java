@@ -9,9 +9,7 @@ import cc.jumpkick.plugin.build.Transfers;
 import cc.jumpkick.plugin.protocol.PluginProtocol;
 import cc.jumpkick.plugin.protocol.PluginReply;
 import cc.jumpkick.plugin.protocol.StepLogins;
-import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
-import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -26,7 +24,8 @@ import org.jspecify.annotations.Nullable;
  * The one entry point every out-of-process plugin jar declares as its {@code Main-Class}. It owns
  * what every runner would otherwise hand-roll (arg checks, spec read, JSONL escaping, exit codes):
  * this loads the jar's {@link Plugin} via {@link ServiceLoader}, builds the {@link
- * ProtocolWriter} from its manifest, and bridges stdio to {@link Plugin#run}.
+ * ProtocolWriter} over the file its launcher named ({@link PluginProtocol#REPLIES}), and calls {@link
+ * Plugin#run}. Its standard output is the tool's: nothing printed there reaches the protocol.
  *
  * <p>Exit codes come from {@link Exit}, the same vocabulary the engine and CLI use: the plugin's
  * own return value on success; {@link Exit#SOFTWARE} when no plugin can be selected (the jar is
@@ -37,8 +36,8 @@ public final class PluginMain {
     private PluginMain() {}
 
     public static void main(String[] args) {
-        // A worker's stderr is merged into its protocol stream, where the engine keeps a bounded
-        // tail of non-protocol lines: one line per record, no redaction (a worker holds no
+        // A worker's stdout and stderr are one stream, of which the engine keeps a bounded tail: one line per record,
+        // no redaction (a worker holds no
         // declarations), at the same shape the engine log uses.
         Log.install(System.Logger.Level.INFO, UnaryOperator.identity());
         List<Plugin> plugins = new ArrayList<>();
@@ -56,16 +55,23 @@ public final class PluginMain {
             return;
         }
 
-        // Dedicated UTF-8 stdout for the protocol stream (the tool's own stdout
-        // chatter still flows through and is treated as passthrough by the host).
-        // Buffered, then flushed per protocol line by ProtocolWriter. The buffer is not there to
-        // batch lines — it cannot be, see ProtocolWriter's javadoc — but to make each line one
-        // write(2) instead of however many PrintStream's encoder happens to emit for it.
-        PrintStream out = new PrintStream(
-                new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 8192),
-                /* autoFlush */ false,
-                StandardCharsets.UTF_8);
-        ProtocolWriter writer = new ProtocolWriter(out, plugin.manifest().protocolPrefix());
+        // The replies go to a file of their own, opened before the plugin runs: a tool that prints
+        // half a line, or a process it starts on the same streams, cannot touch one.
+        String replies = System.getProperty(PluginProtocol.REPLIES);
+        if (replies == null) {
+            Log.error("jk-plugin-host: " + PluginProtocol.REPLIES + " is not set: jk starts this program");
+            System.exit(Exit.SOFTWARE);
+            return;
+        }
+        PrintStream out;
+        try {
+            out = new PrintStream(new FileOutputStream(replies, true), false, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            Log.error("jk-plugin-host: " + e.getMessage(), e);
+            System.exit(Exit.FAILURE);
+            return;
+        }
+        ProtocolWriter writer = new ProtocolWriter(out, "");
         // A download the plugin makes itself, or a JVM it forks makes, reaches the run's board.
         Transfers.install(writer::emit);
         // The logins of the step's repositories, when the worker hands them on standard input.

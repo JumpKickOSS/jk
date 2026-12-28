@@ -9,6 +9,15 @@ import (
 // budget in bytes.
 const MemoryBudgetEnv = "JK_MEMORY_BUDGET_BYTES"
 
+// ChannelInEnv and ChannelOutEnv are the environment variables that name a pack host's or a worker
+// process's protocol channel: the file it opens to read jkd's messages from, and the one it writes
+// its own to. Its standard output and error are its log, whoever prints there (a library, a process
+// it started), and its standard input is empty. It hands neither variable to a process it starts.
+const (
+	ChannelInEnv  = "JK_PROTOCOL_IN"
+	ChannelOutEnv = "JK_PROTOCOL_OUT"
+)
+
 // WorkerLaunch says how to start a worker of one pool. argv and env values may use ${toolchain},
 // ${pack}, ${memoryBytes}, ${memoryMiB}, ${tmp} and the platform's ${exe}, ${os}, ${arch} and
 // ${pathListSep}. The worker's environment is jkd's base environment with its toolchain's

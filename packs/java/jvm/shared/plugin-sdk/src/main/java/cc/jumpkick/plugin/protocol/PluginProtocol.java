@@ -116,6 +116,13 @@ public final class PluginProtocol {
     public static final String READY = "ready";
 
     /**
+     * The system property naming the file a forked worker appends its replies to, a JSON object a
+     * line, which the engine made and reads as it grows. Not the worker's standard output, where a
+     * tool or a process it starts prints what it likes, in the middle of a line as well.
+     */
+    public static final String REPLIES = "jk.plugin.replies";
+
+    /**
      * {@code PluginMain --serve}: the worker stays up between specs. It says {@link #READY}, reads
      * {@code RUN <spec-file>} or {@code DONE} from the {@code CommandChannel}
      * the arguments after this one name, runs each spec and answers {@link #EXITED}.

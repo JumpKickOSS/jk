@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://jumpkick.build/protocol/pack-describe.schema.json",
   "title": "Pack contract: descriptor and lifecycle",
-  "description": "jkd starts a pack host on first use (over stdio) and calls pack/describe first; the descriptor says what the pack reads, recognises, provides and can be asked. pack/event streams progress of a long request that passed a token. pack/shutdown ends the host.",
+  "description": "jkd starts a pack host on first use (over the channel JK_PROTOCOL_IN and JK_PROTOCOL_OUT name) and calls pack/describe first; the descriptor says what the pack reads, recognises, provides and can be asked. pack/event streams progress of a long request that passed a token. pack/shutdown ends the host.",
   "$defs": {
     "VerbAlias": {
       "description": "One of a pack's names for a client verb.",
@@ -27,7 +27,7 @@
         "contract": {
           "type": "string",
           "pattern": "^pack/[1-9][0-9]*$",
-          "description": "The contract version jkd speaks (pack/3)."
+          "description": "The contract version jkd speaks (pack/4)."
         },
         "jkdVersion": {
           "type": "string",

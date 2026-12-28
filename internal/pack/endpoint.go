@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,7 @@ type peerSpec struct {
 	onStart func(pid int)
 	// killOf says who killed the process, asked once as it ends (proc.Containment.MemoryKillOf).
 	killOf func(*proc.Exit) proc.MemoryKill
-	onLine func(line string) // stderr lines, besides the tail
+	onLine func(line string) // lines of its stdout and stderr, besides the tail
 	tap    Tap
 	// register adds the methods jkd serves this peer (fetch/get, fetch/put) to its mux.
 	register func(*rpc.Mux)
@@ -51,7 +52,7 @@ type endpoint struct {
 	exit   *proc.Exit
 	kill   proc.MemoryKill
 	tail   []string
-	spoke  bool // it wrote a protocol line: it had started
+	spoke  bool // it wrote to its channel: it had started
 	closed bool // we closed it on purpose
 }
 
@@ -94,63 +95,53 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 		return e, nil
 	}
 
-	stdinR, stdinW, err := os.Pipe()
+	ch, err := proc.NewChannel()
 	if err != nil {
 		return nil, err
 	}
-	outR, outW := io.Pipe()
+	in, out := ch.Names()
+	env := spec.env
+	if env == nil {
+		env = os.Environ()
+	}
+	env = append(slices.Clip(env), protocol.ChannelInEnv+"="+in, protocol.ChannelOutEnv+"="+out)
+	// Neither standard stream of the peer is the protocol's: what it, a library in it or a process
+	// it starts prints is its log, and there is nothing to read.
+	said := func(line string) {
+		e.addLine(truncateLine(line))
+		if spec.onLine != nil {
+			spec.onLine(line)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p, err := proc.Start(ctx, proc.Spec{
 		Argv:        spec.argv,
-		Env:         spec.env,
+		Env:         env,
 		Dir:         spec.dir,
 		Label:       spec.label,
 		MemoryBytes: spec.memory,
-		Stdin:       stdinR,
-		Stdout: func(line string) {
-			if spec.tap != nil {
-				spec.tap(spec.label, false, []byte(line))
-			}
-			if strings.HasPrefix(line, "{") {
-				e.mu.Lock()
-				e.spoke = true
-				e.mu.Unlock()
-			} else {
-				// Not a protocol line: what the runtime itself wrote to stdout, which may be how it
-				// says it died of memory, kept with its stderr's last lines.
-				e.addLine(truncateLine(line))
-			}
-			_, _ = io.WriteString(outW, line+"\n")
-		},
-		Stderr: func(line string) {
-			e.addLine(line)
-			if spec.onLine != nil {
-				spec.onLine(line)
-			}
-		},
-		// One byte over the framing's bound: a longer line reaches the connection as a first
-		// piece the bound refuses, which closes it (rpc.ErrLineTooLong), rather than as pieces
-		// within the bound, each read as a line that is not JSON, while the call it answers
-		// waits for ever.
-		MaxLine:   rpc.DefaultMaxLine + 1,
-		StopGrace: 2 * time.Second,
-		OnStart:   spec.onStart,
+		Channel:     ch,
+		Stdout:      said,
+		Stderr:      said,
+		StopGrace:   2 * time.Second,
+		OnStart:     spec.onStart,
 	})
-	_ = stdinR.Close()
 	if err != nil {
 		cancel()
-		_ = stdinW.Close()
+		_ = ch.Close()
 		return nil, fmt.Errorf("start %s: %w", spec.label, err)
 	}
 	e.p, e.pid = p, p.PID()
-	opts.Closer = closers{stdinCloser{stdinW}, outR}
-	var w io.Writer = stdinW
+	opts.Closer = channelCloser{ch}
+	var r io.Reader = spokeReader{ch, e}
+	var w io.Writer = ch
 	if spec.tap != nil {
-		w = tapWriter{w: stdinW, f: func(l []byte) { spec.tap(spec.label, true, l) }}
+		r = &tapReader{r: r, f: func(l []byte) { spec.tap(spec.label, false, l) }}
+		w = tapWriter{w: ch, f: func(l []byte) { spec.tap(spec.label, true, l) }}
 	}
-	e.conn = rpc.NewConn(outR, w, opts)
+	e.conn = rpc.NewConn(r, w, opts)
 	// The stop ends the process tree whatever the connection's close does: on Windows closing the
-	// peer's stdin waits for a write pending on it, and the cancel that is to end that write can
+	// channel can wait for a write pending on it, and the cancel that is to end that write can
 	// miss it, so a peer that does not read held a stop for ever (JK-KKGTF). Once the tree is
 	// gone the pipe has no reader and the write fails, so the close ends then; a reader that
 	// escaped the job is waited on for stopCloseWait at most.
@@ -166,7 +157,12 @@ func startEndpoint(spec peerSpec, handler rpc.Handler, logf func(string, ...any)
 	}
 	go func() {
 		exit, werr := p.Wait()
-		_ = outW.Close()
+		// What it wrote before it ended is still read: the connection ends at the end of it, unless
+		// something the peer started holds the channel open.
+		select {
+		case <-e.conn.Done():
+		case <-time.After(proc.DefaultDrainGrace):
+		}
 		_ = e.conn.Close()
 		cancel()
 		var kill proc.MemoryKill
@@ -236,7 +232,7 @@ func (e *endpoint) shutdown(method string, grace time.Duration) {
 		e.mu.Lock()
 		e.closed = true
 		e.mu.Unlock()
-		// The answer is the peer's last word: end-of-input on its stdin lets a reader blocked
+		// The answer is the peer's last word: end-of-input on its channel lets a reader blocked
 		// there return, so it can exit on its own within the grace. The close is not waited on
 		// (closeConn); the stop below ends the peer if it does not.
 		e.closeConn()
@@ -331,7 +327,7 @@ func describeServe(err error) string {
 const stopCloseWait = 5 * time.Second
 
 // closeConn closes the connection without waiting on it; the channel is closed when the close
-// has returned. Closing a process peer's stdin can wait on a write pending on it (stop).
+// has returned. Closing a process peer's channel can wait on a write pending on it (stop).
 func (e *endpoint) closeConn() <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -341,28 +337,33 @@ func (e *endpoint) closeConn() <-chan struct{} {
 	return done
 }
 
-// stdinCloser closes a process peer's stdin; testHookStdinClose, when a test sets it, runs first
-// (a close that blocks, as one does on Windows while a write to a peer that does not read is
-// pending).
-type stdinCloser struct{ f *os.File }
+// channelCloser closes a process peer's channel; testHookChannelClose, when a test sets it, runs
+// first (a close that blocks, as one does while a write to a peer that does not read is pending).
+type channelCloser struct{ c *proc.Channel }
 
-var testHookStdinClose atomic.Pointer[func()]
+var testHookChannelClose atomic.Pointer[func()]
 
-func (s stdinCloser) Close() error {
-	if hook := testHookStdinClose.Load(); hook != nil {
+func (c channelCloser) Close() error {
+	if hook := testHookChannelClose.Load(); hook != nil {
 		(*hook)()
 	}
-	return s.f.Close()
+	return c.c.Close()
 }
 
-type closers []io.Closer
+// spokeReader notes that the peer wrote to its channel: it had started.
+type spokeReader struct {
+	r io.Reader
+	e *endpoint
+}
 
-func (c closers) Close() error {
-	var errs []error
-	for _, x := range c {
-		errs = append(errs, x.Close())
+func (s spokeReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if n > 0 {
+		s.e.mu.Lock()
+		s.e.spoke = true
+		s.e.mu.Unlock()
 	}
-	return errors.Join(errs...)
+	return n, err
 }
 
 // Tap sees every line on a pack host's or worker's connection: peer is its label ("pack host
