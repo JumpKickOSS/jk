@@ -57,7 +57,7 @@ class StepJvmArgsTest {
         List<Resolutions.Pkg> packages =
                 List.of(new Resolutions.Pkg("maven:org.jmockit:jmockit", "1.49", "", "", null, null, "", 0, null));
         List<Object> ins = new ArrayList<>();
-        StepJvmArgs.jars(ins, "lib", args, packages);
+        StepJvmArgs.jars(ins, out, args, packages);
         assertThat(ins)
                 .containsExactly(J.obj(
                         "role",
@@ -77,9 +77,12 @@ class StepJvmArgsTest {
                 out.resolve("j.jar").toString()));
         assertThat(StepJvmArgs.after(J.obj("jvmArgs", args), x, List.of(), out))
                 .containsExactly("-javaagent:" + out.resolve("j.jar") + "=x", "-Xss1m");
-        assertThatThrownBy(() -> StepJvmArgs.jars(new ArrayList<>(), "lib", args, List.of()))
-                .isInstanceOf(Rpc.Failure.class)
-                .hasMessageContaining("org.jmockit:jmockit is not on the tests' runtime classpath");
+        assertThatThrownBy(() -> StepJvmArgs.jars(new ArrayList<>(), out, args, List.of()))
+                .isInstanceOfSatisfying(
+                        StepJvmArgs.NoSuchJar.class, e -> assertThat(e.file).isEqualTo(out.resolve("jk.toml")))
+                .hasMessage(
+                        "[java.test] jvm-args names ${jar:org.jmockit:jmockit}, and org.jmockit:jmockit is not on the"
+                                + " tests' runtime class path: jk add org.jmockit:jmockit --test, or name one that is");
     }
 
     private record Fed(StepJvmArgs.Tools tools) {

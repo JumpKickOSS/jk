@@ -206,6 +206,20 @@ final class Planner {
                     List.of(),
                     "diagnostics",
                     List.of(J.obj("severity", "error", "code", "java:unreadable", "message", e.getMessage())));
+        } catch (StepJvmArgs.NoSuchJar e) {
+            return J.obj(
+                    "actions",
+                    List.of(),
+                    "diagnostics",
+                    List.of(J.obj(
+                            "severity",
+                            "error",
+                            "code",
+                            "java:jvm-args",
+                            "message",
+                            e.getMessage(),
+                            "location",
+                            J.obj("file", e.file.toString()))));
         }
     }
 
