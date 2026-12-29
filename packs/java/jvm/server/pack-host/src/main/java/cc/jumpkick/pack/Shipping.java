@@ -722,7 +722,7 @@ final class Shipping {
                 }
                 if (named == null) {
                     return Target.refused(
-                            source + " `" + repository
+                            source + " `" + SafeUri.forMessage(repository)
                                     + "` is not `central`, a URL or declared under [java.repositories] here or at the workspace root");
                 }
                 url = bare(named.publishTarget());
@@ -737,8 +737,15 @@ final class Shipping {
                 && !"https".equalsIgnoreCase(url.getScheme())
                 && !"http".equalsIgnoreCase(url.getScheme())
                 && !RepoTransports.objectStore(url)) {
-            return Target.refused(source + " `" + repository + "` publishes to " + url
+            return Target.refused(source + " `" + SafeUri.forMessage(repository) + "` publishes to "
+                    + SafeUri.forMessage(url)
                     + ", and jk publishes to http(s), s3 and gs URLs only");
+        }
+        // What stands below a URL replaces its last segment, and the query is dropped.
+        if (url != null && (url.getRawQuery() != null || url.getRawFragment() != null)) {
+            return Target.refused(source + " `" + SafeUri.forMessage(repository)
+                    + "` has a query or a fragment, which no file below it can have: give the URL without it"
+                    + (SafeUri.hasLogin(url.toString()) ? "; jk repo login stores a login" : ""));
         }
         Path keyFile = null;
         if (meta.sign() && meta.keyFile() != null && !meta.keyFile().isEmpty()) {

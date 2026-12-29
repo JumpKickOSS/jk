@@ -701,6 +701,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A login in an image's name is kept and shown nowhere.** `jk image --tag bob:password@host/app` printed it, and
   `--registry` left it in the history. Both are refused, as is one in `[image]` `base` or `name`, and the message says
   how to log in.
+- **Go subtests named after different secrets stay apart.** Both were called `***`, and the reason of the one that failed
+  was lost. The second is now `*** (2)`.
+- **`jk publish` refuses a repository URL with a query.** `https://host/base/x?token=…` uploaded to `/base/`.
+- **`jk daemon status` says that the daemon is starting** in the seconds after `jk daemon install-service`, not that it is
+  not running.
 
 ## 0.75.0
 
