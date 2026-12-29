@@ -131,10 +131,11 @@ function placeEdits(h) {
       if (/^([a-z][a-z0-9+.-]*:|\/|[?#])/i.test(u.text) || u.text === '') continue;
       const tail = /[?#].*$/.exec(u.text);
       const spec = tail ? u.text.slice(0, tail.index) : u.text;
-      const target = path.posix.resolve(dir, spec);
+      // Joined: dir is absolute, and path.posix does not take C:/ for a root.
+      const target = path.posix.join(dir, spec).replace(/\/$/, '');
       const now = moved(target) || target;
       if (newDir === dir && now === target) continue;
-      let r = path.posix.relative(newDir, now) || '.';
+      let r = slash(path.relative(newDir, now)) || '.';
       if (spec.startsWith('.') && !r.startsWith('.')) r = './' + r;
       if (spec.endsWith('/')) r += '/';
       r += tail ? tail[0] : '';
