@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -437,6 +438,42 @@ class LockSurefireEnginesTest {
         Lockfile alone = lock(tempDir, project(old, api));
         assertThat(versions(alone, VINTAGE)).containsExactly("5.12.2");
         assertThat(versions(alone, PLATFORM_ENGINE)).containsExactly("1.12.2");
+    }
+
+    /** json-simple brings JUnit 4.10 at compile scope; Vintage refuses it, and the whole run with it. */
+    @Test
+    void a_junit4_that_vintage_refuses_adds_no_engine_where_no_test_moves_it(@TempDir Path tempDir) throws Exception {
+        String simple = "com.googlecode.json-simple";
+        upstream.metadata(simple, "json-simple", "1.1.1");
+        upstream.pom(simple, "json-simple", "1.1.1", pom(simple, "json-simple", "1.1.1", "junit:junit:4.10"));
+        upstream.leaf("junit", "junit", "4.10");
+        upstream.leaf("junit", "junit", "4.11");
+        Dependency jupiter = test("org.junit.jupiter:junit-jupiter-api", "=6.1.0");
+        Dependency json = test(simple + ":json-simple", "=1.1.1");
+
+        Lockfile main = lock(tempDir.resolve("main"), with(Map.of(Scope.MAIN, json, Scope.TEST, jupiter)));
+        assertThat(versions(main, VINTAGE)).isEmpty();
+        assertThat(versions(main, JUNIT4)).containsExactly("4.10");
+
+        Lockfile managed = lock(
+                tempDir.resolve("managed"),
+                with(Map.of(Scope.TEST_DEV, json, Scope.TEST, jupiter, Scope.MANAGED, test("junit:junit", "=4.11"))));
+        assertThat(versions(managed, VINTAGE)).isEmpty();
+        assertThat(versions(managed, JUNIT4)).containsExactly("4.11");
+
+        Lockfile tests = lock(tempDir.resolve("tests"), project(jupiter, json));
+        assertThat(versions(tests, VINTAGE))
+                .as("a test library's gives way to the one Vintage runs")
+                .containsExactly("6.1.0");
+        assertThat(versions(tests, JUNIT4)).containsExactly("4.13.2");
+    }
+
+    private static final String JUNIT4 = "junit:junit:jar:";
+
+    private static JkBuild with(Map<Scope, Dependency> declared) {
+        EnumMap<Scope, List<Dependency>> byScope = new EnumMap<>(Scope.class);
+        declared.forEach((scope, dependency) -> byScope.put(scope, List.of(dependency)));
+        return new JkBuild(new Project("com.example", "app", "1.0", 25), new JkBuild.Dependencies(byScope));
     }
 
     @Test
