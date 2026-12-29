@@ -126,6 +126,13 @@ options = ["annotation=jakarta.persistence.Entity"]
 dependency. `jk import` writes the plugins a Gradle build applies, with the annotations of its
 `allOpen { }` and `noArg { }`.
 
+## The Kotlin library
+
+`jk lock` gives a module that names `kotlin` in `[java]` the `kotlin-stdlib` of that compiler, whatever version the
+module or a BOM declares. A module with Kotlin sources that names none compiles with jk's own Kotlin and keeps the
+library it declares or a dependency brings; jk then compiles for that library's API. One older than the compiler still takes (2.2 for
+Kotlin 2.5, 2.0 for 2.4) is refused by `jk lock`, with the `kotlin` to write.
+
 ## Kotlin compiler arguments
 
 `[java.kotlinc] args` gives the module's Kotlin compiles arguments as `kotlinc` takes them, the

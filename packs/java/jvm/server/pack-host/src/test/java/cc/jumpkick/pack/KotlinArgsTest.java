@@ -41,13 +41,29 @@ class KotlinArgsTest {
 
     @Test
     void an_older_library_s_api_version_yields_to_the_member_s_and_is_no_error() {
-        assertThat(compile(List.of(), "2.2.0")).containsExactly("-no-stdlib", "-api-version", "2.2");
         assertThat(compile(List.of("-Werror"), "2.2.0"))
                 .containsExactly("-no-stdlib", "-api-version", "2.2", "-Xsuppress-version-warnings", "-Werror");
+        assertThat(compile(List.of(), "2.5.0")).containsExactly("-no-stdlib");
         assertThat(compile(List.of("-api-version=2.3"), "2.2.0")).containsExactly("-no-stdlib", "-api-version=2.3");
         assertThat(compile(List.of("-language-version", "2.2"), "2.3.0"))
                 .containsExactly("-no-stdlib", "-language-version", "2.2");
         assertThat(compile(List.of("-Werror"), null)).containsExactly("-no-stdlib", "-Werror");
+    }
+
+    @Test
+    void a_library_the_compiler_does_not_compile_for_is_named_with_what_to_write() {
+        JkBuild unnamed = JkBuildParser.parse("name = \"m\"\nversion = \"1\"\n[java]\ngroup = \"g\"\nversion = 21\n");
+        assertThat(KotlinArgs.tooOld(unnamed, "2.5.0", "2.1.21"))
+                .isEqualTo("kotlin-stdlib 2.1.21 on the class path is older than 2.2, the oldest library Kotlin 2.5.0"
+                        + " compiles for. Add kotlin = \"2.5.0\" to [java] and run jk lock: it takes the library to"
+                        + " the compiler's version");
+        JkBuild named = JkBuildParser.parse(
+                "name = \"m\"\nversion = \"1\"\n[java]\ngroup = \"g\"\nversion = 21\nkotlin = \"2.4.10\"\n");
+        assertThat(KotlinArgs.tooOld(named, "2.4.10", "1.9.25"))
+                .contains("older than 2.0", "compiles for. Run jk lock:");
+        assertThat(KotlinArgs.tooOld(named, "2.4.10", "2.0.21")).isNull();
+        assertThat(KotlinArgs.tooOld(unnamed, "2.5.0", "2.2.0")).isNull();
+        assertThat(KotlinArgs.tooOld(unnamed, "2.5.0", null)).isNull();
     }
 
     @Test

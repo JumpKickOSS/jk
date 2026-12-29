@@ -247,9 +247,6 @@ final class Langs {
     /** Held per key while its tool is resolved: planners that want one compiler resolve it once. */
     private static final KeyedLocks<String> RESOLVING = new KeyedLocks<>();
 
-    /** The Kotlin stdlib's package id. */
-    private static final String KOTLIN_STDLIB = "maven:org.jetbrains.kotlin:kotlin-stdlib";
-
     /** A compiler's closure (the worker loads it), the jars its users compile against, and their digest. */
     record Tool(
             String version,
@@ -260,8 +257,7 @@ final class Langs {
             Map<Path, String> shas) {}
 
     static String kotlinVersion(Members.Member m, Resolutions.Resolved r) {
-        String v = CompileToolchain.kotlinVersionFor(r.lock(), m.build());
-        return v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
+        return CompilerPins.kotlinVersion(r.lock(), m);
     }
 
     /**
@@ -588,15 +584,14 @@ final class Langs {
      * plugins' contributions.
      */
     private static List<String> compilerArgs(
-            Members.Member m, Resolutions.Resolved r, Mix mix, String compiler, KotlinArgs kotlin) {
+            Members.Member m, Resolutions.Resolved r, Mix mix, String compiler, KotlinArgs kotlin) throws IOException {
         Set<String> modules = r.lock().on(LockView.TEST).modules();
         if (!mix.kotlin()) {
             return List.copyOf(new LinkedHashSet<>(PluginContributions.groovyArgs(m.build(), m.dir(), modules)));
         }
-        String stdlib = null;
-        for (Resolutions.Pkg k : r.compileMain()) {
-            if (k.id().equals(KOTLIN_STDLIB)) stdlib = k.version();
-        }
+        String stdlib = CompileToolchain.kotlinLibrary(r.lock());
+        String tooOld = KotlinArgs.tooOld(m.build(), compiler, stdlib);
+        if (tooOld != null) throw new IOException(tooOld);
         return kotlin.compile(compiler, stdlib, PluginContributions.kotlinArgs(m.build(), m.dir(), modules));
     }
 

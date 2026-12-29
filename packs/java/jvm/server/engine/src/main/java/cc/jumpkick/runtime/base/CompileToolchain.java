@@ -9,6 +9,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.kotlin.KotlinResolver;
+import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.JkBuild;
@@ -64,6 +65,11 @@ public final class CompileToolchain {
     /** The {@code org.apache.groovy:groovy} on the member's class path, null when it has none. */
     public static @Nullable String groovyRuntime(@Nullable Lockfile lock) {
         return onClassPath(lock, "org.apache.groovy:groovy");
+    }
+
+    /** The {@code kotlin-stdlib} on the member's class path, null when it has none. */
+    public static @Nullable String kotlinLibrary(@Nullable Lockfile lock) {
+        return onClassPath(lock, LanguageRuntimes.KOTLIN);
     }
 
     /** The version of {@code module} the member compiles and runs with; a processor's own is none of it. */
