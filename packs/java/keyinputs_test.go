@@ -146,6 +146,7 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "classpath:*", on: job{verb: "guard", files: map[string]string{"../jk-guards.toml": guards}}, edit: job{table: "[java.provided-dependencies]\nlombok = \"1.18.48\"\n"}},
 		{kind: "generated:*", on: job{verb: "guard", table: "[java.resources]\nsource-templates = [{ from = \"tpl\" }]\n", files: map[string]string{"../jk-guards.toml": guards, "tpl/a.java.in": "1"}}, edit: job{files: map[string]string{"tpl/a.java.in": "2"}}},
 		{kind: "source digest *", on: job{table: "[java.build]\nextra-src = [\"../shared\"]\n", files: map[string]string{"../shared/S.java": "class S {}\n"}}, edit: job{files: map[string]string{"../shared/S.java": "class S { }\n"}}},
+		{kind: "java-source digest *", on: job{key: kotlin, table: "[java.build]\nextra-src = [\"../joint\"]\n", files: map[string]string{"src/main/kotlin/demo/Main.kt": kts["src/main/kotlin/demo/Main.kt"], "../joint/S.java": "class S {}\n"}}, edit: job{files: map[string]string{"../joint/S.java": "class S { }\n"}}},
 		{kind: "key plugin", edit: job{table: "[java.hibernate]\nenhance = true\n"}},
 		{kind: "key tools", edit: job{table: "[java.hibernate]\nenhance = true\n"}},
 		{kind: "key spec", on: job{table: "[java.hibernate]\nenhance = true\n"}, edit: job{table: "[java.hibernate]\nenhance = true\ndirty-tracking = false\n"}},
