@@ -270,21 +270,9 @@ class MemberPathsModelTest {
             graph.remove(Scope.TEST);
             Boolean inMain = excludes(solved, graph, p, z);
             Boolean inTests = excludes(solved, ClasspathResolver.TEST, p, z);
-            if (own != null && own.scope() != Scope.TEST) {
-                // As the member itself declares it, on every class path: the lock's root is the first entry.
-                boolean said = excluded(own.exclude(), z);
-                if (excluded(first(solved, p).exclusions(), z) != said) wrong.add(at + "excludes " + z + ": " + !said);
-                continue;
-            }
             boolean all = main.stream().allMatch(s -> excluded(s.excluded(), z));
             if (inMain != null && inMain != all) wrong.add(at + "excludes " + z + " in the main graph: " + inMain);
-            if (own != null) {
-                // As the tests declare it, and as the main graph has it where their class path has that too.
-                boolean said = excluded(own.exclude(), z);
-                if (inTests == null || inTests && !said || !inTests && said && all)
-                    wrong.add(at + "excludes " + z + " in the tests: " + inTests);
-                continue;
-            }
+            if (own != null && own.scope() != Scope.TEST) continue;
             boolean everyTest = tests.stream().allMatch(s -> excluded(s.excluded(), z));
             if (Boolean.TRUE.equals(inTests) && !everyTest) wrong.add(at + "lacks " + z + " in the tests");
             if (Boolean.FALSE.equals(inTests) && everyTest && all)
@@ -300,14 +288,6 @@ class MemberPathsModelTest {
             if (e.to().equals(own.to()) && !own.version().equals(e.version())) out.remove(e.version());
         }
         return out;
-    }
-
-    private static Dependency first(JkBuild build, String p) {
-        return OWN.stream()
-                .flatMap(scope -> build.dependencies().of(scope).stream())
-                .filter(d -> d.module().equals(p))
-                .findFirst()
-                .orElseThrow();
     }
 
     /** Whether every entry of {@code p} in {@code scopes} of {@code build} excludes {@code z}; null with no entry. */

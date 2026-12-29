@@ -3,6 +3,7 @@ package cc.jumpkick.resolver;
 
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.MemberPaths;
 import cc.jumpkick.model.Scope;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -126,9 +127,9 @@ final class LockRoots {
                 } else {
                     // packageKey so main jar and test-jar of the same GA can both root.
                     switch (graphGroup(scope)) {
-                        case PROCESSOR -> processorDeduped.putIfAbsent(dep.packageKey(), dep);
-                        case TEST -> testDeduped.putIfAbsent(dep.packageKey(), dep);
-                        case MAIN -> mainDeduped.putIfAbsent(dep.packageKey(), dep);
+                        case PROCESSOR -> root(processorDeduped, dep);
+                        case TEST -> root(testDeduped, dep);
+                        case MAIN -> root(mainDeduped, dep);
                     }
                 }
             }
@@ -143,14 +144,25 @@ final class LockRoots {
             }
             Scope optScope = optionalScopeByLib.getOrDefault(depName, Scope.MAIN);
             switch (graphGroup(optScope)) {
-                case PROCESSOR -> processorDeduped.putIfAbsent(opt.packageKey(), opt);
-                case TEST -> testDeduped.putIfAbsent(opt.packageKey(), opt);
-                case MAIN -> mainDeduped.putIfAbsent(opt.packageKey(), opt);
+                case PROCESSOR -> root(processorDeduped, opt);
+                case TEST -> root(testDeduped, opt);
+                case MAIN -> root(mainDeduped, opt);
             }
         }
         // junit infrastructure rides the test graph only; the solved graph settles it (ScopeSolves).
         for (Dependency d : TestEngines.seedRoots(project)) testDeduped.putIfAbsent(d.packageKey(), d);
         return new Declared(mainDeduped, testDeduped, processorDeduped);
+    }
+
+    /**
+     * Adds {@code dep} to a graph's roots. A package two of its tables declare is the first's, and below
+     * it is out what both leave out; which table keeps what is the class path's to say ({@link ScopeTags}).
+     */
+    private static void root(Map<String, Dependency> roots, Dependency dep) {
+        roots.merge(
+                dep.packageKey(),
+                dep,
+                (first, more) -> first.withExclusions(MemberPaths.meet(first.exclusions(), more.exclusions())));
     }
 
     /** The graph a scope's roots are solved in: processor (with test-processor), test (with test-dev), else main. */

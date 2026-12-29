@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.http.Http;
@@ -105,6 +107,44 @@ class LockOneJUnitReleaseTest {
             }
         }
         softly.assertAll();
+    }
+
+    /**
+     * A build that holds back at 5.14 under a BOM of 6: the tables manage each artifact but the empty
+     * aggregate at 5.14.1, so that is the release, whether the launcher is declared or added.
+     */
+    @Test
+    void the_engine_the_tables_manage_is_the_release_under_a_bom_of_another(@TempDir Path dir) throws Exception {
+        serve();
+        StringBuilder bom = new StringBuilder(
+                "<project><groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>6.1.3</version>"
+                        + "<packaging>pom</packaging><dependencyManagement><dependencies>");
+        List<Dependency> managed = new ArrayList<>();
+        for (String module : List.of(
+                JUPITER + ":junit-jupiter",
+                JUPITER + ":junit-jupiter-api",
+                JUPITER + ":junit-jupiter-engine",
+                PLATFORM + ":junit-platform-commons",
+                PLATFORM + ":junit-platform-engine",
+                PLATFORM + ":junit-platform-launcher")) {
+            String[] ga = module.split(":");
+            bom.append("<dependency><groupId>" + ga[0] + "</groupId><artifactId>" + ga[1]
+                    + "</artifactId><version>6.1.3</version></dependency>");
+            if (ga[1].equals("junit-jupiter") || ga[1].equals("junit-platform-launcher")) continue;
+            managed.add(dep(module, ga[0].equals(PLATFORM) ? "1.14.1" : "5.14.1"));
+        }
+        upstream.pom("org.junit", "junit-bom", "6.1.3", bom + "</dependencies></dependencyManagement></project>");
+        Dependency aggregate = Dependency.platformManaged("junit-jupiter", JUPITER + ":junit-jupiter");
+        for (List<Dependency> tests :
+                List.of(List.of(aggregate), List.of(aggregate, dep(PLATFORM + ":junit-platform-launcher", "1.14.1")))) {
+            Lockfile lock = lock(
+                    dir,
+                    Map.of(
+                            Scope.PLATFORM, List.of(dep("org.junit:junit-bom", "6.1.3")),
+                            Scope.MANAGED, managed,
+                            Scope.TEST, tests));
+            assertThat(strays(lock, "5.14.1")).as("%s", tests).containsExactly(JUPITER + ":junit-jupiter:jar:@6.1.3");
+        }
     }
 
     /** The JUnit rows of {@code lock} at another release than Jupiter {@code release}'s, and what is missing. */

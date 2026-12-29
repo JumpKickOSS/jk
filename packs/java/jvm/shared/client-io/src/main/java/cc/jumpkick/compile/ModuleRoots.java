@@ -39,16 +39,19 @@ final class ModuleRoots {
     private ModuleRoots() {}
 
     /**
-     * The module's own roots over {@code scopes}, as lock row names in declaration order: every
-     * declaration but a workspace edge ({@link #addDeclared}), the optional dependencies its path
+     * The module's own roots on a class path of {@code shape}, as lock row names in declaration order:
+     * every entry it takes but a workspace edge ({@link #addDeclared}), the optional dependencies its path
      * dependencies' feature selections activate, then its language runtime when the scopes hold
      * {@code main}, then the test platform jk adds when they hold {@code test}. {@code lock} is the
      * lock the roots are looked up in.
      */
-    static Set<String> own(JkBuild module, @Nullable Path moduleDir, Set<Scope> scopes, Lockfile lock) {
+    static Set<String> own(JkBuild module, @Nullable Path moduleDir, MemberPaths.Shape shape, Lockfile lock) {
         Set<String> roots = new LinkedHashSet<>();
+        Set<Scope> scopes = shape.scopes();
         for (Scope scope : scopes) {
-            for (Dependency dep : module.dependencies().of(scope)) addDeclared(roots, dep, moduleDir, lock);
+            for (Dependency dep : module.dependencies().of(scope)) {
+                if (shape.takes(scope, dep)) addDeclared(roots, dep, moduleDir, lock);
+            }
         }
         if (scopes.contains(Scope.MAIN)) {
             addFeatureExtras(roots, module.dependencies().of(Scope.MAIN), moduleDir, lock);
@@ -114,7 +117,8 @@ final class ModuleRoots {
     /**
      * The packages {@code module}'s own entries keep off a class path of {@code shape}, whose rows it
      * is walked without ({@link MemberPaths.Shape#leaves}): what the module says is there where it
-     * runs, or optional, is off it, with what it alone brings, whatever else brings it.
+     * runs, or optional, is off it, with what it alone brings, whatever else brings it. What its
+     * siblings bring, in a manifest they are folded into, is no word of the module's.
      */
     static Set<String> left(JkBuild module, @Nullable Path moduleDir, MemberPaths.Shape shape, Lockfile lock) {
         Set<String> out = new LinkedHashSet<>();

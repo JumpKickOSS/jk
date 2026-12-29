@@ -3,6 +3,7 @@ package cc.jumpkick.model;
 
 import cc.jumpkick.model.MemberPaths.Held;
 import cc.jumpkick.model.MemberPaths.Reached;
+import cc.jumpkick.model.MemberPaths.Shape;
 import cc.jumpkick.model.MemberPaths.Tables;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -14,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -25,9 +27,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A package has one version on all of them: the member's own where it declares the package, in
  * whatever table, else what its managed table (or the root's) says, as of any package others bring,
- * else the highest that an entry asks for ({@link #lent}). What is left out below it is the member's own to
- * say where it declares the package, else what every path to it excludes. A lock solves the tables
- * but {@code test} as one graph, so there a package is what the paths of all of them make it.
+ * else the highest that an entry asks for ({@link #lent}). What is left out below it is what every
+ * path to it excludes, the member's own entry one of them: a package may so have an entry in a second
+ * table, where the class path of that table keeps something the first one's leaves out. Each is marked
+ * as the members' ({@link Dependency#MEMBERS}): the member itself said nothing.
  */
 final class SiblingPackages {
 
@@ -78,6 +81,8 @@ final class SiblingPackages {
         Reached<String> tests = MemberPaths.reach(self, TESTS, workspace);
         Reached<String> testCompile = MemberPaths.reach(self, TEST_COMPILE, workspace);
         Reached<String> testDev = MemberPaths.reach(self, EnumSet.of(Scope.TEST_DEV), workspace);
+        Reached<String> needed = MemberPaths.reach(self, new Shape(SHIPPED, Set.of()), workspace);
+        Reached<String> neededToCompile = MemberPaths.reach(self, new Shape(COMPILE, Set.of()), workspace);
 
         Map<String, Dependency> nearest = new LinkedHashMap<>();
         Map<String, List<String>> versions = new HashMap<>();
@@ -89,17 +94,23 @@ final class SiblingPackages {
             });
         }
         nearest.forEach((key, found) -> {
-            Set<Scope> in = EnumSet.noneOf(Scope.class);
-            in.addAll(own.getOrDefault(key, Map.of()).keySet());
-            Set<Scope> added = new LinkedHashSet<>();
+            Map<Scope, List<String>> in = new EnumMap<>(Scope.class);
+            Map<Scope, Dependency> mine = own.getOrDefault(key, Map.of());
+            mine.forEach((scope, d) -> in.put(scope, d.exclusions()));
+            List<Added> added = new ArrayList<>();
             place(key, main, MAIN, Scope.MAIN, in, added);
             place(key, shipped, SHIPPED, Scope.RUNTIME, in, added);
             place(key, compile, COMPILE, Scope.PROVIDED, in, added);
             Scope started = testDev.packages().containsKey(key) ? Scope.TEST_DEV : Scope.DEV;
             place(key, launch, LAUNCH, started, in, added);
-            place(key, testCompile, TEST_COMPILE, Scope.TEST, in, added);
-            place(key, tests, TESTS, Scope.TEST, in, added);
-            add(key, found, added, List.of(compile, launch), tests);
+            // The tests hold to what the main tables' own entry leaves out.
+            boolean mainOwn = !mine.isEmpty() && !mine.keySet().equals(Set.of(Scope.TEST));
+            Held<String> inTests = tests.packages().get(key);
+            if (testCompile.packages().containsKey(key) && Collections.disjoint(in.keySet(), TEST_COMPILE))
+                add(Scope.TEST, Objects.requireNonNull(inTests).exclusions(), in, added);
+            if (!mainOwn || Collections.disjoint(in.keySet(), TESTS)) place(key, tests, TESTS, Scope.TEST, in, added);
+            for (Added a : added) enter(key, found, a, needed, neededToCompile);
+            if (!mainOwn && !added.isEmpty()) carried.add(found.module());
             if (!own.containsKey(key))
                 lent.merge(found.module(), versions.getOrDefault(key, List.of()), MemberPaths::union);
         });
@@ -125,34 +136,50 @@ final class SiblingPackages {
         return members;
     }
 
-    /** Puts {@code key} in table {@code into} when {@code path} has it and none of its tables does. */
+    /** An entry of table {@code scope} that the siblings bring, and what is left out below it there. */
+    private record Added(Scope scope, List<String> exclusions) {}
+
+    /**
+     * Puts {@code key} in table {@code into} when {@code path} has it and none of its tables does, or
+     * all that do leave out below it what a path of these keeps.
+     */
     private static void place(
-            String key, Reached<String> path, Set<Scope> scopes, Scope into, Set<Scope> in, Set<Scope> added) {
-        if (!path.packages().containsKey(key)) return;
-        for (Scope scope : in) if (scopes.contains(scope)) return;
-        in.add(into);
-        added.add(into);
+            String key,
+            Reached<String> path,
+            Set<Scope> scopes,
+            Scope into,
+            Map<Scope, List<String>> in,
+            List<Added> added) {
+        Held<String> held = path.packages().get(key);
+        if (held == null) return;
+        List<String> left = null;
+        for (Map.Entry<Scope, List<String>> e : in.entrySet()) {
+            if (scopes.contains(e.getKey())) left = left == null ? e.getValue() : MemberPaths.meet(left, e.getValue());
+        }
+        if (left == null || !MemberPaths.keeps(left, held.exclusions())) add(into, held.exclusions(), in, added);
     }
 
-    private void add(
-            String key, Dependency found, Set<Scope> added, List<Reached<String>> main, Reached<String> tests) {
-        Map<Scope, Dependency> declared = own.getOrDefault(key, Map.of());
-        Dependency governs = governing(declared);
-        Dependency entry = (governs == null ? managed(found) : governs).withOptional(false);
-        boolean mainOwn = governs != null && !declared.keySet().equals(Set.of(Scope.TEST));
-        List<String> excluded = mainOwn ? entry.exclusions() : excluded(key, main);
-        Held<String> inTests = tests.packages().get(key);
-        List<String> testExcluded = mainOwn || inTests == null ? excluded : inTests.exclusions();
-        // The tests reach it by a path that excludes less: a root of their own graph says so.
-        if (declared.isEmpty() && !added.contains(Scope.TEST) && !MemberPaths.keeps(excluded, testExcluded)) {
-            added = new LinkedHashSet<>(added);
-            added.add(Scope.TEST);
-        }
-        for (Scope scope : added) {
-            tables.computeIfAbsent(scope, k -> new ArrayList<>())
-                    .add(entry.withExclusions(scope == Scope.TEST ? testExcluded : excluded));
-        }
-        if (!mainOwn && !added.isEmpty()) carried.add(entry.module());
+    private static void add(Scope into, List<String> exclusions, Map<Scope, List<String>> in, List<Added> added) {
+        in.merge(into, exclusions, MemberPaths::meet);
+        added.add(new Added(into, exclusions));
+    }
+
+    /**
+     * Enters {@code key} as {@code added} says. It is optional in a table that ships when only optional
+     * entries of the member's bring it, and then a provided path that needs it has an entry of its own.
+     */
+    private void enter(
+            String key, Dependency found, Added added, Reached<String> needed, Reached<String> neededToCompile) {
+        Dependency governs = governing(own.getOrDefault(key, Map.of()));
+        Dependency entry = (governs == null ? managed(found) : governs)
+                .withExclusions(added.exclusions())
+                .withImpliedBy(Dependency.MEMBERS);
+        boolean toCompile = neededToCompile.packages().containsKey(key);
+        boolean ships = SHIPPED.contains(added.scope());
+        boolean optional = ships ? !needed.packages().containsKey(key) : added.scope() == Scope.PROVIDED && !toCompile;
+        tables.computeIfAbsent(added.scope(), k -> new ArrayList<>()).add(entry.withOptional(optional));
+        if (ships && optional && toCompile)
+            tables.computeIfAbsent(Scope.PROVIDED, k -> new ArrayList<>()).add(entry.withOptional(false));
     }
 
     /** The member's own entry of a package, the one the lock's main graph is rooted at first, or null. */
@@ -168,15 +195,5 @@ final class SiblingPackages {
     private Dependency managed(Dependency found) {
         for (Dependency d : managed) if (d.module().equals(found.module())) return found.withVersion(d.version());
         return found;
-    }
-
-    /** What every path of {@code paths} to {@code key} excludes. */
-    private static List<String> excluded(String key, List<Reached<String>> paths) {
-        List<String> out = null;
-        for (Reached<String> path : paths) {
-            Held<String> held = path.packages().get(key);
-            if (held != null) out = out == null ? held.exclusions() : MemberPaths.meet(out, held.exclusions());
-        }
-        return out == null ? List.of() : out;
     }
 }

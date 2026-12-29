@@ -33,7 +33,8 @@ another engine. JUnit 3 classes and Spock 1 run on Vintage too. Where only a lib
 
 The tests run on one JUnit release: Jupiter, Vintage, the Platform and its launcher are locked at
 versions released together, since those of different releases often fail to run any test. The release
-is that of the Jupiter you declare, or a BOM manages, for the tests; with neither, the newest any test
+is that of the Jupiter you declare, or a BOM manages, for the tests (the engine's version, where your
+`[java.managed-dependencies]` hold it at another than the BOM); with neither, the newest any test
 library asks for (`archunit-junit5` asks for the Platform alone). If the main dependencies hold a newer one, or
 declare one, it is that. A declared version of another release does not stay, and `jk lock` says so.
 

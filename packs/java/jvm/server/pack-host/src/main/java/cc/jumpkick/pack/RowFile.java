@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.MavenPackaging;
 import cc.jumpkick.model.PackageId;
 import java.nio.file.Path;
 
@@ -18,7 +19,7 @@ record RowFile(String classifier, String ext, String name) {
         try {
             PackageId id = PackageId.parse(row.name());
             classifier = id.classifier() == null ? "" : id.classifier();
-            ext = Resolutions.extension(id.type());
+            ext = row.isAar() ? "aar" : MavenPackaging.extensionOf(id.type());
         } catch (RuntimeException e) {
             // a row name jk's model does not parse: a plain jar
         }

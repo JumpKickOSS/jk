@@ -51,20 +51,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ResolutionsTest {
 
-    /** The file a lock row names: its Maven type's extension, as jk's locator reads it. */
-    @Test
-    void a_jar_packaged_type_is_a_jar_and_any_other_type_its_own_extension() {
-        assertThat(Resolutions.extension(null)).isEqualTo("jar");
-        assertThat(Resolutions.extension("")).isEqualTo("jar");
-        assertThat(Resolutions.extension("test-jar")).isEqualTo("jar");
-        assertThat(Resolutions.extension("bundle")).isEqualTo("jar");
-        assertThat(Resolutions.extension("maven-plugin")).isEqualTo("jar");
-        assertThat(Resolutions.extension("aar")).isEqualTo("aar");
-        assertThat(Resolutions.extension("war")).isEqualTo("war");
-        // netty's GraalVM natives (svm-hosted-native-*): fetched as .jar they were a 404
-        assertThat(Resolutions.extension("tar.gz")).isEqualTo("tar.gz");
-    }
-
     /**
      * guava's shape: guava-tests' tests depend on guava-testlib, which depends on guava. The
      * coordinates its own solve takes from the workspace are both siblings it reaches, at their own
@@ -585,7 +571,7 @@ class ResolutionsTest {
                 .toList();
     }
 
-    private static Lockfile solveApplied(RepoGroup repos, Resolutions resolutions, Members.Member m) throws Exception {
+    static Lockfile solveApplied(RepoGroup repos, Resolutions resolutions, Members.Member m) throws Exception {
         WorkspaceMerge.Applied applied = resolutions.applied(m);
         return MemberSolve.orchestrator(
                         repos,
@@ -597,7 +583,7 @@ class ResolutionsTest {
                 .lock(applied.manifest());
     }
 
-    private static Resolutions.Resolved locked(Lockfile lock) {
+    static Resolutions.Resolved locked(Lockfile lock) {
         return new Resolutions.Resolved(
                 lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 false, false);

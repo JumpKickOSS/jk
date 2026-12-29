@@ -27,11 +27,14 @@ import org.jspecify.annotations.Nullable;
  *       that runs, and below an edge of any other table ({@code provided}, {@code test}, …), as
  *       Maven folds the scopes.
  *   <li>What an edge excludes, a member or a package, is not taken on a path through that edge. It
- *       is off the class path only when every path to it excludes it.
+ *       is off the class path only when every path to it excludes it. Libraries bring what they
+ *       depend on by the same rule.
  *   <li>What the member itself declares {@code provided}, and nothing of the class path's own tables
  *       declares, is on no class path without that table, whatever else brings it. So are its optional
- *       entries on a class path that takes none ({@link Shape#optional}).
- *   <li>A package the member itself declares in one of the tables is as it declares it.
+ *       entries on a class path that takes none ({@link Shape#optional}). That is said of the entry
+ *       alone ({@link Shape#leaves}): what a provided member or library brings is off the class path
+ *       only when no other path has it there.
+ *   <li>A package the member itself declares in one of the tables has the version it declares.
  * </ul>
  */
 public final class MemberPaths {
@@ -74,8 +77,12 @@ public final class MemberPaths {
             return scopes.contains(scope) && (!d.optional() || optional.contains(scope));
         }
 
-        /** Whether the member's own entry {@code d} of {@code scope} is kept off it, whatever else brings it. */
+        /**
+         * Whether the member's own entry {@code d} of {@code scope} is kept off it, whatever else brings
+         * it. One that is only implied, as what its siblings bring is, keeps nothing off.
+         */
         public boolean leaves(Scope scope, Dependency d) {
+            if (d.impliedBy() != null) return false;
             return scopes.contains(scope) ? !takes(scope, d) : scope == Scope.PROVIDED && scopes.contains(Scope.MAIN);
         }
 
@@ -152,7 +159,6 @@ public final class MemberPaths {
         private final Set<Object> left;
         private final Map<M, List<Visit<M>>> visits = new LinkedHashMap<>();
         private final Map<String, Held<M>> packages = new LinkedHashMap<>();
-        private final Set<String> own = new HashSet<>();
         private final ArrayDeque<Visit<M>> queue = new ArrayDeque<>();
 
         Walk(M from, Tables<M> tables, Set<Object> left) {
@@ -167,10 +173,7 @@ public final class MemberPaths {
             for (Scope scope : Scope.values()) {
                 if (!scopes.contains(scope)) continue;
                 boolean runs = scopes.contains(Scope.RUNTIME) || !COMPILED.contains(scope);
-                for (Edge<M> e : tables.of(from, scope)) {
-                    take(from, e, List.of(), runs);
-                    if (e.member() == null) own.add(e.declared().packageKey());
-                }
+                for (Edge<M> e : tables.of(from, scope)) take(from, e, List.of(), runs);
             }
             while (!queue.isEmpty()) {
                 Visit<M> at = queue.remove();
@@ -192,7 +195,6 @@ public final class MemberPaths {
                 return;
             }
             String key = e.declared().packageKey();
-            if (own.contains(key)) return;
             Held<M> held = packages.get(key);
             List<String> version =
                     e.declared().version() instanceof VersionSelector.Exact at ? List.of(at.version()) : List.of();
@@ -234,7 +236,7 @@ public final class MemberPaths {
     }
 
     /** The patterns for what both {@code a} and {@code b} exclude. */
-    static List<String> meet(List<String> a, List<String> b) {
+    public static List<String> meet(List<String> a, List<String> b) {
         if (a.equals(b)) return a;
         Set<String> both = new LinkedHashSet<>();
         for (String p : a) {
