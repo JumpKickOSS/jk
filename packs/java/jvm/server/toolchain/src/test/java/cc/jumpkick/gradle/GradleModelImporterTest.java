@@ -1366,6 +1366,22 @@ class GradleModelImporterTest {
                 .satisfies(m -> assertThat(m).contains("shared-resources"));
     }
 
+    /** Kotlin's folder beside the Java one is compiled with it; one elsewhere is left, and only one with files. */
+    @Test
+    void fixtures_sources_that_are_not_read_are_reported(@TempDir Path root) throws Exception {
+        for (String dir : List.of("src/testFixtures/kotlin", "more")) {
+            Files.createDirectories(root.resolve("arch").resolve(dir));
+            Files.writeString(root.resolve("arch").resolve(dir).resolve("A.kt"), "class A");
+        }
+        String model = TEST_FIXTURES.replace(
+                "\"resources\":[\"src/testFixtures/resources\"],\"kotlin\":[]",
+                "\"resources\":[],\"kotlin\":[\"src/testFixtures/kotlin\",\"more\",\"none\"]");
+        assertThat(messages(GradleModelImporter.importModel(model, root, RefreshVersions.NONE)
+                        .report()))
+                .filteredOn(x -> x.contains("testFixtures"))
+                .containsExactly("arch: testFixtures: sources of more not imported");
+    }
+
     private static JkBuild module(GradleBuildImport.Result result, String path) {
         return Objects.requireNonNull(result.modules().get(path), path);
     }

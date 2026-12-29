@@ -549,6 +549,7 @@ class PomLintImportTest {
     void the_pmd_release_follows_the_plugin_or_its_pinned_pmd_java(@TempDir Path tempDir) throws Exception {
         Path repo = tempDir.resolve("repo");
         servePmdPlugin(repo, "3.26.0", "7.7.0");
+        servePmdPlugin(repo, "3.8", "5.6.1");
         servePmdPlugin(repo, "3.21.2", "6.55.0");
 
         PluginConfig pinned = pmdOnly(tempDir.resolve("pinned"), repo, "3.26.0", "", """
@@ -567,6 +568,11 @@ class PomLintImportTest {
         assertThat(six.jkBuild().pluginConfig("lint").orElseThrow().values()).doesNotContainKey("pmd-version");
         assertThat(messages(six))
                 .anySatisfy(m -> assertThat(m).contains("PMD 6.55.0").contains("PMD 7"));
+
+        PomImporter.Result five = importPmdOnly(tempDir.resolve("five"), repo, "3.8", "", "");
+        assertThat(five.jkBuild().pluginConfig("lint").orElseThrow().values()).doesNotContainKey("pmd-version");
+        assertThat(messages(five))
+                .anySatisfy(m -> assertThat(m).contains("PMD 5.6.1").contains("PMD 7"));
 
         PomImporter.Result unserved = importPmdOnly(tempDir.resolve("unserved"), repo, "3.99.0", "", "");
         assertThat(unserved.jkBuild().pluginConfig("lint").orElseThrow().values())

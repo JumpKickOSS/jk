@@ -12,10 +12,12 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.TestFailureMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,13 +33,21 @@ class GradleMeaningImportTest {
             [{"name":"main","java":["src/main/java"],"resources":["src/main/resources"],"kotlin":[]},
              {"name":"test","java":["src/test/java"],"resources":["src/test/resources"],"kotlin":[]}]""";
 
+    private static final String WITH_SUITE = SETS.replaceFirst(
+            "]$",
+            ",{\"name\":\"integrationTest\",\"java\":[\"src/integrationTest/java\"],\"resources\":[],\"kotlin\":[]}]");
+
     private static GradleBuildImport.Result read(Path root, String plugins, String more) {
+        return read(root, plugins, SETS, more);
+    }
+
+    private static GradleBuildImport.Result read(Path root, String plugins, String sets, String more) {
         return GradleModelImporter.importModel("""
                 {"gradle":"9.5.1","rootName":"g1","settingsRepositories":[],"projects":[
                  {"path":":","projectName":"g1","dir":"","group":"x","version":"1.0","plugins":[%s],"pluginClasses":[],
                   "pluginVersions":{},"java":{"sourceCompatibility":"21"},"bootBuildInfo":false,"repositories":[],
                   "sourceSets":%s,"configurations":[],"tasks":[]%s}]}
-                """.formatted(plugins, SETS, more), root, RefreshVersions.NONE);
+                """.formatted(plugins, sets, more), root, RefreshVersions.NONE);
     }
 
     private static List<String> rows(GradleBuildImport.Result r) {
@@ -82,9 +92,46 @@ class GradleMeaningImportTest {
                 .anyMatch(m -> m.startsWith("test includeTags fast: not imported"))
                 .anyMatch(m -> m.startsWith("test includeEngines junit-jupiter: not imported"))
                 .anyMatch(m -> m.startsWith("the test task's environment API_TOKEN (the value of $CI_TOKEN): not"))
-                .anyMatch(m ->
-                        m.startsWith("test task slowTest (source set test, tags slow): not imported; jk test -s slow"))
+                .anyMatch(m -> m.startsWith("test task slowTest is suite slow: jk test -s slow runs the tests tagged"))
                 .anyMatch(m -> m.startsWith("test task twice (source set test): not imported"));
+    }
+
+    /** A suite's JVMs get what its own Gradle task has, beside what the test task and it share. */
+    @Test
+    void a_suite_has_the_settings_of_the_task_that_ran_its_tests(@TempDir Path root) throws Exception {
+        write(root, "src/integrationTest/java/a/AIT.java", "package a; class AIT {}");
+        GradleBuildImport.Result r = read(root, "\"java\"", WITH_SUITE, """
+                ,"test":{"systemProperties":{"tier":"gold","unit":"yes"},"jvmArgs":["-Xmx512m"],"env":{"A":"1"}},
+                "testTasks":[{"name":"integrationTest","sourceSet":"integrationTest","excludeTags":["slow"],
+                  "systemProperties":{"tier":"gold","base.url":"http://x","data":"%s/data"},
+                  "jvmArgs":["-Xmx512m","-Xmx1g"],"env":{"A":"1","PROFILES":"it"},
+                  "envUnwritten":["TOKEN (a secret by its name)"],"excludes":["**/*Slow.class"],"forkEvery":1,
+                  "filters":["a.*"]}]""".formatted(root));
+
+        String toml = JkBuildRenderer.render(r.root());
+        assertThat(toml)
+                .contains("[test.suites.integrationTest]\nexclude-tags = [\"slow\"]\nenv = { PROFILES = \"it\" }\n")
+                .contains(
+                        "[java.test.suites.integrationTest]\nexclude-classes = [\"*Slow\"]\njvm-args = [\"-Xmx1g\"]\n");
+        SuiteSettings suite = Objects.requireNonNull(
+                        JkBuildParser.parse(toml).build().testSuites().get("integrationTest"))
+                .settings();
+        assertThat(suite.systemProperties())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("base.url", "http://x", "data", "data"));
+        assertThat(rows(r))
+                .anyMatch(m -> m.startsWith("test task integrationTest's environment TOKEN (a secret by its name)"))
+                .anyMatch(m -> m.equals("test task integrationTest: filter a.*, forkEvery 1 not imported; jk test -s"
+                        + " integrationTest runs its tests without"))
+                .anyMatch(m -> m.startsWith("suite integrationTest also gets unit of [test] and [java.test]"));
+    }
+
+    /** A task with nothing of its own leaves the folder the suite it is, with no table. */
+    @Test
+    void a_suite_whose_task_sets_nothing_has_no_table(@TempDir Path root) throws Exception {
+        write(root, "src/integrationTest/java/a/AIT.java", "package a; class AIT {}");
+        GradleBuildImport.Result r = read(root, "\"java\"", WITH_SUITE, """
+                ,"testTasks":[{"name":"integrationTest","sourceSet":"integrationTest"}]""");
+        assertThat(r.root().build().testSuites()).isEmpty();
     }
 
     /** Two suites whose names differ in case alone are refused: such a tag is a row. */

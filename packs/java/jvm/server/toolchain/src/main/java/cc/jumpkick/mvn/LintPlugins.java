@@ -8,6 +8,7 @@ import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.repo.Pom;
 import cc.jumpkick.repo.PomParser;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.version.Versions;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -639,7 +640,7 @@ final class LintPlugins {
     /**
      * {@code pmd-version}: the {@code pmd-java} (or {@code pmd-core}) the plugin's own dependencies
      * pin, else the PMD the plugin release bundles — the {@code pmdVersion} property of its POM,
-     * read from the repositories. A PMD 6 is not written — the step runs PMD 7's command line —
+     * read from the repositories. One before PMD 7 is not written — the step runs PMD 7's command line —
      * and is a row; a POM no repository serves is a row.
      */
     private static void pmdVersion(
@@ -658,7 +659,7 @@ final class LintPlugins {
             version = bundledPmd(pluginVersion, repos, report);
             if (version == null) return;
         }
-        if (version.startsWith("6.")) {
+        if (Versions.compare(version, "7") < 0 && !version.startsWith("7")) {
             report.warning(PMD + ": PMD " + version + " became PMD "
                     + PluginFacts.versionOrDefault(null, "lint", "pmd-version")
                     + "; rule names differ, so expect new findings");

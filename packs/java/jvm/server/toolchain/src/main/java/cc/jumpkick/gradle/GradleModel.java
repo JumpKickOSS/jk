@@ -576,8 +576,8 @@ record GradleModel(
             /** The major of the {@code javaLauncher} the build gives the task itself; 0 for the project's toolchain. */
             int jdk) {}
 
-    /** A {@code Test} task beside {@code test}, over {@code sourceSet}'s classes, and the tags it selects. */
-    record OtherTests(String name, String sourceSet, List<String> includeTags, List<String> excludeTags) {}
+    /** A {@code Test} task beside {@code test}, over {@code sourceSet}'s classes, and what the build gives it. */
+    record OtherTests(String name, String sourceSet, TestTask task) {}
 
     /**
      * What {@code task} ({@code processResources}, {@code processTestResources}, {@code jar}) does
@@ -773,7 +773,7 @@ record GradleModel(
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_TEST_JAVA)
                         ? null
                         : Jsonl.strArray(compilerArgs, COMPILE_TEST_JAVA),
-                testTask(testJson),
+                testJson == null ? null : testTask(testJson),
                 Jsonl.str(p, ARCHIVES_NAME),
                 publications,
                 ruled(Jsonl.nested(p, RULED)),
@@ -807,8 +807,7 @@ record GradleModel(
     private static List<OtherTests> otherTests(String project) {
         List<OtherTests> out = new ArrayList<>();
         for (String t : Jsonl.objectArray(project, "testTasks")) {
-            out.add(new OtherTests(
-                    str(t, NAME), str(t, "sourceSet"), strings(t, INCLUDE_TAGS), strings(t, EXCLUDE_TAGS)));
+            out.add(new OtherTests(str(t, NAME), str(t, "sourceSet"), testTask(t)));
         }
         return out;
     }
@@ -868,11 +867,10 @@ record GradleModel(
     }
 
     /** The {@code test} task's settings; null without the task. */
-    private static @Nullable TestTask testTask(@Nullable String testJson) {
-        if (testJson == null) return null;
+    private static TestTask testTask(String testJson) {
         return new TestTask(
                 Jsonl.strMap(testJson, SYSTEM_PROPERTIES),
-                Jsonl.strArray(testJson, JVM_ARGS),
+                strings(testJson, JVM_ARGS),
                 (int) Math.min(Integer.MAX_VALUE, Math.max(0, Jsonl.longValue(testJson, FORK_EVERY, 0))),
                 Jsonl.has(testJson, MACHINE_JVM_ARGS) ? Jsonl.strArray(testJson, MACHINE_JVM_ARGS) : List.of(),
                 Jsonl.has(testJson, INCLUDES) ? Jsonl.strArray(testJson, INCLUDES) : List.of(),

@@ -86,6 +86,41 @@ class GradleClassPathNetworkTest {
         assertThat(rows(r)).isEmpty();
     }
 
+    /** consistent-versions' shape: the root, no platform, has the versions, which no table of a manifest is. */
+    @Test
+    void a_version_the_root_project_gives_is_written(@TempDir Path tmp) throws Exception {
+        write(
+                tmp,
+                "p/repo/org/ex/lib/2.0/lib-2.0.pom",
+                "<project><modelVersion>4.0.0</modelVersion><groupId>org.ex</groupId><artifactId>lib</artifactId>"
+                        + "<version>2.0</version></project>");
+        write(tmp, "p/repo/org/ex/lib/2.0/lib-2.0.jar", "");
+        GradleBuildImport.Result r = imported(
+                tmp,
+                "settings.gradle",
+                "rootProject.name = 'p'\ninclude 'lib'\n",
+                "build.gradle",
+                """
+                configurations { versions { canBeResolved = false; canBeConsumed = true; attributes {
+                    attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.REGULAR_PLATFORM))
+                    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME)) } } }
+                dependencies { constraints { versions 'org.ex:lib:2.0' } }
+                """,
+                "lib/build.gradle",
+                """
+                plugins { id 'java' }
+                repositories { maven { url = uri('../repo') } }
+                dependencies {
+                    implementation platform(project(':'))
+                    implementation 'org.ex:lib'
+                }
+                """);
+
+        assertThat(Objects.requireNonNull(r.modules().get("lib")).dependencies().of(Scope.MAIN))
+                .extracting(d -> d.module() + " " + d.version().raw())
+                .containsExactly("org.ex:lib 2.0");
+    }
+
     /** The versions are above and below the BOM's, of libraries declared and not; the import compares them with it. */
     @Test
     void the_versions_managed_beside_a_bom_are_read(@TempDir Path tmp) throws Exception {
