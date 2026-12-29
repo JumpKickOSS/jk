@@ -48,11 +48,15 @@ class GradleClassPathNetworkTest {
         return r.report().issues().stream().map(ImportReport.Issue::message).toList();
     }
 
-    /** Each dependency of {@code scope} by its handle, with what it leaves out. */
+    /** Each dependency of {@code scope} by its artifact (its handle is the catalog's to choose), a member by its name, with what it leaves out. */
     private static Map<String, List<String>> excluded(JkBuild build, Scope scope) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         for (Dependency d : build.dependencies().of(scope))
-            out.put(d.library(), d.exclusions().stream().sorted().toList());
+            out.put(
+                    d.isWorkspace()
+                            ? d.library()
+                            : d.module().substring(d.module().indexOf(':') + 1),
+                    d.exclusions().stream().sorted().toList());
         return out;
     }
 
