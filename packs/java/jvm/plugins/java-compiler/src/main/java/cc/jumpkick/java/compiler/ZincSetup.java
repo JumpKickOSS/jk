@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import sbt.internal.inc.ExternalLookup;
 import sbt.internal.inc.Locate;
@@ -85,9 +86,13 @@ final class ZincSetup {
      * them, so recorded jar hashes stay comparable across this change.
      */
     static IncOptions incOptions(
-            ReadStamps current, FileConverter converter, Path classOutput, ClasspathAnalyses producers) {
+            ReadStamps current,
+            FileConverter converter,
+            Path classOutput,
+            ClasspathAnalyses producers,
+            NewNames names) {
         ExternalHooks hooks = new DefaultExternalHooks(
-                Optional.of(new DirectoryAwareClasspathHash(current, converter, classOutput, producers)),
+                Optional.of(new DirectoryAwareClasspathHash(current, converter, classOutput, producers, names)),
                 Optional.empty());
         return IncOptions.create().withExternalHooks(hooks);
     }
@@ -106,13 +111,19 @@ final class ZincSetup {
         private final FileConverter converter;
         private final Path classOutput;
         private final ClasspathAnalyses producers;
+        private final NewNames names;
 
         DirectoryAwareClasspathHash(
-                ReadStamps current, FileConverter converter, Path classOutput, ClasspathAnalyses producers) {
+                ReadStamps current,
+                FileConverter converter,
+                Path classOutput,
+                ClasspathAnalyses producers,
+                NewNames names) {
             this.current = current;
             this.converter = converter;
             this.classOutput = classOutput.toAbsolutePath().normalize();
             this.producers = producers;
+            this.names = names;
         }
 
         @Override
@@ -122,6 +133,7 @@ final class ZincSetup {
                 Path path = converter.toPath(classpath[i]);
                 out[i] = FileHash.of(path, hashEntry(classpath[i], path));
             }
+            names.onClasspath();
             return Optional.of(out);
         }
 
@@ -133,14 +145,14 @@ final class ZincSetup {
             // hash each time and make every compile take the slow origin-lookup path.
             if (path.toAbsolutePath().normalize().equals(classOutput)) return ABSENT;
             try {
-                return listingHash(path);
+                return listingHash(path, names::sees);
             } catch (IOException e) {
                 return ABSENT;
             }
         }
 
         /** Order-independent digest of every file's relative path, size and mtime under {@code dir}. */
-        static int listingHash(Path dir) throws IOException {
+        static int listingHash(Path dir, Consumer<String> files) throws IOException {
             TreeMap<String, Long> entries = new TreeMap<>();
             PathUtil.forEachRegularFile(
                     dir,
@@ -149,6 +161,7 @@ final class ZincSetup {
                             attrs.size() * 31 + attrs.lastModifiedTime().toMillis()));
             int h = 1;
             for (Map.Entry<String, Long> e : entries.entrySet()) {
+                files.accept(e.getKey());
                 h = 31 * h + e.getKey().hashCode();
                 h = 31 * h + Long.hashCode(e.getValue());
             }

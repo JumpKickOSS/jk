@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +31,7 @@ import org.jspecify.annotations.Nullable;
 import sbt.internal.inc.APIs;
 import sbt.internal.inc.Analysis;
 import sbt.internal.inc.CompileFailed;
+import sbt.internal.inc.EmptyStamp$;
 import sbt.internal.inc.FreshCompilerCache;
 import sbt.internal.inc.PlainVirtualFileConverter;
 import sbt.internal.inc.Relations;
@@ -392,6 +394,14 @@ public final class ZincJavaCompiler {
         }
     }
 
+    /** {@code last} with {@code beside} as edited since, so that Zinc compiles them with what else it finds. */
+    private static CompileAnalysis taking(CompileAnalysis last, Set<Path> beside, FileConverter converter) {
+        if (beside.isEmpty() || !(last instanceof Analysis analysis)) return last;
+        Stamps stamps = analysis.stamps();
+        for (Path source : beside) stamps = stamps.markSource(converter.toVirtualFile(source), EmptyStamp$.MODULE$);
+        return analysis.copy(stamps, analysis.apis(), analysis.relations(), analysis.infos(), analysis.compilations());
+    }
+
     /** Every class file {@code analysis} records as a product, absolute and normalized. */
     private static Set<Path> products(Analysis analysis, FileConverter converter) {
         Set<Path> products = new HashSet<>();
@@ -486,25 +496,40 @@ public final class ZincJavaCompiler {
 
     /**
      * The compile, and once more when its analysis met a type that can be stood in for ({@link
-     * MissingTypes}): the second run stands in for every such type of the module before it is analysed.
+     * MissingTypes}): the second run stands in for every such type of the module before it is analysed;
+     * or when the sources it took were not enough ({@link Regeneration}, {@link NewNames}).
      */
     private static Result compileHeld(
             JavaCompileJob job, @Nullable MixedScala mixed, ProducerAnalysisCache producerAnalyses) {
-        Result result = attempt(job, mixed, producerAnalyses, false);
-        return result != null
-                ? result
-                : Objects.requireNonNull(attempt(job, mixed, producerAnalyses, true), "a second attempt answers");
+        Ask ask = new Ask(false, "", Set.of());
+        while (true) {
+            try {
+                Result result = attempt(job, mixed, producerAnalyses, ask);
+                if (result != null) return result;
+                ask = new Ask(true, ask.whole(), ask.beside());
+            } catch (Regeneration.NotEnough e) {
+                Set<Path> beside = new LinkedHashSet<>(ask.beside());
+                beside.addAll(e.more);
+                ask = new Ask(ask.completeTypes(), e.whole.isEmpty() ? ask.whole() : e.whole, beside);
+            }
+        }
     }
 
     /**
+     * What one run of the compile is asked, after what the run before it met: to stand in for the types
+     * its analysis missed; to take every source, and why (empty: those it finds); and sources to take
+     * beside those it finds.
+     */
+    private record Ask(boolean completeTypes, String whole, Set<Path> beside) {}
+
+    /**
      * One run of the compile; null when a type its analysis missed can be stood in for, which {@code
-     * completeTypes} asks this run to do, so such a run answers whatever happens.
+     * ask} did not ask for. Throws {@link Regeneration.NotEnough} when it needs sources it did not
+     * take, which a run asked to take them all does not.
      */
     private static @Nullable Result attempt(
-            JavaCompileJob job,
-            @Nullable MixedScala mixed,
-            ProducerAnalysisCache producerAnalyses,
-            boolean completeTypes) {
+            JavaCompileJob job, @Nullable MixedScala mixed, ProducerAnalysisCache producerAnalyses, Ask ask) {
+        boolean completeTypes = ask.completeTypes();
         List<Path> sources = job.sources();
         List<Path> classpath = job.classpath();
         Path classOutput = job.classOutput();
@@ -578,15 +603,6 @@ public final class ZincJavaCompiler {
             ReadStamps stamper = sharedStamper;
             // The same stamper judges a producer's analysis against its classes on disk.
             ClasspathAnalyses producers = ClasspathAnalyses.of(job, stamper, producerAnalyses);
-            Setup setup = Setup.of(
-                    new ClasspathLookup(producers, converter),
-                    false,
-                    zinced.analysisFile(),
-                    new FreshCompilerCache(),
-                    ZincSetup.incOptions(stamper, converter, classOutput, producers),
-                    reporter,
-                    ZincSetup.noExtra());
-
             CompileOptions options = CompileOptions.of()
                     .withClasspath(cpFiles)
                     .withSources(sourceFiles)
@@ -598,8 +614,16 @@ public final class ZincJavaCompiler {
                     .withStamper(stamper);
 
             boolean compilesDescriptor = descriptor(sourceFiles, converter) != null;
-            Optional<AnalysisContents> prev =
-                    previousAnalysis(zinced, store, compilesDescriptor, classOutput, sourceOutput, converter);
+            Optional<AnalysisContents> prev = !ask.whole().isEmpty()
+                    ? Optional.empty()
+                    : previousAnalysis(zinced, store, compilesDescriptor, classOutput, sourceOutput, converter);
+            Regeneration regeneration = null;
+            if (prev.isPresent() && prev.get().getAnalysis() instanceof Analysis kept) {
+                regeneration = Regeneration.over(job, workdir, kept, provenance, converter);
+                if (regeneration == null) prev = Optional.empty();
+            }
+            if (regeneration == null) regeneration = Regeneration.whole(job, workdir, provenance);
+            if (!ask.whole().isEmpty()) fullReason = ask.whole();
             phases.mark("read-analysis");
             if (prev.isEmpty()) {
                 clearOutput(classOutput, sourceOutput);
@@ -609,14 +633,33 @@ public final class ZincJavaCompiler {
             provenance.pristine(
                     GeneratedProvenance.of(classOutput).pristine(sourceOutput, classOutput, prev.isEmpty()));
             phases.mark("clear-output");
-            PreviousResult previous = prev.isPresent()
-                    ? PreviousResult.of(prev.get().getAnalysis(), prev.get().getMiniSetup())
+            Set<Path> beside = new LinkedHashSet<>(regeneration.forced());
+            beside.addAll(ask.beside());
+            CompileAnalysis last = prev.isPresent() ? taking(prev.get().getAnalysis(), beside, converter) : null;
+            PreviousResult previous = last != null
+                    ? PreviousResult.of(last, prev.get().getMiniSetup())
                     : PreviousResult.of(Optional.empty(), Optional.empty());
+            NewNames names =
+                    new NewNames(workdir, sources, beside, last instanceof Analysis known ? known : null, converter);
+            Setup setup = Setup.of(
+                    new ClasspathLookup(producers, converter),
+                    false,
+                    zinced.analysisFile(),
+                    new FreshCompilerCache(),
+                    ZincSetup.incOptions(stamper, converter, classOutput, producers, names),
+                    reporter,
+                    ZincSetup.noExtra());
 
             Inputs inputs = Inputs.of(compilers, options, setup, previous);
             CompileResult compiled;
             try (GeneratedRun generated = GeneratedRun.of(job, provenance, prev.isEmpty())) {
-                javac.compiling(generated::compiling);
+                Regeneration checked = regeneration;
+                javac.compiling(run -> {
+                    names.starting(run);
+                    checked.starting(run);
+                    generated.compiling(run);
+                });
+                javac.compiled((run, passed) -> checked.finished(run, passed, reporter));
                 try {
                     compiled = zinc.compile(inputs, QuietLogger.INSTANCE);
                 } catch (LinkageError | TypeNotPresentException e) {
@@ -648,6 +691,8 @@ public final class ZincJavaCompiler {
                             javac.compiledSources(),
                             provenance.generated,
                             prev.isEmpty());
+            regeneration.passed();
+            names.passed();
             zinced.markAggregating(provenance.aggregating() || (provenance.processorsRan() && !FILER_PROVENANCE));
             phases.mark("reconcile");
             // The edges javac erased (inlined constants) go into the analysis before it is written:
@@ -682,6 +727,8 @@ public final class ZincJavaCompiler {
                         "ERROR", null, 0, 0, failed.getMessage() == null ? "compile failed" : failed.getMessage()));
             }
             return new Result(false, diags, javac == null ? List.of() : javac.compiledSources());
+        } catch (Regeneration.NotEnough e) {
+            throw e;
         } catch (RuntimeException e) {
             // What threw may have left classes that never initialise: no later compile gets them.
             plugins.retire();
@@ -780,6 +827,17 @@ public final class ZincJavaCompiler {
             return new Plan(true, why, allSources(sources, why));
         }
         LinkedHashMap<Path, String> invalid = new LinkedHashMap<>();
+        try {
+            Regeneration regeneration = Regeneration.over(job, workdir, analysis, new ApProvenance(), converter);
+            if (regeneration == null) {
+                return new Plan(true, Regeneration.WHOLE, allSources(sources, Regeneration.WHOLE));
+            }
+            for (Path source : regeneration.forced()) {
+                invalid.put(source.toAbsolutePath().normalize(), "what it generates changed");
+            }
+        } catch (IOException unreadable) {
+            return new Plan(true, Regeneration.WHOLE, allSources(sources, Regeneration.WHOLE));
+        }
         forecastSources(analysis, sources, converter, invalid);
         forecastLibraries(
                 analysis, classpath, classOutput, MissingTypes.in(workdir).files(), converter, invalid);
@@ -987,7 +1045,7 @@ public final class ZincJavaCompiler {
         return ZincSetup.stampChanged(old, now);
     }
 
-    private static @Nullable Path pathOf(@Nullable VirtualFileRef ref, FileConverter converter) {
+    static @Nullable Path pathOf(@Nullable VirtualFileRef ref, FileConverter converter) {
         if (ref == null) return null;
         try {
             if (ref instanceof VirtualFile vf) {
@@ -1039,7 +1097,7 @@ public final class ZincJavaCompiler {
 
     /** The main {@code module-info.java} among {@code sources}, or null when the module declares none. */
     /** Whether {@code source} is a module descriptor, {@code module-info.java}. */
-    private static boolean isDescriptorSource(Path source) {
+    static boolean isDescriptorSource(Path source) {
         Path name = source.getFileName();
         return name != null && name.toString().equals("module-info.java");
     }
