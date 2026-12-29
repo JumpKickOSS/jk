@@ -11,6 +11,24 @@ under `## Unreleased`, which the commit that sets the version renames.
   `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
   application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that
   bring the library.
+- **A library that a program excludes stays out of its tests.** A Spring Boot application with Log4j2 in place of
+  Logback had Logback back on its test class path through `spring-boot-starter-test`. It has none now, as with
+  Maven, unless the tests declare it.
+- **A provided dependency no longer ships what the program excludes.** A library that every shipped dependency
+  excluded was in the jar when a provided one brought it too.
+- **`jk import` of a POM leaves out what Maven leaves out.** With one starter that excludes a library and a second that
+  does not, Maven has none of it and jk had it in the jar. The import writes the exclusion on each dependency that
+  brings the library, and names it.
+- **A module's own BOM decides over the members it uses.** A member's older version was used in place of
+  the BOM's, without a word, and shipped in wars and Boot jars. Of several members' versions the highest is used, not the
+  first, and a member's BOM no longer holds a library below what another one needs.
+- **`enforcedPlatform` in a Gradle build holds after an import.** The family it enforces came in two versions beside another
+  platform. What Gradle runs at another version than its platforms give is now in `[java.managed-dependencies]`.
+- **POMs with a bare `${version}` resolve**, and `${artifactId}`, `${groupId}` and `${parent.version}`, as in Maven
+  (`quickcheck` 0.6). A property that nothing sets is an error that names the POM and the property; it was "Illegal
+  character in path".
+- **Run `jk lock` again** in a workspace where a module with a BOM uses another member, and where main excludes
+  a library that a test or provided dependency brings: their locks change.
 - **What else a Gradle build does to its class paths is written or named.** Versions that a lock file,
   `strictly` or `dependencyManagement { }` gives go to `[java.managed-dependencies]`. Projects replaced by
   libraries, capability conflicts, `components { }` rules, variants asked for by attribute, libraries that a plugin
