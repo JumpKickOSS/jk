@@ -97,8 +97,9 @@ public final class BomExporter {
         sb.append("        <groupId>").append(xml(id.group())).append("</groupId>\n");
         sb.append("        <artifactId>").append(xml(id.artifact())).append("</artifactId>\n");
         sb.append("        <version>").append(xml(a.version())).append("</version>\n");
-        if (id.type() != null && !id.type().isBlank() && !"jar".equals(id.type())) {
-            sb.append("        <type>").append(xml(id.type())).append("</type>\n");
+        String type = a.isAar() ? "aar" : id.type();
+        if (type != null && !type.isBlank() && !"jar".equals(type)) {
+            sb.append("        <type>").append(xml(type)).append("</type>\n");
         }
         if (id.classifier() != null && !id.classifier().isBlank()) {
             sb.append("        <classifier>").append(xml(id.classifier())).append("</classifier>\n");

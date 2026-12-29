@@ -10,6 +10,7 @@ import cc.jumpkick.http.InFlightRequests;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.MavenMetaversion;
+import cc.jumpkick.model.MavenPackaging;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
@@ -1225,7 +1226,9 @@ public final class MavenPackageSource implements PackageSource {
      * root names ({@link PackageId}).
      */
     static String packageKey(Pom.Dep dep) {
-        return packageKey(dep, dep.classifier() == null ? "" : dep.classifier());
+        String classifier = dep.classifier();
+        return packageKey(
+                dep, classifier == null || classifier.isEmpty() ? MavenPackaging.classifierOf(dep.type()) : classifier);
     }
 
     /** {@link #packageKey(Pom.Dep)} with {@code classifier} in place of the one the dependency holds. */
@@ -1251,13 +1254,13 @@ public final class MavenPackageSource implements PackageSource {
         return out;
     }
 
-    /** A packaging that is still one library on the classpath keys as the default type. */
+    /**
+     * The type an edge that names {@code declared} keys as: the default one where the artifact is a jar
+     * ({@code bundle}, {@code maven-plugin}, {@code orbit}, …) or an archive of one ({@code aar}).
+     */
     static String solverType(@Nullable String declared) {
-        if (declared == null || declared.isBlank()) return PackageId.DEFAULT_TYPE;
-        return switch (declared) {
-            case "aar", "bundle" -> PackageId.DEFAULT_TYPE;
-            default -> declared;
-        };
+        String extension = MavenPackaging.extensionOf(declared);
+        return extension.equals("aar") ? PackageId.DEFAULT_TYPE : extension;
     }
 
     static Set<String> modulesOf(List<Pom.Dep.Exclusion> exclusions) {

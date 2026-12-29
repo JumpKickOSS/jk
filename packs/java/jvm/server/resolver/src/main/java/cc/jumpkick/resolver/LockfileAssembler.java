@@ -481,7 +481,6 @@ final class LockfileAssembler {
         Coordinate coord = mod.coordinate();
         boolean kmpAlias = kmp.selectionFor(mod.module(), mod.version()).isPresent();
 
-        String packageName = mod.module();
         String artifactFile = null;
         String source = fallbackSource;
         String checksum = null;
@@ -508,12 +507,10 @@ final class LockfileAssembler {
                 && (coord.type() == null || "jar".equals(coord.type()))
                 && (coord.classifier() == null || coord.classifier().isEmpty())) {
             // Jar miss for a bare-GA dep whose POM packaging is aar: probe packaging
-            // only on miss — the warm path stays probe-free — and rewrite to .aar
-            // instead of silently writing a checksum-less row.
+            // only on miss — the warm path stays probe-free — and name the .aar as the row's file.
+            // The row keeps the package's key, which is what the edges onto it name.
             if (packagedAsAar(coord, pomBuilder)) {
                 coord = new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "aar");
-                packageName =
-                        PackageId.of(coord.group(), coord.artifact(), "aar", "").key();
                 artifactFile = coord.artifact() + "-" + coord.version() + ".aar";
                 hit = group.tryFetchArtifact(coord, abort).orElse(null);
             }
@@ -559,7 +556,7 @@ final class LockfileAssembler {
         }
 
         return new Lockfile.Artifact(
-                        packageName, // full package key (g:a:type:classifier)
+                        mod.module(), // full package key (g:a:type:classifier)
                         mod.version(),
                         source,
                         checksum,

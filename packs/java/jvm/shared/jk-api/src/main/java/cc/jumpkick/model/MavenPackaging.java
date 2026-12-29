@@ -3,6 +3,7 @@ package cc.jumpkick.model;
 
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Maven packaging type → published file extension.
@@ -18,20 +19,33 @@ import java.util.Map;
 public final class MavenPackaging {
 
     /** Packaging types whose published file is something other than the type name. */
-    private static final Map<String, String> EXTENSIONS = Map.of(
-            "test-jar", "jar",
-            "bundle", "jar",
-            "maven-plugin", "jar",
-            "ejb", "jar",
-            "ejb-client", "jar",
-            "java-source", "jar",
-            "javadoc", "jar",
-            "gwt-lib", "jar");
+    private static final Map<String, String> EXTENSIONS = Map.ofEntries(
+            Map.entry("test-jar", "jar"),
+            Map.entry("bundle", "jar"),
+            Map.entry("maven-plugin", "jar"),
+            Map.entry("ejb", "jar"),
+            Map.entry("ejb-client", "jar"),
+            Map.entry("java-source", "jar"),
+            Map.entry("javadoc", "jar"),
+            Map.entry("gwt-lib", "jar"),
+            Map.entry("eclipse-plugin", "jar"),
+            Map.entry("orbit", "jar"),
+            Map.entry("hk2-jar", "jar"),
+            Map.entry("jdk-module", "jar"));
+
+    /** The classifier Maven publishes a type under. */
+    private static final Map<String, String> CLASSIFIERS =
+            Map.of("test-jar", "tests", "ejb-client", "client", "java-source", "sources", "javadoc", "javadoc");
 
     private MavenPackaging() {}
 
+    /** The classifier a packaging type stands for, a dependency on it naming none; empty for the others. */
+    public static String classifierOf(@Nullable String type) {
+        return type == null ? "" : CLASSIFIERS.getOrDefault(type.trim().toLowerCase(Locale.ROOT), "");
+    }
+
     /** File extension for a packaging type; {@code jar} when the type is absent. */
-    public static String extensionOf(String type) {
+    public static String extensionOf(@Nullable String type) {
         if (type == null || type.isBlank()) return "jar";
         String key = type.trim().toLowerCase(Locale.ROOT);
         return EXTENSIONS.getOrDefault(key, key);
