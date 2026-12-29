@@ -669,6 +669,36 @@ func relatedMember(t *testing.T, script string) (string, *Pack) {
 	return dir, cached(t)
 }
 
+// A test of what the package's build writes is related to no source of it: the runner would find none,
+// and the last pass would stand for it.
+func TestRelatedTestsNotWhereTestsReadTheBuild(t *testing.T) {
+	for _, c := range []struct {
+		name, manifest string
+		files          map[string]string
+		related        bool
+	}{
+		{"the output by its path", `"main":"dist/a.js","scripts":{"build":"tsc","test":"vitest run"}`, map[string]string{"test/a.test.ts": `import { a } from "../dist/a.js"`}, false},
+		{"the output, joined", `"main":"dist/a.js","scripts":{"build":"tsc","test":"vitest run"}`, map[string]string{"test/a.test.ts": `join(__dirname, "..", 'dist')`}, false},
+		{"the package by its name", `"main":"dist/a.js","scripts":{"build":"tsc","test":"vitest run"}`, map[string]string{"test/a.test.ts": `import { a } from "own/a"`}, false},
+		{"an alias of the configuration", `"main":"dist/a.js","scripts":{"build":"tsc","test":"vitest run"}`, map[string]string{"vitest.config.ts": `alias: { "@": "./dist" }`}, false},
+		{"a name of package.json's", `"imports":{"#a":"./dist/a.js"},"scripts":{"build":"tsc","test":"vitest run"}`, nil, false},
+		{"sources alone, the output left out by the configuration", `"main":"dist/a.js","scripts":{"build":"tsc","test":"vitest run"}`,
+			map[string]string{"test/a.test.ts": `import { a } from "../src/a"; distance`, "vitest.config.ts": `exclude: ["dist/**"]`}, true},
+		{"no build", `"scripts":{"test":"vitest run"}`, map[string]string{"test/a.test.ts": `import { a } from "../dist/a.js"`}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir, p := relatedMember(t, "vitest run")
+			write(t, dir, map[string]string{"package.json": `{"name":"own",` + c.manifest + `}`})
+			write(t, dir, c.files)
+			settle(t, p, dir, nil, "test/a.test.ts", "test/b.test.ts")
+			write(t, dir, map[string]string{"src/a.ts": "2"})
+			if got := slices.Contains(testOf(planTests(t, p, dir, nil)).Run.Exec.Argv, "related"); got != c.related {
+				t.Errorf("runs the related tests alone: %v, want %v", got, c.related)
+			}
+		})
+	}
+}
+
 // A passing selection is no pass of the suite: what was edited before it is still related after
 // it, and its own result lists no test it did not run. Nor is it when the suite was planned
 // before the selection's run ended (another job of the workspace).

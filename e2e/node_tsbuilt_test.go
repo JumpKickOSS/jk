@@ -37,20 +37,26 @@ func builtWorkspace(t *testing.T, seed, name, scripts string, refs bool) string 
 	} {
 		writeFile(t, filepath.Join(dir, filepath.FromSlash(p)), body+"\n")
 	}
-	// The lock, as npm writes it: the seed's own, with the workspace's packages in it.
-	var lock struct {
-		Packages map[string]json.RawMessage `json:"packages"`
-	}
-	if err := json.Unmarshal([]byte(read(t, filepath.Join(seed, "fixtures", "ts6", "package-lock.json"))), &lock); err != nil {
-		t.Fatal(err)
-	}
-	for p, body := range map[string]string{
+	seedLock(t, seed, "ts6", dir, name, map[string]string{
 		"":                     `{"name": "` + name + `", "version": "1.0.0", "workspaces": ["packages/*"], "devDependencies": {"typescript": "` + version + `"}}`,
 		"node_modules/@x/core": `{"resolved": "packages/core", "link": true}`,
 		"node_modules/app":     `{"resolved": "packages/app", "link": true}`,
 		"packages/core":        `{"name": "@x/core", "version": "1.0.0"}`,
 		"packages/app":         `{"version": "1.0.0", "dependencies": {"@x/core": "1.0.0"}}`,
-	} {
+	})
+	return dir
+}
+
+// seedLock writes the project's lock as npm writes it: the seed's fixture's own, with these packages in it.
+func seedLock(t *testing.T, seed, fixture, dir, name string, packages map[string]string) {
+	t.Helper()
+	var lock struct {
+		Packages map[string]json.RawMessage `json:"packages"`
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(seed, "fixtures", fixture, "package-lock.json"))), &lock); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range packages {
 		lock.Packages[p] = json.RawMessage(body)
 	}
 	b, err := json.MarshalIndent(map[string]any{"name": name, "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": lock.Packages}, "", "  ")
@@ -58,7 +64,6 @@ func builtWorkspace(t *testing.T, seed, name, scripts string, refs bool) string 
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, "package-lock.json"), string(b)+"\n")
-	return dir
 }
 
 // A use of a sibling package through the declarations its build wrote is a use of the source's

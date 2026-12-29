@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -43,18 +42,6 @@ var StepKinds = []protocol.StepKindDecl{
 	{Kind: KindImage, Label: "image", Stage: "package"},
 }
 
-// BakedEnv are the variables a front end's build bakes into what it writes (the frameworks'
-// public prefixes, NODE_ENV): the plan keys the build on the ones the job's environment sets.
-var BakedEnv = []string{"NODE_ENV", "VITE_*", "NEXT_PUBLIC_*", "NUXT_PUBLIC_*", "PUBLIC_*"}
-
-// toolEnv are the variables the plan reads to find the package manager the person's shell runs
-// and the person's own settings files.
-var toolEnv = []string{"PATH", "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "LOCALAPPDATA", "PNPM_HOME", "BUN_INSTALL"}
-
-// installEnv are the variables a package manager's install reads as settings (installReads keys
-// the ones that change what it writes).
-var installEnv = []string{"npm_config_*", "pnpm_config_*", "yarn_*", "bun_config_*", bunGlobalStore}
-
 // nodeOptions are Node's own options for every Node process of the job: what the pack adds for
 // node --test goes after the ones the job's environment sets.
 const nodeOptions = "NODE_OPTIONS"
@@ -63,19 +50,10 @@ const nodeOptions = "NODE_OPTIONS"
 // there, and start no watch mode.
 const ciEnv = "CI"
 
-// PlanEnv is what plan/actions receives of the job's environment: BakedEnv, toolEnv, installEnv,
-// nodeOptions and ciEnv.
-var PlanEnv = slices.Concat(BakedEnv, toolEnv, installEnv, []string{nodeOptions, ciEnv})
-
-// baked reports whether the variable is one of BakedEnv.
-func baked(name string) bool {
-	for _, p := range BakedEnv {
-		if p == name || (strings.HasSuffix(p, "*") && strings.HasPrefix(name, strings.TrimSuffix(p, "*"))) {
-			return true
-		}
-	}
-	return false
-}
+// planEnv is what plan/actions receives of the job's environment: all of it, for the scripts it plans get
+// all of it (scriptKeys). PATH is asked for by its name, which on Windows is written otherwise (findTool), and
+// so are the places of the person's own settings files (userConfigs).
+var planEnv = []string{"PATH", "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "LOCALAPPDATA", "PNPM_HOME", "BUN_INSTALL", nodeOptions, ciEnv, "*"}
 
 // Options configure the pack.
 type Options struct {
@@ -246,7 +224,7 @@ func (p *Pack) Descriptor() protocol.Descriptor {
 		},
 		Toolchains: []protocol.ToolchainKindDecl{KindDecl(p.describedPlatform())},
 		Resolution: "none",
-		PlanEnv:    PlanEnv,
+		PlanEnv:    planEnv,
 		StepKinds:  StepKinds,
 		Methods:    []string{"toolchain/catalog", "test/collect", "workspace/members"},
 		Workers:    workers,
@@ -357,7 +335,7 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 		res.Version = pj.Version
 	}
 	res.Toolchains = []protocol.ToolchainRequest{{Kind: Kind, Request: req}}
-	if m.builds(want{build: true}) {
+	if m.hasBuild() {
 		res.Builds = []protocol.BuiltDir{{Dir: m.out.Dir, By: fmt.Sprintf("the %q script of package.json", m.buildScript())}}
 	}
 	for _, w := range warn {

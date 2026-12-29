@@ -293,7 +293,7 @@ func TestInstallKeyedOnTheManagersOwnSettings(t *testing.T) {
 					members = append(members, protocol.PlanInput{Member: w.Member, Dir: w.Dir})
 					tcs = append(tcs, protocol.BoundToolchain{Member: w.Member, Toolchain: "toolchain:node:24.21.0", Home: "/n"})
 				}
-				res, err := p.plan(protocol.PlanParams{Root: root, Verb: "build", Platform: plat, Members: members, Toolchains: tcs, Env: pack.SelectEnv(PlanEnv, env)})
+				res, err := p.plan(protocol.PlanParams{Root: root, Verb: "build", Platform: plat, Members: members, Toolchains: tcs, Env: pack.SelectEnv(planEnv, env)})
 				if err != nil {
 					t.Fatal(err)
 				}

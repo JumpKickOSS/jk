@@ -65,8 +65,7 @@ func TestNodeKeyKinds(t *testing.T) {
 		{"a built package's source, by its output", "upstream output", job{edit: map[string]string{"ws/packages/ui/ui.ts": "1"}}},
 		{"a server's public file", "public files", job{verb: "run", edit: map[string]string{"ws/packages/app/public/x": "2"}}},
 		{"a source, by the server's build", "built output", job{verb: "run", edit: map[string]string{"ws/packages/app/app.ts": "1"}}},
-		{"a variable a build bakes in", "env variable", job{env: map[string]string{"NODE_ENV": "production"}}},
-		{"the person's options for Node", "key node-options", job{verb: "test", env: map[string]string{"NODE_OPTIONS": "--no-warnings"}}},
+		{"a variable a build bakes in", "key env *", job{env: map[string]string{"NODE_ENV": "production"}}},
 		{"the person's npm settings", "key user-config *", job{edit: map[string]string{"home/.npmrc": "x=1"}}},
 		{"the script's text", "key command", job{edit: map[string]string{"ws/packages/ui/package.json": `{"name":"ui","main":"dist/ui.js","scripts":{"build":"vite build -d"}}`}}},
 		{"the script run", "key script", job{app: `{"node":{"test":"typecheck"}}`}},
@@ -129,7 +128,7 @@ func TestNodeKeyKinds(t *testing.T) {
 	}
 	// jk image's: what lays a server out and installs its packages is TestServerImageKeys', and what the
 	// image's layers read is in the keys of jkd's own steps.
-	kinds.Cover(t, "app output", "deps output", "site output", "key npm", "key spec", "key install")
+	kinds.Cover(t, "app output", "deps output", "site output", "key npm", "key spec", "key install", "env variable")
 	if whole {
 		kinds.Done(t)
 	}

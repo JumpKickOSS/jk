@@ -106,7 +106,7 @@ func TestNodeKeyInputs(t *testing.T) {
 		{"an unbuilt package's source", "packages/mid/src/index.ts", []string{app}},
 		{"the source of an unbuilt package it uses", "packages/lib/src/index.ts", []string{app}},
 		{"a new file of an unbuilt package", "packages/lib/src/new.ts", []string{app}},
-		{"an unbuilt package's output", "packages/lib/dist/old.js", nil},
+		{"a dist of an unbuilt package, which nothing writes", "packages/lib/dist/old.js", []string{app}},
 		{"a built package's source", "packages/ui/src/index.ts", []string{ui}},
 		{"a built package's manifest", "packages/ui/package.json", []string{app, ui}},
 		{"a built package's source its types enter", "packages/core/src/index.ts", []string{app, ui}},
@@ -228,22 +228,14 @@ func TestTransitiveBuildsAreInputs(t *testing.T) {
 	}
 }
 
-// [node] out takes the output itself out of the sources, and the directory above it only when that
-// one is an output by its name.
-func TestOutputTop(t *testing.T) {
-	for out, want := range map[string]string{
-		"dist": "dist", "dist/app/browser": "dist", "web/dist": "web/dist", "web/dist/app/browser": "web/dist",
-		"src/generated": "src/generated", "client/build": "client/build", ".next": ".next", "lib": "lib", "www": "www",
-	} {
-		if got := outputTop(out); got != want {
-			t.Errorf("outputTop(%s) = %s, want %s", out, got, want)
-		}
-	}
+// [node] out takes the output itself out of the sources, and nothing beside it: what else a build writes
+// there comes back from no cache.
+func TestOutputAloneIsNoSource(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"package.json": `{"scripts":{"build":"node build.js"}}`, "package-lock.json": "{}",
-		"web/src/main.ts": "1", "web/dist/main.js": "1"})
+		"web/src/main.ts": "1", "web/dist/esm/main.js": "1", "web/dist/cjs/main.js": "1"})
 	key := func() string {
-		res := readAndPlan(t, dir, `{"node":{"out":"web/dist"}}`, "build", nil, nil)
+		res := readAndPlan(t, dir, `{"node":{"out":"web/dist/esm"}}`, "build", nil, nil)
 		for i := range res.Actions {
 			if res.Actions[i].Kind == KindBuild {
 				return keyOf(t, &res.Actions[i], dir, dir)
@@ -253,13 +245,17 @@ func TestOutputTop(t *testing.T) {
 		return ""
 	}
 	before := key()
-	write(t, dir, map[string]string{"web/dist/main.js": "2"})
+	write(t, dir, map[string]string{"web/dist/esm/main.js": "2"})
 	if key() != before {
 		t.Error("the output moved the key")
 	}
-	write(t, dir, map[string]string{"web/src/main.ts": "2"})
-	if key() == before {
-		t.Error("a source beside the output did not move the key")
+	for _, f := range []string{"web/src/main.ts", "web/dist/cjs/main.js"} {
+		write(t, dir, map[string]string{f: "2"})
+		now := key()
+		if now == before {
+			t.Errorf("%s, beside the output, did not move the key", f)
+		}
+		before = now
 	}
 }
 

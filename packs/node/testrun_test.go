@@ -88,12 +88,11 @@ func TestTestScriptKeepsTheJobsNodeOptions(t *testing.T) {
 		if got, want := env["NODE_OPTIONS"], strings.TrimSpace(own+" "+env["JK_NODE_OPTIONS"]); got != want || !strings.Contains(got, "place.cjs") {
 			t.Errorf("NODE_OPTIONS %q, want %q", got, want)
 		}
-		keyed := slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "node-options" && *k.Value == own })
-		if keyed != (own != "") {
-			t.Errorf("own options %q keyed: %v", own, keyed)
+		if !keyedOn(ta, "NODE_OPTIONS") {
+			t.Errorf("own options %q are not in the key", own)
 		}
 	}
-	if !slices.Contains(PlanEnv, "NODE_OPTIONS") {
+	if !slices.Contains(planEnv, "NODE_OPTIONS") {
 		t.Error("the plan does not receive NODE_OPTIONS")
 	}
 }

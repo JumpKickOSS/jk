@@ -172,6 +172,9 @@ refuses your credential, the seed it issued before is no longer used; while it i
   that was unset holds no value, and shares). Without a seed these stay home, and other steps share:
   - every Go test result (a Go test's key holds every variable of the shell), and a Go step's when a
     variable that go reads is set (`GOFLAGS`, `CGO_ENABLED`, `CPATH`);
+  - every result of a Node build, type-check or test script (its key holds every variable of the shell but
+    [those of the session](workbench.md)): two machines share one only when their variables
+    are alike, `HOME`, `PATH` and a CI run's number among them;
   - a Java test result when `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` is set, when
     the module's `[test] env` takes a variable (one harmless `${CI_BUILD}` is enough), or when the
     suite read a variable that is set (`HOME`, say); and a guard's when `CI` is set;
@@ -187,7 +190,7 @@ refuses your credential, the seed it issued before is no longer used; while it i
   `FOREIGN`, `INDEX`, `PARTITION`, `PUBLIC`, `SHARD` or `SORT` does not count, but `REMOTE_CACHE_KEY`
   does); when a `.env` of the workspace declares it; or when a setting with such a name takes it, in
   any module (`API_TOKEN = "${CI_VALUE}"` makes `CI_VALUE` one everywhere). The jk.toml and `.env` files of a project
-  built from source beside the workspace count too. So no Go test result is
+  built from source beside the workspace count too. So no Go test result, and none of a Node script, is
   shared from a shell that has such a variable set, a `GITHUB_TOKEN` for one: run the tests that should
   be shared without it.
 - Results keyed on a file outside the workspace (it names your machine, and keys alike nowhere

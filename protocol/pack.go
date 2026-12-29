@@ -1702,7 +1702,12 @@ type Input struct {
 	// (as a glob's: same syntax, same base) and the plan's in-tree outputs and jkd's output
 	// root. It is taken when the action is about to run and neither handed to the run nor checked
 	// after it; a tree of more than 1,000,000 entries keeps the action's result out of the cache.
-	Names     bool   `json:"names,omitempty"`
+	Names bool `json:"names,omitempty"`
+	// Written, with Glob, says that the run may write among the matches itself (a script of the
+	// person's, which writes where it likes). A result whose matches moved while it ran is not kept,
+	// as any glob's; the next run, which finds them as this one left them, is. That is then no
+	// warning: nobody edited anything.
+	Written   bool   `json:"written,omitempty"`
 	Action    string `json:"action,omitempty"`
 	Output    string `json:"output,omitempty"`
 	Interface bool   `json:"interface,omitempty"`

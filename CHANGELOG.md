@@ -578,6 +578,18 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A Node package that only the workspace root's `build` script would build is named,** with the remedy
   (`[node] build = "build"` in the root `jk.toml`), by `jk build` and by `jk test` where its entry waits for that
   build. jk built nothing and said so to agents alone.
+- **The root's build that `[node] build` names runs again when a package changes**, or when what it wrote in one is missing or
+  edited. After an edit in a package `jk test` replayed it, and the tests passed on the old `dist`. Beside packages that have a
+  build of their own it runs every time, but for a plain `tsc -b`.
+- **A Node test result counts only for the environment it passed in.** A pass was replayed when a variable the tests
+  read had another value. Now any variable that differs runs the test script again, and a build or type-check script too; those
+  that only name the terminal, login or agent session do not count
+  ([the list](docs/user/workbench.md)). The next `jk build` runs every Node script once, and a shared cache serves a Node
+  result only to a machine with the same variables.
+- **A Node package's `dist` that no build writes is one of its sources:** an edit there was not seen. So is what a build
+  leaves beside an output such as `dist/esm`.
+- **After an edit, Vitest and Jest run a package's whole suite when its tests read what its build writes.** Only the tests that import the
+  edited file ran, and one that imports `../dist` was carried over as passed.
 - **`GOOS` and `GOARCH` in the terminal, or from `go env -w`, choose what `jk build` builds,** as for `go build`, and
   the platform is named. It built for this machine under them. Tests or a program that this machine cannot
   run are refused with the reason, where they failed "outside any test".

@@ -708,6 +708,10 @@
           "type": "boolean",
           "description": "With path, a directory: keyed by the names under it, every entry by relative path and kind (file, directory, a symbolic link with its target), never a size, time or content; .git directories, exclude's matches, the plan's in-tree outputs and jkd's output root left out. Taken when the action is about to run; not handed to the run nor checked after it. More than 1,000,000 entries keeps the result out of the cache."
         },
+        "written": {
+          "type": "boolean",
+          "description": "With glob: the run may write among the matches itself. A result whose matches moved while it ran is not cached, as any glob's, but that is no warning."
+        },
         "action": {
           "type": "string",
           "minLength": 1
@@ -830,6 +834,9 @@
         ],
         "names": [
           "path"
+        ],
+        "written": [
+          "glob"
         ]
       },
       "dependentSchemas": {

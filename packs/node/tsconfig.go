@@ -165,7 +165,15 @@ func settingsOf(f string, within []string) tsSettings {
 	o := tc.CompilerOptions
 	for _, v := range []struct{ to, from *string }{{&s.baseURL, o.BaseURL}, {&s.outDir, o.OutDir}, {&s.rootDir, o.RootDir}, {&s.buildInfo, o.TSBuildInfoFile}} {
 		if v.from != nil {
-			*v.to = fromDir(dir, strings.Replace(*v.from, "${configDir}", ".", 1))
+			at := dir
+			own, ok := strings.CutPrefix(*v.from, "${configDir}")
+			if ok {
+				own = "." + own // the directory of the file that was asked about, whatever it extends
+				if len(within) > 0 {
+					at = filepath.Dir(within[0])
+				}
+			}
+			*v.to = fromDir(at, own)
 		}
 	}
 	for _, v := range []struct{ to, from *bool }{{&s.noEmit, o.NoEmit}, {&s.incremental, o.Incremental}, {&s.incremental, o.Composite}} {

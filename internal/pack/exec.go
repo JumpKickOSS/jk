@@ -815,12 +815,15 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 		return nil
 	}
 	if c := x.cache(); c != nil && cacheable(pa) && p.uncacheable == "" {
-		if moved := p.inputsMoved(pa); moved != "" {
+		if moved, own := p.inputsMoved(pa); moved != "" {
 			// The run may have read the new content: its outputs are not the old key's.
 			x.m.logf("action %s: not cached: %s", pa.ID, moved)
 			x.mu.Lock()
 			p.unkept = moved
 			x.mu.Unlock()
+			if own {
+				return nil // what the run itself may write (Input.Written)
+			}
 			x.opts.Sink.Event(&protocol.DiagnosticEvent{Member: pa.Member, Step: pa.ID, Diagnostic: protocol.Diagnostic{
 				Severity: protocol.SeverityWarning, Code: CodeInputChanged,
 				Message: moved + " while " + pa.ID + " ran; its result is not cached, and the next build runs it again"}})
@@ -943,6 +946,7 @@ type prepared struct {
 type inputCheck struct {
 	token string
 	match bool // a glob match: entryDigest's token (a link is not followed)
+	own   bool // the run may write it itself (protocol.Input.Written)
 }
 
 // globCheck is one glob input as its key holds it: the matches, joined.
@@ -950,6 +954,7 @@ type globCheck struct {
 	dir, pattern string
 	exclude      []string
 	matched      string
+	own          bool // as inputCheck's
 }
 
 // treeCheck is one tree input as its key holds it.
@@ -977,10 +982,20 @@ func (pa *PlannedAction) treeDigest(root string) (string, error) {
 
 // inputsMoved re-checks the action's file inputs against what its key holds: a file or tree whose
 // digest moved, or a glob that matches other files, is named (an edit made while the action
-// waited or ran). "" when nothing moved. Each check is a stat while the digest memo holds.
-func (p *prepared) inputsMoved(pa *PlannedAction) string {
+// waited or ran). "" when nothing moved. own says that all that moved is what the run may have
+// written itself. Each check is a stat while the digest memo holds.
+func (p *prepared) inputsMoved(pa *PlannedAction) (moved string, own bool) {
+	note := func(what string, mine bool) bool {
+		if moved == "" || own && !mine {
+			moved, own = what, mine
+		}
+		return !own
+	}
 	for _, abs := range slices.Sorted(maps.Keys(p.checks)) {
 		c := p.checks[abs]
+		if own && c.own {
+			continue
+		}
 		var d string
 		var err error
 		if c.match {
@@ -995,16 +1010,21 @@ func (p *prepared) inputsMoved(pa *PlannedAction) string {
 					rel = abs
 				}
 			}
-			return filepath.ToSlash(rel) + " changed"
+			if note(filepath.ToSlash(rel)+" changed", c.own) {
+				return moved, own
+			}
 		}
 	}
 	for _, g := range p.globs {
+		if own && g.own {
+			continue
+		}
 		rels, err := globFiles(g.dir, g.pattern, g.exclude, pa.skip)
-		if err != nil || strings.Join(rels, "\x00") != g.matched {
-			return "the files matching " + g.pattern + " changed"
+		if (err != nil || strings.Join(rels, "\x00") != g.matched) && note("the files matching "+g.pattern+" changed", g.own) {
+			return moved, own
 		}
 	}
-	return ""
+	return moved, own
 }
 
 type pkgInput struct {
@@ -1167,7 +1187,7 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 			if err != nil {
 				return nil, inputError(pa.ID, prefix+in.Glob, err)
 			}
-			p.globs = append(p.globs, globCheck{dir: dir, pattern: in.Glob, exclude: in.Exclude, matched: strings.Join(rels, "\x00")})
+			p.globs = append(p.globs, globCheck{dir: dir, pattern: in.Glob, exclude: in.Exclude, matched: strings.Join(rels, "\x00"), own: in.Written})
 			for _, rel := range rels {
 				abs := filepath.Join(dir, filepath.FromSlash(rel))
 				tok, d, err := entryDigest(abs)
@@ -1177,7 +1197,8 @@ func (x *Executor) keyAction(ctx context.Context, pa *PlannedAction) (*prepared,
 				if err := add(in.Role, prefix+rel, tok); err != nil {
 					return nil, err
 				}
-				p.checks[abs] = inputCheck{token: tok, match: true}
+				was, met := p.checks[abs] // one that another input names too is no file of the run's own
+				p.checks[abs] = inputCheck{token: tok, match: true, own: in.Written && (!met || was.own)}
 				mat(in, abs, d)
 			}
 		case in.Action != "" && in.State:
