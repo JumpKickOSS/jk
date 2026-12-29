@@ -18,8 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * On JDK 17 javac's Filer opens processor output through the plain output calls, with no origins:
- * what it writes is still recorded, so the compile goes whole and the next one deletes it.
+ * On JDK 17 javac's Filer opens processor output through the plain output calls, with no origins, as
+ * does a manager put over the compile's on any JDK: what it writes is still recorded, so the compile
+ * goes whole and the next one deletes it.
  */
 class LegacyFilerProvenanceTest {
 
@@ -34,7 +35,7 @@ class LegacyFilerProvenanceTest {
         std.setLocationFromPaths(StandardLocation.SOURCE_OUTPUT, List.of(gen));
         ApProvenance provenance = new ApProvenance();
         var fm = new ProvenanceFileManager(
-                std, provenance, null, p -> std.getJavaFileObjects(p).iterator().next(), true);
+                std, provenance, null, p -> std.getJavaFileObjects(p).iterator().next());
 
         FileObject services =
                 requireNonNull(fm.getFileForOutput(StandardLocation.CLASS_OUTPUT, "", "META-INF/services/a.B", null));

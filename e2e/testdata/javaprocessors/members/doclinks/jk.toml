@@ -1,0 +1,14 @@
+name = "doclinks"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+# Lombok 1.18.38 hands javac 25 doc comments that lack a method its doc parser calls: reading the link
+# in the Javadoc of a member it writes for fails.
+[java.provided-dependencies]
+lombok = "1.18.38"
+
+[java.processor-dependencies]
+lombok = "1.18.38"

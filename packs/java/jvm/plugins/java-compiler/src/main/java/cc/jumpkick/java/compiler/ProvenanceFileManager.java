@@ -32,6 +32,16 @@ import org.jspecify.annotations.Nullable;
  * write opens it for output, a read for input. A file javac re-reads after writing it, a generated
  * source it compiles next round, is the processor's own output and not a read-back, so input opened
  * on a file already opened for output is not counted.
+ *
+ * <p>A processor or a javac plugin may put a manager of its own over this one, and one written before
+ * JDK 18 answers the Filer's calls through the plain {@code getJavaFileForOutput} and {@code
+ * getFileForOutput} (the JDK's forwarding manager sees to that), which name one origin at most and
+ * not how many there were: Lombok's does, for every file of every processor. {@link FilerOrigins}
+ * brings the origins past it. Where it cannot, a file that comes through the plain calls is
+ * recorded with none, which marks the compile aggregating and lists the file for the next compile
+ * to delete; so it is on JDK 17, whose Filer has no other call. A class file is not told from one
+ * javac itself writes there; the next compile finds it in no analysis and no ledger, and goes whole
+ * ({@link ZincJavaCompiler}).
  */
 final class ProvenanceFileManager extends ForwardingJavaFileManager<JavaFileManager> {
 
@@ -47,29 +57,12 @@ final class ProvenanceFileManager extends ForwardingJavaFileManager<JavaFileMana
     /** Makes a file object for a path, as the standard manager underneath does. */
     private final Function<Path, FileObject> files;
 
-    /**
-     * Whether javac's Filer opens its files through the plain output calls (JDK 17): it then names
-     * no origins, so what a processor writes is recorded with none, which marks the compile
-     * aggregating and lists the file for the next compile to delete.
-     */
-    private final boolean legacyFiler;
-
     ProvenanceFileManager(
             JavaFileManager fm, ApProvenance provenance, @Nullable Path sourceRoot, Function<Path, FileObject> files) {
-        this(fm, provenance, sourceRoot, files, !ZincJavaCompiler.FILER_PROVENANCE);
-    }
-
-    ProvenanceFileManager(
-            JavaFileManager fm,
-            ApProvenance provenance,
-            @Nullable Path sourceRoot,
-            Function<Path, FileObject> files,
-            boolean legacyFiler) {
         super(fm);
         this.provenance = provenance;
         this.sourceRoot = sourceRoot;
         this.files = files;
-        this.legacyFiler = legacyFiler;
     }
 
     /**
@@ -94,7 +87,7 @@ final class ProvenanceFileManager extends ForwardingJavaFileManager<JavaFileMana
     }
 
     /** The delegate's JDK 18 output calls, looked up the first time javac makes one. */
-    private static final class Jdk18 {
+    static final class Jdk18 {
         static final MethodHandle JAVA_FILE = find(
                 "getJavaFileForOutputForOriginatingFiles",
                 MethodType.methodType(
@@ -143,24 +136,23 @@ final class ProvenanceFileManager extends ForwardingJavaFileManager<JavaFileMana
             throws IOException {
         JavaFileObject file =
                 super.getJavaFileForOutput(location, className, kind, sibling == null ? null : unwrap(sibling));
-        // On JDK 17 a generated source comes through here; javac's own class files never go to
-        // SOURCE_OUTPUT, so only the Filer's writes are recorded.
-        if (legacyFiler && file != null && location == StandardLocation.SOURCE_OUTPUT) {
-            return new FilerJavaFile(file, new Use(provenance, new FileObject[0]));
-        }
-        return file;
+        FileObject[] origins = provenance.carried();
+        // javac writes class files here and nothing else: any other kind is a processor's.
+        if (origins == null && kind != JavaFileObject.Kind.CLASS) origins = NONE;
+        return file == null || origins == null ? file : new FilerJavaFile(file, new Use(provenance, origins));
     }
 
     @Override
     public @Nullable FileObject getFileForOutput(
             Location location, String pkg, String relativeName, @Nullable FileObject sibling) throws IOException {
         FileObject file = super.getFileForOutput(location, pkg, relativeName, sibling == null ? null : unwrap(sibling));
-        // On JDK 17 a processor's resource (a META-INF/services file, a registry) comes through here.
-        boolean filerOutput = location == StandardLocation.CLASS_OUTPUT || location == StandardLocation.SOURCE_OUTPUT;
-        if (legacyFiler && file != null && filerOutput)
-            return new FilerFile(file, new Use(provenance, new FileObject[0]));
-        return file;
+        FileObject[] origins = provenance.carried();
+        // javac writes native headers through this call, to a location of their own, and nothing else.
+        if (origins == null && location != StandardLocation.NATIVE_HEADER_OUTPUT) origins = NONE;
+        return file == null || origins == null ? file : new FilerFile(file, new Use(provenance, origins));
     }
+
+    private static final FileObject[] NONE = {};
 
     /**
      * A read the Filer makes from an output location through the input call: no JDK this runs on

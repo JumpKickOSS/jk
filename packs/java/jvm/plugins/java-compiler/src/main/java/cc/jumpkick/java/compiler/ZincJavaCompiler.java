@@ -294,31 +294,16 @@ public final class ZincJavaCompiler {
      * No usable previous analysis ⇒ a full compile. Zinc only deletes removed-source products when
      * it has a prior analysis to diff against, so a full compile must start from a clean class
      * output or renamed/removed/no-longer-generated classes linger and ship in the jar. With an
-     * analysis, only the classes it does not own — and no processor wrote — are swept.
+     * analysis there is nothing to clear: every class there is its product or a processor's
+     * ({@link #unvouched}).
      */
-    private static void clearOutput(
-            Optional<AnalysisContents> prev,
-            FileConverter converter,
-            Path classOutput,
-            Path workdir,
-            @Nullable Path sourceOutput,
-            boolean compilesDescriptor)
-            throws IOException {
-        if (prev.isEmpty()) {
-            deleteClassFiles(classOutput);
-            GeneratedProvenance.of(classOutput).deletePrevious(sourceOutput, classOutput);
-            return;
-        }
-        deleteClassFilesUnknownTo(
-                prev.get().getAnalysis(),
-                converter,
-                classOutput,
-                GeneratedProvenance.of(classOutput).ownedClassFiles(sourceOutput, classOutput),
-                kept(classOutput, compilesDescriptor));
+    private static void clearOutput(Path classOutput, @Nullable Path sourceOutput) throws IOException {
+        deleteClassFiles(classOutput);
+        GeneratedProvenance.of(classOutput).deletePrevious(sourceOutput, classOutput);
     }
 
     /**
-     * The class file the sweep leaves although no analysis names it: module-info.class of a module
+     * The class file that is accounted for although no analysis names it: module-info.class of a module
      * that declares one, since a compile with nothing to recompile never writes it back.
      */
     private static @Nullable Path kept(Path classOutput, boolean compilesDescriptor) {
@@ -333,13 +318,15 @@ public final class ZincJavaCompiler {
      * invalidates the descriptor, so an incremental compile would never write it back and every
      * module requiring this one fails module not found. So does one whose reference index is in an
      * older format: only the sources a compile compiles get a new index. So does one whose output
-     * holds a class neither the analysis nor a generated-file ledger accounts for ({@link #unvouched}).
+     * holds a class neither the analysis nor the generated-file ledger accounts for, or lacks a file
+     * the ledger names ({@link #unvouched}).
      */
     private static Optional<AnalysisContents> previousAnalysis(
             ZincWorkdir zinced,
             AnalysisStore store,
             boolean compilesDescriptor,
             Path classOutput,
+            @Nullable Path sourceOutput,
             FileConverter converter)
             throws IOException {
         Optional<AnalysisContents> prev = zinced.readAnalysis(store);
@@ -350,39 +337,56 @@ public final class ZincJavaCompiler {
         }
         if (prev.isPresent() && References.staleFormat(classOutput)) return Optional.empty();
         if (prev.isPresent()
-                && unvouched(prev.get().getAnalysis(), converter, classOutput, kept(classOutput, compilesDescriptor))) {
+                && unvouched(
+                        prev.get().getAnalysis(),
+                        converter,
+                        classOutput,
+                        sourceOutput,
+                        kept(classOutput, compilesDescriptor))) {
             return Optional.empty();
         }
         return prev;
     }
 
     /**
-     * Whether the generated-file ledger is missing while the class output holds a class file the
-     * analysis does not name. Such a class may be a processor's: {@code jk clean} takes the ledger
-     * with {@code target/}, and a hit of a compile the engine kept no ledger for lays the classes
-     * back without one. The sweep would then delete every generated class while an incremental
-     * compile writes back none whose origin did not change. Only a whole compile writes them all
-     * again.
+     * Whether the outputs hold a class file that is neither a product of the analysis nor a
+     * processor's by the generated-file ledger, or lack a file the ledger names. What was generated
+     * is then not known for certain, and only a whole compile writes it all again: an incremental
+     * one runs the processors over the sources it recompiles alone. A class nobody accounts for is
+     * a processor's that the ledger missed (it wrote past the Filer), or came without one ({@code
+     * jk clean} takes the ledger with {@code target/}, and a hit of a compile the engine kept no
+     * ledger for lays the classes back without it), or is of a source the analysis never saw. None
+     * is ever deleted alone, on the ledger's silence.
      */
     private static boolean unvouched(
-            CompileAnalysis analysis, FileConverter converter, Path classOutput, @Nullable Path keep)
+            CompileAnalysis analysis,
+            FileConverter converter,
+            Path classOutput,
+            @Nullable Path sourceOutput,
+            @Nullable Path keep)
             throws IOException {
         if (!(analysis instanceof Analysis full)) return false;
-        if (Files.exists(GeneratedProvenance.ledgerFor(classOutput))) return false;
+        GeneratedProvenance ledger = GeneratedProvenance.of(classOutput);
+        if (!ledger.intact(sourceOutput, classOutput)) return true;
         Set<Path> products = products(full, converter);
+        GeneratedProvenance.Owned generated = ledger.ownedClassFiles(sourceOutput, classOutput);
         return PathUtil.anyRegularFile(classOutput, dir -> false, file -> {
             if (!file.toString().endsWith(".class")) return false;
             Path abs = file.toAbsolutePath().normalize();
-            return !products.contains(abs) && !abs.equals(keep);
+            return !products.contains(abs) && !abs.equals(keep) && !generated.owns(abs);
         });
     }
 
     /** {@link #unvouched} for a forecast, which cannot fail: an unreadable output forecasts a whole compile. */
     private static boolean unvouchedForecast(
-            Analysis analysis, FileConverter converter, Path classOutput, List<Path> sources) {
+            Analysis analysis,
+            FileConverter converter,
+            Path classOutput,
+            @Nullable Path sourceOutput,
+            List<Path> sources) {
         boolean compilesDescriptor = sources.stream().anyMatch(ZincJavaCompiler::isDescriptorSource);
         try {
-            return unvouched(analysis, converter, classOutput, kept(classOutput, compilesDescriptor));
+            return unvouched(analysis, converter, classOutput, sourceOutput, kept(classOutput, compilesDescriptor));
         } catch (IOException | RuntimeException unreadable) {
             return true;
         }
@@ -552,8 +556,20 @@ public final class ZincJavaCompiler {
             // analysis could not load may have changed, and then the analysis is tried again.
             Optional<String> analysisOff = mixed == null ? zinced.analysisOff(classpath) : Optional.empty();
             if (analysisOff.isPresent()) {
-                return AnalysisOffCompile.run(
-                        javac, sourceFiles, javacOpts, cp, classOutput, job, provenance, reporter, analysisOff.get());
+                try (GeneratedRun generated = GeneratedRun.of(job, provenance, true)) {
+                    Result r = AnalysisOffCompile.run(
+                            javac,
+                            sourceFiles,
+                            javacOpts,
+                            cp,
+                            classOutput,
+                            job,
+                            provenance,
+                            reporter,
+                            analysisOff.get());
+                    if (r.success()) generated.passed();
+                    return r;
+                }
             }
 
             AnalysisStore store = zinced.store();
@@ -583,9 +599,13 @@ public final class ZincJavaCompiler {
 
             boolean compilesDescriptor = descriptor(sourceFiles, converter) != null;
             Optional<AnalysisContents> prev =
-                    previousAnalysis(zinced, store, compilesDescriptor, classOutput, converter);
+                    previousAnalysis(zinced, store, compilesDescriptor, classOutput, sourceOutput, converter);
             phases.mark("read-analysis");
-            clearOutput(prev, converter, classOutput, workdir, sourceOutput, compilesDescriptor);
+            if (prev.isEmpty()) {
+                clearOutput(classOutput, sourceOutput);
+                // Until this compile passes there is nothing to continue from.
+                zinced.discardAnalysis();
+            }
             provenance.pristine(
                     GeneratedProvenance.of(classOutput).pristine(sourceOutput, classOutput, prev.isEmpty()));
             phases.mark("clear-output");
@@ -595,25 +615,39 @@ public final class ZincJavaCompiler {
 
             Inputs inputs = Inputs.of(compilers, options, setup, previous);
             CompileResult compiled;
-            try {
-                compiled = zinc.compile(inputs, QuietLogger.INSTANCE);
-            } catch (LinkageError | TypeNotPresentException e) {
-                if (mixed == null && !completeTypes && !reporter.hasErrors() && missingTypes.concerns(e)) return null;
-                LinkageError unlinked = e instanceof TypeNotPresentException absent
-                        ? new NoClassDefFoundError(absent.typeName())
-                        : (LinkageError) e;
-                return onLinkageError(
-                        unlinked, job, mixed, zinced, javac, sourceFiles, javacOpts, cp, provenance, reporter);
+            try (GeneratedRun generated = GeneratedRun.of(job, provenance, prev.isEmpty())) {
+                javac.compiling(generated::compiling);
+                try {
+                    compiled = zinc.compile(inputs, QuietLogger.INSTANCE);
+                } catch (LinkageError | TypeNotPresentException e) {
+                    if (mixed == null && !completeTypes && !reporter.hasErrors() && missingTypes.concerns(e)) {
+                        return null;
+                    }
+                    LinkageError unlinked = e instanceof TypeNotPresentException absent
+                            ? new NoClassDefFoundError(absent.typeName())
+                            : (LinkageError) e;
+                    Result r = onLinkageError(
+                            unlinked, job, mixed, zinced, javac, sourceFiles, javacOpts, cp, provenance, reporter);
+                    if (r.success()) generated.passed();
+                    return r;
+                }
+                if (reporter.hasErrors()) {
+                    return new Result(false, reporter.diagnostics(), javac.compiledSources(), provenance.generated);
+                }
+                generated.passed();
             }
             phases.mark("zinc-compile");
-            if (reporter.hasErrors()) {
-                return new Result(false, reporter.diagnostics(), javac.compiledSources(), provenance.generated);
-            }
             // Delete generated sources/classes whose origin no longer generates them — recompiled
             // without its @Gen annotation, or deleted. Zinc can't do this: generated files aren't in
             // its source set, so their class files are unattributed products it never prunes.
             GeneratedProvenance.of(classOutput)
-                    .reconcile(sourceOutput, classOutput, sources, javac.compiledSources(), provenance.generated);
+                    .reconcile(
+                            sourceOutput,
+                            classOutput,
+                            sources,
+                            javac.compiledSources(),
+                            provenance.generated,
+                            prev.isEmpty());
             zinced.markAggregating(provenance.aggregating() || (provenance.processorsRan() && !FILER_PROVENANCE));
             phases.mark("reconcile");
             // The edges javac erased (inlined constants) go into the analysis before it is written:
@@ -689,31 +723,6 @@ public final class ZincJavaCompiler {
         return sb.toString();
     }
 
-    /**
-     * Remove every {@code .class} under {@code dir} that is neither a product {@code analysis}
-     * recorded nor a generated class {@code owned} accounts for. An action-cache restore rewrites
-     * the tree and not the analysis, so the tree can hold the classes of sources the analysis never
-     * saw — one whose source is since deleted among them — and Zinc prunes only the products it
-     * recorded. A swept class whose source is present is compiled again as an added source. A
-     * generated class is no product, so only the ledger keeps it; with no ledger, a class the
-     * analysis does not name makes the compile whole instead ({@link #unvouched}).
-     */
-    private static void deleteClassFilesUnknownTo(
-            CompileAnalysis analysis,
-            FileConverter converter,
-            Path dir,
-            GeneratedProvenance.Owned owned,
-            @Nullable Path keep)
-            throws IOException {
-        if (!(analysis instanceof Analysis full)) return;
-        Set<Path> products = products(full, converter);
-        PathUtil.forEachRegularFile(dir, (file, attrs) -> {
-            if (!file.toString().endsWith(".class")) return;
-            Path abs = file.toAbsolutePath().normalize();
-            if (!products.contains(abs) && !owned.owns(abs) && !abs.equals(keep)) Files.deleteIfExists(file);
-        });
-    }
-
     /** Remove every {@code .class} file under {@code dir} (used before an analysis-less full compile). */
     static void deleteClassFiles(Path dir) throws IOException {
         if (!Files.isDirectory(dir)) return;
@@ -766,8 +775,8 @@ public final class ZincJavaCompiler {
         if (!(raw instanceof Analysis analysis)) {
             return new Plan(true, "no zinc analysis", allSources(sources, "no zinc analysis"));
         }
-        if (unvouchedForecast(analysis, converter, classOutput, sources)) {
-            String why = "generated-file ledger missing";
+        if (unvouchedForecast(analysis, converter, classOutput, sourceOutput, sources)) {
+            String why = "generated files not accounted for";
             return new Plan(true, why, allSources(sources, why));
         }
         LinkedHashMap<Path, String> invalid = new LinkedHashMap<>();

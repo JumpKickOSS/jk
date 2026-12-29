@@ -650,6 +650,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   overrides without `@Test`, in JUnit 4 classes that are not public, and TestNG tests whose data provider is empty are named in a warning, on every JUnit from 5.8.
 - **Cucumber with TestNG or JUnit 4.** The scenarios of a TestNG runner class run beside other tests, a failed scenario of the JUnit 4 runner
   has its title and not a base64 string, and no rerun command is printed that matches nothing.
+- **An edit no longer deletes what annotation processors generated.** With Lombok on the processor path jk did not see
+  what the others wrote, and the next compile took it for leftovers: Micronaut's `$Definition` classes, MapStruct's
+  `Impl`s, Dagger's and Immutables' classes were gone from a green build. Dagger's factory of an edited class was lost without
+  Lombok too. Such broken results are still in the cache: delete `~/.jk/cache` and the project's `target`.
+- **Lombok 1.18.38 and 1.18.40 compile a field with a `{@link}` in its Javadoc.** jk's own reading of the link failed the compile
+  with an `AbstractMethodError`. Spring Boot 3.4.5 to 3.5.5 bring that Lombok.
 
 ## 0.75.0
 

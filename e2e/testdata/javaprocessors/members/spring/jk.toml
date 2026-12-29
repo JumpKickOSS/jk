@@ -1,0 +1,12 @@
+name = "spring"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+spring-boot = { group = "org.springframework.boot", version = "4.1.2" }
+
+[java.processor-dependencies]
+spring-boot-configuration-processor = { group = "org.springframework.boot", version = "4.1.2" }

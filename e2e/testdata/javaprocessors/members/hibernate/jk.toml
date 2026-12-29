@@ -1,0 +1,12 @@
+name = "hibernate"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+persistence-api = { group = "jakarta.persistence", name = "jakarta.persistence-api", version = "3.2.0" }
+
+[java.processor-dependencies]
+hibernate-processor = { group = "org.hibernate.orm", version = "7.1.11.Final" }

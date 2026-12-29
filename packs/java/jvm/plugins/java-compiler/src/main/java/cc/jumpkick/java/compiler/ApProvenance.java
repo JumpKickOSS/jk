@@ -33,6 +33,15 @@ final class ApProvenance {
     /** Output files that hold a copied resource's bytes this compile ({@link GeneratedProvenance#pristine}). */
     private Predicate<Path> pristine = p -> false;
 
+    /**
+     * Files at least one write of which named no source: what they came from is not known, whatever
+     * another javac run of the compile said of them.
+     */
+    private final Set<Path> unattributed = new HashSet<>();
+
+    /** The origins of the file the Filer is asking for, past managers that drop them ({@link FilerOrigins}). */
+    private FileObject @Nullable [] carried;
+
     /** Whether a javac run of this compile had processors of the processor path installed. */
     private boolean processorsRan;
 
@@ -57,6 +66,7 @@ final class ApProvenance {
      * Only arity exactly 1 is safe to treat as isolating.
      */
     boolean aggregating() {
+        if (!unattributed.isEmpty()) return true;
         for (Set<Path> origins : generated.values()) {
             if (origins.size() != 1) return true;
         }
@@ -101,15 +111,32 @@ final class ApProvenance {
      * element's class file when it came from the classpath; only sources are origins an incremental
      * compile can track, so those are left out, as they always were.
      */
-    void record(FileObject created, FileObject[] originating) {
+    void record(FileObject created, FileObject... originating) {
         Path gen = pathOf(created);
         if (gen == null) return;
         Set<Path> origins = generated.computeIfAbsent(gen, k -> new TreeSet<>());
+        boolean named = false;
         for (FileObject origin : originating) {
             if (!(origin instanceof JavaFileObject source) || source.getKind() != JavaFileObject.Kind.SOURCE) continue;
             Path path = pathOf(source);
             if (path != null) origins.add(path);
+            named |= path != null;
         }
+        if (!named) unattributed.add(gen);
+    }
+
+    /** The Filer is asking for a file with {@code originating}; {@link #arrived} when it was answered. */
+    void carry(FileObject[] originating) {
+        carried = originating;
+    }
+
+    void arrived() {
+        carried = null;
+    }
+
+    /** The origins of the file being asked for, or null when it is not the Filer asking. */
+    FileObject @Nullable [] carried() {
+        return carried;
     }
 
     private static @Nullable Path pathOf(FileObject file) {

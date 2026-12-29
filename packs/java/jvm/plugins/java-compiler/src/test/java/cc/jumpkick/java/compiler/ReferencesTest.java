@@ -3,7 +3,9 @@ package cc.jumpkick.java.compiler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePath;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
@@ -12,9 +14,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
+import javax.lang.model.element.Element;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
+import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -280,5 +285,58 @@ class ReferencesTest {
         assertThat(refs.values().stream().flatMap(List::stream))
                 .noneMatch(r -> r.startsWith("r:this@") || r.startsWith("r:super@"))
                 .noneMatch(r -> r.contains(":local@") || r.contains(":named@") || r.contains(":ignored@"));
+    }
+
+    /**
+     * A name that cannot be read (javac's trees throw what a stand-in of Lombok's makes them throw)
+     * fails no compile: its source has no index, whatever an earlier compile left, its reader is
+     * told, and the other sources have theirs.
+     */
+    @Test
+    void a_source_whose_names_cannot_be_read_has_no_index(@TempDir Path dir) throws Exception {
+        for (Throwable failure : List.of(
+                new AbstractMethodError("DocCommentTable"), new IllegalStateException(), new StackOverflowError())) {
+            Path module = Files.createDirectories(dir.resolve(failure.getClass().getSimpleName()));
+            Path classes = Files.createDirectories(module.resolve("target/classes"));
+            Path shape = Files.writeString(module.resolve("Shape.java"), "/** {@link Area} */ interface Shape {}");
+            Path area = Files.writeString(module.resolve("Area.java"), "class Area {}");
+            Path index = References.dirFor(classes);
+            Files.createDirectories(index);
+            Files.writeString(index.resolve("Shape.java.refs"), References.HEADER + "0\n");
+            List<String> unread = new ArrayList<>();
+            JavaCompiler javac = Objects.requireNonNull(ToolProvider.getSystemJavaCompiler());
+            try (StandardJavaFileManager fm = javac.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
+                fm.setLocationFromPaths(StandardLocation.CLASS_OUTPUT, List.of(classes));
+                JavacTask task = (JavacTask)
+                        javac.getTask(null, fm, null, List.of("-proc:none"), null, fm.getJavaFileObjects(shape, area));
+                References refs = new References(task, new References.Names() {
+                    @Override
+                    public void name(
+                            char kind, Element element, int start, int end, TreePath path, CompilationUnitTree cu) {
+                        if (kind == 'j') ReferencesTest.<RuntimeException>raise(failure);
+                    }
+
+                    @Override
+                    public void unread(CompilationUnitTree cu) {
+                        unread.add(Path.of(cu.getSourceFile().toUri())
+                                .getFileName()
+                                .toString());
+                    }
+                });
+                task.addTaskListener(refs);
+                assertThat(task.call()).isTrue();
+                refs.write(classes, module);
+                assertThat(refs.unread()).contains("1 source files").contains("Shape.java");
+            }
+            assertThat(unread).containsExactly("Shape.java");
+            assertThat(index.resolve("Shape.java.refs")).doesNotExist();
+            assertThat(index.resolve("Area.java.refs")).isRegularFile();
+        }
+        assertThat(References.passedOver(new OutOfMemoryError())).isFalse();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void raise(Throwable failure) throws T {
+        throw (T) failure;
     }
 }

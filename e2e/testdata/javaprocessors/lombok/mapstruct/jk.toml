@@ -1,0 +1,17 @@
+name = "mapstruct"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+mapstruct = { group = "org.mapstruct", version = "1.6.3" }
+
+[java.provided-dependencies]
+lombok = "1.18.48"
+
+[java.processor-dependencies]
+lombok = "1.18.48"
+mapstruct-processor = { group = "org.mapstruct", version = "1.6.3" }
+lombok-mapstruct-binding = { group = "org.projectlombok", version = "0.2.0" }

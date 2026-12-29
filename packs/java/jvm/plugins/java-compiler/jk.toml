@@ -37,6 +37,9 @@ jvm-args = [
   # A returned file manager is detached from its compile's context (ReusedJavacFileManager), as
   # the pack host, which exports the package, does.
   "--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
+  # Origins are carried past a manager a processor put over ours (FilerOrigins), as in the pack host.
+  "--add-exports=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED",
+  "--add-opens=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED",
 ]
 
 [java.test-dependencies]

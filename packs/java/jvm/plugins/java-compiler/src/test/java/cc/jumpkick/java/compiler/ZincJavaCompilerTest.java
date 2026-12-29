@@ -251,7 +251,7 @@ class ZincJavaCompilerTest {
     void incremental_compile_prunes_a_class_the_analysis_does_not_own(@TempDir Path dir) throws Exception {
         // An action-cache restore rewrites the class output and not the analysis, so the tree can
         // hold the class of a source this analysis never saw — one since deleted among them. Zinc
-        // prunes only the products it recorded; the compile must sweep the rest.
+        // prunes only the products it recorded; a class it did not record makes the compile whole.
         Project p = new Project(dir);
         p.write("a/A.java", "package a; public class A {}");
         assertThat(p.compile().success()).isTrue();

@@ -25,6 +25,12 @@ func workspaceBuilder(t *testing.T, members []string, files map[string]string, c
 		}
 		write(t, filepath.Join(root, filepath.FromSlash(name)), text)
 	}
+	return workspaceAt(t, f, root, members, configure...), root
+}
+
+// workspaceAt is a builder over the members of the workspace laid down at root.
+func workspaceAt(t *testing.T, f *fx, root string, members []string, configure ...func(*pack.Config)) *builder {
+	t.Helper()
 	var listed []protocol.WorkspaceMember
 	for _, m := range members {
 		listed = append(listed, protocol.WorkspaceMember{Member: m, Name: m, Dir: filepath.Join(root, m), Packs: []string{"java"}})
@@ -38,7 +44,7 @@ func workspaceBuilder(t *testing.T, members []string, files map[string]string, c
 			b.siblings = append(b.siblings, pm)
 		}
 	}
-	return b, root
+	return b
 }
 
 // passed fails the test when an action of did failed, with what the build said.

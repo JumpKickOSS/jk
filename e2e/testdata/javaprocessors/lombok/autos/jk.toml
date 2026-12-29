@@ -1,0 +1,14 @@
+name = "autos"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.provided-dependencies]
+auto-value-annotations = { group = "com.google.auto.value", version = "1.11.1" }
+lombok = "1.18.48"
+
+[java.processor-dependencies]
+lombok = "1.18.48"
+auto-value = { group = "com.google.auto.value", version = "1.11.1" }

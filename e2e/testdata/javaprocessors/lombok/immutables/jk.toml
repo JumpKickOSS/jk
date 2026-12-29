@@ -1,0 +1,14 @@
+name = "immutables"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.provided-dependencies]
+value = { group = "org.immutables", version = "2.11.7" }
+lombok = "1.18.48"
+
+[java.processor-dependencies]
+lombok = "1.18.48"
+value = { group = "org.immutables", version = "2.11.7" }

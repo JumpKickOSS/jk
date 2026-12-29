@@ -1,0 +1,12 @@
+name = "mapstruct"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+mapstruct = { group = "org.mapstruct", version = "1.6.3" }
+
+[java.processor-dependencies]
+mapstruct-processor = { group = "org.mapstruct", version = "1.6.3" }

@@ -1,0 +1,14 @@
+name = "services"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.provided-dependencies]
+auto-service-annotations = { group = "com.google.auto.service", version = "1.1.1" }
+lombok = "1.18.48"
+
+[java.processor-dependencies]
+lombok = "1.18.48"
+auto-service = { group = "com.google.auto.service", version = "1.1.1" }

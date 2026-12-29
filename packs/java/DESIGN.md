@@ -250,6 +250,18 @@ resources. State is never keyed, so a cache hit leaves it alone and a later run 
 last real compile left off; a compile that throws wipes it (the next one is full). On a 300-class
 module a one-file body edit compiles 1 of 300 files (`e2e/BENCH.md`).
 
+**What annotation processors write** is in a ledger beside that copy (`GeneratedProvenance`): each
+file with the sources it came from, as the processor names them to javac's Filer. The files of a source
+are taken away before javac compiles it again, since the class output is on the class path and Dagger
+writes no factory it finds there, and are put back if the compile fails (`GeneratedRun`). Lombok puts a file
+manager of its own over the compile's, for every processor, and the origins go astray in it;
+`FilerOrigins` carries them past it. What is not known for certain compiles the member whole: a file
+with no origin or several, a class that neither Zinc's analysis nor the ledger names, a ledger's file
+that is gone, a compile that was killed. No class is deleted because the ledger does not name it.
+`TestJavaProcessorsIncrementalAsClean` compares the outcome with a clean compile, by processor and edit.
+A source whose names cannot all be read (`References`: Lombok 1.18.38 and 1.18.40 break javac 25's
+doc parser) compiles, and has neither a reference index nor exact graph facts.
+
 **What a test result is keyed on** (`TestInputs`, `TestReads` in `server/pack-host`): the rule is
 that tests get the caller's environment and the result is keyed on what they read. The test JVM
 starts with jk's environment probe (`EnvProbe`, the test runner's agent) and jk's JFR read
