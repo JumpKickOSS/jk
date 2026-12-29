@@ -62,6 +62,13 @@ class KotlinReadsTest {
         assertThat(KotlinReads.moved(Map.of("F", "1"), Map.of())).isTrue();
     }
 
+    @Test
+    void aWorkerEndsAtHalfItsMetaspace() {
+        assertThat(LangCompilers.spent(511, 1024)).isFalse();
+        assertThat(LangCompilers.spent(512, 1024)).isTrue();
+        assertThat(LangCompilers.spent(512, -1)).isFalse();
+    }
+
     private static void write(Path dir, int access, boolean kotlin, boolean inBody, String descriptor, int value)
             throws Exception {
         ClassWriter w = new ClassWriter(0);
