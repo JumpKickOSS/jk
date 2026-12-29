@@ -29,12 +29,13 @@ workspace member (`com.example:core`) leaves that member out as well. An exclusi
 on: what another dependency brings without excluding it stays. That goes for a package your own table declares with
 an `exclude` too, where a member brings the same package without it.
 
-**Which exclusions leave a library out.** A library is out of the program when every dependency that brings it
-excludes it, as with Gradle. `spring-boot-starter-web` without `spring-boot-starter-logging`, beside a second
-starter that does not exclude it, still has Logback: exclude it there too. What the program's
-exclusions leave out is also out of the tests, though a test dependency brings it
-(`spring-boot-starter-test`); declare it in `[java.test-dependencies]` to have it there. Maven and Gradle do not
-agree with each other here, and an imported project gets what its own build gave, but for what is said below:
+**Which exclusions leave a library out.** A library is out of the program when every dependency that
+brings it excludes it, as with Gradle, whichever pattern each does it by. `spring-boot-starter-web`
+without `spring-boot-starter-logging`, beside a second starter that does not exclude it, still has
+Logback: exclude it there too. What the program's exclusions leave out is also out of the tests,
+though a test dependency brings it (`spring-boot-starter-test`); declare it in
+`[java.test-dependencies]` to have it there. Maven and Gradle do not agree with each other here, and
+an imported project gets what its own build gave, but for what is said below:
 
 | | Maven | Gradle | jk |
 |---|---|---|---|

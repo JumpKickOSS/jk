@@ -161,8 +161,9 @@ class MemberClassPathsTest {
                         + "</artifactId><version>1</version><exclusions>"
                         + Arrays.stream(word)
                                 .skip(1)
-                                .map(x ->
-                                        "<exclusion><groupId>s</groupId><artifactId>" + x + "</artifactId></exclusion>")
+                                .map(x -> excluded(x).split(":"))
+                                .map(x -> "<exclusion><groupId>" + x[0] + "</groupId><artifactId>" + x[1]
+                                        + "</artifactId></exclusion>")
                                 .collect(Collectors.joining())
                         + "</exclusions></dependency>")
                 .collect(Collectors.joining());
@@ -171,6 +172,12 @@ class MemberClassPathsTest {
                 "<project><modelVersion>4.0.0</modelVersion><groupId>s</groupId><artifactId>" + words[1]
                         + "</artifactId><version>1</version><dependencies>" + deps + "</dependencies></project>");
         Files.delete(pom.resolveSibling(pom.getFileName() + ".sha1"));
+    }
+
+    /** What {@code !log}, {@code !@api}, {@code !s*} (every library), {@code !@*}, {@code !*log} and {@code !**} exclude. */
+    private static String excluded(String word) {
+        if (word.startsWith("*")) return "*:" + word.substring(1);
+        return word.startsWith("@") ? "x:" + word.substring(1) : "s:" + (word.equals("s*") ? "*" : word);
     }
 
     /** {@code main web!log, provided @api?}: a member's entries, {@code @} for a member and {@code ?} for optional. */
@@ -187,7 +194,7 @@ class MemberClassPathsTest {
                 keys.add("exclude = ["
                         + Arrays.stream(parts)
                                 .skip(1)
-                                .map(x -> x.startsWith("@") ? "\"x:" + x.substring(1) + "\"" : "\"s:" + x + "\"")
+                                .map(x -> "\"" + excluded(x) + "\"")
                                 .collect(Collectors.joining(", "))
                         + "]");
             }

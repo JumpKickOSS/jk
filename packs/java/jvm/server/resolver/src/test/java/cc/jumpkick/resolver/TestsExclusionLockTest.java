@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * What a main dependency excludes, on the tests' class path: main's and what the tests add. The
@@ -77,6 +79,61 @@ class TestsExclusionLockTest {
         Lockfile lock = lock(tempDir, tables(List.of(without("web", "logback")), List.of(dep("starter-test"))));
 
         assertThat(modules(lock)).contains("web", "starter", "starter-test").doesNotContain("logback", "logback-core");
+    }
+
+    /** Two paths that both leave a library out, one of them by a pattern for more, leave it out. */
+    @ParameterizedTest
+    @CsvSource({
+        "com.foo:logback, com.foo:*",
+        "com.foo:logback, *:*",
+        "com.foo:logback, *:logback",
+        "com.foo:*, *:logback",
+        "com.foo:*, *:*",
+        "*:*, com.foo:logback",
+    })
+    void what_every_path_excludes_is_out_however_each_spells_it(String one, String other, @TempDir Path tempDir)
+            throws Exception {
+        bringsStarterWithout("one", one);
+        bringsStarterWithout("other", other);
+        library("third", "starter");
+
+        Lockfile lock = lock(tempDir, tables(List.of(dep("one"), dep("other")), List.of()));
+        assertThat(modules(lock)).contains("one", "other", "starter").doesNotContain("logback", "logback-core");
+        assertThat(lock.artifacts())
+                .filteredOn(row -> row.moduleArtifact().equals("starter"))
+                .flatExtracting(Lockfile.Artifact::excludedBy)
+                .containsExactly("com.foo:logback <- com.foo:one@1.0, com.foo:other@1.0");
+
+        Lockfile clean = lock(tempDir, tables(List.of(dep("one"), dep("other"), dep("third")), List.of()));
+        assertThat(modules(clean)).contains("starter", "logback", "logback-core");
+
+        JkBuild project = new JkBuild(
+                new Project("com.example", "test", "0.1.0", 25),
+                new JkBuild.Dependencies(Map.of(
+                        Scope.MAIN, List.of(dep("one")),
+                        Scope.RUNTIME, List.of(dep("other")),
+                        Scope.PROVIDED, List.of(dep("third")))));
+        assertThat(lock(tempDir, project).artifacts())
+                .filteredOn(row -> row.moduleArtifact().startsWith("logback"))
+                .as("what a provided path brings whole is the compiler's alone")
+                .hasSize(2)
+                .allSatisfy(row -> assertThat(row.scopes()).containsExactly(Scope.PROVIDED));
+    }
+
+    /** {@code artifact}, whose POM brings {@code starter} without {@code pattern}. */
+    private void bringsStarterWithout(String artifact, String pattern) {
+        String[] excluded = pattern.split(":");
+        upstream.metadata("com.foo", artifact, "1.0");
+        upstream.pom("com.foo", artifact, "1.0", """
+                <project>
+                  <groupId>com.foo</groupId><artifactId>%s</artifactId><version>1.0</version>
+                  <dependencies><dependency>
+                    <groupId>com.foo</groupId><artifactId>starter</artifactId><version>1.0</version>
+                    <exclusions><exclusion><groupId>%s</groupId><artifactId>%s</artifactId></exclusion></exclusions>
+                  </dependency></dependencies>
+                </project>
+                """.formatted(artifact, excluded[0], excluded[1]));
+        upstream.jar("com.foo", artifact, "1.0");
     }
 
     @Test
