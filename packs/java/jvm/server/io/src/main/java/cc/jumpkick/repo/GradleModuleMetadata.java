@@ -108,7 +108,6 @@ public final class GradleModuleMetadata {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private static GradleModuleMetadata read(Path moduleFile) throws IOException {
         String text = Files.readString(moduleFile, StandardCharsets.UTF_8);
         // KMP roots publish platform redirects via available-at, families align through
@@ -122,6 +121,19 @@ public final class GradleModuleMetadata {
             return new GradleModuleMetadata(List.of());
         }
 
+        return document(moduleFile, text);
+    }
+
+    /**
+     * {@code moduleFile} with everything it says, its files too, which {@link #parse} may leave out:
+     * read again at each call, for the few modules whose POM has no jar.
+     */
+    public static GradleModuleMetadata whole(Path moduleFile) throws IOException {
+        return document(moduleFile, Files.readString(moduleFile, StandardCharsets.UTF_8));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static GradleModuleMetadata document(Path moduleFile, String text) throws IOException {
         Object root = MiniJson.parseRelaxed(text);
         if (!(root instanceof Map<?, ?> map)) throw new IOException("not a GMM document: " + moduleFile);
         Object variants = map.get("variants");
@@ -138,6 +150,23 @@ public final class GradleModuleMetadata {
      */
     public Optional<Redirect> runtimeRedirect(String jvmEnvironment, int javaLevel) {
         return Optional.ofNullable(runtimeVariant(jvmEnvironment, javaLevel)).map(GradleModuleMetadata::availableAt);
+    }
+
+    /**
+     * The jars of the variant a class path takes, by the name each has at the repository: more than
+     * one, or one under a name other than the default jar's, where a build publishes so. Empty for a
+     * module whose variant is another's or has none.
+     */
+    public List<String> runtimeJars(String jvmEnvironment, int javaLevel) {
+        List<String> out = new ArrayList<>();
+        Map<String, Object> variant = runtimeVariant(jvmEnvironment, javaLevel);
+        if (variant == null || !(variant.get("files") instanceof List<?> files)) return out;
+        for (Object entry : files) {
+            if (entry instanceof Map<?, ?> file && file.get("url") instanceof String url && url.endsWith(".jar")) {
+                out.add(url);
+            }
+        }
+        return out;
     }
 
     /**

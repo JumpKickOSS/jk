@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
@@ -500,6 +501,17 @@ final class LockfileAssembler {
         RepoGroup.RepoFetched hit = null;
         if (!kmpAlias && !pomOnly) hit = group.tryFetchArtifact(coord, abort).orElse(null);
         Lockfile.Artifact kept = hit == null && pomPackaged ? heldRow(mod, coord, group) : null;
+        // The jar a Gradle build publishes under a classifier and no other (Spring Boot's plain one
+        // beside a boot jar) is in its module file alone.
+        String jar = hit == null && kept == null && !kmpAlias && !pomOnly ? jarOfModuleFile(mod, coord) : null;
+        if (jar != null) {
+            Coordinate named = new Coordinate(coord.group(), coord.artifact(), coord.version(), jar, "jar");
+            hit = group.tryFetchArtifact(named, abort).orElse(null);
+            if (hit != null) {
+                coord = named;
+                artifactFile = named.artifact() + "-" + named.version() + "-" + jar + ".jar";
+            }
+        }
         if (hit == null && pomPackaged) pomOnly = true;
         if (hit == null
                 && !kmpAlias
@@ -566,6 +578,33 @@ final class LockfileAssembler {
                         pinnedBy,
                         mod.excluded())
                 .withLicenses(licensesOf(coord, pomBuilder));
+    }
+
+    /**
+     * The classifier of the jar that the module file of {@code coord} gives a class path, for a module
+     * whose default jar is nowhere; null when it gives none. A row has one file: the others of a
+     * variant with several are said to be left out.
+     */
+    private @Nullable String jarOfModuleFile(Resolution.ResolvedModule mod, Coordinate coord)
+            throws IOException, InterruptedException {
+        if (coord.type() != null && !"jar".equals(coord.type())
+                || coord.classifier() != null && !coord.classifier().isEmpty()) {
+            return null;
+        }
+        String head = coord.artifact() + "-" + coord.version() + "-";
+        List<String> classifiers = new ArrayList<>();
+        for (String file : kmp.jarsOf(mod.module(), mod.version())) {
+            if (file.startsWith(head)) classifiers.add(file.substring(head.length(), file.length() - ".jar".length()));
+        }
+        if (classifiers.isEmpty()) return null;
+        if (classifiers.size() > 1) {
+            RunNotices.warnOnce(
+                    "gradle-module-jars:" + coord.toGav(),
+                    () -> "jk: warning: " + coord.toGav() + ": its Gradle metadata names " + classifiers.size()
+                            + " jars, and only the first is locked; declare the others with classifier = \""
+                            + String.join("\", \"", classifiers.subList(1, classifiers.size())) + "\"");
+        }
+        return classifiers.getFirst();
     }
 
     /** Whether {@code coord}'s POM says {@code aar}; false when there is none or it does not read as one. */

@@ -67,4 +67,24 @@ class ArtifactDisplayCoordTest {
                 List.of(Scope.MAIN),
                 List.of());
     }
+
+    /** The jar a Gradle module file names has a classifier that the row's package has not. */
+    @Test
+    void the_file_of_a_row_tells_its_classifier() {
+        String[][] cases = {
+            {"1.0", "tool-1.0-plain.jar", "plain"},
+            {"1.0-SNAPSHOT", "tool-1.0-SNAPSHOT-plain.jar", "plain"},
+            {"1.0-SNAPSHOT", "tool-1.0-20260102.030405-6-plain.jar", "plain"},
+            {"1.0-SNAPSHOT", "tool-1.0-20260102.030405-6.jar", null},
+            {"1.0", "tool-1.0.jar", null},
+            {"1.0", "tool-1.0.aar", null},
+            {"1.0", "tool-1.0.pom", null},
+            {"1.0", null, null},
+        };
+        for (String[] c : cases) {
+            Lockfile.Artifact row = new Lockfile.Artifact(
+                    "g:tool:jar:", c[0], "central+x", "sha256:00", c[1], List.of(Scope.MAIN), List.of());
+            assertThat(row.classifierOfFile()).as(c[1]).isEqualTo(c[2]);
+        }
+    }
 }
