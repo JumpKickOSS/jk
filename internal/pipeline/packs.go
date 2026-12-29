@@ -479,7 +479,7 @@ func (f *packageFetcher) putVerified(path string, want cas.FileDigest, pkg proto
 		if _, err := f.p.store.PutVerified(fh, want.SHA256); err != nil {
 			var mm *cas.MismatchError
 			if errors.As(err, &mm) {
-				return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s): %w", pkg.Package, file.URL, file.Digest, err)
+				return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s): %w", pkg.Package, webreq.Redact(file.URL), file.Digest, err)
 			}
 			return cas.Digest{}, fmt.Errorf("%s: %w", pkg.Package, err)
 		}
@@ -493,7 +493,7 @@ func (f *packageFetcher) putVerified(path string, want cas.FileDigest, pkg proto
 	if got := h.Sum(nil); !bytes.Equal(got, want.Sum) {
 		// The blob is content-addressed, so it harms nothing, but nothing names it: leave it to
 		// the CAS sweep rather than delete what another file might share.
-		return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s; got %s:%s)", pkg.Package, file.URL, file.Digest, want.Alg, hex.EncodeToString(got))
+		return cas.Digest{}, fmt.Errorf("%s: %s does not have the digest the resolution recorded (%s; got %s:%s)", pkg.Package, webreq.Redact(file.URL), file.Digest, want.Alg, hex.EncodeToString(got))
 	}
 	f.index(want, info.Digest)
 	return info.Digest, nil

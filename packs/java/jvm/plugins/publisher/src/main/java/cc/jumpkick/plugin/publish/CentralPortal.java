@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.publish;
 
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Cuts;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.jsonl.MiniJson;
@@ -128,7 +129,7 @@ public final class CentralPortal {
             Files.deleteIfExists(form);
         }
         if (code / 100 != 2) {
-            throw new IOException("Central Portal upload returned HTTP " + code + " for " + uri
+            throw new IOException("Central Portal upload returned HTTP " + code + " for " + SafeUri.forMessage(uri)
                     + (text.isEmpty() ? "" : ": " + clip(text)));
         }
         if (text.isEmpty()) {

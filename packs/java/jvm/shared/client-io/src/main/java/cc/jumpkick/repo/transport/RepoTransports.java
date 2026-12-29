@@ -2,8 +2,8 @@
 package cc.jumpkick.repo.transport;
 
 import cc.jumpkick.config.BuildEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.repo.FileTransport;
 import cc.jumpkick.repo.HttpTransport;

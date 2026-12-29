@@ -3,6 +3,7 @@ package cc.jumpkick.plugin.publish;
 
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.HttpStatusException;
 import java.io.IOException;
@@ -62,9 +63,11 @@ public final class CentralDeployment {
         if (id == null) {
             id = portal.upload(bundle, name);
             AtomicWrites.replaceDurably(record, key + "\n" + id + "\n");
-            progress.accept("uploaded " + bundle.getFileName() + " to " + url + ": deployment " + id);
+            progress.accept(
+                    "uploaded " + bundle.getFileName() + " to " + SafeUri.forMessage(url) + ": deployment " + id);
         } else {
-            progress.accept("resuming deployment " + id + " of " + bundle.getFileName() + " at " + url);
+            progress.accept(
+                    "resuming deployment " + id + " of " + bundle.getFileName() + " at " + SafeUri.forMessage(url));
         }
         CentralPortal.Status status = await(id, CentralPortal.Until.VALIDATED);
         if ("VALIDATED".equals(status.state()) && !hold) {

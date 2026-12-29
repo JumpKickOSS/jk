@@ -1,8 +1,6 @@
 package journal
 
 import (
-	"encoding/json"
-
 	"jumpkick.build/jk/protocol"
 )
 
@@ -22,9 +20,10 @@ type Meta struct {
 	Commit  string // the checkout's commit, when the daemon read one
 	// Shape fingerprints what shaped the request (profile, forced, test filter) for the step
 	// history; derived from Request when empty.
-	Shape   string
+	Shape string
+	// Request is kept without the logins in its URLs. The arguments a verb hands on (jk run's, jk dev's)
+	// are not kept: they are the program's, and may be its secrets.
 	Request *protocol.BuildRequest
-	Args    json.RawMessage
 	// LatestResults is where the latest copy of the results file is written: empty means
 	// <Workspace>/target/jk-results.md, "-" means no latest copy.
 	LatestResults string
@@ -74,7 +73,8 @@ type Record struct {
 	// IncompleteReason says why an incomplete record has no outcome.
 	IncompleteReason string             `json:"incompleteReason,omitempty"`
 	Status           protocol.JobStatus `json:"status,omitempty"`
-	// ExitCode is derived: 0 succeeded, 1 failed, 4 failed on red tests alone, 130 cancelled.
+	// ExitCode is the outcome's, what the command exited with; derived where the outcome names none: 0
+	// succeeded, 1 failed, 4 failed on red tests alone, 130 cancelled.
 	ExitCode int    `json:"exitCode,omitempty"`
 	Errors   int    `json:"errors,omitempty"`
 	Warnings int    `json:"warnings,omitempty"`
@@ -99,7 +99,6 @@ type Record struct {
 	EtaMs *int64 `json:"etaMs,omitempty"`
 
 	Request *protocol.BuildRequest `json:"request,omitempty"`
-	Args    json.RawMessage        `json:"args,omitempty"`
 
 	Phases      []PhaseRecord  `json:"phases,omitempty"`
 	Members     []MemberRecord `json:"members,omitempty"`

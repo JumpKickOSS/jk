@@ -26,14 +26,22 @@ public final class GradleProbe implements LocalToolProbe {
     private final Path jdksRoot;
 
     public GradleProbe() {
-        this(gradleUserHome(BuildEnv::get, System.getProperty("user.home")).resolve("jdks"));
+        this(gradleUserHome().resolve("jdks"));
     }
 
     GradleProbe(Path jdksRoot) {
         this.jdksRoot = jdksRoot;
     }
 
-    /** {@code GRADLE_USER_HOME} when set, else {@code ~/.gradle}. */
+    /**
+     * Gradle's user home for whoever asked: the {@code GRADLE_USER_HOME} of their terminal, else {@code
+     * .gradle} under this process's {@code user.home} (HOME as jkd gave it), so a jkd under a private
+     * home never writes the account's {@code ~/.gradle}.
+     */
+    public static Path gradleUserHome() {
+        return gradleUserHome(BuildEnv::get, System.getProperty("user.home"));
+    }
+
     static Path gradleUserHome(Function<String, @Nullable String> env, String userHome) {
         String configured = env.apply("GRADLE_USER_HOME");
         return configured != null && !configured.isBlank() ? Path.of(configured) : Path.of(userHome, ".gradle");

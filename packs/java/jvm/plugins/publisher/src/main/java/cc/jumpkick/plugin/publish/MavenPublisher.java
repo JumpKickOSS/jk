@@ -2,6 +2,7 @@
 package cc.jumpkick.plugin.publish;
 
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.pom.PomXml;
@@ -467,11 +468,12 @@ public final class MavenPublisher {
         out.put(relPath, status);
         bytes[0] += size;
         if (status == 409) {
-            throw new IOException("PUT " + uri + " returned 409: the repository does not allow it to be replaced;"
-                    + " raise the version in jk.toml");
+            throw new IOException(
+                    "PUT " + SafeUri.forMessage(uri) + " returned 409: the repository does not allow it to be replaced;"
+                            + " raise the version in jk.toml");
         }
         if (status < 200 || status >= 300) {
-            throw new IOException("PUT " + uri + " returned " + status);
+            throw new IOException("PUT " + SafeUri.forMessage(uri) + " returned " + status);
         }
     }
 

@@ -14,7 +14,7 @@ import cc.jumpkick.host.HostTemp;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.PickedUpOptions;
 import cc.jumpkick.host.ProcessEnv;
-import cc.jumpkick.http.SafeUri;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Jlink;

@@ -2,6 +2,7 @@
 package cc.jumpkick.lock;
 
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.VersionSelector;
 import java.util.ArrayList;
@@ -63,6 +64,8 @@ public record ToolEntry(
         List<String> jars = closure == null ? new ArrayList<>() : new ArrayList<>(closure);
         Collections.sort(jars);
         closure = List.copyOf(jars);
+        // The lock is committed: a login in the URL is no part of what was downloaded.
+        if (url != null) url = SafeUri.withoutUserInfo(url);
         String name = url != null ? url : resolvedBy != null ? resolvedBy : coordinate;
         if (resolvedBy != null) {
             if (url != null
@@ -298,7 +301,7 @@ public record ToolEntry(
     /** The hex digest a row of {@code rows} pins for the file at {@code url}, or null when none does. */
     public static @Nullable String urlSha256In(List<ToolEntry> rows, String url) {
         for (ToolEntry row : rows) {
-            if (url.equals(row.url())) return row.sha256Hex(null);
+            if (SafeUri.withoutUserInfo(url).equals(row.url())) return row.sha256Hex(null);
         }
         return null;
     }

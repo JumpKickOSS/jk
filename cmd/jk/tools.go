@@ -211,7 +211,7 @@ func (c *client) cmdEnv(_ context.Context, inv *args.Invocation) int {
 		// and whatever a .env file keeps out of the tree.
 		r := envRow{Name: name, Secret: inMod || inWs || secrets.Own(name) || secrets.LooksSecret(name)}
 		if v, ok := process[name]; ok {
-			r.Value, r.Source = v, "shell"
+			r.Value, r.Source = secrets.WithoutLogins(v), "shell"
 			if r.Secret {
 				r.Value = secrets.Mask
 			}

@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compat.ToolDistribution;
 import cc.jumpkick.compat.ToolProvisioning;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.CentralMirror;
 import java.io.IOException;
 import java.net.URI;
@@ -53,7 +54,8 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
         Path archive = scratch.resolve(name);
         Path body = release(d.downloadUri());
         if (body == null)
-            throw new IOException(d.tool().displayName() + " " + d.version() + ": " + url + " is not there (HTTP 404)");
+            throw new IOException(d.tool().displayName() + " " + d.version() + ": " + SafeUri.forMessage(url)
+                    + " is not there (HTTP 404)");
         Files.move(body, archive, StandardCopyOption.REPLACE_EXISTING);
         if ((d.sha256() == null || d.sha256().isBlank())
                 && (d.sha512() == null || d.sha512().isBlank())) {
@@ -117,11 +119,12 @@ final class ToolDownloads implements ToolProvisioning.Fetcher {
     /** The file jkd wrote for {@code url}, or null when the server has no such document. */
     private @Nullable Path fetched(String url) throws IOException, InterruptedException {
         JkdFetch.Caller through = jkd;
-        if (through == null) throw new IOException("fetch/get " + url + ": jkd does not fetch for this pack");
+        if (through == null)
+            throw new IOException("fetch/get " + SafeUri.forMessage(url) + ": jkd does not fetch for this pack");
         Map<String, Object> r = through.fetch(url, DownloadRealms.of(URI.create(url)));
         if (J.bool(r, "notFound")) return null;
         String p = J.str(r, "path");
-        if (p == null) throw new IOException("fetch/get " + url + ": jkd answered no file");
+        if (p == null) throw new IOException("fetch/get " + SafeUri.forMessage(url) + ": jkd answered no file");
         return Path.of(p);
     }
 }

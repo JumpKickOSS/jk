@@ -7,6 +7,7 @@ import cc.jumpkick.compat.ExportKotlin;
 import cc.jumpkick.compat.ExportTarget;
 import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.jdk.JdkLts;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -357,7 +358,7 @@ public final class GradleExporter {
         for (RepositorySpec r : repos) {
             if (r.blocked() || RepositorySpec.isCentralHost(r.url().getHost())) continue;
             List<String> body = new ArrayList<>();
-            body.add("url = uri(\"" + kEsc(r.url().toString()) + "\")");
+            body.add("url = uri(\"" + kEsc(SafeUri.withoutUserInfo(r.url().toString())) + "\")");
             if (r.allowInsecure()) body.add("isAllowInsecureProtocol = true");
             if (!r.snapshots()) body.add("mavenContent { releasesOnly() }");
             if (!r.releases()) body.add("mavenContent { snapshotsOnly() }");

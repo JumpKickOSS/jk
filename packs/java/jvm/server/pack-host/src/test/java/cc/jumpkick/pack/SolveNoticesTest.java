@@ -18,11 +18,12 @@ class SolveNoticesTest {
             String answer = SolveNotices.to(told::add, () -> {
                 RunNotices.warnOnce("repo-unreachable:corp", () -> "jk: warning: corp does not answer");
                 RunNotices.warnOnce("repo-unreachable:corp", () -> "jk: warning: corp does not answer");
+                RunNotices.warnOnce("repo-url-userinfo:corp", () -> "jk: warning: corp has a login in its URL");
                 RunNotices.warnOnce("something-else", () -> "jk: warning: of this host's");
                 return "lock";
             });
             assertThat(answer).isEqualTo("lock");
-            assertThat(told).containsExactly("corp does not answer");
+            assertThat(told).containsExactly("corp does not answer", "corp has a login in its URL");
         }
     }
 }

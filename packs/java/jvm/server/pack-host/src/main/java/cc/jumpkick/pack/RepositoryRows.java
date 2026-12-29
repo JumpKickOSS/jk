@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.RepositorySpec;
 import cc.jumpkick.model.RepositorySpec.Permission;
 import cc.jumpkick.model.RepositorySpec.Refusal;
@@ -25,7 +26,7 @@ final class RepositoryRows {
         for (RepositorySpec r : repositories) {
             out.add(J.obj(
                     "name", r.name(),
-                    "url", GuardPins.withoutUserInfo(r.url()),
+                    "url", SafeUri.withoutUserInfo(r.url().toString()),
                     "claims", RepositoryRoute.claimsText(r.claims()),
                     "allowInsecure", r.allowInsecure(),
                     "allowUnverified", r.allowUnverified(),

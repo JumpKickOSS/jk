@@ -8,6 +8,7 @@ import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.GitConfigFiles;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.UserHome;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.jsonl.MiniJson;
@@ -337,6 +338,11 @@ final class Rpc {
         return ScopedValue.where(REQUEST, token).<T, Exception>call(bound::call);
     }
 
+    /** A failure's words: some hold a URL as a person, a build or a library gave it. */
+    private static @Nullable String said(@Nullable String message) {
+        return message == null ? null : SafeUri.inText(message);
+    }
+
     private void run(String name, Handler h, Map<String, Object> params, Call call) {
         call.begin();
         long t0 = Clock.SYSTEM.nanos();
@@ -348,9 +354,9 @@ final class Rpc {
             long ms = (Clock.SYSTEM.nanos() - t0) / 1_000_000;
             if (TIMINGS) log.println("pack-host: " + name + " took " + ms + " ms");
         } catch (Failure f) {
-            writeError(call.id, f.code, f.getMessage(), f.data);
+            writeError(call.id, f.code, said(f.getMessage()), f.data);
         } catch (UnreadableDirectory e) {
-            writeError(call.id, REQUEST_FAILED, e.getMessage(), null);
+            writeError(call.id, REQUEST_FAILED, said(e.getMessage()), null);
         } catch (Throwable t) {
             if (call.cancelled) {
                 writeError(call.id, CANCELLED, "cancelled", null);
@@ -358,7 +364,11 @@ final class Rpc {
                 t.printStackTrace(log);
                 // A file that could not be read or written says so itself; anything else is a defect,
                 // which its type and the call name.
-                writeError(call.id, REQUEST_FAILED, t instanceof IOException ? Errors.text(t) : name + ": " + t, null);
+                writeError(
+                        call.id,
+                        REQUEST_FAILED,
+                        said(t instanceof IOException ? Errors.text(t) : name + ": " + t),
+                        null);
             }
         } finally {
             if (silent != null) {

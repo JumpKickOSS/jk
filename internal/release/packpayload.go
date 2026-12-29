@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/webreq"
 
 	"jumpkick.build/jk/internal/osfile"
 )
@@ -386,7 +387,7 @@ func noDowngrade(req *http.Request, via []*http.Request) error {
 		return errors.New("too many redirects")
 	}
 	if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
-		return fmt.Errorf("refusing a redirect from %s to %s", via[0].URL, req.URL)
+		return fmt.Errorf("refusing a redirect from %s to %s", webreq.Redact(via[0].URL.String()), webreq.Redact(req.URL.String()))
 	}
 	return nil
 }

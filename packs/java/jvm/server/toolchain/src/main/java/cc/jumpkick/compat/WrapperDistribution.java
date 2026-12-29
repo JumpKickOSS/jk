@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.compat;
 
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * The {@code distributionUrl} a Maven or Gradle wrapper names, admitted only over a transport
@@ -26,25 +29,31 @@ public final class WrapperDistribution {
      */
     public static URI secureUrl(String url, Path wrapperFile) throws IOException {
         String trimmed = url.trim();
-        URI uri = URI.create(trimmed);
+        URI uri;
+        try {
+            uri = new URI(trimmed);
+        } catch (URISyntaxException e) {
+            throw new IOException(
+                    "distributionUrl in " + wrapperFile + " is not a URL: " + SafeUri.forMessage(trimmed));
+        }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         switch (scheme) {
             case "https", "file" -> {
-                return uri;
+                return Objects.requireNonNull(SafeUri.withoutUserInfo(uri));
             }
             case "http" -> {
-                if (RepositorySpec.loopback(uri.getHost())) return uri;
+                if (RepositorySpec.loopback(uri.getHost())) return Objects.requireNonNull(SafeUri.withoutUserInfo(uri));
                 throw new IOException("distributionUrl in "
                         + wrapperFile
                         + " uses plain http ("
-                        + uri
+                        + SafeUri.forMessage(uri)
                         + "); change it to https:// or a loopback mirror");
             }
             default ->
                 throw new IOException("distributionUrl in "
                         + wrapperFile
                         + " ("
-                        + trimmed
+                        + SafeUri.forMessage(trimmed)
                         + ") has an unsupported scheme; use https://, file:// or http:// on a loopback host");
         }
     }

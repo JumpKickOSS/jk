@@ -8,8 +8,10 @@ import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.ManagedOverride;
 import cc.jumpkick.compat.NodeImportMapping;
+import cc.jumpkick.compat.RepositoryUrls;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.InFlightRequests;
@@ -38,7 +40,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.http.HttpResponse;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -1163,23 +1164,20 @@ public final class PomImporter {
             String name = (id == null || id.isBlank()) ? "repo" + (deduped.size() + 1) : id;
             if (name.equals(RepositorySpec.CENTRAL)) {
                 name = CENTRAL_MIRROR;
-                report.warning("repository central at " + RepositorySpec.withoutUserInfo(url.trim())
+                report.warning("repository central at " + SafeUri.forMessage(url.trim())
                         + " is not Maven Central; written as " + CENTRAL_MIRROR
                         + ". A machine-wide mirror belongs in ~/.jk/config.toml");
             }
-            try {
-                RepositorySpec spec = RepoModelResolver.spec(repo, name);
-                if (!spec.releases() && !spec.snapshots()) continue;
-                if (spec.blocked()) {
-                    report.warning("repository " + name + " at "
-                            + RepositorySpec.withoutUserInfo(spec.url().toString())
-                            + " is plain http; written blocked = true." + " Use allow-insecure = true to query it");
-                }
-                deduped.put(name, spec);
-            } catch (URISyntaxException e) {
-                report.warning(
-                        "repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
+            URI uri = RepositoryUrls.read(name, url, report);
+            if (uri == null) continue;
+            RepositorySpec spec = RepoModelResolver.spec(repo, name, uri);
+            if (!spec.releases() && !spec.snapshots()) continue;
+            if (spec.blocked()) {
+                report.warning("repository " + name + " at "
+                        + SafeUri.forMessage(spec.url().toString())
+                        + " is plain http; written blocked = true." + " Use allow-insecure = true to query it");
             }
+            deduped.put(name, spec);
         }
         return new ArrayList<>(deduped.values());
     }

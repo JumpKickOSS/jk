@@ -622,6 +622,19 @@ under `## Unreleased`, which the commit that sets the version renames.
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
   of one type, file or package are still changed together. `usages` says how many declarations it answers for.
+- **`jk import` writes no password of yours.** Where a Gradle build put a password from the
+  `gradle.properties` of your Gradle home or from a variable into a repository's URL, a test's environment or an
+  argument, the import wrote it into `jk.toml`, a file you commit. Such a value is left out, and the report names it and the property. A repository URL
+  that is no URL for want of a property's value names the property. If an earlier import read such a build, look
+  through your `jk.toml`, and change the password if it is there.
+- **A login written in a URL is kept nowhere.** The history kept the one in `jk publish --repository`, the template
+  folder and git's configuration in it the one in `jk new --template`, an exported build the one of a repository, and some errors
+  repeated it. jk leaves it out of every file and message. A template URL with a login is refused, as a git
+  dependency's is, and an image registry with one names `docker login`. Delete `~/.jk/store/templates` if you gave
+  `jk new` such a URL, and `~/.jk/journal` if you gave `jk publish` one.
+- **The history no longer keeps the arguments of `jk run`.** They are your program's, and may be its secrets.
+- **`jk-results.md` and `jk history` give the exit code the command ended with**, such as 6 for a failed resolution. They
+  said 1.
 
 ## 0.75.0
 

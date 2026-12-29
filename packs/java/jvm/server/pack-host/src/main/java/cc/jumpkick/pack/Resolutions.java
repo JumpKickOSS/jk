@@ -19,6 +19,7 @@ import cc.jumpkick.host.Log;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.PhaseTrace;
@@ -1482,7 +1483,8 @@ final class Resolutions {
                         realm = at.realm();
                     }
                     if (Rpc.TIMINGS) {
-                        Log.info("pack-host: " + id + "@" + a.version() + " from " + url + " (not in the store; " + m2
+                        Log.info("pack-host: " + id + "@" + a.version() + " from " + SafeUri.forMessage(url)
+                                + " (not in the store; " + m2
                                 + (Files.isRegularFile(m2) ? " has another digest)" : " absent)"));
                     }
                 }

@@ -2,6 +2,7 @@
 package cc.jumpkick.repo;
 
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.Http;
 import java.io.IOException;
 import java.net.URI;
@@ -83,7 +84,9 @@ public final class ReleaseArtifacts {
     }
 
     private static IOException downloadFailed(URI uri, String what, IOException cause) {
-        return new IOException("could not download the " + what + " from " + uri + ": " + cause.getMessage(), cause);
+        return new IOException(
+                "could not download the " + what + " from " + SafeUri.forMessage(uri) + ": " + cause.getMessage(),
+                cause);
     }
 
     private static byte[] get(Http http, URI uri, String what) throws IOException {
@@ -95,7 +98,7 @@ public final class ReleaseArtifacts {
             return http.get(uri);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("interrupted while downloading the " + what + " from " + uri);
+            throw new IOException("interrupted while downloading the " + what + " from " + SafeUri.forMessage(uri));
         } catch (IOException e) {
             throw downloadFailed(uri, what, e);
         }

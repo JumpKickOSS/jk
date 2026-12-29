@@ -648,7 +648,8 @@ func TestSelftestAndRun(t *testing.T) {
 	if strings.Join(started, " ") != "/out/app -v --port 8080" {
 		t.Errorf("started %q", started)
 	}
-	if string(h.d.submits[1].Args) != `{"args":["--port","8080"]}` || !strings.Contains(h.out.String(), "jk: > Run > Build successful. Built project - took 12ms") {
+	// The program's arguments may be its secrets, and jkd has no use for them.
+	if h.d.submits[1].Args != nil || !strings.Contains(h.out.String(), "jk: > Run > Build successful. Built project - took 12ms") {
 		t.Errorf("run %s %q", h.d.submits[1].Args, h.out.String())
 	}
 }

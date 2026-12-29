@@ -114,14 +114,38 @@ public final class ProjectImport {
             @Nullable Path report,
             ImportProgress progress,
             PinRaise raise) {
-        Staged<Converted> read = read(poms, gradle, source, out, progress);
-        if (read.stop() != null) return read.stop();
-        Staged<Written> written =
-                write(Objects.requireNonNull(read.value()), source, out, baseDir, overwrite, dryRun, progress);
-        if (written.stop() != null) return written.stop();
-        Written w = Objects.requireNonNull(written.value());
-        ImportReport checked = needsPinCheck(w, dryRun) ? checkPins(w, out, raise, progress) : w.report();
-        return finish(w, checked, source, tmpDir, report);
+        ImportSecrets secrets = ImportSecrets.current();
+        try {
+            Staged<Converted> read = read(poms, gradle, source, out, progress);
+            if (read.stop() != null) return shown(read.stop(), secrets);
+            Staged<Written> written = write(
+                    Objects.requireNonNull(read.value()), source, out, baseDir, overwrite, dryRun, progress, secrets);
+            if (written.stop() != null) return shown(written.stop(), secrets);
+            Written w = Objects.requireNonNull(written.value());
+            ImportReport checked = needsPinCheck(w, dryRun) ? checkPins(w, out, raise, progress) : w.report();
+            return finish(w, shown(checked, secrets), source, tmpDir, report);
+        } catch (RuntimeException e) {
+            String said = String.valueOf(e.getMessage());
+            if (secrets.shown(said).equals(said)) throw e;
+            throw new IllegalStateException(secrets.shown(said));
+        }
+    }
+
+    /** {@code outcome} with no secret of the person's in its error. */
+    private static Outcome shown(Outcome outcome, ImportSecrets secrets) {
+        String error = outcome.error();
+        return error == null ? outcome : Outcome.failed(outcome.exit(), secrets.shown(error));
+    }
+
+    /** {@code report} with no secret of the person's in its rows. */
+    private static ImportReport shown(ImportReport report, ImportSecrets secrets) {
+        ImportReport.Builder out = ImportReport.builder();
+        for (ImportReport.Issue issue : report.issues()) {
+            String said = secrets.shown(issue.message());
+            if (issue.severity() == ImportReport.Severity.ERROR) out.error(said);
+            else out.warning(said);
+        }
+        return out.build();
     }
 
     /**
@@ -210,7 +234,8 @@ public final class ProjectImport {
     /**
      * Write every manifest, the frontend moves and rewrites and the machine's repository tables —
      * or, for a dry run, list what would be written. Refuses before writing anything when a
-     * manifest exists and {@code overwrite} is off.
+     * manifest exists and {@code overwrite} is off. No manifest gets a value of {@code secrets}, nor a
+     * URL with a login: the report names what was left out.
      */
     public static Staged<Written> write(
             Converted c,
@@ -219,7 +244,8 @@ public final class ProjectImport {
             @Nullable Path baseDir,
             boolean overwrite,
             boolean dryRun,
-            ImportProgress progress) {
+            ImportProgress progress,
+            ImportSecrets secrets) {
         try {
             Path effectiveBaseDir = baseDir != null ? baseDir : Objects.requireNonNull(source.getParent());
             Map<Path, JkBuild> manifests = new LinkedHashMap<>();
@@ -267,6 +293,9 @@ public final class ProjectImport {
                 texts.put(out, texts.get(out) + split.rootMembers());
                 texts.put(split.manifest(), split.text());
             }
+            ImportReport.Builder left = rebuilt(report);
+            texts.replaceAll((file, text) -> secrets.without(text, display(effectiveBaseDir, file), left));
+            report = left.build();
             texts.putAll(frontend.rewrites());
             StagedFiles staged = new StagedFiles();
             try {

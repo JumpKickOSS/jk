@@ -22,6 +22,7 @@ import (
 func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
 	set := p.cfg.Held.Part()
 	set.Add(netproxy.Logins(j.Request.Env))
+	set.Add(requestLogins(j.Request.Build), nil)
 	if !isPlannable(j.Verb) && j.Verb != protocol.VerbDev {
 		return set
 	}
@@ -31,6 +32,24 @@ func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
 		}
 	}
 	return set
+}
+
+// requestLogins is what is secret of the logins in the URLs a job was asked with.
+func requestLogins(b *protocol.BuildRequest) (out []string) {
+	if b == nil {
+		return nil
+	}
+	if b.Publish != nil {
+		out = append(out, secrets.Logins(b.Publish.Repository)...)
+	}
+	if b.Image != nil {
+		out = append(out, secrets.Logins(b.Image.Registry)...)
+		out = append(out, secrets.Logins(b.Image.Tag)...)
+	}
+	if b.Audit != nil {
+		out = append(out, secrets.Logins(b.Audit.Source)...)
+	}
+	return out
 }
 
 // questionSecrets carries on ctx what w declares secret, for a question asked outside a job with the
@@ -74,6 +93,7 @@ func (p *Pipeline) declaredSecrets(w *workspace.Workspace, given string, lookup 
 		if m == nil {
 			return
 		}
+		expanded = append(expanded, m.Logins()...)
 		refs, names := m.EnvUses()
 		forwarded = append(forwarded, names...)
 		vars = append(vars, secrets.CredentialVars(refs)...)

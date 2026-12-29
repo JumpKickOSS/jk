@@ -371,11 +371,11 @@ func (s *Service) Install(ctx context.Context, kind string, e Entry, opts Instal
 	}
 	if want == "" && insecureURL(e.URL) {
 		// Consent cannot vouch for bytes anyone on the path may have replaced.
-		return Installed{}, fmt.Errorf("toolchain: %s %s from %s: %w: plain http and nothing vouches for the archive", kind, id, e.URL, ErrInsecure)
+		return Installed{}, fmt.Errorf("toolchain: %s %s from %s: %w: plain http and nothing vouches for the archive", kind, id, webreq.Redact(e.URL), ErrInsecure)
 	}
 	if want == "" {
 		if !opts.AcceptUnverified {
-			return Installed{}, fmt.Errorf("toolchain: %s %s from %s: %w", kind, id, e.URL, ErrUnverified)
+			return Installed{}, fmt.Errorf("toolchain: %s %s from %s: %w", kind, id, webreq.Redact(e.URL), ErrUnverified)
 		}
 		unverified = true
 	}

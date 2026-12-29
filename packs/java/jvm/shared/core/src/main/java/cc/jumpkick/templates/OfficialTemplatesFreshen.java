@@ -15,6 +15,7 @@ import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.Processes;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.SearchPath;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.util.AttemptWindow;
@@ -486,7 +487,7 @@ public final class OfficialTemplatesFreshen {
      */
     private static String failure(String what, List<String> args, Path stderr) {
         String tail = stderrTail(stderr);
-        return what + ": " + String.join(" ", args) + (tail.isEmpty() ? "" : " — " + tail);
+        return what + ": " + SafeUri.inText(String.join(" ", args) + (tail.isEmpty() ? "" : " — " + tail));
     }
 
     private static String stderrTail(Path stderr) {
@@ -501,8 +502,19 @@ public final class OfficialTemplatesFreshen {
         }
     }
 
+    /**
+     * Why {@code url}, a template's or a catalogue's, is refused for the login in it: git would write it
+     * into the clone's own configuration, and has sources of its own for one.
+     */
+    public static String loginRefusal(String what, String url) {
+        return what + " " + SafeUri.forMessage(url) + " is given with a login (a user, password or token in its URL):"
+                + " remove it and let git's own credential source supply it (a credential helper, ~/.netrc, or an SSH"
+                + " URL and your SSH agent)";
+    }
+
     static Parsed parse(String ref) {
         String r = ref.strip();
+        if (SafeUri.hasLogin(r)) throw new IllegalArgumentException(loginRefusal("templates source", r));
         String url = r;
         String rev = null;
         int hash = r.lastIndexOf('#');
@@ -527,8 +539,9 @@ public final class OfficialTemplatesFreshen {
         }
         String key = bound(base, rev == null ? url : url + "#" + rev);
         if (!CACHE_KEY.matcher(key).matches()) {
-            throw new IllegalArgumentException("templates source `" + url + "` does not name a cache directory"
-                    + " (a source must reduce to a host and path, not to `" + key + "`)");
+            throw new IllegalArgumentException(
+                    "templates source `" + SafeUri.forMessage(url) + "` does not name a cache directory"
+                            + " (a source must reduce to a host and path, not to `" + key + "`)");
         }
         return key;
     }

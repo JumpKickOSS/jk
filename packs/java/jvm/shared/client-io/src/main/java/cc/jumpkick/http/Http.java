@@ -4,6 +4,7 @@ package cc.jumpkick.http;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;

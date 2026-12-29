@@ -9,7 +9,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.Os;
 import cc.jumpkick.host.ProcessEnv;
 import cc.jumpkick.host.ReleasePlatform;
-import cc.jumpkick.http.SafeUri;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.layout.BuildLayout;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JavadocMode;

@@ -6,6 +6,7 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.KeyedLocks;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.host.Unzip;
 import cc.jumpkick.http.Http;
@@ -118,7 +119,8 @@ public final class AndroidSdkInstaller {
             if (last != null) return last;
             HttpResponse<byte[]> response = http.documents().get(URI.create(url));
             if (response.statusCode() != 200) {
-                throw new IOException("Android SDK feed " + url + " returned " + response.statusCode());
+                throw new IOException(
+                        "Android SDK feed " + SafeUri.forMessage(url) + " returned " + response.statusCode());
             }
             AndroidRepoFeed feed = AndroidRepoFeed.parse(response.body());
             FEEDS.get(url, "", () -> feed);
@@ -153,7 +155,8 @@ public final class AndroidSdkInstaller {
             try (InputStream body = response.body()) {
                 body.transferTo(OutputStream.nullOutputStream());
             }
-            throw new IOException("Android SDK download " + uri + " returned " + response.statusCode());
+            throw new IOException(
+                    "Android SDK download " + SafeUri.forMessage(uri) + " returned " + response.statusCode());
         }
         MessageDigest sha1 = Hashing.newDigest("SHA-1");
         try (DigestInputStream in = new DigestInputStream(response.body(), sha1);
@@ -162,8 +165,8 @@ public final class AndroidSdkInstaller {
         }
         String actual = Hashing.hex(sha1.digest());
         if (!actual.equalsIgnoreCase(archive.sha1())) {
-            throw new IOException("Android SDK download " + uri + " checksum mismatch: expected " + archive.sha1()
-                    + ", got " + actual);
+            throw new IOException("Android SDK download " + SafeUri.forMessage(uri) + " checksum mismatch: expected "
+                    + archive.sha1() + ", got " + actual);
         }
     }
 

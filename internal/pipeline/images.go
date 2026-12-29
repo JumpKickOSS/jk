@@ -24,6 +24,7 @@ import (
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/sched"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
@@ -362,7 +363,11 @@ func (g *images) reference(plan *pack.Plan, p protocol.ImagePlan, set workspace.
 	}
 	registry := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(firstOf(g.req.Registry, set.Registry), "https://"), "docker://"), "/")
 	if strings.HasPrefix(registry, "http://") {
-		return name.Tag{}, fmt.Errorf("registry %s: images are moved over HTTPS (plain HTTP only to this machine, named without http://)", registry)
+		return name.Tag{}, fmt.Errorf("registry %s: images are moved over HTTPS (plain HTTP only to this machine, named without http://)", secrets.WithoutLogins(registry))
+	}
+	if bare := strings.TrimPrefix(secrets.WithoutUser("https://"+registry), "https://"); bare != registry {
+		host, _, _ := strings.Cut(bare, "/")
+		return name.Tag{}, fmt.Errorf("registry %s is given with a login: name it without one, and run docker login %s or podman login %s, whose stored login jk uses", bare, host, host)
 	}
 	tag := firstOf(g.req.Tag, set.Tag)
 	if tag == "" {
@@ -381,7 +386,7 @@ func (g *images) reference(plan *pack.Plan, p protocol.ImagePlan, set workspace.
 	}
 	ref, err := name.NewTag(full + ":" + tag)
 	if err != nil {
-		return ref, fmt.Errorf("%s:%s is not an image's name (%v)", full, tag, err)
+		return ref, fmt.Errorf("%s:%s is not an image's name", full, secrets.WithoutLogins(tag))
 	}
 	if registry != "" && ref.RegistryStr() == name.DefaultRegistry && !strings.HasPrefix(registry, "docker.io") && !strings.HasPrefix(registry, "index.docker.io") {
 		return ref, fmt.Errorf("registry %q names no host: write docker.io/%s for Docker Hub", registry, registry)

@@ -1340,10 +1340,14 @@ def contentsOf(Project p, String name, String setName) {
         spec.copyActions.each { a -> if (!named || a.class.simpleName != 'RenamingCopyAction') copyAction(p, task, a, r) }
         spec.children.each { walk(it, dest) }
     }
+    // Listing a jar's files makes Gradle write its manifest, which the import leaves no copy of.
+    def written = task instanceof org.gradle.jvm.tasks.Jar ? new File(task.temporaryDir, 'MANIFEST.MF') : null
+    def before = written?.exists()
     attempt({ walk(task.rootSpec, '') }) { e ->
         // Said, never dropped: what is not read may be what the jar holds.
         r.other << 'has a copy spec the import cannot read (' + e.class.simpleName + ')'
     }
+    if (!before) written?.delete()
     r.adds = r.adds.unique()
     r.other = r.other.unique()
     r.expanded = r.expanded.unique()

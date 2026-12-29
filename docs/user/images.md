@@ -61,7 +61,7 @@ variables, labels, platforms and more files ([`docs/manifest.md`](../manifest.md
 - **Two platforms:** `platforms = ["linux/amd64", "linux/arm64"]`. A Node package that is compiled when
   it is installed cannot be built for the other one: jk names it and stops.
 - **A private registry:** jk uses the login `docker login` or `podman login` stored. Where that is a
-  credential helper, jk runs it.
+  credential helper, jk runs it. A registry named with a login in it (`user:password@…`) is refused.
 - **The same image everywhere:** the same sources, base and Go release (`toolchain` in `go.mod`) give the same
   digest on any machine. Name the base by its digest (`…@sha256:…`) to keep it from moving.
 - **Offline:** `--offline` builds on a base jk has already fetched.

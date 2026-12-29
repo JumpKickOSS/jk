@@ -4,6 +4,7 @@ package cc.jumpkick.model;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import java.net.InetAddress;
 import java.net.URI;
 import java.util.Collections;
@@ -512,23 +513,12 @@ public record RepositorySpec(
     }
 
     /**
-     * {@code url}, as a manifest spells it and perhaps no URL at all, for a message: without anything
-     * between the scheme and the last {@code @}, which may be a login however badly it is written.
-     */
-    public static String withoutUserInfo(String url) {
-        int at = url.lastIndexOf('@');
-        if (at < 0) return url;
-        int scheme = url.indexOf("://");
-        return (scheme < 0 || scheme > at ? "" : url.substring(0, scheme + 3)) + url.substring(at + 1);
-    }
-
-    /**
      * True when this repository and {@code other} are one repository: their {@link #normalizedUrl}
      * forms agree, origin and path. A login written into the URL is who asks, not what is asked.
      */
     public boolean sameRepository(RepositorySpec other) {
-        return withoutUserInfo(normalizedUrl(url).toString())
-                .equals(withoutUserInfo(normalizedUrl(other.url()).toString()));
+        return SafeUri.withoutUserInfo(normalizedUrl(url).toString())
+                .equals(SafeUri.withoutUserInfo(normalizedUrl(other.url()).toString()));
     }
 
     /**

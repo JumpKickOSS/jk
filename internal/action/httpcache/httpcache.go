@@ -109,10 +109,10 @@ func New(cfg Config) (*Backend, error) {
 	case "https":
 	case "http":
 		if !webreq.Loopback(u.Hostname()) {
-			return nil, fmt.Errorf("remote cache: %s is plain http to a host that is not this machine; use https", u)
+			return nil, fmt.Errorf("remote cache: %s is plain http to a host that is not this machine; use https", webreq.Redact(cfg.URL))
 		}
 	default:
-		return nil, fmt.Errorf("remote cache: %s: the scheme must be https", u)
+		return nil, fmt.Errorf("remote cache: %s: the scheme must be https", webreq.Redact(cfg.URL))
 	}
 	if cfg.Client == nil {
 		cfg.Client = &http.Client{Transport: netproxy.Bound(cfg.Proxies), CheckRedirect: webreq.Redirect}

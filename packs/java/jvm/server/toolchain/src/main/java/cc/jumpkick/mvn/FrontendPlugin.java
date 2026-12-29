@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.EnvValues;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.EnvDecl;
 import cc.jumpkick.model.NodeTable;
 import java.io.IOException;
@@ -383,7 +384,7 @@ final class FrontendPlugin {
             String url = setting(shared, config, mirror.getKey());
             if (url == null || !reported.add(mirror.getKey())) continue;
             report.warning(where + " <" + mirror.getKey() + "> is machine config; add " + mirror.getValue() + " = \""
-                    + url + "\" to ~/.jk/config.toml");
+                    + SafeUri.forMessage(url) + "\" to ~/.jk/config.toml");
         }
         String server = setting(shared, config, "serverId");
         if (server != null && reported.add("serverId")) {

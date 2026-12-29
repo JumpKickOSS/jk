@@ -50,6 +50,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/webreq"
 )
 
@@ -291,7 +292,7 @@ func Record(l Login, urls []string) ([]byte, []string, error) {
 	for _, raw := range urls {
 		u, err := url.Parse(strings.TrimSpace(raw))
 		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-			return nil, nil, fmt.Errorf("%q is not an http(s) URL", raw)
+			return nil, nil, fmt.Errorf("%q is not an http(s) URL", secrets.URLForMessage(raw))
 		}
 		if o := webreq.Origin(u); !slices.Contains(origins, o) {
 			origins = append(origins, o)

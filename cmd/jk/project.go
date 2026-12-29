@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/rpc"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/internal/tui"
 	"jumpkick.build/jk/protocol"
@@ -446,7 +447,7 @@ func (c *client) cmdImport(ctx context.Context, inv *args.Invocation) int {
 	if pos := inv.Positionals(); len(pos) > 0 {
 		src = abs(cwd, pos[0])
 		if _, err := os.Stat(src); err != nil {
-			return c.fail(con, title, "source not found: "+pos[0])
+			return c.fail(con, title, "source not found: "+secrets.WithoutLogins(pos[0]))
 		}
 	}
 	req := protocol.ImportParams{Dir: cwd, Source: src, Out: abs(cwd, out), Report: abs(cwd, report), Profiles: profiles,

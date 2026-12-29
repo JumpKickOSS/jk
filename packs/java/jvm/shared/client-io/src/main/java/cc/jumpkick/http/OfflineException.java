@@ -2,6 +2,7 @@
 package cc.jumpkick.http;
 
 import cc.jumpkick.host.Errors;
+import cc.jumpkick.host.SafeUri;
 import java.io.IOException;
 import java.net.URI;
 

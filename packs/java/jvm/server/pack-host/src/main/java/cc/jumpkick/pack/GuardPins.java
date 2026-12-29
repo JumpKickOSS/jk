@@ -8,6 +8,7 @@ import cc.jumpkick.host.DeterministicZip;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.RepoStoreDirs;
@@ -15,7 +16,6 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.repo.RepoGroup;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -316,20 +316,12 @@ final class GuardPins {
         List<String> places = new ArrayList<>();
         try {
             for (var r : repos.get().repositoriesFor(Coordinate.of(c.group(), c.artifact(), c.version()))) {
-                places.add(r.name() + " (" + withoutUserInfo(r.baseUrl()) + ")");
+                places.add(r.name() + " (" + SafeUri.forMessage(r.baseUrl()) + ")");
             }
         } catch (IOException | RuntimeException e) {
             places.add("the project's repositories (not read: " + e.getMessage() + ")");
         }
         return String.join(", ", places);
-    }
-
-    /** {@code u} without its user information, which may carry a credential. */
-    static String withoutUserInfo(URI u) {
-        if (u.getRawUserInfo() == null) return u.toString();
-        String authority = u.getRawAuthority();
-        String path = u.getRawPath() == null ? "" : u.getRawPath();
-        return u.getScheme() + "://" + authority.substring(authority.indexOf('@') + 1) + path;
     }
 
     /** A pack from the project's repositories, as jk's lock fetches one. */

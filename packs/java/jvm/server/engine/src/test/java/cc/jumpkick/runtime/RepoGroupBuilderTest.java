@@ -363,7 +363,7 @@ class RepoGroupBuilderTest {
                 .contains("JK_REPO_NEXUS_USERNAME + JK_REPO_NEXUS_PASSWORD")
                 .contains("JK_REPO_NEXUS_HOST=nexus.example.com")
                 .contains("~/.m2/settings.xml")
-                .contains("repositories.md § Credentials");
+                .contains("\"Repositories and logins\" in docs/user/java/dependencies.md");
         assertThat(warning)
                 .as("a warning about a leaked credential that prints the credential is the original defect")
                 .doesNotContain(USER)

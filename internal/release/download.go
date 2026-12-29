@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/netproxy"
+	"jumpkick.build/jk/internal/webreq"
 )
 
 // download is one release file (a platform archive, a pack's payload) fetched from url into file
@@ -144,7 +145,7 @@ func (d download) once(ctx context.Context) (resumed bool, err error) {
 		if total == 0 && resp.ContentLength > 0 {
 			total = have + resp.ContentLength
 		}
-		d.progress(Step{Phase: "download", Done: have, Total: total, From: d.url, Resumed: true})
+		d.progress(Step{Phase: "download", Done: have, Total: total, From: webreq.Redact(d.url), Resumed: true})
 	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && have > 0 && d.size == 0:
 		return true, nil // nothing past what is here; the digest decides
 	case resp.StatusCode == http.StatusOK:
@@ -153,7 +154,7 @@ func (d download) once(ctx context.Context) (resumed bool, err error) {
 		if total == 0 {
 			total = max(resp.ContentLength, 0)
 		}
-		d.progress(Step{Phase: "download", Total: total, From: d.url})
+		d.progress(Step{Phase: "download", Total: total, From: webreq.Redact(d.url)})
 	default:
 		return false, errors.New(resp.Status)
 	}
@@ -177,7 +178,7 @@ func (d download) once(ctx context.Context) (resumed bool, err error) {
 		return false, fmt.Errorf("the download stopped at %s%s (%w); the next attempt resumes it", mib(n), ofTotal(total), why(err))
 	case n > most:
 		_ = d.root.Remove(d.file)
-		return false, fmt.Errorf("%s: the server sent more than the %d bytes the release's file is: %w", d.url, most, errTooLong)
+		return false, fmt.Errorf("%s: the server sent more than the %d bytes the release's file is: %w", webreq.Redact(d.url), most, errTooLong)
 	case n < total:
 		return false, fmt.Errorf("the download stopped at %d of %d bytes; the next attempt resumes it", n, total)
 	}

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.http;
+package cc.jumpkick.host;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,9 +21,11 @@ import org.jspecify.annotations.Nullable;
  * {@code ?token=…} on a registry URL.
  * </ul>
  *
- * <p>{@link #forMessage} is for display text (exceptions, logs, the journal). {@link
- * #withoutUserInfo} is for a URL that goes on being used — it drops the credential and keeps
- * everything a request needs.
+ * <p>{@link #forMessage} is for display text (exceptions, logs, the journal), {@link #inText} for a
+ * text that may quote URLs (a tool's output, another error). {@link #withoutUserInfo} is for a URL
+ * that goes on being used — it drops the credential and keeps everything a request needs. A caller
+ * that needs a login refuses a URL that {@link #hasLogin holds one}, or says it was dropped and names
+ * the remedy. The Go side's is {@code internal/secrets/urls.go}.
  *
  * <p>Both work on the URI's own {@code toString()} rather than re-assembling from decoded
  * components, so percent-encoding survives untouched: the output of {@link #withoutUserInfo} is the
@@ -50,24 +54,79 @@ public final class SafeUri {
      */
     public static String forMessage(@Nullable URI uri) {
         if (uri == null) return "null";
-        return maskQuery(stripUserInfo(uri.toString()));
+        // mailto:dev@example.com has no authority, so no login.
+        String text = uri.toString();
+        return maskQuery(text.contains("://") ? stripUserInfo(text) : text);
     }
+
+    /**
+     * {@code url}, as a person wrote it and perhaps no URL at all, without its login: a password with
+     * a {@code /} or a {@code #} that should have been escaped goes too, and one with no scheme before it.
+     */
+    public static String withoutUserInfo(String url) {
+        return stripUserInfo(url);
+    }
+
+    /** {@link #forMessage(URI)} for a URL as a person wrote it. */
+    public static String forMessage(String url) {
+        return maskQuery(stripUserInfo(url));
+    }
+
+    /** {@code text} with the login of every URL in it taken out, as {@link #forMessage} does. */
+    public static String inText(String text) {
+        if (!text.contains("://")) return text;
+        StringBuilder out = new StringBuilder(text.length());
+        Matcher m = URL.matcher(text);
+        while (m.find()) m.appendReplacement(out, Matcher.quoteReplacement(forMessage(m.group())));
+        return m.appendTail(out).toString();
+    }
+
+    /**
+     * Whether {@code url} holds a login: a password, a user alone over http or https (a token; over ssh
+     * it is an account's name), or a credential in the query.
+     */
+    public static boolean hasLogin(String url) {
+        if (!maskQuery(url).equals(url)) return true;
+        int start = authority(url);
+        int at = loginEnd(url, start);
+        if (at < 0) return false;
+        String scheme = url.substring(0, Math.max(0, start - 3)).toLowerCase(Locale.ROOT);
+        return url.substring(start, at).contains(":") || scheme.endsWith("http") || scheme.endsWith("https");
+    }
+
+    /** A URL in a text: it ends at a space, a quote, a bracket, or where the next one starts. */
+    private static final Pattern URL =
+            Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://(?:(?![A-Za-z][A-Za-z0-9+.-]*://)[^\\s\"'<>`])*");
 
     /** Everything from the authority's start up to and including a {@code '@'}, removed. */
     private static String stripUserInfo(String uri) {
-        int authority = uri.indexOf("://");
-        if (authority < 0) return uri;
-        authority += 3;
-        int end = uri.length();
-        for (int i = authority; i < uri.length(); i++) {
-            char c = uri.charAt(i);
-            if (c == '/' || c == '?' || c == '#') {
-                end = i;
-                break;
-            }
-        }
-        int at = uri.lastIndexOf('@', end - 1);
-        return at < authority ? uri : uri.substring(0, authority) + uri.substring(at + 1);
+        int start = authority(uri);
+        int at = loginEnd(uri, start);
+        return at < 0 ? uri : uri.substring(0, start) + uri.substring(at + 1);
+    }
+
+    /** Where the authority starts; 0 for a URL without its scheme. */
+    private static int authority(String uri) {
+        int scheme = uri.indexOf("://");
+        return scheme < 0 ? 0 : scheme + 3;
+    }
+
+    /**
+     * Where the {@code '@'} after a login is, or -1. What stands after a host's colon is a port: where it
+     * is no number, a password goes on past the {@code /} or {@code #} in it.
+     */
+    private static int loginEnd(String uri, int start) {
+        int end = start;
+        while (end < uri.length() && "/?#".indexOf(uri.charAt(end)) < 0) end++;
+        String authority = uri.substring(start, end);
+        if (authority.startsWith("[")) return -1; // an IPv6 host
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) return start == 0 && !authority.substring(0, at).contains(":") ? -1 : start + at;
+        // file://~/me:pw@corp: a file has no host, so what is written there is no address to keep.
+        if (!authority.isEmpty() && uri.regionMatches(true, 0, "file:", 0, 5)) return uri.lastIndexOf('@');
+        int colon = authority.indexOf(':');
+        if (start == 0 || colon < 0 || authority.substring(colon + 1).matches("[0-9]+")) return -1;
+        return uri.lastIndexOf('@');
     }
 
     /** Each {@code name=value} of the query string, with credential-named values masked. */

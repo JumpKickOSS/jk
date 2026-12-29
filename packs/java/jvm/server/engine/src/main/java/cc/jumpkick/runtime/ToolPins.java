@@ -7,6 +7,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Errors;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Platform;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.lock.ClosureJar;
 import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
@@ -275,7 +276,7 @@ public final class ToolPins {
                 progress.warn(LEFT_OUT, leftOut(url));
                 return null;
             }
-            throw new IllegalStateException("tool " + url + ": " + e.getMessage(), e);
+            throw new IllegalStateException("tool " + SafeUri.forMessage(url) + ": " + e.getMessage(), e);
         }
     }
 

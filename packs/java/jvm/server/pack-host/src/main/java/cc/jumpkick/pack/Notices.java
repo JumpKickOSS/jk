@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.IoLedger;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.host.SafeUri;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -80,6 +81,7 @@ final class Notices {
     private static Map<String, Object> diagnostic(String key, String message) {
         int about = key.indexOf(':');
         String text = message.startsWith(LOG_PREFIX) ? message.substring(LOG_PREFIX.length()) : message;
+        text = SafeUri.inText(text);
         return J.obj(
                 "severity", "warning", "code", "java:" + (about < 0 ? key : key.substring(0, about)), "message", text);
     }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/toolchain"
 	"jumpkick.build/jk/protocol"
 )
@@ -48,7 +49,7 @@ func (r *fetchReport) start(from string, done, total int64, note string) {
 		r.note(note)
 	}
 	r.row(toolchain.Progress{Phase: protocol.PhaseDownload, Done: done, Total: total})
-	r.send(protocol.ProgressParams{Phase: protocol.PhaseDownload, Done: done, Total: total, Detail: from})
+	r.send(protocol.ProgressParams{Phase: protocol.PhaseDownload, Done: done, Total: total, Detail: secrets.WithoutLogins(from)})
 }
 
 // begun says whether the download started (this caller fetched).

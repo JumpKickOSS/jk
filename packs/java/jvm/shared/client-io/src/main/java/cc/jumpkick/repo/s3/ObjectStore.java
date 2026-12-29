@@ -3,7 +3,7 @@ package cc.jumpkick.repo.s3;
 
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.HostTemp;
-import cc.jumpkick.http.SafeUri;
+import cc.jumpkick.host.SafeUri;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;

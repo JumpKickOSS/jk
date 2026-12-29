@@ -149,6 +149,7 @@ func (a *accumulator) apply(e protocol.JobEvent, nowMs int64) {
 	case *protocol.JobFinished:
 		o := ev.Outcome
 		r.Status = o.Status
+		r.ExitCode = o.ExitCode
 		r.DurationMs = o.DurationMs
 		r.Errors = o.Errors
 		r.Noop = o.Noop
@@ -387,7 +388,9 @@ func (a *accumulator) finish(state RunState, reason string) {
 		a.spill.settle(keys)
 	}
 	r.Tests = a.totals()
-	r.ExitCode = exitCode(r)
+	if r.ExitCode == 0 || state == StateIncomplete {
+		r.ExitCode = exitCode(r)
+	}
 	if r.Errors == 0 {
 		for _, d := range r.Diagnostics {
 			if d.Diagnostic.Severity == protocol.SeverityError {

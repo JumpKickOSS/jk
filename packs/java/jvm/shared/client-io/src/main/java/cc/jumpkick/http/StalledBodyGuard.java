@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.http;
 
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import java.io.FilterInputStream;
 import java.io.IOException;

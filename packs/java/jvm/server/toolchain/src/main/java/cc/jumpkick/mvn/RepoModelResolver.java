@@ -210,7 +210,7 @@ final class RepoModelResolver implements ModelResolver {
         String id = repository.getId() == null || repository.getId().isBlank() ? url : repository.getId();
         if (declared.stream().anyMatch(r -> r.name().equals(id))) return;
         try {
-            RepositorySpec spec = spec(repository, id);
+            RepositorySpec spec = spec(repository, id, RepositorySpec.normalizedUrl(new URI(url.trim())));
             if (repos.repos().stream().anyMatch(r -> r.baseUrl().equals(spec.url()))) return;
             List<RepositorySpec> more = new ArrayList<>(declared);
             more.add(spec);
@@ -225,8 +225,7 @@ final class RepoModelResolver implements ModelResolver {
      * {@code repository} as {@code [java.repositories]} declares it under {@code name}: with its
      * policy, blocked when it is plain http as Maven blocks it, else one the lock can do without.
      */
-    static RepositorySpec spec(Repository repository, String name) throws URISyntaxException {
-        URI url = RepositorySpec.normalizedUrl(new URI(repository.getUrl().trim()));
+    static RepositorySpec spec(Repository repository, String name, URI url) {
         boolean releases =
                 repository.getReleases() == null || repository.getReleases().isEnabled();
         boolean snapshots =

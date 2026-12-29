@@ -6,6 +6,7 @@ import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.HostRateLimiter;
 import cc.jumpkick.http.Http;
@@ -166,7 +167,8 @@ public final class MavenMetadataCache {
         }
         // A repository that lacks the artifact answered so within the hour: a version list fans out
         // to every repository, so on a multi-repository project the misses are most of its requests.
-        if (RepoMisses.CATALOGS.known(uri)) throw new MavenRepo.ArtifactNotFoundException("not found: " + uri);
+        if (RepoMisses.CATALOGS.known(uri))
+            throw new MavenRepo.ArtifactNotFoundException("not found: " + SafeUri.forMessage(uri));
         Map<String, String> auth = AuthHeaders.of(credential);
         Map<String, String> headers = new LinkedHashMap<>(auth);
         // Validators speak only for the body they were stored beside. A sidecar that outlived its
@@ -198,7 +200,7 @@ public final class MavenMetadataCache {
             }
             if (status == 404) {
                 RepoMisses.CATALOGS.record(uri);
-                throw new MavenRepo.ArtifactNotFoundException("not found: " + uri);
+                throw new MavenRepo.ArtifactNotFoundException("not found: " + SafeUri.forMessage(uri));
             }
             // 4xx (incl. 429) / other: the catch below reuses a stale copy rather than fail the
             // resolve when the server won't hand us a fresh index right now.

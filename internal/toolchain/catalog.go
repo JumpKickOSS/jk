@@ -121,7 +121,7 @@ func (e Entry) plainHTTPVouched() error {
 	if e.SHA256 != "" || e.ChecksumURL == "" || e.Signature != nil || !insecureURL(e.ChecksumURL) {
 		return nil
 	}
-	return fmt.Errorf("%w: the checksum file %s is plain http and unsigned", ErrInsecure, e.ChecksumURL)
+	return fmt.Errorf("%w: the checksum file %s is plain http and unsigned", ErrInsecure, webreq.Redact(e.ChecksumURL))
 }
 
 func validHex(s string) bool {
@@ -313,7 +313,7 @@ func (s *Service) loadCatalog(ctx context.Context, d Descriptor, offline bool) (
 			if err == nil {
 				err = errors.New("not modified, but nothing cached")
 			}
-			return c, fmt.Errorf("toolchain: %s catalog %s: %w", d.Kind, d.Catalog.URL, err)
+			return c, fmt.Errorf("toolchain: %s catalog %s: %w", d.Kind, webreq.Redact(d.Catalog.URL), err)
 		}
 	}
 	if !haveCache && offline {
@@ -466,7 +466,7 @@ func (s *Service) fetchSmall(ctx context.Context, url string) ([]byte, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			return retryable(resp.StatusCode), retryAfter(resp, s.now()), fmt.Errorf("%s: HTTP %d", url, resp.StatusCode)
+			return retryable(resp.StatusCode), retryAfter(resp, s.now()), fmt.Errorf("%s: HTTP %d", webreq.Redact(url), resp.StatusCode)
 		}
 		body, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 		return true, 0, err
@@ -492,10 +492,10 @@ func (s *Service) expectedDigest(ctx context.Context, e Entry) (string, error) {
 	}
 	d, err := findChecksum(sums, lastSegment(e.URL))
 	if err != nil {
-		return "", fmt.Errorf("toolchain: %s: %w", e.ChecksumURL, err)
+		return "", fmt.Errorf("toolchain: %s: %w", webreq.Redact(e.ChecksumURL), err)
 	}
 	if e.SHA256 != "" && e.SHA256 != d {
-		return "", fmt.Errorf("toolchain: %s lists %s, the entry says %s: %w", e.ChecksumURL, d, e.SHA256, ErrDigestMismatch)
+		return "", fmt.Errorf("toolchain: %s lists %s, the entry says %s: %w", webreq.Redact(e.ChecksumURL), d, e.SHA256, ErrDigestMismatch)
 	}
 	return d, nil
 }
@@ -508,7 +508,7 @@ func (s *Service) checkSignature(ctx context.Context, sig *Signature, signed []b
 	if len(raw) != ed25519.SignatureSize {
 		dec, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 		if derr != nil {
-			return fmt.Errorf("toolchain: signature %s is neither raw nor base64", sig.URL)
+			return fmt.Errorf("toolchain: signature %s is neither raw nor base64", webreq.Redact(sig.URL))
 		}
 		raw = dec
 	}
@@ -517,7 +517,7 @@ func (s *Service) checkSignature(ctx context.Context, sig *Signature, signed []b
 		return errors.New("toolchain: signature public key is not a base64 Ed25519 key")
 	}
 	if !ed25519.Verify(ed25519.PublicKey(pub), signed, raw) {
-		return fmt.Errorf("toolchain: signature %s does not verify: %w", sig.URL, ErrBadSignature)
+		return fmt.Errorf("toolchain: signature %s does not verify: %w", webreq.Redact(sig.URL), ErrBadSignature)
 	}
 	return nil
 }

@@ -40,3 +40,28 @@ func (m *Manifest) EnvUses() (refs []secrets.Setting, forwarded []string) {
 	walk("", m.doc.root, false)
 	return refs, forwarded
 }
+
+// Logins is what is secret of the logins written in the manifest's URLs, whichever table holds them.
+func (m *Manifest) Logins() []string {
+	if m == nil || m.doc == nil {
+		return nil
+	}
+	var out []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case string:
+			out = append(out, secrets.Logins(t)...)
+		case []any:
+			for _, e := range t {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range t {
+				walk(e)
+			}
+		}
+	}
+	walk(m.doc.root)
+	return out
+}

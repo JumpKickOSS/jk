@@ -11,13 +11,18 @@ import java.util.function.Consumer;
 
 /**
  * What a resolve's library code notes of its own answer: a repository it went on without, metadata it
- * could not read. The lock is written from that answer, so the person hears of it with the lock, once
+ * could not read, a URL whose login it did not send. The lock is written from that answer, so the person hears of it with the lock, once
  * a resolve; any other notice stays in this host's log.
  */
 final class SolveNotices {
 
     private static final List<String> OF_THE_ANSWER = List.of(
-            "repo-unreachable:", "repo-passed-over:", "repo-snapshot-unread:", "repo-credential-", "gradle-metadata-");
+            "repo-unreachable:",
+            "repo-passed-over:",
+            "repo-snapshot-unread:",
+            "repo-credential-",
+            "repo-url-userinfo:",
+            "gradle-metadata-");
 
     private static final String PREFIX = "jk: warning: ";
 
