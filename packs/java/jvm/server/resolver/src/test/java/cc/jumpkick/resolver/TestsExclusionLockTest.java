@@ -147,6 +147,36 @@ class TestsExclusionLockTest {
         assertThat(path(lock, "declares", declares, true)).contains("logback", "logback-core");
     }
 
+    /** Guava without failureaccess in main, and an annotation processor that runs on the whole of it. */
+    @Test
+    void what_main_excludes_is_on_the_processors_path_which_brings_it(@TempDir Path tempDir) throws Exception {
+        for (boolean provided : List.of(false, true)) {
+            JkBuild project = new JkBuild(
+                    new Project("com.example", "test", "0.1.0", 25),
+                    new JkBuild.Dependencies(Map.of(
+                            Scope.MAIN, List.of(without("starter", "logback")),
+                            Scope.PROVIDED, provided ? List.of(dep("reports")) : List.of(),
+                            Scope.PROCESSOR, List.of(dep("web")))));
+            Lockfile lock = lock(tempDir.resolve("provided-" + provided), project);
+
+            assertThat(names(lock.on(LockView.PROCESSOR)
+                            .reachable(List.of(dep("web").packageKey()))))
+                    .as("provided %s", provided)
+                    .containsExactlyInAnyOrder("web", "starter", "logback", "logback-core");
+            assertThat(names(lock.on(LockView.MAIN)
+                            .reachable(List.of(dep("starter").packageKey()))))
+                    .containsExactly("starter");
+            assertThat(lock.artifacts())
+                    .filteredOn(row -> row.moduleArtifact().equals("starter"))
+                    .extracting(Lockfile.Artifact::scopes)
+                    .containsExactlyInAnyOrder(List.of(Scope.MAIN), List.of(Scope.PROCESSOR));
+        }
+    }
+
+    private static List<String> names(List<Lockfile.Artifact> rows) {
+        return rows.stream().map(Lockfile.Artifact::moduleArtifact).toList();
+    }
+
     /** The artifacts of {@code member}'s main or tests' class path, walked from its tables over its rows. */
     private static Set<String> path(Lockfile lock, String member, JkBuild project, boolean tests) {
         List<String> roots = new ArrayList<>();

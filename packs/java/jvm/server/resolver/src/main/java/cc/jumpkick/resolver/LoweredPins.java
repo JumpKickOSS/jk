@@ -10,6 +10,7 @@ import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,10 +63,11 @@ final class LoweredPins {
         }
         if (lowered.isEmpty()) return lock;
 
-        Map<String, Lockfile.Artifact> byCoord = new HashMap<>();
+        // Two where the processors have edges of their own at a class path's version.
+        Map<String, List<Lockfile.Artifact>> byCoord = new HashMap<>();
         Set<String> reached = new HashSet<>();
         for (Lockfile.Artifact row : lock.artifacts()) {
-            byCoord.put(coord(row), row);
+            byCoord.computeIfAbsent(coord(row), k -> new ArrayList<>()).add(row);
             reached.addAll(row.deps());
         }
         Deque<String> fromPins = new ArrayDeque<>();
@@ -85,15 +87,15 @@ final class LoweredPins {
     }
 
     /** Every row coordinate reachable from {@code start} along {@code deps}, never entering a row of {@code stop}. */
-    private static Set<String> walk(Deque<String> start, Map<String, Lockfile.Artifact> byCoord, Set<String> stop) {
+    private static Set<String> walk(
+            Deque<String> start, Map<String, List<Lockfile.Artifact>> byCoord, Set<String> stop) {
         Set<String> seen = new HashSet<>();
         while (!start.isEmpty()) {
             String c = start.pop();
-            Lockfile.Artifact row = byCoord.get(c);
-            if (row == null || !seen.add(c)) continue;
-            for (String dep : row.deps()) {
-                Lockfile.Artifact next = byCoord.get(dep);
-                if (next != null && !stop.contains(dep)) start.push(dep);
+            List<Lockfile.Artifact> rows = byCoord.get(c);
+            if (rows == null || !seen.add(c)) continue;
+            for (Lockfile.Artifact row : rows) {
+                for (String dep : row.deps()) if (byCoord.containsKey(dep) && !stop.contains(dep)) start.push(dep);
             }
         }
         return seen;

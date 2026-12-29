@@ -4,6 +4,7 @@ package cc.jumpkick.resolver;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.Platform;
+import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
@@ -32,6 +33,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -39,6 +41,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -202,7 +205,7 @@ final class LockfileAssembler {
         // A member's coordinate is the member on the main and test classpaths, and no row; on the
         // processor path it is the published artifact the processor graph resolved (Error Prone's
         // Guava in Guava's own build), a row of that path alone.
-        Map<String, Resolution.ResolvedModule> processorModules = new HashMap<>();
+        Map<String, Resolution.ResolvedModule> processorModules = new LinkedHashMap<>();
         for (Resolution.ResolvedModule mod : solved.processor().modules().values()) {
             processorModules.put(mod.module() + "@" + mod.version(), mod);
         }
@@ -218,6 +221,13 @@ final class LockfileAssembler {
             }
         }
 
+        Map<String, Resolution.ResolvedModule> processorsOwn = processorsOwn(processorModules, modByKey);
+        Map<String, EnumSet<Scope>> processorsOwnTags = new HashMap<>();
+        processorsOwn.forEach((key, mod) -> {
+            processorsOwnTags.put(key, processorTags.getOrDefault(mod.module(), EnumSet.of(Scope.PROCESSOR)));
+            Objects.requireNonNull(tagsByKey.get(key)).removeAll(LockView.PROCESSOR);
+        });
+
         Set<String> declared = new HashSet<>();
         for (Scope scope : LockRoots.SCOPES) {
             for (Dependency d : project.dependencies().of(scope)) declared.add(d.packageKey());
@@ -230,6 +240,10 @@ final class LockfileAssembler {
             if (missing.containsKey(row.name() + "@" + row.version())) continue;
             List<String> addedBy = addedByKey.get(row.name());
             packages.add(addedBy == null ? row : row.withAddedBy(addedBy));
+        }
+        for (Lockfile.Artifact row :
+                materializer.materialize(new ArrayList<>(processorsOwn.entrySet()), processorsOwnTags)) {
+            if (!missing.containsKey(row.name() + "@" + row.version())) packages.add(row);
         }
         List<Lockfile.Unpublished> gaps = gaps(modByKey, progress);
         Map<String, List<String>> platformsByName = new HashMap<>();
@@ -368,6 +382,26 @@ final class LockfileAssembler {
                 modByKey.put(key, mod);
             }
         }
+    }
+
+    /**
+     * The modules of {@code processors} that need a row beside the one main or the tests have at their
+     * version: that one has no edge onto a package the processors' does, since an exclusion of main's
+     * took it. The processor path is a class path of its own, which no other table excludes from; and
+     * an edge added to main's row would ship what main has by another path as provided.
+     */
+    private static Map<String, Resolution.ResolvedModule> processorsOwn(
+            Map<String, Resolution.ResolvedModule> processors, Map<String, Resolution.ResolvedModule> rows) {
+        Map<String, Resolution.ResolvedModule> out = new LinkedHashMap<>();
+        processors.forEach((key, mod) -> {
+            Resolution.ResolvedModule row = rows.get(key);
+            if (row != null && !packages(row).containsAll(packages(mod))) out.put(key, mod);
+        });
+        return out;
+    }
+
+    private static Set<String> packages(Resolution.ResolvedModule mod) {
+        return mod.deps().stream().map(LockView::module).collect(Collectors.toSet());
     }
 
     /**

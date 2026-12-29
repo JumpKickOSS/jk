@@ -32,6 +32,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   Maven, unless the tests declare it.
 - **A provided dependency no longer ships what the program excludes.** A library that every shipped dependency
   excluded was in the jar when a provided one brought it too.
+- **What the program excludes is still there for annotation processors.** Guava without one of its dependencies in
+  `[java.dependencies]` took that library from Error Prone too, which then failed with `NoClassDefFoundError`.
 - **`jk import` of a POM leaves out what Maven leaves out.** With one starter that excludes a library and a second that
   does not, Maven has none of it and jk had it in the jar. The import writes the exclusion on each dependency that
   brings the library, and names it.
