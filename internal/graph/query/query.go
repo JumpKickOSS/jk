@@ -1098,6 +1098,7 @@ func resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 		more, _ := g.Find("<init>", 0)
 		cands = append(cands, more...)
 	}
+	modules := map[string]string{} // moduleNamed's names, by the module's id
 	var overloads []graph.Node
 	for _, n := range cands {
 		if n.Type != graph.SymbolNode || isLocal(n.ID) || !n.Declared() {
@@ -1112,7 +1113,11 @@ func resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 		if err == nil {
 			qual = s.Qualified()
 		}
-		if named(label, qual, want) || twin != "" && named(label, qual, twin) || n.Name == want && leaf == want {
+		spoken := ""
+		if err == nil && owner != "" {
+			spoken = moduleNamed(g, s, modules)
+		}
+		if named(label, qual, want) || twin != "" && named(label, qual, twin) || spoken != "" && (spoken == want || spoken == twin) || n.Name == want && leaf == want {
 			if hasSig {
 				overloads = append(overloads, n)
 				if err != nil || len(s.Descriptors) == 0 || !signatureMatches(s.Descriptors[len(s.Descriptors)-1].Disambiguator, sig) {
@@ -1174,6 +1179,33 @@ func resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 		}
 	}
 	return nodes, closest
+}
+
+// moduleNamed is the qualified name of s, a declaration, by the name its module declares for itself where
+// its path ends in another ("lib.Foo" of the module "example.com/lib/v2", whose source says lib): what
+// code that uses it writes. "" where the module declares none. names holds the names found.
+func moduleNamed(g *graph.Graph, s graph.Symbol, names map[string]string) string {
+	k := 0
+	for k < len(s.Descriptors) && s.Descriptors[k].Kind == graph.Namespace {
+		k++
+	}
+	if s.Local != "" || k == 0 || k == len(s.Descriptors) {
+		return ""
+	}
+	m, member := s, s
+	m.Descriptors, member.Descriptors = s.Descriptors[:k], s.Descriptors[k:]
+	id := m.String()
+	name, seen := names[id]
+	if !seen {
+		if n, ok := g.Node(id); ok && n.Declared() && n.Kind == graph.KindModule {
+			name = n.Name
+		}
+		names[id] = name
+	}
+	if name == "" {
+		return ""
+	}
+	return name + "." + member.Qualified()
 }
 
 // splitSignature splits "Owner.m(int, String)" into "Owner.m" and "int,String"; has reports

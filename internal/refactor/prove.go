@@ -152,6 +152,9 @@ func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch c
 		return pr, err
 	}
 	after, err := e.cfg.Graphs.Settled(ctx, r.Dir)
+	if err != nil && pr.stood {
+		return pr, err // no build passed: without the graph nothing proves it
+	}
 	if err != nil {
 		return pr, &graphUnread{err}
 	}
@@ -164,6 +167,9 @@ func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch c
 	}
 	if ok {
 		ok, why = exactAgain(c.v, after, ch.paths)
+	}
+	if ok && pr.stood {
+		ok, why = e.stoodWhole(c.v, after, e.scopeOf(c, ch), ch)
 	}
 	if !ok {
 		return proof{fail: failure{why: passed + why}, run: pr.run}, nil
@@ -179,6 +185,11 @@ func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch c
 	said, left := outsideOf(after, after.Graph.Aside(c.ids), ch.paths, c.names)
 	pr.apart += said
 	pr.left = left
+	if h := readHalf(c.v, ch.were(), c.names, false); len(h.uses) > 0 {
+		// A build that passed did not compile them (tests).
+		pr.apart += ". Not proven at " + firstPaths(h.uses, 5) + ": the name is written there in a package that did not type-check before " + c.what + " either"
+		pr.left = append(slices.Clone(pr.left), h.files...)
+	}
 	pr.checked += pr.apart
 	return pr, nil
 }
@@ -240,12 +251,7 @@ func (e *call) compiled(ctx context.Context, r tools.RefactorRequest, c check, c
 	if c.unbuilt != "" {
 		return proof{ok: true, checked: c.unbuilt}, "", nil
 	}
-	scope := c.scope
-	for _, m := range members(c.v.Members, ch.paths) {
-		if scope.members != nil && !slices.Contains(scope.members, m) {
-			scope = buildScope{} // an edit outside the scope (a candidate's): check everything
-		}
-	}
+	scope := e.scopeOf(c, ch)
 	if c.pack != nil {
 		if m, pk, ok := c.pack(scope.members); ok {
 			if pr, decided := e.packProof(ctx, r.Dir, m, pk, c.what, ch.edits, ch.moves); decided {
@@ -258,7 +264,7 @@ func (e *call) compiled(ctx context.Context, r tools.RefactorRequest, c check, c
 		return proof{}, "", err
 	}
 	if !run.Success() {
-		return proof{fail: e.buildFailure(ctx, run, c.what), run: run}, "", nil
+		return e.judged(ctx, c, ch, scope, run), "the project did not build before " + c.what + " either, and ", nil
 	}
 	said := ""
 	if c.built != nil {
@@ -267,6 +273,17 @@ func (e *call) compiled(ctx context.Context, r tools.RefactorRequest, c check, c
 		said = e.buildPassed(ctx, r, run, scope.describe())
 	}
 	return proof{ok: true, checked: said, run: run}, "the build passed, but ", nil
+}
+
+// scopeOf is the members whose build proves the change ch of c: every one where it edits a file
+// outside c's scope (a candidate's).
+func (e *call) scopeOf(c check, ch changed) buildScope {
+	for _, m := range members(c.v.Members, ch.paths) {
+		if c.scope.members != nil && !slices.Contains(c.scope.members, m) {
+			return buildScope{}
+		}
+	}
+	return c.scope
 }
 
 // notPlanned is a [check.planned] whose reasons are of the compiler's references.

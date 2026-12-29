@@ -87,9 +87,10 @@ type Pack struct {
 	members     map[string]*memberState
 	lists       listCache
 	goenvs      goEnvCache
-	graphs      map[string]*memberGraph // exact extractors by member
-	planBins    map[string]string       // the go binary each member's last plan builds with
-	planOffline map[string]bool         // whether that plan may use no network
+	graphs      map[string]*memberGraph    // exact extractors by member
+	planBins    map[string]string          // the go binary each member's last plan builds with
+	planOffline map[string]bool            // whether that plan may use no network
+	planTested  map[string]map[string]bool // by testedKey, which packages the last plan of tests found tests in
 	shutdown    chan struct{}
 	once        sync.Once
 }
@@ -656,6 +657,9 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 	if format == "" {
 		format = FormatTestJSON
 	}
+	p.mu.Lock()
+	tested := p.planTested[testedKey(in.Root, in.Member)]
+	p.mu.Unlock()
 	src := newSources(in.Root, filepath.Join(in.Root, filepath.FromSlash(in.Member)))
 	for _, path := range in.Reports {
 		data, err := os.ReadFile(path)
@@ -664,7 +668,7 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 		}
 		switch format {
 		case FormatTestJSON:
-			r, err := testjson.Parse(strings.NewReader(string(data)), src.dir, src.locate)
+			r, err := testjson.Parse(strings.NewReader(string(data)), src.dir, src.locate, tested)
 			if err != nil {
 				return out, rpc.Errorf(rpc.CodeRequestFailed, "report %s: %v", path, err)
 			}
@@ -711,6 +715,9 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 	}
 	return out, nil
 }
+
+// testedKey names a member of a workspace in Pack.planTested.
+func testedKey(root, member string) string { return filepath.Clean(root) + "\x00" + member }
 
 // notPassedWhole says why a go test -json stream's result must not be kept for jk to replay
 // without go: some package failed, or the stream does not say how a package ended (go was killed,

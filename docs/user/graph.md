@@ -187,6 +187,14 @@ others are restored, and the answer names yours and the directory that keeps the
 the edits. If jk is killed on the way, the next refactoring in the workspace first puts the files
 back and says so.
 
+A project that does not build is refactored all the same where it can be: the build after the edits is compared
+with one without them, by file and message, and the edits are kept when they add no error. The answer then says
+"the project did not build before the edits either (1 error, the first …)". Where the package edited, or one that writes
+the name, does not type-check, its uses cannot be known whole: nothing is edited, and the answer names the file to
+fix. A Java member whose own sources do not compile has no exact facts, so nothing of it is refactored. Where
+only tests do not compile, the change is kept, and the answer names each place in them that still writes the name ("Not
+proven at …", "Left to check by hand: …").
+
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. A file moves by `rename` of
 `file:<path>` to its new path, a directory, or (Go, Java) a package's name (`example.com/shop/stock`,
@@ -221,6 +229,8 @@ longer import it (a move into `internal/`). Every refactoring of every kind goes
 A module replaced by one that declares another path (`replace ex.com/lib => ../lib`, whose `go.mod` says
 `ex.com/lib/v2`) is one set of symbols: a use under either path is in every answer, and either path
 names it.
+In a module whose path ends in a version (`example.com/lib/v2`, `gopkg.in/yaml.v3`) a declaration is named by its
+package, as the code that uses it writes it (`lib.Foo`), by every command; `v2.Foo` and the whole path name it too.
 A `delete` takes with a Go declaration the imports only it used.
 When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
 by hand: …" in place of "Nothing is left".

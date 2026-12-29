@@ -18,7 +18,7 @@ func load(t *testing.T, name string) *Result {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	r, err := Parse(f, "", nil)
+	r, err := Parse(f, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestOutputBesideAFailedTest(t *testing.T) {
 			for _, l := range tt.lines {
 				stream += line(l)
 			}
-			res, err := Parse(strings.NewReader(stream+`{"Action":"fail","Package":"p","Elapsed":0.01}`), "", nil)
+			res, err := Parse(strings.NewReader(stream+`{"Action":"fail","Package":"p","Elapsed":0.01}`), "", nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -314,7 +314,7 @@ func TestTruncatedStream(t *testing.T) {
 {"Action":"fail","Package":"p","Elapsed":1.0}
 not json at all
 `
-	r, err := Parse(strings.NewReader(in), "", nil)
+	r, err := Parse(strings.NewReader(in), "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestSlashInASubtestName(t *testing.T) {
 {"Action":"fail","Package":"p","Test":"TestKeepAlive","Elapsed":0.2}
 {"Action":"fail","Package":"p","Elapsed":1.0}
 `
-	r, err := Parse(strings.NewReader(in), "", nil)
+	r, err := Parse(strings.NewReader(in), "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestATestProgramThatCannotStart(t *testing.T) {
 {"Action":"output","Package":"p","Output":"FAIL\tp\t0.000s\n","OutputType":"frame"}
 {"Action":"fail","Package":"p","Elapsed":0}
 `
-	res, err := Parse(strings.NewReader(stream), "", nil)
+	res, err := Parse(strings.NewReader(stream), "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

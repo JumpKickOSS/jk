@@ -575,12 +575,26 @@ under `## Unreleased`, which the commit that sets the version renames.
   absolute path (the Checker Framework's `-Astubs=`).
 - **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
   "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
+  Which packages have tests is read from their files, by the build's tags, so `--coverage` says it of no other.
+- **`[go] tags` and `[go] cgo` choose the files jk takes a Go module to have**, for its keys and its tests, as they do for
+  the compiler: an edit of a file behind a tag of `[go] tags` rebuilds.
+- **`GOAMD64`, `GOARM64` and their like in the terminal no longer stop `jk test`** ("env GOAMD64 added twice"), and set by
+  `go env -w` they rebuild a program linked for another platform.
 - **A Node package that only the workspace root's `build` script would build is named,** with the remedy
   (`[node] build = "build"` in the root `jk.toml`), by `jk build` and by `jk test` where its entry waits for that
   build. jk built nothing and said so to agents alone.
 - **`GOOS` and `GOARCH` in the terminal, or from `go env -w`, choose what `jk build` builds,** as for `go build`, and
   the platform is named. It built for this machine under them. Tests or a program that this machine cannot
-  run are refused with the reason, where they failed "outside any test".
+  run are refused with the reason, where they failed "outside any test": those of another system, and those of another
+  architecture (`GOARCH=arm64` on amd64) unless the machine is known to run them: 386 on amd64, amd64 on an ARM Mac or
+  Windows, and on Linux what an emulator such as QEMU is registered for.
+- **A Go declaration is named by its package in a module whose path ends in a version.** `jk code usages lib.Foo` found
+  nothing in `example.com/lib/v2` or `gopkg.in/lib.v3`, and `rename`, `delete`, `move` and `impact` neither.
+- **A project that does not build can be refactored where it does.** An error in one package had every `rename`,
+  `delete`, `move` and `signature` refused, or undone as if the edits had caused it. They are now judged by whether they
+  add an error, and the answer says that the project did not build before. Where the package edited, or one that
+  writes the name, does not type-check, nothing is edited, and the answer names the file. Tests that do not compile and still write
+  the name are left to check by hand.
 - **An unknown key in `[go]`, `[go.image]` or `[node]` is named with its file, its line and the nearest key.** What a pack
   says of any other key of its table has its place too.
 - **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,

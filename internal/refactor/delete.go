@@ -355,7 +355,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	if len(pr.left) > 0 {
 		used = "nothing jk read in the workspace used it"
 	}
-	fmt.Fprintf(&b, "\nChecked by JumpKick: %s, and %s without it (%s)%s. Strings that name it (reflection, configuration) were not searched.", used, pr.build(), since(start), pr.apart)
+	built := pr.build()
+	if !pr.stood {
+		built += " without it"
+	}
+	fmt.Fprintf(&b, "\nChecked by JumpKick: %s, and %s (%s)%s. Strings that name it (reflection, configuration) were not searched.", used, built, since(start), pr.apart)
 	if unchecked != nil {
 		// The build passed without the declaration, so the delete stands.
 		fmt.Fprintf(&b, "\nNot checked: whether the graph still finds %s declared, as reading it after the delete failed (%s).", d.Address, why(unchecked.err))

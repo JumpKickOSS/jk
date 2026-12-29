@@ -73,6 +73,7 @@ type undoRec struct {
 	Made  []string   `json:"made,omitempty"`
 	dir   string
 	w     writer
+	ended *restored // how its undo ended, once
 }
 
 // undoFile is one change as recorded: Path and To as in fileChange, Blob the file under the record's
@@ -538,8 +539,11 @@ func (r restored) said() string {
 
 // undo puts back every file that still reads as the write left it, and removes what the write
 // made. A file someone wrote since is left as it is. When every file is back the record goes;
-// else it is kept, for a person, and the answer names it.
+// else it is kept, for a person, and the answer names it. Asked again it does nothing and says the same.
 func (u *undoRec) undo() restored {
+	if u.ended != nil {
+		return *u.ended
+	}
 	var r restored
 	for i := len(u.Files) - 1; i >= 0; i-- {
 		f := &u.Files[i]
@@ -553,6 +557,7 @@ func (u *undoRec) undo() restored {
 		f.back = true
 	}
 	slices.Sort(r.left)
+	u.ended = &r
 	u.sweep()
 	if r.whole() {
 		u.forget()

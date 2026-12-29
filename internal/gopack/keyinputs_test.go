@@ -240,6 +240,10 @@ func TestGoKeyInputs(t *testing.T) {
 		return map[string]string{"PATH": dir}
 	}
 	cgo := map[string]string{"CGO_ENABLED": "1"}
+	const arm = `{"go":{"targets":["linux/arm64"]}}`
+	files := t.TempDir()
+	writeAll(t, files, map[string]string{"none": "", "level": "GOARM64=v9.0\n"})
+	unset, level := filepath.Join(files, "none"), filepath.Join(files, "level")
 	for _, c := range []struct {
 		name, kind    string
 		before, after job
@@ -253,6 +257,7 @@ func TestGoKeyInputs(t *testing.T) {
 		{"the go environment", "key goenv", job{}, job{goenv: map[string]string{"GOEXPERIMENT": "x"}}},
 		{"the C compiler", "key cc", job{env: compiler("1"), goenv: cgo}, job{env: compiler("two"), goenv: cgo}},
 		{"the architecture level", "env variable", job{}, job{env: map[string]string{"GOAMD64": "v3"}}},
+		{"the level of another target by go env -w", "key architecture level", job{tables: arm, goenv: map[string]string{"GOENV": unset}}, job{tables: arm, goenv: map[string]string{"GOENV": level}}},
 		{"a C flag", "env variable", job{goenv: cgo}, job{goenv: cgo, env: map[string]string{"CPATH": "/x"}}},
 		{"the toolchain", "toolchain", job{}, job{toolchain: Token("1.27.4", linuxAmd64)}},
 		{"-race", "key race", job{}, job{req: section(`{"race":true}`)}},

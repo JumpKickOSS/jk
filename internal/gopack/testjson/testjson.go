@@ -101,11 +101,17 @@ type pkgState struct {
 	elapsed     float64
 	output      strings.Builder
 	failedBuild string
-	noTests     bool
 	cached      bool
 	order       int
 	cut         bool // stopped as hung
 	cutBy       *Event
+}
+
+// ranProgram reports whether go test ran a test program of a package that passed: "ok" is its line for
+// one. It has a line of another form for a package without tests ("?   \tp\t[no test files]", and with a
+// cover profile "\tp\t\tcoverage: 0.0% of statements").
+func (p *pkgState) ranProgram() bool {
+	return strings.Contains(p.output.String(), "ok  \t"+p.path+"\t")
 }
 
 // Locate is the file a test named at line, as it printed it (a path under go test -fullpath, a base
@@ -118,8 +124,9 @@ func asPrinted(file string, _ int) string { return file }
 
 // Parse reads a go test -json stream of the member at directory member ("" for a stream not written
 // portable, Dirs). locate finds the files its tests name (nil: as printed); a file it does not find
-// is no case's location.
-func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
+// is no case's location. tested says, by import path, which packages have tests, as the plan read them:
+// one it says has none ran no program to end early (nil, or a package it does not name: not known).
+func Parse(r io.Reader, member string, locate Locate, tested map[string]bool) (*Result, error) {
 	if locate == nil {
 		locate = asPrinted
 	}
@@ -181,9 +188,6 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 			switch ev.Action {
 			case "output":
 				p.output.WriteString(ev.Output)
-				if strings.Contains(ev.Output, "[no test files]") {
-					p.noTests = true
-				}
 				if strings.Contains(ev.Output, "(cached)") {
 					p.cached = true
 				}
@@ -306,8 +310,8 @@ func Parse(r io.Reader, member string, locate Locate) (*Result, error) {
 			}
 			res.Diagnostics = append(res.Diagnostics, d)
 		}
-		if p.action == "pass" && len(p.roots) == 0 && !p.noTests && !strings.Contains(p.output.String(), "PASS\n") {
-			// testing prints it when it has run what there is: this TestMain never called m.Run.
+		if has, known := tested[p.path]; p.action == "pass" && len(p.roots) == 0 && (has || !known) && p.ranProgram() && !strings.Contains(p.output.String(), "PASS\n") {
+			// testing prints PASS when it has run what there is: this TestMain never called m.Run.
 			res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Key: "go:test:" + p.path, Code: CodeNoTestRan,
 				Message: "no test of " + p.path + " ran: its TestMain ended the program without a call of m.Run", Test: &protocol.TestID{Container: []string{p.path}}})
 		}
@@ -617,7 +621,7 @@ func ParseCompilerOutput(text string) []protocol.Diagnostic {
 // ParseBuildJSON reads go build -json (BuildEvents; non-JSON lines are build output too) into
 // diagnostics keyed "go:build:<import path>".
 func ParseBuildJSON(r io.Reader) ([]protocol.Diagnostic, error) {
-	res, err := Parse(r, "", nil)
+	res, err := Parse(r, "", nil, nil)
 	if err != nil {
 		return nil, err
 	}

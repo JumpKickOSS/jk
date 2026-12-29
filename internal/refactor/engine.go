@@ -82,6 +82,8 @@ type call struct {
 	// proved is, by build number, the members each of its builds built (nil: every one), for the
 	// check steps its proof runs after it (checks).
 	proved map[int64][]string
+	// before is the last build of the tree without its edits, nil when it ran none.
+	before *standing
 }
 
 func (e *Engine) newCall() *call {
@@ -358,17 +360,6 @@ func (e *Engine) job(ctx context.Context, spec tools.JobSpec) (tools.Run, error)
 	return run, nil
 }
 
-// notKept is the refusal after the check build of a refactoring's edits did not pass and they were
-// undone (back). A build that failed says so, with its errors; one that was cancelled (its
-// verdict says who cancelled it) judged nothing, and the answer says so rather than call the edits
-// wrong. what is the refactoring's edits in words ("the edits", "the move").
-func (e *Engine) notKept(ctx context.Context, run tools.Run, what string, back restored) error {
-	if run.Cancelled() {
-		return refuse("Nothing was kept: the build after %s was cancelled before it finished, so %s; nothing says %s did not compile, so ask again.\n%s", what, back.said(), what, e.failText(ctx, run))
-	}
-	return refuse("Nothing was kept: after %s the build failed, so %s.\n%s", what, back.said(), e.failText(ctx, run))
-}
-
 // notBuildingWhy begins the refusal of a refactoring whose workspace does not build.
 const notBuildingWhy = "Nothing was edited: the workspace does not build now, so its facts are not exact"
 
@@ -391,7 +382,8 @@ func (e *Engine) failText(ctx context.Context, run tools.Run) string {
 }
 
 // exactView builds dir (tests compiled, not run) and returns its settled graph: every file a build
-// compiles has exact facts for its content, or the answer says which does not compile. With
+// compiles has exact facts for its content, or the answer says which does not compile. Where the
+// build fails, the graph serves as long as what the request names can be known whole (standsApart). With
 // to the new name of a rename (else ""), and the declaration's language one whose uses spell the
 // name, only the members whose files spell the names are built (scopeFor); the scope is returned
 // for the check build after the edits.
@@ -399,6 +391,15 @@ func (e *call) exactView(ctx context.Context, r tools.RefactorRequest, to string
 	if v, sc, ok := e.freshView(ctx, r, to); ok {
 		return v, sc, nil
 	}
+	v, sc, err := e.builtView(ctx, r, to)
+	if err == nil {
+		err = e.standsApart(ctx, r, v, sc)
+	}
+	return v, sc, err
+}
+
+// builtView is exactView's graph after the builds that bring its facts up to date.
+func (e *call) builtView(ctx context.Context, r tools.RefactorRequest, to string) (graphsvc.View, buildScope, error) {
 	var sc buildScope
 	if scoped(r.Op) {
 		if f, ok := e.cfg.Graphs.(fileLister); ok {
@@ -446,11 +447,7 @@ func (e *Engine) freshView(ctx context.Context, r tools.RefactorRequest, to stri
 	if scoped(r.Op) {
 		sc = scopeFor(v, r.Address, to)
 	}
-	var noBuild func(string) bool
-	if e.cfg.NoBuild != nil {
-		noBuild = func(p string) bool { return e.cfg.NoBuild(v.Root, p) }
-	}
-	if !v.FreshFor(sc.members, noBuild) || !hasExact(v) {
+	if !e.freshFor(v, sc.members) {
 		e.log.Info("refactor: facts not fresh, building first", "address", r.Address, "members", len(sc.members),
 			"changed", len(v.Changed), "uncompiled", len(v.Uncompiled), "unbuilt", v.Unbuilt, "pending", v.Pending, "failed", len(v.Failed))
 		return graphsvc.View{}, buildScope{}, false
@@ -515,8 +512,11 @@ func (e *call) exactViewOverlapped(ctx context.Context, r tools.RefactorRequest,
 	if preErr != nil {
 		return graphsvc.View{}, sc, preErr
 	}
-	if len(pre) > 0 && len(pre) < len(ms) && !preRun.Success() {
-		return graphsvc.View{}, sc, e.notExact(ctx, preRun)
+	if len(pre) > 0 && len(pre) < len(ms) {
+		if preRun.Cancelled() {
+			return graphsvc.View{}, sc, e.notExact(ctx, preRun)
+		}
+		e.before = &standing{run: preRun, members: pre}
 	}
 	rest := sc.members
 	if len(pre) < len(ms) && sc.members != nil {
@@ -590,8 +590,17 @@ func (e *call) exactViewOf(ctx context.Context, r tools.RefactorRequest, members
 	if err != nil {
 		return graphsvc.View{}, err
 	}
-	if !run.Success() {
+	if run.Cancelled() {
 		return graphsvc.View{}, e.notExact(ctx, run)
+	}
+	switch {
+	case !run.Success() || e.before == nil:
+		e.before = &standing{run: run, members: members}
+	case !e.before.failed(): // else a build of other members failed, which stays the one told
+		if len(members) > 0 {
+			members = append(slices.Clone(members), e.before.members...)
+		}
+		e.before = &standing{run: run, members: members}
 	}
 	return e.cfg.Graphs.Settled(ctx, r.Dir)
 }
@@ -785,6 +794,9 @@ func (e *call) findingsSaid(cr tools.Run) string {
 	var in []tools.Finding
 	out := 0
 	for _, f := range cr.Findings {
+		if f.File == "" {
+			continue
+		}
 		if _, ok := edited[osfile.RealPath(f.File)]; ok {
 			in = append(in, f)
 		} else {

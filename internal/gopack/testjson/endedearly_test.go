@@ -57,7 +57,7 @@ func BenchmarkGroup(b *testing.B) { b.Run("sub", func(b *testing.B) { syscall.Ex
 			if err != nil {
 				t.Fatalf("go test fails on its own: %v\n%s", err, out)
 			}
-			r, err := Parse(strings.NewReader(string(out)), "", nil)
+			r, err := Parse(strings.NewReader(string(out)), "", nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -183,12 +183,13 @@ type Run struct {
 	// once each, in the record's order: set by Journal.FindJob only (a refactoring's proof says
 	// what it ran).
 	Ran []string `json:"ran,omitempty"`
-	// Findings are the run's errors and warnings that name a file, once each: set by
-	// Journal.FindJob only (a refactoring's proof says which are in the files it edited).
+	// Findings are the run's errors, and its warnings that name a file, once each: set by
+	// Journal.FindJob only (a refactoring's proof says which are in the files it edited, and which
+	// it added).
 	Findings []Finding `json:"findings,omitempty"`
 }
 
-// A Finding is one located problem of a run: its file (absolute), line, 1-based byte column (0: not
+// A Finding is one problem of a run: its file (absolute; "": an error that names none), line, 1-based byte column (0: not
 // said) and message's first line, and whether it is an error.
 type Finding struct {
 	File    string `json:"file"`

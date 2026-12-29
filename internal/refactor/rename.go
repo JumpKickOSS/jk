@@ -193,7 +193,7 @@ func renameDone(g *graph.Graph, p *Plan, taken []Candidate, aside []string, lo s
 		check = append(check, "the uses by name left above, which may be this one's")
 	}
 	if len(aside) > 0 {
-		check = append(check, firstPaths(aside, 5)+", which jk did not read")
+		check = append(check, firstPaths(aside, 5)+", which jk did not read whole")
 	}
 	if len(check) > 0 {
 		none = "Left to check by hand: " + strings.Join(check, "; ") + ". The compiler finds no use of the old name"

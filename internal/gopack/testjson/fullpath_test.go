@@ -16,7 +16,7 @@ func TestFullPaths(t *testing.T) {
 {"Action":"fail","Package":"p","Test":"TestR"}
 {"Action":"fail","Package":"p"}
 `
-			r, err := Parse(strings.NewReader(strings.ReplaceAll(stream, "FILE", file)), "", nil)
+			r, err := Parse(strings.NewReader(strings.ReplaceAll(stream, "FILE", file)), "", nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
