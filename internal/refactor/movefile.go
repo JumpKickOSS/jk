@@ -149,6 +149,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	// The mentions are read from the tree as moved: the moved files under their new paths, the
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
+	notes = append(notes, elsewhereNotes(root, v.Graph, moves, cands)...)
 	body := moveSummary(from, to, into, isDir, edits, moves, out.edited, len(notes) > 0)
 	if !isDir {
 		es := out.edits[from]
@@ -177,6 +178,26 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	return out.render(body, cands, start,
 		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
+}
+
+// elsewhereNotes are the lines that name one of the files moved by its path in code no extractor reads
+// (through an alias, say) and that no candidate is on.
+func elsewhereNotes(root string, g *graph.Graph, moves []Move, cands []Candidate) []string {
+	var from []string
+	for _, m := range moves {
+		from = append(from, m.From)
+	}
+	fs := newFiles(root)
+	var out []string
+	for _, p := range g.NamedElsewhere(from...) {
+		if slices.ContainsFunc(moves, func(m Move) bool { return m.From == p.File }) || // its own names went with it
+			slices.ContainsFunc(cands, func(c Candidate) bool { return c.Path == p.File && c.Span.Start.Line == p.Line }) {
+			continue
+		}
+		l, _ := fs.line(p.File, p.Line)
+		out = append(out, fmt.Sprintf("%s:%d  %s", p.File, p.Line, strings.TrimSpace(clip(strings.TrimSpace(l), 100))))
+	}
+	return out
 }
 
 // declaredNames are the names the files moves moves declare.

@@ -142,6 +142,8 @@ type Graph struct {
 	apart func(a, b string) bool
 	// aside finds the source files outside the graph that write a declaration ([Graph.WithAside]).
 	aside func(ids []string) []string
+	// elsewhere finds uses in the files no extractor reads ([Graph.WithElsewhere]).
+	elsewhere Elsewhere
 }
 
 // UnreadFile is a file an extractor would read that the graph has no facts for, because the

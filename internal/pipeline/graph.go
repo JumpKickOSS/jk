@@ -72,6 +72,12 @@ func (g graphSource) Workspace(ctx context.Context, dir string) (graphsvc.Worksp
 			}
 			out.Unextracted[d.Pack] = *d.Graph.Unextracted
 		}
+		if d.Graph != nil && d.Graph.Embedded != nil && d.Graph.Embedded.Pattern != "" {
+			if out.Embedded == nil {
+				out.Embedded = map[string]protocol.EmbeddedSources{}
+			}
+			out.Embedded[d.Pack] = *d.Graph.Embedded
+		}
 		if d.Graph != nil && len(d.Graph.Suffixes) > 0 {
 			if out.Suffixes == nil {
 				out.Suffixes = map[string][]string{}

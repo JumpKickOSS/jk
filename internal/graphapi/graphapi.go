@@ -145,7 +145,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 			a.Move = callform.CLI.MoveFile(graph.FileID(f), "")
 		}
 		out := protocol.GraphUsagesResult{Query: p.Query, Tally: tally(a.Tally), Coverage: coverage(a.Coverage), Complete: a.Complete,
-			Text: v.lead(a.Text(p.Budget))}
+			Completeness: a.Completeness(), Elsewhere: places(a.Elsewhere), Text: v.lead(a.Text(p.Budget))}
 		out.Note, out.GraphAnswerTier = v.answer(a.Coverage)
 		if n, ok := g.Node(graph.FileID(f)); ok {
 			out.Targets = []protocol.GraphSymbol{Sym(n)}
@@ -185,7 +185,7 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 	u.Form = callform.CLI // graph/usages is jk code usages': a cut answer names its command line
 	out := protocol.GraphUsagesResult{Query: p.Query, Targets: syms(u.Targets), Implements: syms(u.Through), Closest: syms(u.Closest), Tally: tally(u.Tally),
 		Verified: u.Verified, Unverified: u.Unverified,
-		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Text: v.lead(u.Text(p.Budget))}
+		Coverage: coverage(u.Coverage), Complete: u.Complete, Completeness: u.Completeness(), Elsewhere: places(u.Elsewhere), Text: v.lead(u.Text(p.Budget))}
 	out.Note, out.GraphAnswerTier = v.answer(u.Coverage)
 	for _, e := range u.Sites {
 		out.Sites = append(out.Sites, site(e))
@@ -194,6 +194,14 @@ func (r Reader) GraphUsages(ctx context.Context, p protocol.GraphUsagesParams) (
 		out.Strings = append(out.Strings, protocol.GraphStringUse{File: s.File, Line: s.Span.Start.Line, Col: s.Span.Start.Col, Target: s.Target})
 	}
 	return out, nil
+}
+
+func places(ps []graph.Place) []protocol.GraphPlace {
+	var out []protocol.GraphPlace
+	for _, p := range ps {
+		out = append(out, protocol.GraphPlace{File: p.File, Line: p.Line})
+	}
+	return out
 }
 
 // GraphFind answers graph/find.

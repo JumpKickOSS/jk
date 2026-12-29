@@ -81,6 +81,9 @@ type gaps struct {
 	// outside are the methods declared outside the workspace that the answer's satisfy or override:
 	// code there may call them through those.
 	outside []string
+	// elsewhere are the places that write the answer's name, or the file's path, in code no extractor
+	// reads ([graph.Graph.WrittenElsewhere]).
+	elsewhere []graph.Place
 	// unfollowed are the files with parts their extractor read but could not follow
 	// ([graph.File.Gaps]) among those an anchor answer rests on: the files that name the anchor
 	// and every file of their series (the migrations that build a schema).
@@ -164,9 +167,33 @@ func (gp *gaps) unlistedLines() []string {
 	return out
 }
 
+// placesShown is the most files Places names.
+const placesShown = 10
+
+// Places are places by file, "src/App.x:3,12, src/B.x:1 and 4 more files".
+func Places(ps []graph.Place) string {
+	var files []string
+	lines := map[string][]int{}
+	for _, p := range ps {
+		if lines[p.File] == nil {
+			files = append(files, p.File)
+		}
+		lines[p.File] = append(lines[p.File], p.Line)
+	}
+	var out []string
+	for _, f := range files[:min(len(files), placesShown)] {
+		out = append(out, f+":"+joinLines(lines[f]))
+	}
+	s := strings.Join(out, ", ")
+	if n := len(files) - placesShown; n > 0 {
+		s += " and " + count(n, "more file")
+	}
+	return s
+}
+
 // doubted reports whether uses may be missing whatever the edges and files say.
 func (gp *gaps) doubted() bool {
-	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0 || len(gp.shapes) > 0 || len(gp.unseen) > 0 || len(gp.outside) > 0
+	return gp.anchors || len(gp.hidden) > 0 || len(gp.unlisted) > 0 || len(gp.alike) > 0 || len(gp.shapes) > 0 || len(gp.unseen) > 0 || len(gp.outside) > 0 || len(gp.elsewhere) > 0
 }
 
 // fileGaps are one file's gaps.
@@ -808,6 +835,10 @@ func completeness(t graph.Tally, c graph.Coverage, gp gaps, what string) string 
 		return s
 	}
 	var why []string
+	if n := len(gp.elsewhere); n > 0 {
+		why = append(why, fmt.Sprintf("%s in files whose code jk does not read %s it and may use it: %s", count(n, "line"),
+			map[bool]string{true: "names", false: "name"}[n == 1], Places(gp.elsewhere)))
+	}
 	if gp.anchors {
 		why = append(why, "anchors match by literal name; scripts and computed names are not searched")
 	}
@@ -1325,6 +1356,9 @@ type UsagesResult struct {
 	// finds them: a query reads no file); MoreStrings says there were more than it lists.
 	Strings     []StringUse
 	MoreStrings bool
+	// Elsewhere are the places that write a target's name in code no extractor reads: each may be a
+	// use, and the answer is not complete.
+	Elsewhere []graph.Place
 }
 
 // StringUse is a place in a string literal that names a declaration: reflection, configuration or
@@ -1529,6 +1563,8 @@ func Usages(g *graph.Graph, q string) UsagesResult {
 		})...)
 		r.gaps.shapes = append(r.gaps.shapes, slices.DeleteFunc(shapes(g, t), func(n graph.Node) bool { return isTarget[n.ID] || via[n.ID] })...)
 	}
+	r.Elsewhere = g.WrittenElsewhere(r.Targets...)
+	r.gaps.elsewhere = r.Elsewhere
 	r.entered = slices.ContainsFunc(r.Targets, func(n graph.Node) bool { return entered(g, n) })
 	if unseen := unseenOf(g, r.Targets); len(r.Sites) == 0 {
 		r.gaps.unseen = unseen
@@ -3136,6 +3172,7 @@ func impact(g *graph.Graph, maxHops int, follow func(rel string) bool, qs []stri
 	}
 	r.gaps.hide(r.Seeds)
 	r.gaps.noteUnlisted(g, r.Seeds, nil)
+	r.gaps.elsewhere = g.WrittenElsewhere(r.Seeds...)
 	for _, d := range r.Dependents {
 		r.gaps.hide([]graph.Node{d.Node})
 		r.gaps.noteUnlisted(g, []graph.Node{d.Node}, nil)

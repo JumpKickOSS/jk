@@ -39,6 +39,12 @@ type GraphStringUse struct {
 	Target string `json:"target"` // the id of the symbol named
 }
 
+// GraphPlace is a line of a file.
+type GraphPlace struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+}
+
 // GraphCoverage is how the files an answer depends on were read.
 type GraphCoverage struct {
 	Files     int `json:"files"`
@@ -134,8 +140,12 @@ type GraphUsagesResult struct {
 	// Strings are, for types no code uses, the strings of the code that name one (at most 40):
 	// reflection, configuration or a message, which nothing checks.
 	Strings []GraphStringUse `json:"strings,omitempty"`
-	Closest []GraphSymbol    `json:"closest,omitempty"`
-	Tally   GraphTally       `json:"tally"`
+	// Elsewhere are the lines that write the target's name, or the file's path, in code no
+	// extractor reads (a page's script, another format's component): each may be a use, and the
+	// answer is not complete.
+	Elsewhere []GraphPlace  `json:"elsewhere,omitempty"`
+	Closest   []GraphSymbol `json:"closest,omitempty"`
+	Tally     GraphTally    `json:"tally"`
 	// Verified counts the sites where a use is bound or declared; Unverified those matched by
 	// name only (inferred or ambiguous).
 	Verified   int           `json:"verified"`

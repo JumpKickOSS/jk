@@ -104,6 +104,15 @@ which records no references. These do not withhold complete from an answer about
 outline, anchors or read of a file the graph did not read says so ("Not complete: … was not read
 by the graph (why)") rather than answering as if it were empty.
 
+**Code in files jk does not read.** A Svelte or an Astro component, an MDX page and the scripts of an HTML
+page can use TypeScript and JavaScript, and no extractor reads the code in them (a `.vue` component is read). jk finds
+such files by what they hold (an import of a quoted module, a `<script>`), not by a list of extensions, and searches their
+code for the name asked about, or for the path of the file. Each line found may be a use, so the
+answer is "Not complete: 2 lines in files whose code jk does not read name it and may use it:
+src/routes/+page.svelte:3,14" (`elsewhere` in `-O jsonl`), never "Nothing uses it". `jk code delete` refuses such a name; a
+rename or a change of parameters keeps its edits and ends with "Left to check by hand: …" or "Left: …"; a move lists the lines. Text
+does not count: a paragraph, a comment, a fenced sample, a code span, a README.
+
 **Go files outside the walk.** The graph reads every Go file that the go command compiles for the
 project's packages and tests. That includes a package below `testdata`, or in a directory whose name
 starts with `_` or `.`, once something imports it, and a file `.gitignore` names (generated code, a

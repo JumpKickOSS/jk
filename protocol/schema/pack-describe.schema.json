@@ -788,10 +788,56 @@
         "unextracted": {
           "$ref": "#/$defs/UnextractedSources"
         },
+        "embedded": {
+          "$ref": "#/$defs/EmbeddedSources"
+        },
         "worker": {
           "$ref": "#/$defs/GraphWorker"
         }
       },
+      "additionalProperties": false
+    },
+    "EmbeddedSources": {
+      "description": "How code of the pack's language is known in a file of another format that no tier of the graph reads for it (a page's script, a framework's component): an answer about a symbol says where such code writes its name, and none it could be missing from is complete.",
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Literal texts, one of which is on the first line of whatever the pattern finds."
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An RE2 pattern found in the text of a file that holds such code, within 1 KiB of the start of its line."
+        },
+        "except": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The file name endings of other languages that import in the same words, whose files hold none."
+        },
+        "schemes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The symbol schemes whose symbols it can use."
+        }
+      },
+      "required": [
+        "words",
+        "pattern",
+        "schemes"
+      ],
       "additionalProperties": false
     },
     "GraphWorker": {

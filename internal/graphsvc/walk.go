@@ -2,14 +2,19 @@ package graphsvc
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
 	"jumpkick.build/jk/internal/fstamp"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/outline"
+	"jumpkick.build/jk/internal/graph/extract/templates"
+	"jumpkick.build/jk/internal/graph/textuse"
 	"jumpkick.build/jk/internal/srctree"
 )
 
@@ -220,10 +225,62 @@ func unextractedOf(w Workspace, all map[string]entry, claimed func(string) bool)
 // reasonNoExtractor is why a walked file of a kind no extractor reads is unread.
 const reasonNoExtractor = "no graph extractor reads its kind"
 
-// sniffed is whether a walked file read as binary, as of its stat.
+// sniffed is what a walked file read as, as of its stat: binary, or text with code of the packs in it
+// (bit i: the i-th of embedders).
 type sniffed struct {
 	e      entry
 	binary bool
+	embeds uint32
+}
+
+// embedder is a pack's word on code of its language in files of other formats
+// (Workspace.Embedded).
+type embedder struct {
+	words   []string
+	except  []string
+	pattern *regexp.Regexp
+	schemes []string
+}
+
+// embeddersOf are the workspace's, by pack name; one whose pattern does not compile is left out.
+func embeddersOf(w Workspace) []embedder {
+	var out []embedder
+	for _, pk := range slices.Sorted(maps.Keys(w.Embedded)) {
+		if re, err := regexp.Compile(w.Embedded[pk].Pattern); err == nil && len(out) < 32 {
+			out = append(out, embedder{w.Embedded[pk].Words, w.Embedded[pk].Except, re, w.Embedded[pk].Schemes})
+		}
+	}
+	return out
+}
+
+// markup reports whether the extractors xs of a file, which read no code, are for a page or a
+// document: one that may hold code they do not read, where a data format holds none.
+func markup(xs []graph.Extractor) bool {
+	return slices.ContainsFunc(xs, func(x graph.Extractor) bool {
+		return x.Name() == templates.Extractor.Name() || x.Name() == outline.Markdown
+	}) && !slices.ContainsFunc(xs, readsCode)
+}
+
+// sniff reads the files paths, as they are in all, that cache does not hold as they are.
+func sniff(root string, all map[string]entry, paths []string, es []embedder, cache map[string]sniffed) {
+	paths = slices.DeleteFunc(paths, func(p string) bool { s, ok := cache[p]; return ok && s.e == all[p] })
+	got := make([]sniffed, len(paths))
+	forEachOnCores(len(paths), func(i int) {
+		p := paths[i]
+		s := sniffed{e: all[p], binary: binaryFile(filepath.Join(root, filepath.FromSlash(p)))}
+		if !s.binary && len(es) > 0 {
+			b := textuse.Read(root, p)
+			for k, e := range es {
+				if !slices.ContainsFunc(e.except, func(x string) bool { return strings.HasSuffix(p, x) }) && textuse.Embeds(p, b, e.words, e.pattern) {
+					s.embeds |= 1 << k
+				}
+			}
+		}
+		got[i] = s
+	})
+	for i, p := range paths {
+		cache[p] = got[i]
+	}
 }
 
 // binaryFile reports whether the file at p reads as binary: a NUL in its first 512 bytes (an
@@ -244,24 +301,31 @@ func binaryFile(p string) bool {
 // ([graph.UnreadFile.Unsearched]). A file whose first 512 bytes hold a NUL is binary (an image,
 // an archive) and not counted. cache keeps each file's verdict by its stat, so a refresh reads
 // only files that are new or changed; it is pruned to the walk. Sorted by path.
-func noExtractorOf(root string, all map[string]entry, claimed func(string) bool, named map[string]bool, cache map[string]sniffed) []graph.UnreadFile {
+//
+// Those that hold code of a pack's language (es), and the pages and documents that do, are cache's
+// with embeds set ([wsState.Names]).
+func noExtractorOf(root string, all map[string]entry, by func(string) []graph.Extractor, named map[string]bool, es []embedder, cache map[string]sniffed) []graph.UnreadFile {
 	for p := range cache {
 		if _, ok := all[p]; !ok {
 			delete(cache, p)
 		}
 	}
-	var out []graph.UnreadFile
-	for p, e := range all {
-		if named[p] || claimed(p) {
+	var unclaimed, paths []string
+	for p := range all {
+		switch xs := by(p); {
+		case !named[p] && len(xs) == 0:
+			unclaimed = append(unclaimed, p)
+			paths = append(paths, p)
+		case !named[p] && len(es) > 0 && markup(xs):
+			paths = append(paths, p)
+		default:
 			delete(cache, p)
-			continue
 		}
-		s, ok := cache[p]
-		if !ok || s.e != e {
-			s = sniffed{e: e, binary: binaryFile(filepath.Join(root, filepath.FromSlash(p)))}
-			cache[p] = s
-		}
-		if !s.binary {
+	}
+	sniff(root, all, paths, es, cache)
+	var out []graph.UnreadFile
+	for _, p := range unclaimed {
+		if !cache[p].binary {
 			out = append(out, graph.UnreadFile{Path: p, Reason: reasonNoExtractor, Unsearched: true})
 		}
 	}

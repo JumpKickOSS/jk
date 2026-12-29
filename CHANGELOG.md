@@ -11,6 +11,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
   the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or
   an object that only fits the type is named under "Not done". Rename and delete know classes inside functions now.
+- **Svelte, Astro, MDX and HTML files count.** jk does not read the code in them, and `usages` said "Nothing uses it", a rename
+  "Nothing is left", and a delete went through, while such a file used the name. Every answer now names the files and lines
+  that write it, without `-v`, in `-O jsonl` (`elsewhere`) and over MCP; a delete is refused. Prose does not count.
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.

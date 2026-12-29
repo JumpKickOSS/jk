@@ -174,6 +174,17 @@ var tsGraph = &protocol.GraphSupport{
 	Suffixes:  tsSuffixes,
 	Worker:    &protocol.GraphWorker{Pool: PoolTS, ReserveBytes: 512 << 20, PerFileBytes: 1 << 20},
 	Refactor:  tsRefactor,
+	Embedded:  tsEmbedded,
+}
+
+// tsEmbedded is how TypeScript or JavaScript is known in a file no compiler of the pack's reads: a
+// Svelte or an Astro component, an MDX page, an HTML page. An import with a quoted module, a
+// re-export, a dynamic import, a require, or a script element.
+var tsEmbedded = &protocol.EmbeddedSources{
+	Words:   []string{"<script", "import", "export", "require"},
+	Pattern: `<script\b|(?m:^\s*)(?:import\s*['"]|(?:import|export)\b[^;'"()]*\bfrom\s*['"])|\b(?:import|require)\s*\(\s*['"]`,
+	Except:  []string{".dart", ".sol", ".lua", ".luau", ".rb", ".php", ".pl", ".pm", ".py", ".r", ".swift", ".nim", ".groovy", ".kt", ".kts", ".scala"},
+	Schemes: []string{"ts"},
 }
 
 // tsRefactor are TypeScript's and JavaScript's rules for jkd's refactorings: an identifier (a

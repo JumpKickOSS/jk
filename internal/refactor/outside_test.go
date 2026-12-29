@@ -18,8 +18,12 @@ import (
 type outsideGraphs struct {
 	*rebuilt
 	aside, unread []string
+	elsewhere     []graph.Place
 	failed        map[string]string // once a build ran
 }
+
+func (g *outsideGraphs) Names(string, []string) []graph.Place { return g.elsewhere }
+func (g *outsideGraphs) Paths([]string) []graph.Place         { return nil }
 
 func (g *outsideGraphs) Settled(ctx context.Context, dir string) (graphsvc.View, error) {
 	v, err := g.rebuilt.Settled(ctx, dir)
@@ -27,7 +31,7 @@ func (g *outsideGraphs) Settled(ctx context.Context, dir string) (graphsvc.View,
 	for _, p := range g.unread {
 		us = append(us, graph.UnreadFile{Path: p, Reason: "why not"})
 	}
-	v.Graph = v.Graph.WithUnread(us).WithAside(func([]string) []string { return g.aside })
+	v.Graph = v.Graph.WithUnread(us).WithAside(func([]string) []string { return g.aside }).WithElsewhere(g)
 	if len(g.jobs.runs) > 1 {
 		v.Failed = g.failed
 	}
@@ -47,6 +51,7 @@ func TestProofSaysWhatWasNotRead(t *testing.T) {
 		for _, k := range []struct {
 			name          string
 			aside, unread []string
+			elsewhere     []graph.Place
 			failed        map[string]string
 			want, not     string
 			refused       bool
@@ -54,13 +59,14 @@ func TestProofSaysWhatWasNotRead(t *testing.T) {
 			{name: "all read", want: closing, not: "Not read"},
 			{name: "aside", aside: []string{"testdata/a.x", "testdata/b.x"}, want: "Not read: testdata/a.x, testdata/b.x, which write the name; nothing a build compiles imports them", not: closing},
 			{name: "unread", unread: []string{"gone.x", "gone.go"}, want: ", which may use it (why not)", not: closing},
+			{name: "written elsewhere", elsewhere: []graph.Place{{File: "a.weave", Line: 2}, {File: "a.weave", Line: 5}}, want: "a.weave:2,5", not: closing, refused: c.name == "a delete"},
 			{name: "pass failed", failed: map[string]string{".": "exit status 1\nmore"}, want: passFailed, refused: true},
 		} {
 			t.Run(c.name+"/"+k.name, func(t *testing.T) {
 				fx := c.setup(t)
 				jobs := &scriptedJobs{ran: []string{fx.ns + ":build"}}
 				g := &outsideGraphs{rebuilt: &rebuilt{root: fx.root, rules: fx.rules, jobs: jobs, index: func(n int) *graph.Graph { return fx.index(n).graph() }},
-					aside: k.aside, unread: k.unread, failed: maps.Clone(k.failed)}
+					aside: k.aside, unread: k.unread, elsewhere: k.elsewhere, failed: maps.Clone(k.failed)}
 				e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
 				fx.req.Dir = fx.root
 				res, err := e.Refactor(context.Background(), fx.req)

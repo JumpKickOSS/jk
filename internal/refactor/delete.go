@@ -132,6 +132,9 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		if len(uses) == 0 && !entry(r, n) {
 			hazards = append(hazards, query.Unseen(g, n)...)
 		}
+		if ps := g.WrittenElsewhere(n); len(ps) > 0 {
+			hazards = append(hazards, fmt.Sprintf("code jk does not read writes %s and may use it (%s)", n.Name, query.Places(ps)))
+		}
 		if n.Partial {
 			hazards = append(hazards, "it may have uses its compiler left no trace of: search the sources for it, then delete it by hand")
 		}
