@@ -501,7 +501,7 @@ final class ToolClosures {
         // BOM coordinates are type=pom (default parse is jar).
         String spec = bomGav.contains("!") ? bomGav : bomGav + "!pom";
         Coordinate bom = Coordinate.parse(spec);
-        EffectivePom bomPom = new EffectivePomBuilder(repos).build(bom);
+        EffectivePom bomPom = new EffectivePomBuilder(repos).bom(bom);
         return bomConstraintsOf(bomPom, bomGav);
     }
 

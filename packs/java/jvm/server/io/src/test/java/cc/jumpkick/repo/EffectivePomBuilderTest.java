@@ -276,6 +276,72 @@ class EffectivePomBuilderTest {
                         "com.fasterxml.jackson.core:jackson-databind", "com.fasterxml.jackson.core:jackson-core");
     }
 
+    /** Sentinel's core, imported as a BOM: what it manages is its parent's, at the version it says itself. */
+    @Test
+    void a_library_imported_as_a_bom_manages_what_it_inherits(@TempDir Path tempDir) throws Exception {
+        registerPom("org.example", "parent", "1.0", """
+                <project>
+                  <groupId>org.example</groupId>
+                  <artifactId>parent</artifactId>
+                  <version>1.0</version>
+                  <packaging>pom</packaging>
+                  <properties><guava.version>32.0.0-jre</guava.version></properties>
+                  <dependencyManagement>
+                    <dependencies>
+                      <dependency>
+                        <groupId>com.google.guava</groupId>
+                        <artifactId>guava</artifactId>
+                        <version>${guava.version}</version>
+                      </dependency>
+                    </dependencies>
+                  </dependencyManagement>
+                </project>
+                """);
+        registerPom("org.example", "core", "1.0", """
+                <project>
+                  <parent>
+                    <groupId>org.example</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1.0</version>
+                  </parent>
+                  <artifactId>core</artifactId>
+                  <properties><guava.version>33.0.0-jre</guava.version></properties>
+                </project>
+                """);
+        registerPom("org.example", "app", "1.0", """
+                <project>
+                  <groupId>org.example</groupId>
+                  <artifactId>app</artifactId>
+                  <version>1.0</version>
+                  <dependencyManagement>
+                    <dependencies>
+                      <dependency>
+                        <groupId>org.example</groupId>
+                        <artifactId>core</artifactId>
+                        <version>1.0</version>
+                        <type>pom</type>
+                        <scope>import</scope>
+                      </dependency>
+                    </dependencies>
+                  </dependencyManagement>
+                  <dependencies>
+                    <dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId></dependency>
+                  </dependencies>
+                </project>
+                """);
+
+        EffectivePomBuilder builder = newBuilder(tempDir);
+        assertThat(builder.build(Coordinate.of("org.example", "app", "1.0")).dependencies())
+                .singleElement()
+                .satisfies(dep -> assertThat(dep.version()).isEqualTo("33.0.0-jre"));
+        assertThat(builder.bom(Coordinate.of("org.example", "core", "1.0")).managedDependencies())
+                .extracting(Pom.Dep::version)
+                .containsExactly("33.0.0-jre");
+        assertThat(builder.build(Coordinate.of("org.example", "core", "1.0")).managedDependencies())
+                .as("a library on a class path holds nothing of its parent's table")
+                .isEmpty();
+    }
+
     /** The AWS SDK's bom-internal: no {@code <packaging>}, and imported all the same. */
     @Test
     void a_bom_that_leaves_its_packaging_out_manages_what_imports_it(@TempDir Path tempDir) throws Exception {

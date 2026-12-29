@@ -163,7 +163,7 @@ final class ManagedOverrides {
             String[] c = gav.split(":", 3);
             try {
                 Map<String, String> table = new HashMap<>();
-                for (Pom.Dep d : builder.build(Coordinate.of(c[0], c[1], c[2])).managedDependencies()) {
+                for (Pom.Dep d : builder.bom(Coordinate.of(c[0], c[1], c[2])).managedDependencies()) {
                     if (d.version() != null && !d.version().isBlank()) table.putIfAbsent(d.module(), d.version());
                 }
                 return Optional.of(table);
