@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compat.ExportProcessors.Found;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.DomXml;
@@ -10,6 +11,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Layout;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 
@@ -837,5 +839,128 @@ class PomExporterTest {
                 .extracting(i -> i.message())
                 .contains(
                         "[java.nullness]: its checks are dropped", "[java.build] extra-src dropped", "[image] dropped");
+    }
+
+    private static final String APP = """
+            name  = "app"
+            version = "1.0.0"
+
+            [java]
+            group = "com.example"
+            version = 21
+            """;
+    private static final Found ON_BOTH = new Found(true, true, false, Set.of(), "2.3.16");
+    private static final String FULL = "<maven.compiler.proc>full</maven.compiler.proc>";
+
+    private static String pom(String manifest, Found found) {
+        return PomExporter.export(parse(manifest), Layout.TRADITIONAL, Map.of(), found)
+                .xml();
+    }
+
+    /** From JDK 23 on javac asks to be told; the JDK that runs Maven is known only when the POM names one. */
+    @Test
+    void a_compile_that_declares_no_processor_runs_those_of_its_class_path_on_every_jdk() throws Exception {
+        String profile = "<activation><jdk>[23,)</jdk></activation>";
+        assertThat(pom(APP, ON_BOTH)).contains(profile, FULL);
+        DomXml.parse(pom(APP, ON_BOTH));
+        assertThat(pom(APP + "jdk = { version = \"21\" }\n", ON_BOTH)).doesNotContain("<profile>", FULL);
+        assertThat(pom(APP + "jdk = { version = \"25\" }\n", ON_BOTH))
+                .contains(FULL)
+                .doesNotContain("<profile>");
+        assertThat(pom(APP, Found.NOTHING)).doesNotContain("<profile>", FULL);
+
+        String declared = APP + "[java.processor-dependencies]\nlombok = \"1.18.48\"\n";
+        assertThat(pom(declared, ON_BOTH)).doesNotContain(FULL);
+        assertThat(pom(declared + "[java.test-processor-dependencies]\ninherit = false\n", ON_BOTH))
+                .contains(FULL);
+        String off = APP + "[java.javac]\nargs = [\"-proc:none\"]\n";
+        assertThat(pom(off, ON_BOTH)).contains("<proc>none</proc>").doesNotContain(FULL, "-proc:none", "<execution>");
+    }
+
+    @Test
+    void the_tests_own_compiler_arguments_reach_their_compile_alone() throws Exception {
+        String xml = pom(APP + """
+                [java.javac]
+                args = ["-parameters"]
+
+                [java.javac.test]
+                args = ["-proc:none", "-Xlint:all"]
+                release = 25
+                """, ON_BOTH);
+        DomXml.parse(xml);
+        int execution = xml.indexOf("<id>default-testCompile</id>");
+        assertThat(xml.substring(0, execution))
+                .contains("<arg>-parameters</arg>")
+                .doesNotContain("<proc>");
+        assertThat(xml.substring(execution))
+                .contains(
+                        "<compilerArgs combine.self=\"override\">",
+                        "<arg>-Xlint:all</arg>",
+                        "<proc>none</proc>",
+                        "<testRelease>25</testRelease>",
+                        FULL);
+
+        String main = pom(APP + "[java.javac]\nargs = [\"-proc:none\"]\n[java.javac.test]\nargs = []\n", ON_BOTH);
+        assertThat(main).contains("<id>default-compile</id>", FULL).doesNotContain("<id>default-testCompile</id>");
+        assertThat(main.substring(0, main.indexOf("<execution>"))).doesNotContain("<proc>");
+    }
+
+    /** Its registration is among its classes, where javac would look for the class it is about to compile. */
+    @Test
+    void a_module_that_registers_a_processor_does_not_look_for_it_in_its_own_compile() {
+        String alone = pom(APP, new Found(false, true, true, Set.of(), ""));
+        assertThat(alone).contains("<id>default-compile</id>", "<proc>none</proc>", FULL);
+
+        String beside = pom(
+                APP + "[java.dependencies]\nauto = \"com.google.auto.service:auto-service:1.1.1\"\n",
+                new Found(true, true, true, Set.of(), ""));
+        int tests = beside.indexOf("<id>default-testCompile</id>");
+        assertThat(beside.substring(beside.indexOf("<annotationProcessorPaths>"), tests))
+                .contains("<artifactId>auto-service</artifactId>");
+        assertThat(beside.substring(tests)).doesNotContain("auto-service").contains(FULL);
+    }
+
+    @Test
+    void a_processor_path_keeps_the_classifier_and_the_exclusions() {
+        assertThat(pom(APP + """
+                [java.processor-dependencies]
+                jpa = { group = "com.querydsl", name = "querydsl-apt", version = "5.1.0", classifier = "jakarta", exclude = ["a:b"] }
+                """, ON_BOTH))
+                .contains("<version>5.1.0</version>\n              <classifier>jakarta</classifier>\n"
+                        + "              <exclusions>\n");
+    }
+
+    /** Of two entries for one library Maven reads the last, so a test one would take it from the main compile. */
+    @Test
+    void a_library_of_two_scopes_is_written_once_at_the_scope_that_covers_both() {
+        String pom = pom(APP + """
+                [java.provided-dependencies]
+                auto = "com.example:auto:1.0"
+                both = "com.example:both:1.0"
+
+                [java.runtime-dependencies]
+                both = "com.example:both:1.0"
+
+                [java.test-dependencies]
+                auto = "com.example:auto:1.0"
+                """, ON_BOTH);
+        assertThat(pom)
+                .containsOnlyOnce("<artifactId>auto</artifactId>")
+                .containsOnlyOnce("<artifactId>both</artifactId>");
+        assertThat(pom)
+                .contains("<artifactId>auto</artifactId>\n      <version>1.0</version>\n      <scope>provided</scope>");
+        assertThat(pom).contains("<artifactId>both</artifactId>\n      <version>1.0</version>\n    </dependency>");
+    }
+
+    @Test
+    void a_ksp_processor_is_said_to_be_left_out() {
+        Found found = new Found(true, true, false, Set.of("com.squareup.moshi:moshi-kotlin-codegen"), "2.3.16");
+        String moshi = "[java.processor-dependencies]\nmoshi = \"com.squareup.moshi:moshi-kotlin-codegen:1.15.2\"\n";
+        assertThat(PomExporter.export(parse(APP + "kotlin = \"2.4.20\"\n" + moshi), Layout.TRADITIONAL, Map.of(), found)
+                        .report()
+                        .issues())
+                .extracting(ImportReport.Issue::message)
+                .containsExactly("com.squareup.moshi:moshi-kotlin-codegen: KSP runs it, which has no Maven plugin;"
+                        + " what it generates dropped");
     }
 }

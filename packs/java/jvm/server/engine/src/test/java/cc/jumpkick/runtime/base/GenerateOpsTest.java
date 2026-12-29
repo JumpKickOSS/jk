@@ -3,14 +3,19 @@ package cc.jumpkick.runtime.base;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.wire.protocol.GeneratedFiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -198,6 +203,36 @@ class GenerateOpsTest {
                         .get(1))
                 .contains("(\"io.ktor:ktor-server-core:3.6.3\")")
                 .contains("JavaLanguageVersion.of(25)");
+    }
+
+    /** A jar its publisher names in Gradle metadata alone: Maven is told its classifier, wherever it comes from. */
+    @Test
+    void maven_is_told_the_classifier_of_a_jar_only_a_module_file_names() throws IOException {
+        write("jk.toml", """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                [java.dependencies]
+                starter = "com.x:starter:1.0"
+                """);
+        write("src/main/java/A.java", "class A {}\n");
+        Lockfile held = new Lockfile(List.of(
+                row("com.x:starter", "1.0", Scope.MAIN, "starter-1.0-plain.jar"),
+                row("com.x:auto", "1.0", Scope.MAIN, "auto-1.0-plain.jar")));
+        assertThat(files("export-maven", d -> held).get("pom.xml"))
+                .contains(
+                        "<artifactId>starter</artifactId>\n      <version>1.0</version>\n"
+                                + "      <classifier>plain</classifier>\n",
+                        "<artifactId>auto</artifactId>\n      <version>1.0</version>\n"
+                                + "      <classifier>plain</classifier>\n",
+                        "<groupId>com.x</groupId>\n          <artifactId>auto</artifactId>\n        </exclusion>");
+        assertThat(files("export-gradle", d -> held).get("build.gradle.kts"))
+                .contains("implementation(\"com.x:starter:1.0\")")
+                .doesNotContain("plain", "com.x:auto");
     }
 
     /** Maven takes the platform a test engine names, however old, beside the launcher the lock holds. */
@@ -531,12 +566,16 @@ class GenerateOpsTest {
     }
 
     private static Lockfile.Artifact row(String module, String version, Scope scope) {
+        return row(module, version, scope, null);
+    }
+
+    private static Lockfile.Artifact row(String module, String version, Scope scope, @Nullable String file) {
         return new Lockfile.Artifact(
                 module + ":jar:",
                 version,
                 "central+https://repo.maven.apache.org/maven2/",
                 "sha256:a2af247ec4db6eb8947e18e23e0433e4871a7c5d0a40e1f92e46ede54ae1defe",
-                null,
+                file,
                 List.of(scope),
                 List.of());
     }
@@ -588,5 +627,86 @@ class GenerateOpsTest {
                             "annotationProcessor(\"com.google.guava:guava:33.4.0-jre\")",
                             "testImplementation(\"com.google.truth:truth:1.4.0\")");
         }
+    }
+
+    /** The locks of a workspace whose jars are {@code jars}, by {@code group:artifact}; another's is not on this machine. */
+    private static GenerateOps.Locks held(Map<String, Path> jars, Lockfile lock) {
+        return new GenerateOps.Locks() {
+            @Override
+            public Lockfile of(Path dir) {
+                return lock;
+            }
+
+            @Override
+            public @Nullable Path jar(Lockfile.Artifact row) {
+                return jars.get(row.moduleGroup() + ":" + row.moduleArtifact());
+            }
+        };
+    }
+
+    private Path jar(String name, String entry) throws IOException {
+        Path jar = dir.resolve(name);
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new JarEntry(entry));
+            out.closeEntry();
+        }
+        return jar;
+    }
+
+    private static final String FULL = "<maven.compiler.proc>full</maven.compiler.proc>";
+    private static final String SEARCH = "annotationProcessorPath = jarsOf(configurations.compileClasspath.get())";
+
+    /** Lombok among the provided, as an import writes it: jk's compile finds it, so the exported one does. */
+    @Test
+    void a_processor_of_the_class_path_runs_in_the_exported_build() throws IOException {
+        String head = "name  = \"app\"\nversion = \"1.0.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 21\n\n";
+        write("jk.toml", head + "[java.provided-dependencies]\nlombok = \"org.projectlombok:lombok:1.18.48\"\n");
+        write("src/main/java/A.java", "class A {}\n");
+        Lockfile lock = new Lockfile(List.of(row("org.projectlombok:lombok", "1.18.48", Scope.PROVIDED)));
+        Path plain = jar("plain.jar", "a/A.class");
+        Path processor = jar("processor.jar", ClasspathProcessors.SERVICE);
+        for (Map<String, Path> jars : List.of(Map.of("org.projectlombok:lombok", processor), Map.<String, Path>of())) {
+            assertThat(files("export-maven", held(jars, lock)).get("pom.xml")).contains(FULL);
+            assertThat(files("export-gradle", held(jars, lock)).get("build.gradle.kts"))
+                    .contains(SEARCH);
+        }
+        GenerateOps.Locks none = held(Map.of("org.projectlombok:lombok", plain), lock);
+        assertThat(files("export-maven", none).get("pom.xml")).doesNotContain(FULL);
+        assertThat(files("export-gradle", none).get("build.gradle.kts")).doesNotContain(SEARCH);
+    }
+
+    /** A member's processor is on the class path of each that uses it, and of its own tests, never of its own main. */
+    @Test
+    void a_members_processor_runs_where_it_is_on_the_class_path() throws IOException {
+        write("jk.toml", ROOT + "[workspace]\nmembers = [\"ap\", \"mid\", \"app\", \"other\"]\n");
+        write("ap/jk.toml", member("ap", ""));
+        write("ap/src/main/resources/" + ClasspathProcessors.SERVICE, "a.P\n");
+        write("mid/jk.toml", member("mid", "[java.dependencies]\nap.workspace = true\n"));
+        write("app/jk.toml", member("app", "[java.dependencies]\nmid.workspace = true\n"));
+        write("other/jk.toml", member("other", ""));
+        for (String m : List.of("ap", "mid", "app", "other")) write(m + "/src/main/java/A.java", "class A {}\n");
+        GenerateOps.Locks locks = held(Map.of(), new Lockfile(List.of()));
+        Map<String, String> maven = files("export-maven", locks);
+        assertThat(maven.get("ap/pom.xml")).contains("<id>default-compile</id>", "<proc>none</proc>", FULL);
+        assertThat(maven.get("app/pom.xml")).contains(FULL).doesNotContain("<proc>none</proc>");
+        assertThat(maven.get("other/pom.xml")).doesNotContain(FULL);
+        Map<String, String> gradle = files("export-gradle", locks);
+        assertThat(gradle.get("ap/build.gradle.kts"))
+                .contains("testCompileClasspath.get()) + sourceSets.main.get().output")
+                .doesNotContain(SEARCH);
+        assertThat(gradle.get("app/build.gradle.kts")).contains(SEARCH);
+        assertThat(gradle.get("other/build.gradle.kts")).doesNotContain("annotationProcessorPath");
+    }
+
+    /** The files of an export by their path in the project. */
+    private Map<String, String> files(String kind, GenerateOps.Locks locks) {
+        GeneratedFiles out = GenerateOps.generate(dir, kind, Map.of(), locks);
+        assertThat(out.error()).isNull();
+        Map<String, String> files = new HashMap<>();
+        for (int i = 0; i < out.paths().size(); i++) {
+            String rel = dir.relativize(Path.of(out.paths().get(i))).toString().replace('\\', '/');
+            files.put(rel, out.contents().get(i));
+        }
+        return files;
     }
 }

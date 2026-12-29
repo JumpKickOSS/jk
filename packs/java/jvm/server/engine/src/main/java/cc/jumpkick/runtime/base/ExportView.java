@@ -48,15 +48,27 @@ final class ExportView {
     /**
      * The versions a lock pins, by package id: those of the test class path, which are main's for what
      * main has, and the annotation processors', which run apart; and by {@code group:artifact} those
-     * a platform or a managed pin decided, {@code byPlatform}.
+     * a platform or a managed pin decided, {@code byPlatform}, and the jars that only a Gradle
+     * module file names, {@code moduleJars}.
      */
-    record Pins(Map<String, String> classPath, Map<String, String> processors, Map<String, String> byPlatform) {
+    record Pins(
+            Map<String, String> classPath,
+            Map<String, String> processors,
+            Map<String, String> byPlatform,
+            Map<String, ModuleJar> moduleJars) {
 
         static Pins of(@Nullable Lockfile lock) {
-            if (lock == null) return new Pins(Map.of(), Map.of(), Map.of());
+            if (lock == null) return new Pins(Map.of(), Map.of(), Map.of(), Map.of());
             LockView classPath = lock.on(LockView.TEST);
             LockView processors = lock.on(LockView.PROCESSOR);
-            return new Pins(classPath.versions(), processors.versions(), byPlatform(classPath, processors));
+            Map<String, ModuleJar> moduleJars = new TreeMap<>();
+            for (Lockfile.Artifact row : lock.artifacts()) {
+                String classifier = row.classifierOfFile();
+                if (classifier == null) continue;
+                String module = row.moduleGroup() + ":" + row.moduleArtifact();
+                moduleJars.putIfAbsent(module, new ModuleJar(classifier, row.version(), row.scopes()));
+            }
+            return new Pins(classPath.versions(), processors.versions(), byPlatform(classPath, processors), moduleJars);
         }
 
         /** Less what one of the two paths has at another version: it is declared there, and one pin holds for both. */
@@ -86,11 +98,12 @@ final class ExportView {
             return new Pins(
                     joined(classPath, more.classPath),
                     joined(processors, more.processors),
-                    joined(byPlatform, more.byPlatform));
+                    joined(byPlatform, more.byPlatform),
+                    joined(moduleJars, more.moduleJars));
         }
 
-        private static Map<String, String> joined(Map<String, String> first, Map<String, String> more) {
-            Map<String, String> out = new LinkedHashMap<>(first);
+        private static <V> Map<String, V> joined(Map<String, V> first, Map<String, V> more) {
+            Map<String, V> out = new LinkedHashMap<>(first);
             more.forEach(out::putIfAbsent);
             return out;
         }
@@ -98,6 +111,19 @@ final class ExportView {
         /** The versions a dependency of {@code scope} is at one of. */
         Map<String, String> in(Scope scope) {
             return LockView.PROCESSOR.contains(scope) ? processors : classPath;
+        }
+    }
+
+    /** A module's only jar, under a classifier that its POM has no word for, and the class paths it is on. */
+    record ModuleJar(String classifier, String version, List<Scope> scopes) {
+
+        /** The table that puts it on them. */
+        @Nullable
+        Scope table() {
+            for (Scope s : List.of(Scope.EXPORT, Scope.MAIN, Scope.PROVIDED, Scope.RUNTIME, Scope.TEST)) {
+                if (scopes.contains(s)) return s == Scope.EXPORT ? Scope.MAIN : s;
+            }
+            return null;
         }
     }
 
@@ -214,7 +240,44 @@ final class ExportView {
                 scopes.put(Scope.MANAGED, managed);
             }
         }
+        nameModuleJars(scopes, pins.moduleJars());
         return view.withDependencyScopes(scopes);
+    }
+
+    /**
+     * Has {@code scopes} name each of {@code jars} by its classifier: Maven looks for the default jar,
+     * which there is none of, and stops. What another library brings of them is excluded there and
+     * declared beside it.
+     */
+    private static void nameModuleJars(Map<Scope, List<Dependency>> scopes, Map<String, ModuleJar> jars) {
+        if (jars.isEmpty()) return;
+        Set<String> declared = new HashSet<>();
+        scopes.replaceAll((scope, deps) -> scope == Scope.PLATFORM || scope == Scope.MANAGED
+                ? deps
+                : deps.stream()
+                        .map(d -> {
+                            Set<String> out = new LinkedHashSet<>(d.exclusions());
+                            for (String module : jars.keySet()) if (!module.equals(d.module())) out.add(module);
+                            Dependency named = d.withExclusions(List.copyOf(out));
+                            ModuleJar jar = jars.get(d.module());
+                            if (jar == null
+                                    || !d.packageKey().equals(new Dependency(d.module(), d.version()).packageKey()))
+                                return named;
+                            if (!LockView.PROCESSOR.contains(scope)) declared.add(d.module());
+                            return named.withClassifier(jar.classifier());
+                        })
+                        .toList());
+        jars.forEach((module, jar) -> {
+            Scope table = jar.table();
+            if (table == null || declared.contains(module)) return;
+            Set<String> others = new LinkedHashSet<>(jars.keySet());
+            others.remove(module);
+            List<Dependency> deps = new ArrayList<>(scopes.getOrDefault(table, List.of()));
+            deps.add(new Dependency(module, new VersionSelector.Exact("=" + jar.version(), jar.version()))
+                    .withClassifier(jar.classifier())
+                    .withExclusions(List.copyOf(others)));
+            scopes.put(table, deps);
+        });
     }
 
     /**

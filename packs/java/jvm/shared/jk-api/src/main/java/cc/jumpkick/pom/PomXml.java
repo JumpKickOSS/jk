@@ -133,7 +133,7 @@ public final class PomXml {
      * {@code <exclusions>} for a list of {@code group:artifact} spellings, {@code *} on either side
      * kept as Maven's wildcard; nothing for an empty list. {@code indent} is the element's own.
      */
-    static void appendExclusions(StringBuilder sb, List<String> exclusions, String indent) {
+    public static void appendExclusions(StringBuilder sb, List<String> exclusions, String indent) {
         if (exclusions.isEmpty()) return;
         sb.append(indent).append("<exclusions>\n");
         for (String exclusion : exclusions) {

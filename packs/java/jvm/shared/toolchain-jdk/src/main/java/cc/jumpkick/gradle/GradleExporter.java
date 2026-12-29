@@ -4,6 +4,8 @@ package cc.jumpkick.gradle;
 import static cc.jumpkick.compat.ExportTarget.GRADLE;
 
 import cc.jumpkick.compat.ExportKotlin;
+import cc.jumpkick.compat.ExportProcessors;
+import cc.jumpkick.compat.ExportProcessors.Found;
 import cc.jumpkick.compat.ExportTarget;
 import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
@@ -113,6 +115,16 @@ public final class GradleExporter {
             Map<String, JkBuild> modulesByRelPath,
             Map<String, Layout> layoutByRelPath,
             Map<String, String> locked) {
+        return export(root, modulesByRelPath, layoutByRelPath, locked, Map.of());
+    }
+
+    /** As above, with what each project's class paths register as annotation processors, keyed as the layouts are. */
+    public static Result export(
+            JkBuild root,
+            Map<String, JkBuild> modulesByRelPath,
+            Map<String, Layout> layoutByRelPath,
+            Map<String, String> locked,
+            Map<String, Found> processorsByRelPath) {
         if (locked == null) locked = Map.of();
         if (layoutByRelPath == null) layoutByRelPath = Map.of();
         ImportReport.Builder report = ImportReport.builder();
@@ -134,7 +146,9 @@ public final class GradleExporter {
                     .forEach(deps -> deps.forEach(d -> used.add(d.module())));
         }
         Map<String, String> kotlin = kotlinPlugins(root, modulesByRelPath.values(), report);
-        Exporting exporting = new Exporting(projectPaths, used, kotlin, true, locked, report);
+        String ksp = kspVersion(root, modulesByRelPath, processorsByRelPath);
+        Found rootFound = processorsByRelPath.getOrDefault("", Found.NOTHING);
+        Exporting exporting = new Exporting(projectPaths, used, kotlin, ksp, true, locked, rootFound, report);
         buildFiles.put("", renderBuild(member(root, root, modulesByRelPath), layoutOf(layoutByRelPath, ""), exporting));
         // A table of the root's that a member inherits is dropped once.
         Set<String> said = messages(report);
@@ -145,12 +159,32 @@ public final class GradleExporter {
                     renderBuild(
                             member(root, e.getValue(), modulesByRelPath),
                             layoutOf(layoutByRelPath, e.getKey()),
-                            new Exporting(projectPaths, used, kotlin, false, locked, own)));
+                            new Exporting(
+                                    projectPaths,
+                                    used,
+                                    kotlin,
+                                    ksp,
+                                    false,
+                                    locked,
+                                    processorsByRelPath.getOrDefault(e.getKey(), Found.NOTHING),
+                                    own)));
             for (String message : messages(own)) {
                 if (!said.contains(message)) report.warning(e.getKey() + ": " + message);
             }
         }
         return new Result(settings, buildFiles, report.build());
+    }
+
+    /** The version of KSP's plugin, which a Gradle build loads once in its root: the newest a project asks for; empty without one. */
+    private static String kspVersion(JkBuild root, Map<String, JkBuild> modules, Map<String, Found> found) {
+        Map<String, JkBuild> all = new LinkedHashMap<>(modules);
+        all.put("", root);
+        TreeSet<String> versions = new TreeSet<>(Versions::compare);
+        all.forEach((rel, jk) -> {
+            Found its = found.getOrDefault(rel, Found.NOTHING);
+            if (GradleCompiles.ksp(jk, ExportProcessors.of(jk, its))) versions.add(its.kspVersion());
+        });
+        return versions.isEmpty() ? "" : versions.last();
     }
 
     private static Set<String> messages(ImportReport.Builder report) {
@@ -181,14 +215,17 @@ public final class GradleExporter {
     /**
      * What a build file reads: sibling {@code group:artifact} → Gradle project path, the {@code
      * group:artifact}s some member depends on, the Kotlin plugins of the build at their version,
-     * whether the file is the root's, the lock, the report.
+     * the version of KSP's (empty without it), whether the file is the root's, the lock, what the
+     * project's class paths register, the report.
      */
     private record Exporting(
             Map<String, String> projectPaths,
             Set<String> used,
             Map<String, String> kotlin,
+            String ksp,
             boolean root,
             Map<String, String> locked,
+            Found found,
             ImportReport.Builder report) {}
 
     /**
@@ -284,6 +321,16 @@ public final class GradleExporter {
             }
             sb.append('\n');
         }
+        ExportProcessors processors = ExportProcessors.of(jk, exporting.found());
+        boolean ksp = GradleCompiles.ksp(jk, processors);
+        if (ksp || exporting.root() && !exporting.ksp().isEmpty()) {
+            sb.append("    id(\"").append(GradleCompiles.KSP).append("\")");
+            if (exporting.root()) {
+                sb.append(" version \"").append(kEsc(exporting.ksp())).append('"');
+                if (!ksp) sb.append(" apply false");
+            }
+            sb.append('\n');
+        }
         if (p.isGroovy()) sb.append("    groovy\n");
         if (p.isScala()) sb.append("    scala\n");
         if (jk.build().war() != null) sb.append("    war\n");
@@ -319,16 +366,18 @@ public final class GradleExporter {
 
         appendRepositories(sb, jk.repositories());
         appendOptional(sb, jk);
-        appendDependencies(sb, jk, exporting);
-        appendToolchain(sb, p);
-        appendCompile(sb, jk);
+        appendDependencies(sb, jk, processors, exporting);
+        appendToolchain(sb, jk);
+        GradleCompiles.appendCompile(sb, jk, older(jk));
+        GradleCompiles.appendProcessorSearch(sb, processors);
+        if (ksp) GradleCompiles.appendKspOptions(sb, jk.build().kspOptions());
         VersionSelector scala = p.scala();
         if (scala != null) {
             sb.append("\nscala {\n    scalaVersion = \"")
                     .append(kEsc(GRADLE.version(scala, "scala", report)))
                     .append("\"\n}\n");
         }
-        if (kotlin) appendKotlin(sb, p, ExportKotlin.of(jk));
+        if (kotlin) appendKotlin(sb, jk, ExportKotlin.of(jk));
         appendSourceSets(sb, layout, p);
         if (app) {
             sb.append("\napplication {\n    mainClass = \"")
@@ -344,7 +393,7 @@ public final class GradleExporter {
         appendTest(sb, ExportTests.of(jk, report));
         appendManifest(sb, jk.manifest());
         if (assembly) sb.append(SHADOW_JAR);
-        GRADLE.warnDropped(jk, report);
+        GRADLE.warnDropped(jk, processors, report);
         return sb.toString();
     }
 
@@ -401,7 +450,8 @@ public final class GradleExporter {
         sb.append('\n');
     }
 
-    private static void appendDependencies(StringBuilder sb, JkBuild jk, Exporting exporting) {
+    private static void appendDependencies(
+            StringBuilder sb, JkBuild jk, ExportProcessors processors, Exporting exporting) {
         Map<String, String> locked = exporting.locked();
         ImportReport.Builder report = exporting.report();
         // jk scope → Gradle configuration (inverse of GradleImporter.mapConfiguration).
@@ -443,16 +493,16 @@ public final class GradleExporter {
                 String notation = projectPath != null
                         ? "project(\"" + kEsc(projectPath) + "\")"
                         : "\"" + kEsc(gav(d, locked, report)) + "\"";
-                sb.append("    ")
-                        .append(
-                                !optional(pr.scope(), d)
-                                        ? brought ? runs : pr.config()
-                                        : pr.scope() == Scope.RUNTIME ? "optionalRuntime" : "optional")
-                        .append('(')
-                        .append(notation)
-                        .append(')')
-                        .append(excludeBlock(d.exclusions()))
-                        .append('\n');
+                String config = !optional(pr.scope(), d)
+                        ? brought && runs != null ? runs : pr.config()
+                        : pr.scope() == Scope.RUNTIME ? "optionalRuntime" : "optional";
+                List<String> configs = pr.scope() == Scope.PROCESSOR || pr.scope() == Scope.TEST_PROCESSOR
+                        ? GradleCompiles.processorConfigurations(config, d, jk, processors)
+                        : List.of(config);
+                for (String each : configs) {
+                    sb.append("    ").append(each).append('(').append(notation).append(')');
+                    sb.append(excludeBlock(d.exclusions())).append('\n');
+                }
             }
         }
         // [java.managed-dependencies] are Gradle's constraints, strict ones: jk's pin holds where a library
@@ -473,6 +523,8 @@ public final class GradleExporter {
                     || paths.size() > 1 && jk.dependencies().testProcessorsInherit()) {
                 paths.add("testAnnotationProcessor");
             }
+            if (processors.ksp(jk, jk.dependencies().of(Scope.PROCESSOR))) paths.add("ksp");
+            if (processors.ksp(jk, ExportProcessors.testPath(jk))) paths.add("kspTest");
             boolean one = paths.size() == 1;
             if (!one) {
                 sb.append("        for (path in ").append(listOf(paths)).append(") {\n");
@@ -621,23 +673,25 @@ public final class GradleExporter {
     }
 
     /**
-     * The JDK Gradle compiles and tests with: the one {@code p} names, else its Java level's. A level
-     * JUnit does not run on is compiled for by the current LTS, as jk does.
+     * The JDK Gradle compiles and tests with: the one {@code jk} names, else its Java level's, the
+     * tests' when that is higher. A level JUnit does not run on is compiled for by the current LTS, as
+     * jk does.
      */
-    private static int toolchain(Project p) {
+    private static int toolchain(JkBuild jk) {
+        Project p = jk.project();
         if (p.jdkMajor() > 0) return p.jdkMajor();
         boolean old = p.javaRelease() > 0 && p.javaRelease() < JUNIT_JAVA;
-        return old ? JdkLts.OFFLINE_LATEST_LTS : p.javaRelease();
+        return old ? JdkLts.OFFLINE_LATEST_LTS : jk.build().javac().testRelease(p.javaRelease());
     }
 
-    private static void appendToolchain(StringBuilder sb, Project p) {
-        int major = toolchain(p);
+    private static void appendToolchain(StringBuilder sb, JkBuild jk) {
+        int major = toolchain(jk);
         if (major <= 0) return;
         sb.append("\njava {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(")
                 .append(major)
                 .append(")\n    }\n");
         // Gradle refuses a library newer than the Java level; jk asks what the JDK that runs it can load.
-        if (older(p)) sb.append("    disableAutoTargetJvm()\n");
+        if (older(jk)) sb.append("    disableAutoTargetJvm()\n");
         sb.append("}\n");
     }
 
@@ -648,49 +702,19 @@ public final class GradleExporter {
                 .contains(jk.project().group() + ":" + jk.project().name());
     }
 
-    /** The Java level, when the toolchain is a newer JDK, and {@code [java.javac] args}, for each compiler of Java. */
-    private static void appendCompile(StringBuilder sb, JkBuild jk) {
-        Project p = jk.project();
-        List<String> args = jk.build().javac().args();
-        boolean older = older(p);
-        if (!older && args.isEmpty()) return;
-        List<String> tasks = new ArrayList<>(List.of("JavaCompile"));
-        if (p.isGroovy()) tasks.add("GroovyCompile");
-        if (p.isScala()) tasks.add("ScalaCompile");
-        for (String task : tasks) {
-            boolean java = task.equals("JavaCompile");
-            sb.append("\ntasks.withType<").append(task).append(">().configureEach {\n");
-            if (older && java && !ExportTarget.sourceTarget(jk)) {
-                sb.append("    options.release = ").append(p.javaRelease()).append('\n');
-            } else if (older) {
-                String level = ExportTarget.level(p.javaRelease());
-                sb.append("    sourceCompatibility = \"").append(level).append("\"\n");
-                sb.append("    targetCompatibility = \"").append(level).append("\"\n");
-            }
-            if (!args.isEmpty()) {
-                sb.append("    options.compilerArgs.addAll(")
-                        .append(listOf(args))
-                        .append(")\n");
-            }
-            if (task.equals("GroovyCompile") && args.contains("-parameters")) {
-                sb.append("    groovyOptions.isParameters = true\n");
-            }
-            sb.append("}\n");
-        }
-    }
-
-    /** Whether {@code p} compiles for a Java older than its JDK's. */
-    private static boolean older(Project p) {
-        return p.javaRelease() > 0 && toolchain(p) > p.javaRelease();
+    /** Whether {@code jk} compiles for a Java older than its JDK's. */
+    private static boolean older(JkBuild jk) {
+        int release = jk.project().javaRelease();
+        return release > 0 && toolchain(jk) > release;
     }
 
     /** kotlinc's own options, when any is off its default. */
-    private static void appendKotlin(StringBuilder sb, Project p, ExportKotlin kotlinc) {
-        if (!older(p) && !kotlinc.javaParameters() && kotlinc.args().isEmpty()) return;
+    private static void appendKotlin(StringBuilder sb, JkBuild jk, ExportKotlin kotlinc) {
+        if (!older(jk) && !kotlinc.javaParameters() && kotlinc.args().isEmpty()) return;
         sb.append("\nkotlin {\n    compilerOptions {\n");
-        if (older(p)) {
+        if (older(jk)) {
             sb.append("        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(\"")
-                    .append(ExportTarget.level(p.javaRelease()))
+                    .append(ExportTarget.level(jk.project().javaRelease()))
                     .append("\")\n");
         }
         if (kotlinc.javaParameters()) sb.append("        javaParameters = true\n");
@@ -729,7 +753,7 @@ public final class GradleExporter {
         sb.append("}\n");
     }
 
-    private static String listOf(List<String> values) {
+    static String listOf(List<String> values) {
         return "listOf(" + strings(values) + ")";
     }
 
@@ -766,7 +790,7 @@ public final class GradleExporter {
     }
 
     /** Escape a Kotlin string literal: {@code \}, {@code "}, the template {@code $}, line breaks and tabs. */
-    private static String kEsc(@Nullable String s) {
+    static String kEsc(@Nullable String s) {
         if (s == null) return "";
         StringBuilder out = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {

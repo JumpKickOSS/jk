@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.runtime.base;
 
+import cc.jumpkick.compat.ExportProcessors.Found;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.BuildLogicToml;
@@ -28,10 +29,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
@@ -101,6 +104,11 @@ public final class GenerateOps {
     public interface Locks {
         @Nullable
         Lockfile of(Path dir);
+
+        /** The jar a lock's row names; null when this machine has none. */
+        default @Nullable Path jar(Lockfile.Artifact row) {
+            return null;
+        }
     }
 
     public static GeneratedFiles generate(Path dir, @Nullable String kind, Map<String, String> params, Locks locks) {
@@ -123,7 +131,7 @@ public final class GenerateOps {
         Notes notes = new Notes(loaded);
 
         Layout rootLayout = resolveLayout(dir, loaded.root());
-        PomExporter.Result rootResult = PomExporter.export(loaded.root(), rootLayout, Map.of());
+        PomExporter.Result rootResult = PomExporter.export(loaded.root(), rootLayout, Map.of(), loaded.found(dir));
         paths.add(dir.resolve("pom.xml").toString());
         contents.add(rootResult.xml());
         notes.add("", rootResult.report());
@@ -139,7 +147,7 @@ public final class GenerateOps {
             Layout layout = resolveLayout(e.getKey(), e.getValue());
             String member = relative(dir, e.getKey());
             PomExporter.Result r = PomExporter.export(
-                    loaded.root(), e.getValue(), loaded.modules().values(), layout, Map.of());
+                    loaded.root(), e.getValue(), loaded.modules().values(), layout, Map.of(), loaded.found(e.getKey()));
             paths.add(e.getKey().resolve("pom.xml").toString());
             contents.add(r.xml());
             notes.add(member, r.report());
@@ -183,13 +191,16 @@ public final class GenerateOps {
 
         Map<String, JkBuild> byRel = new LinkedHashMap<>();
         Map<String, Layout> layoutByRel = new LinkedHashMap<>();
+        Map<String, Found> foundByRel = new LinkedHashMap<>();
         layoutByRel.put("", resolveLayout(dir, loaded.root()));
+        foundByRel.put("", loaded.found(dir));
         for (Map.Entry<Path, JkBuild> e : loaded.modules().entrySet()) {
             String rel = relative(dir, e.getKey());
             byRel.put(rel, e.getValue());
             layoutByRel.put(rel, resolveLayout(e.getKey(), e.getValue()));
+            foundByRel.put(rel, loaded.found(e.getKey()));
         }
-        GradleExporter.Result result = GradleExporter.export(loaded.root(), byRel, layoutByRel, Map.of());
+        GradleExporter.Result result = GradleExporter.export(loaded.root(), byRel, layoutByRel, Map.of(), foundByRel);
 
         List<String> paths = new ArrayList<>();
         List<String> contents = new ArrayList<>();
@@ -211,8 +222,20 @@ public final class GenerateOps {
         return root.relativize(dir).toString().replace('\\', '/');
     }
 
-    /** The root and members of an export, and {@code renamed}, why the root has another name than its manifest's. */
-    private record Loaded(JkBuild root, Map<Path, JkBuild> modules, List<String> renamed) {}
+    /**
+     * The root and members of an export, {@code renamed}, why the root has another name than its
+     * manifest's, and {@code processors}, what each one's class paths bring of annotation processors.
+     */
+    private record Loaded(JkBuild root, Map<Path, JkBuild> modules, List<String> renamed, Map<Path, Found> processors) {
+
+        Loaded(JkBuild root, Map<Path, JkBuild> modules, List<String> renamed) {
+            this(root, modules, renamed, Map.of());
+        }
+
+        Found found(Path dir) {
+            return processors.getOrDefault(dir, Found.NOTHING);
+        }
+    }
 
     /**
      * What an export warns of, each line with the member it is about. A member does not repeat what the
@@ -284,7 +307,11 @@ public final class GenerateOps {
             views.put(e.getKey(), tool.apply(view, pins));
         }
         JkBuild view = ExportView.of(dir, root, root, modules.values(), all, addedTests(dir, root, locks));
-        return new Loaded(tool.apply(view, all), views, loaded.renamed());
+        ExportSearch search = new ExportSearch(locks, views);
+        Map<Path, Found> found = new HashMap<>();
+        views.forEach((at, member) -> found.put(at, search.of(at, Objects.requireNonNull(modules.get(at)), member)));
+        found.put(dir, search.of(dir, root, view));
+        return new Loaded(tool.apply(view, all), views, loaded.renamed(), found);
     }
 
     /**
