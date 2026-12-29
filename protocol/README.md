@@ -299,7 +299,7 @@ none); a `reported` interface comes back in the worker's `ProducedOutput.interfa
 come from exactly one source: a path, a glob, another action's output, a resolved package, an
 environment variable, or a literal digest. Paths and globs are relative to the member, or with
 `base: workspace` to the workspace root (a root lock file, a shared configuration; keyed by the
-workspace-relative path, `//pnpm-lock.yaml`); a glob may `exclude` patterns, and never walks into
+workspace-relative path, `//pnpm-lock.yaml`); a glob may `exclude` patterns, may say `written` where the run writes among its matches itself (a result they moved under is not kept, without a warning), and never walks into
 an output of the plan that lies in the tree. A match that is a symbolic link is keyed by its
 target (and, for a link to a file, the file's digest); a link inside a directory input is a line
 of the tree's digest, never followed; a directory input, or the directory a glob's fixed part

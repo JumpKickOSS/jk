@@ -23,6 +23,8 @@ type outsideReads struct {
 	inputs []protocol.Input
 	trees  []sourceTree // the source trees of the workspace packages used, built or not
 	files  []string     // the shared configuration files, absolute
+	// members are the workspace's packages it uses, and those they use.
+	members []*member
 }
 
 // sourceTree is a directory whose files are read, but the excluded ones (relative to it).
@@ -77,6 +79,7 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 		if u != nil && !queued[u] {
 			queued[u] = true
 			queue = append(queue, u)
+			r.members = append(r.members, u)
 		}
 	}
 	// settings adds the configuration that applies to the sources of u, and the packages its
@@ -134,7 +137,7 @@ func (p *Pack) outsideReads(m *member, pc *planCtx, w want) outsideReads {
 		u := queue[0]
 		queue = queue[1:]
 		uses(u)
-		t := sourceTree{dir: u.dir, exclude: sourceExcludes(u)}
+		t := sourceTree{dir: u.dir, exclude: p.sourceExcludes(pc.root, u)}
 		r.trees = append(r.trees, t)
 		if u.builds(w) {
 			// Its build comes first, and its output is what node_modules links to.
@@ -169,20 +172,24 @@ func (p *Pack) memberAt(root, dir string) *member {
 	return p.findMember(root, func(m *member) bool { return osfile.Holds(m.dir, dir) })
 }
 
-// excludesBelow are the exclude patterns of dir as a source tree: neverSources, and the outputs of the
-// members of root's workspace that hold it or lie below it, the reading one's own among them.
+// excludesBelow are the exclude patterns of dir as a source tree: neverSources, and what the builds jk runs
+// write in the members of root's workspace that hold it or lie below it, the reading one's own among them.
 func (p *Pack) excludesBelow(root, dir string) []string {
 	ex := neverSources()
 	for _, m := range p.members.In(root) {
-		if m.out.Dir == "" {
-			continue
+		if d := p.written(root, m); d != "" {
+			if rel, ok := relIn(dir, filepath.Join(m.dir, filepath.FromSlash(d))); ok && rel != "." {
+				ex = append(ex, rel+"/**")
+			}
 		}
-		if rel, ok := relIn(dir, filepath.Join(m.dir, filepath.FromSlash(outputTop(m.out.Dir)))); ok && rel != "." {
-			ex = append(ex, rel+"/**")
-		}
-		if rel, ok := relIn(dir, m.dir); ok && rel != "." {
-			for _, e := range neverSources() {
-				ex = append(ex, path.Join(rel, e))
+		if rel, ok := relIn(dir, m.dir); ok {
+			if m.out.Framework == "next" {
+				ex = append(ex, path.Join(rel, "next-env.d.ts"))
+			}
+			if rel != "." {
+				for _, e := range neverSources() {
+					ex = append(ex, path.Join(rel, e))
+				}
 			}
 		}
 	}
@@ -274,41 +281,22 @@ func jsonStrings(raw json.RawMessage) []string {
 // build does not write: an entry of its package.json outside the output, or none (Node then takes
 // index.js in the package's own directory).
 func (m *member) entersSources() bool {
-	top := outputTop(m.out.Dir)
-	entries := 0
-	for _, raw := range []json.RawMessage{m.pj.Main, m.pj.Module, m.pj.Types, m.pj.Typings, m.pj.Browser, m.pj.Exports} {
-		for _, e := range jsonStrings(raw) {
-			e = path.Clean(e)
-			if e == filePackageJSON {
-				continue
-			}
-			entries++
-			if e != top && !strings.HasPrefix(e, top+"/") {
-				return true
-			}
-		}
-	}
-	return entries == 0
+	es := m.entries()
+	return len(es) == 0 || slices.ContainsFunc(es, func(e string) bool { return e != m.out.Dir && !strings.HasPrefix(e, m.out.Dir+"/") })
 }
 
 // entersBuilt reports whether an entry of the package's package.json is a file a build writes: one in
 // the output, or in a directory that is an output by its name, or one that is not there.
 func (m *member) entersBuilt() bool {
-	top := outputTop(m.out.Dir)
-	for _, raw := range []json.RawMessage{m.pj.Main, m.pj.Module, m.pj.Types, m.pj.Typings, m.pj.Browser, m.pj.Exports, m.pj.Bin} {
-		for _, e := range jsonStrings(raw) {
-			e = path.Clean(e)
-			first, _, _ := strings.Cut(e, "/")
-			if e == top || strings.HasPrefix(e, top+"/") || first != e && slices.Contains(outputNames, first) {
-				return true
-			}
-			if path.Ext(e) == "" || strings.Contains(e, "*") {
-				continue // main: "index" or a directory's, or a pattern
-			}
-			if _, err := os.Lstat(filepath.Join(m.dir, filepath.FromSlash(e))); errors.Is(err, fs.ErrNotExist) {
-				return true
-			}
+	return slices.ContainsFunc(m.entries(), func(e string) bool {
+		first, _, _ := strings.Cut(e, "/")
+		if e == m.out.Dir || strings.HasPrefix(e, m.out.Dir+"/") || first != e && slices.Contains(outputNames, first) {
+			return true
 		}
-	}
-	return false
+		if path.Ext(e) == "" || strings.Contains(e, "*") {
+			return false // main: "index" or a directory's, or a pattern
+		}
+		_, err := os.Lstat(filepath.Join(m.dir, filepath.FromSlash(e)))
+		return errors.Is(err, fs.ErrNotExist)
+	})
 }

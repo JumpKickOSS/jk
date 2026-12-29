@@ -43,10 +43,10 @@ func TestRenameMemberAlikeByShape(t *testing.T) {
 	if len(p.Candidates) != 1 || p.Candidates[0].Path != "o/use.x" || p.Candidates[0].Span != graph.SpanOn(1, 8, 14) || p.Candidates[0].Grade != graph.Inferred {
 		t.Errorf("candidates %+v", p.Candidates)
 	}
-	if done := renameDone(g, p, nil, nil, ""); !strings.HasPrefix(done, "Left to check by hand: Other.strict (o/lib.x:2)") {
+	if done := renameDone(g, p, nil, nil, "", nil); !strings.HasPrefix(done, "Left to check by hand: Other.strict (o/lib.x:2)") {
 		t.Errorf("done: %s", done)
 	}
-	if line := p.leftoverLine(g, tr.root, p.Candidates); !strings.Contains(line, "none proven a use of") || !strings.Contains(line, "o/lib.x:2 (another declaration, Other.strict"+unjudged) {
+	if line, _ := p.leftoverLine(g, tr.root, p.Candidates, nil); !strings.Contains(line, "none proven a use of") || !strings.Contains(line, "o/lib.x:2 (another declaration, Other.strict"+unjudged) {
 		t.Errorf("left: %s", line)
 	}
 }
@@ -76,7 +76,7 @@ func TestAnotherPackagesInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if line := p.leftoverLine(g, tr.root, p.Candidates); !strings.Contains(line, "a/a.x:2,3 (another declaration, shutter.Shut()"+unjudged) {
+	if line, _ := p.leftoverLine(g, tr.root, p.Candidates, nil); !strings.Contains(line, "a/a.x:2,3 (another declaration, shutter.Shut()"+unjudged) {
 		t.Errorf("left: %s", line)
 	}
 }

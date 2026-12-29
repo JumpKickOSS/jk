@@ -21,7 +21,7 @@ import (
 
 // keyVersion is the producer version of every action key: bump it when an action's command or
 // layout changes in a way its key material does not show.
-const keyVersion = "node-4"
+const keyVersion = "node-5"
 
 // neverInput are directories of a Node project that are never a build's input: installed
 // packages, tools' caches, other builds' outputs, jk's and git's own.
@@ -85,7 +85,8 @@ type planCtx struct {
 	root, verb string
 	plat       protocol.Platform
 	want       want
-	env        map[string]string // the job's environment, as far as PlanEnv asks
+	env        map[string]string  // the job's environment
+	scriptKeys []protocol.KeyItem // it, as the key of a script's action holds it
 	req        *protocol.BuildRequest
 	tokens     map[string]string // member -> bound Node toolchain
 	homes      map[string]string // member -> its home
@@ -142,6 +143,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 	if pc.plat.OS == "" {
 		pc.plat = p.describedPlatform()
 	}
+	pc.scriptKeys = scriptKeys(in.Env, pc.plat.OS == "windows")
 	var ms []*member
 	for _, pi := range in.Members {
 		if in.Verb == "image" && pi.Image != nil {
@@ -178,8 +180,8 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 			}
 		}
 	}
-	// A root's tests are of its packages, as built; a package's are too of a root whose build [node]
-	// names, whether or not its package.json says that it uses it.
+	p.followRootBuilds(&pc, out.Actions)
+	// A root's tests are of its packages, as built.
 	for i := range out.Actions {
 		t := &out.Actions[i]
 		if t.Kind != KindTest {
@@ -191,7 +193,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 			if a.Kind != KindBuild || u == m {
 				continue
 			}
-			if m.root && osfile.Holds(m.dir, u.dir) && (!a.OnDemand || testable(m, u)) || u.root && osfile.Holds(u.dir, m.dir) {
+			if m.root && osfile.Holds(m.dir, u.dir) && (!a.OnDemand || p.testable(in.Root, m, u)) {
 				t.Deps = append(slices.Clip(t.Deps), a.ID)
 			}
 		}
@@ -207,7 +209,7 @@ func (p *Pack) plan(in protocol.PlanParams) (protocol.PlanResult, error) {
 // testable reports whether the tests of a workspace's root m may be of its package u, one with no test
 // script of its own: the root uses it, others can import or run it (package.json names an entry), or
 // test files lie in it. An application that has neither is no test's.
-func testable(m, u *member) bool {
+func (p *Pack) testable(root string, m, u *member) bool {
 	if slices.Contains(m.uses, u.id) {
 		return true
 	}
@@ -216,7 +218,7 @@ func testable(m, u *member) bool {
 			return true
 		}
 	}
-	exclude, found := sourceExcludes(u), false
+	exclude, found := p.sourceExcludes(root, u), false
 	err := filepath.WalkDir(u.dir, func(f string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -323,13 +325,8 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	} else {
 		modules = protocol.Input{Role: "modules", Action: m.installer + ":node:install", Output: "modules"}
 	}
-	sources := sourceInputs(m)
-	for _, k := range slices.Sorted(maps.Keys(pc.env)) {
-		if baked(k) {
-			sources = append(sources, protocol.Input{Role: "env", Env: k})
-		}
-	}
-	inputs := append(append([]protocol.Input{}, sources...), modules)
+	scriptPWD(env, m.dir, plat.OS == "windows")
+	inputs := append(p.ownInputs(pc.root, m), modules)
 	outside := p.outsideReads(m, pc, w)
 	pc.outside[m.id] = outside
 	inputs = append(inputs, outside.inputs...)
@@ -343,18 +340,23 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		}
 	} else if m.builds(w) {
 		o := m.out
+		read := slices.Clone(inputs)
+		read[0].Written = true // it writes beside its output, as often as not
 		build := protocol.Action{
 			ID: prefix + "build", Member: m.id, Kind: KindBuild, Label: pmLabel(m.manager, script), Stage: "compile",
 			Toolchain: tok,
-			Inputs:    inputs,
+			Inputs:    read,
 			Outputs:   []protocol.OutputDecl{{Name: o.Name(), Path: o.Dir, Kind: "dir", Base: protocol.BaseMember, Optional: o.Framework == "plain" && m.cfg.Out == "", Scratch: o.scratch()}},
-			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-				packsdk.Value("script", script), packsdk.Value("command", m.pj.Scripts[script]), packsdk.Value("out", o.Dir), packsdk.Value("manager", pm.identity)}},
+			Key: protocol.KeyMaterial{Version: keyVersion, Material: append([]protocol.KeyItem{
+				packsdk.Value("script", script), packsdk.Value("command", m.pj.Scripts[script]), packsdk.Value("out", o.Dir), packsdk.Value("manager", pm.identity)}, pc.scriptKeys...)},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(script, nil)...), Env: env, Problems: tscProblems, Chatter: scriptChatter}},
 			Cost: dirLock(m),
 		}
 		for i, f := range buildInfos(m) {
 			build.Outputs = append(build.Outputs, protocol.OutputDecl{Name: fmt.Sprintf("build-info-%d", i+1), Path: f, Kind: "file", Base: protocol.BaseMember, Optional: true})
+		}
+		if m.root {
+			p.rootOutputs(pc.root, m, &build)
 		}
 		if set := pc.images[m.id]; set != nil {
 			laid, img, err := imageOf(m, pc, pm, build, *set)
@@ -403,8 +405,8 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		check := protocol.Action{
 			ID: prefix + "check", Member: m.id, Kind: KindCheck, Label: pmLabel(m.manager, tc), Stage: "check",
 			Toolchain: tok, Inputs: inputs,
-			Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-				packsdk.Value("script", tc), packsdk.Value("command", m.pj.Scripts[tc]), packsdk.Value("manager", pm.identity)}},
+			Key: protocol.KeyMaterial{Version: keyVersion, Material: append([]protocol.KeyItem{
+				packsdk.Value("script", tc), packsdk.Value("command", m.pj.Scripts[tc]), packsdk.Value("manager", pm.identity)}, pc.scriptKeys...)},
 			Run:  protocol.Run{Exec: &protocol.Exec{Argv: append(slices.Clone(pm.argv), m.manager.runArgs(tc, nil)...), Env: env, Problems: tscProblems, Chatter: scriptChatter}},
 			Cost: dirLock(m),
 		}
@@ -429,13 +431,9 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:test",
 			Message: fmt.Sprintf("%s: the workspace root's \"test\" script is not run: it runs its packages' scripts, and jk runs each of those itself ([node] test in the root jk.toml runs it)", m.label)})
 	} else if w.tests {
-		tm, inputs := m, inputs
+		tm := m
 		if m.root {
 			tm = p.wholeTree(pc.root, m)
-			inputs = append(sourceInputs(tm), inputs[1:]...)
-		}
-		if _, ok := pc.env[ciEnv]; ok {
-			inputs = append(slices.Clip(inputs), protocol.Input{Role: "env", Env: ciEnv})
 		}
 		t, tdiags, app := p.testAction(tm, pc, pm, prefix, inputs, env)
 		diags = append(diags, tdiags...)
@@ -725,20 +723,6 @@ func dirLock(m *member) *protocol.Cost {
 // outputNames are directories that hold a build's output and nothing else, by their name.
 var outputNames = []string{"dist", "build", "out"}
 
-// outputTop is the directory a build whose output is dir writes in: dir, or a directory above it
-// that is an output by its name, since a build writes beside its output too (ng build's
-// dist/<app>/3rdpartylicenses.txt beside dist/<app>/browser). A directory above it of any other
-// name holds sources (web/dist, src/generated).
-func outputTop(dir string) string {
-	segs := strings.Split(dir, "/")
-	for i, s := range segs {
-		if slices.Contains(outputNames, s) {
-			return strings.Join(segs[:i+1], "/")
-		}
-	}
-	return dir
-}
-
 // neverSources are the exclude patterns of what is no source in any project's directory.
 func neverSources() []string {
 	var ex []string
@@ -751,20 +735,15 @@ func neverSources() []string {
 	return append(ex, "*.tsbuildinfo", "**/*.tsbuildinfo")
 }
 
-// sourceInputs are the member's files every build and test reads: all of them but sourceExcludes.
-func sourceInputs(m *member) []protocol.Input {
-	return []protocol.Input{{Role: "source", Glob: "**", Exclude: sourceExcludes(m)}}
-}
-
-// sourceExcludes are the member's files that are no source: neverSources, the build's output, what
-// the framework's build writes beside its sources, and nested members.
-func sourceExcludes(m *member) []string {
+// sourceExcludes are the member's files that are no source of its own: neverSources, the output that a
+// build jk runs writes, what the framework's build writes beside its sources, and nested members.
+func (p *Pack) sourceExcludes(root string, m *member) []string {
 	if m.whole != nil {
 		return m.whole
 	}
 	ex := neverSources()
-	if m.out.Dir != "" {
-		ex = append(ex, outputTop(m.out.Dir)+"/**")
+	if d := p.written(root, m); d != "" {
+		ex = append(ex, d+"/**")
 	}
 	if m.out.Framework == "next" {
 		// next build writes next-env.d.ts into the project on every build: an input, it made the

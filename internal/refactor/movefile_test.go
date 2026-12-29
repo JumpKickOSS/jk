@@ -236,6 +236,40 @@ func TestPathMentions(t *testing.T) {
 	if len(got) != 1 || got[0].Old != "src/util" || got[0].New != "src/lib" || got[0].Span.Start.Col != 9 {
 		t.Fatalf("directory mentions %+v", got)
 	}
+
+	// A path from the directory of the file that writes it, with no "./": a manifest's, a configuration's.
+	writeFiles(t, root, map[string]string{"packages/core/build.config.js": "a('src/index.ts'); b('<rootDir>/src/index.ts'); c('other/src/index.ts', '../src/index.ts', '**/src/index.ts');\n"})
+	got = pathMentions(root, []string{"packages/core/build.config.js"}, "packages/core/src/index.ts", "packages/core/src/lib.ts", false)
+	if len(got) != 2 || got[0].Span.Start.Col != 4 || got[1].Span.Start.Col != 33 || got[0].New != "src/lib.ts" {
+		t.Fatalf("mentions from the file's own directory %+v", got)
+	}
+}
+
+// What the pack says names the moved file, and did not edit, is listed, and the answer claims neither
+// that no file names it nor that nothing is left.
+func TestRenameFileNamesWhatIsLeft(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"src/index.ts": "export const a = 1;\n"})
+	ts := &protocol.RefactorRules{FileMoves: &protocol.RefactorFileMoves{Edits: true}, Proves: true}
+	g := &moveGraphs{root: root, rules: map[string]*protocol.RefactorRules{".ts": ts}, proof: &protocol.Proof{Verdict: protocol.ProofProven, Said: "checked"},
+		notes: []string{"manifest:3 (main) may be built from it"}}
+	jobs := &scriptedJobs{}
+	e := New(Config{Graphs: g, Jobs: jobs, Journal: scriptedJournal{jobs: jobs}, StateDir: t.TempDir()})
+	req := tools.RefactorRequest{Op: "rename", Dir: root, Address: "file:src/index.ts", To: "src/lib.ts"}
+	for _, again := range []bool{false, true} {
+		res, err := e.Refactor(context.Background(), req)
+		if err != nil || res.IsError {
+			t.Fatalf("%v %s", err, res.Text)
+		}
+		for _, w := range []string{"Names the file, not edited (1):\n  manifest:3 (main) may be built from it"} {
+			if !strings.Contains(res.Text, w) {
+				t.Errorf("again %v: lacks %q:\n%s", again, w, res.Text)
+			}
+		}
+		if !again && !strings.Contains(res.Text, "\nNot done: edit by hand") || strings.Contains(res.Text, "Nothing is left") || strings.Contains(res.Text, "no file names it") {
+			t.Errorf("again %v:\n%s", again, res.Text)
+		}
+	}
 }
 
 // moveGraphs is the graph service as a rename of a file asks it: the walk, the tree's facts as it
@@ -245,6 +279,7 @@ type moveGraphs struct {
 	rules map[string]*protocol.RefactorRules // by extension
 	edits []protocol.SpanEdit
 	asked []protocol.PathMove
+	notes []string
 	proof *protocol.Proof // nil: the pack cannot tell
 	// proved is the change the pack was last asked to prove.
 	proved *protocol.Change
@@ -307,7 +342,7 @@ func (g *moveGraphs) OwnerOf(_ context.Context, _ string, p string) (graphsvc.Fi
 
 func (g *moveGraphs) MoveEdits(_ context.Context, _, _, _ string, moves []protocol.PathMove) (protocol.ExtractResult, error) {
 	g.asked = moves
-	return protocol.ExtractResult{Edits: g.edits}, nil
+	return protocol.ExtractResult{Edits: g.edits, Notes: g.notes}, nil
 }
 
 // A rename of a file: address moves the file with the pack's edits and proves it with a build of

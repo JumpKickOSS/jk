@@ -2,10 +2,12 @@ package refactor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
 )
 
 // After a field's rename, the answer names every place the files the graph reads still write the
@@ -82,5 +84,25 @@ func TestRenameLeftovers(t *testing.T) {
 	}
 	if got := leftoverLine("Account.owner", nil); got != "" {
 		t.Errorf("none left: %q", got)
+	}
+}
+
+// Of the places left, those in a file that puts something in a module's place by its language's rules
+// may be the renamed one's, unless the compiler read the file.
+func TestLeftoversInMocks(t *testing.T) {
+	tr := &tree{t: t, root: t.TempDir()}
+	tr.file("m/a.x", "mock('m', { owner: 1 })\n", graph.Exact)
+	tr.outlined("m/b.x", "mock('m', { owner: 1 })\n")
+	tr.outlined("m/c.x", "other({ owner: 1 })\n")
+	tr.outlined("fakes/d.x", "owner = 1\n")
+	g := tr.graph()
+	ls := leftovers(g, tr.root, []string{"owner"}, nil, nil, nil)
+	rules := map[string]*protocol.RefactorRules{"lang": {StandIns: `^fakes/|mock\(`}, "none": nil}
+	mocks := mocksAmong(g, tr.root, ls, rules)
+	if want := []string{"fakes/d.x:1", "m/b.x:1"}; !slices.Equal(mocks, want) {
+		t.Errorf("%q, want %q", mocks, want)
+	}
+	if done := renameDone(g, &Plan{Renames: []Rename{{Name: "owner"}}}, nil, nil, "", mocks); !strings.HasPrefix(done, "Left to check by hand: what stands in for its module at fakes/d.x:1, m/b.x:1 (a mock)") {
+		t.Errorf("done: %s", done)
 	}
 }

@@ -88,12 +88,11 @@ func TestTestScriptKeepsTheJobsNodeOptions(t *testing.T) {
 		if got, want := env["NODE_OPTIONS"], strings.TrimSpace(own+" "+env["JK_NODE_OPTIONS"]); got != want || !strings.Contains(got, "place.cjs") {
 			t.Errorf("NODE_OPTIONS %q, want %q", got, want)
 		}
-		keyed := slices.ContainsFunc(ta.Key.Material, func(k protocol.KeyItem) bool { return k.Name == "node-options" && *k.Value == own })
-		if keyed != (own != "") {
-			t.Errorf("own options %q keyed: %v", own, keyed)
+		if !keyedOn(ta, "NODE_OPTIONS") {
+			t.Errorf("own options %q are not in the key", own)
 		}
 	}
-	if !slices.Contains(PlanEnv, "NODE_OPTIONS") {
+	if !slices.Contains(planEnv, "NODE_OPTIONS") {
 		t.Error("the plan does not receive NODE_OPTIONS")
 	}
 }
@@ -394,6 +393,48 @@ func TestCollectSaysWhatIsKnown(t *testing.T) {
 		if said := len(res.Diagnostics) == 1 && res.Diagnostics[0].Code == codeNoReport && res.Diagnostics[0].Severity == c.severity; said != (c.severity != "") || (res.Uncacheable != "") != (c.severity == protocol.SeverityWarning) {
 			t.Errorf("%s: %+v", c.name, res)
 		}
+	}
+}
+
+// A run that passed though its runner found no test is not one whose tests passed, whichever runner; a
+// selection or a run of related tests that matched none says so in its own way.
+func TestARunOfNoTestSaysSo(t *testing.T) {
+	dir, p := relatedMember(t, "vitest run")
+	ta := testOf(planTests(t, p, dir, nil))
+	sel := testOf(planTests(t, p, dir, &protocol.BuildRequest{Tests: &protocol.TestSelection{Containers: []string{"test/b.test.ts"}}}))
+	empty := `<?xml version="1.0"?><testsuites name="vitest tests" tests="0"></testsuites>`
+	for _, c := range []struct {
+		name   string
+		ta     *protocol.Action
+		files  map[string]string
+		failed bool
+		said   bool
+	}{
+		{"vitest", ta, map[string]string{"1-1.run": "vitest", "1-1.xml": empty}, false, true},
+		{"node", ta, map[string]string{"1-1.owed": "node", "1-1.xml": "<testsuites>\n</testsuites>"}, false, true},
+		{"jest", ta, map[string]string{"1-1.owed": "jest", "1-1.json": `{"testResults":[]}`}, false, true},
+		{"one of two had a test", ta, map[string]string{"1-1.xml": empty, "2-2.xml": `<testsuites><testsuite name="test/a.test.ts"><testcase name="adds"/></testsuite></testsuites>`}, false, false},
+		{"one of two wrote no report", ta, map[string]string{"1-1.xml": empty, "2-2.run": "mocha"}, false, false},
+		{"a failed run", ta, map[string]string{"1-1.xml": empty}, true, false},
+		{"a selection", sel, map[string]string{"1-1.xml": empty}, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			reports := t.TempDir()
+			write(t, reports, c.files)
+			res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: c.ta.ID, Member: ".", Format: c.ta.Reports[0].Format, Reports: []string{reports}, Failed: c.failed})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for _, d := range res.Diagnostics {
+				if d.Code == codeNoTestRan && d.Severity == protocol.SeverityWarning {
+					n++
+				}
+			}
+			if n > 1 || (n == 1) != c.said {
+				t.Errorf("said %d times that no test ran, want %v: %+v", n, c.said, res.Diagnostics)
+			}
+		})
 	}
 }
 

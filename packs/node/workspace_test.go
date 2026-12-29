@@ -427,8 +427,8 @@ func TestRootSettingsAreTheRootPackages(t *testing.T) {
 			t.Errorf("%s: %+v, want npm run %s", id, a, script)
 		}
 	}
-	if a := action(res, "packages/web:node:test"); a != nil && !slices.Contains(a.Deps, ".:node:build") {
-		t.Errorf("web's tests run after %v, not the root's build", a.Deps)
+	if a := action(res, "packages/web:node:test"); a != nil && !slices.ContainsFunc(a.Inputs, func(in protocol.Input) bool { return in.Action == ".:node:build" }) {
+		t.Errorf("web's tests are not keyed on the root's build: %+v", a.Inputs)
 	}
 	if a := action(res, "packages/lib:node:test"); a != nil {
 		t.Errorf("lib has no tests: %+v", a)
@@ -473,7 +473,7 @@ func TestTestsRunInTheJobsCI(t *testing.T) {
 			if got := a.Run.Exec.Env["CI"]; got != c.ci {
 				t.Errorf("the tests have CI=%q, want %q", got, c.ci)
 			}
-			if got := slices.ContainsFunc(a.Inputs, func(in protocol.Input) bool { return in.Env == "CI" }); got != c.keyed {
+			if got := keyedOn(a, "CI"); got != c.keyed {
 				t.Errorf("keyed on CI: %v", got)
 			}
 			if got := strings.Contains(a.Run.Exec.Env["JK_NODE_RUNNERS"], "--ci=false"); got != c.snapshots {

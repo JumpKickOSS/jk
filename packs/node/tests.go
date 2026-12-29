@@ -1,6 +1,7 @@
 package nodepack
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -293,8 +294,8 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		ID: prefix + "test", Member: m.id, Kind: KindTest, Label: pmLabel(m.manager, script), Stage: "test",
 		Toolchain: pc.tokens[m.id],
 		Inputs:    inputs,
-		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
-			packsdk.Value("script", script), packsdk.Value("command", text), packsdk.Value("manager", pm.identity)}},
+		Key: protocol.KeyMaterial{Version: keyVersion, Material: append([]protocol.KeyItem{
+			packsdk.Value("script", script), packsdk.Value("command", text), packsdk.Value("manager", pm.identity)}, pc.scriptKeys...)},
 	}
 	place, why := p.placement(text, runners)
 	if why != "" {
@@ -384,9 +385,6 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		return a, diags, nil, nil
 	}
 	own := pc.env[nodeOptions]
-	if own != "" {
-		a.Key.Material = append(a.Key.Material, packsdk.Value("node-options", own))
-	}
 	if place == placeInside {
 		dir, digest := p.testRunFiles()
 		maps.Copy(env, placeEnv(dir, own, runners, extra, m.reportsNodeTests(), m.watches(pc.env)))
@@ -649,8 +647,8 @@ var relatedCode = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompi
 // run's pass records, nothing for a runner with no such mode: no later run would read it.
 func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner string, place placement, text string, inputs []protocol.Input, pend **pendingPass) ([]string, string) {
 	dir := p.ownDir()
-	if dir == "" || place == placeNone {
-		return nil, ""
+	if dir == "" || place == placeNone || m.whole == nil && len(m.nested) > 0 {
+		return nil, "" // its tests read what they like of the members in its directory
 	}
 	switch runner {
 	case runnerVitest:
@@ -662,7 +660,16 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner string, pl
 		return nil, ""
 	}
 	state := stateFile(dir, m.dir)
-	now := pc.takeSnapshot(m, pc.outside[m.id])
+	now := p.takeSnapshot(pc, m, pc.outside[m.id])
+	if r := p.builtRoot(pc.root, m); r != nil {
+		// The root's build comes first, and may make anything of anything there.
+		own, _ := relIn(r.dir, m.dir)
+		for rel, sum := range pc.treeSnapshot(sourceTree{dir: r.dir, exclude: p.excludesBelow(pc.root, r.dir)}) {
+			if !strings.HasPrefix(rel, own+"/") {
+				now[outsideMark+filepath.ToSlash(r.dir)+"/"+rel] = sum
+			}
+		}
+	}
 	p.suiteContext(now, m, pc, pm, text, inputs)
 	*pend = &pendingPass{file: state, snap: now}
 	lp := readLastPass(state)
@@ -698,17 +705,57 @@ func (p *Pack) relatedFiles(m *member, pc *planCtx, pm pmTool, runner string, pl
 		if relatedConfig().MatchString(f) || !relatedCode().MatchString(f) {
 			return nil, f + " changed, which no import reaches"
 		}
-		if u := p.memberAt(pc.root, filepath.Join(m.dir, filepath.FromSlash(f))); m.whole != nil && u != nil && u.id != m.id && u.pj.Scripts[u.buildScript()] != "" {
+		if u := p.memberAt(pc.root, filepath.Join(m.dir, filepath.FromSlash(f))); m.whole != nil && u != nil && u.id != m.id && (u.hasBuild() || p.builtRoot(pc.root, u) != nil) {
 			return nil, f + " changed, in a package whose tests may read what it builds"
 		}
+	}
+	if f := p.namesBuilt(pc.root, m, now); f != "" {
+		return nil, f + " names what the package's build writes, which no import leads through to its sources"
 	}
 	(*pend).related = true
 	return changed, ""
 }
 
+// namesBuilt is a file of the member's that names the output of its build, or its package by its own
+// name, whose entries lead there; "" for none. The tests a runner relates to a source are those that import it,
+// not those that read what is built from it.
+func (p *Pack) namesBuilt(root string, m *member, files snapshot) string {
+	out := p.written(root, m)
+	if out == "" {
+		return ""
+	}
+	first, _, _ := strings.Cut(out, "/")
+	named := `["'\x60/]` + regexp.QuoteMeta(first) + `(?:["'\x60/]|$)`
+	if m.pj.Name != "" {
+		named += `|["'\x60]` + regexp.QuoteMeta(m.pj.Name) + `["'\x60/]`
+	}
+	re := regexp.MustCompile(named)
+	for _, f := range slices.Sorted(maps.Keys(files)) {
+		if strings.HasPrefix(f, outsideMark) || strings.HasPrefix(f, contextMark) || !relatedCode().MatchString(f) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(m.dir, filepath.FromSlash(f)))
+		if err != nil {
+			return f // gone, or not to be read: nothing says that it does not
+		}
+		// A configuration names the output to leave it out; one that gives it another name leads there.
+		if relatedConfig().MatchString(f) && !bytes.Contains(b, []byte("alias")) {
+			continue
+		}
+		if re.Match(b) {
+			return f
+		}
+	}
+	// "imports" of its package.json lead its own files there under a name of their own (#lib).
+	if slices.ContainsFunc(jsonStrings(m.pj.Imports), func(e string) bool { return strings.HasPrefix(path.Clean(e)+"/", first+"/") }) {
+		return filePackageJSON
+	}
+	return ""
+}
+
 // suiteContext adds to the snapshot what the member's suite is keyed on beside files: the Node it
 // and the packages it uses run on, the packages installed (what decides them: installAction), the
-// script and the package manager, and the variables of the job's environment it is keyed on. The
+// script and the package manager, and the job's environment (scriptKeys). The
 // tests a runner relates to an edit say nothing of a change of one, so it runs the whole suite.
 func (p *Pack) suiteContext(s snapshot, m *member, pc *planCtx, pm pmTool, text string, inputs []protocol.Input) {
 	add := func(name string, v any) {
@@ -718,10 +765,10 @@ func (p *Pack) suiteContext(s snapshot, m *member, pc *planCtx, pm pmTool, text 
 	}
 	add("the test script or its package manager", []string{text, pm.identity})
 	nodes := []string{pc.tokens[m.id]}
+	for _, k := range pc.scriptKeys {
+		add(k.Env[0], k.Digest)
+	}
 	for _, in := range inputs {
-		if in.Env != "" {
-			add(in.Env, pc.env[in.Env])
-		}
 		if id, ok := strings.CutSuffix(in.Action, ":node:build"); ok {
 			nodes = append(nodes, id+" "+pc.tokens[id])
 		}
@@ -801,11 +848,11 @@ func writeLastPass(file string, lp *lastPass) error {
 	return cas.WriteFileAtomic(file, b, 0o644)
 }
 
-// takeSnapshot digests the member's source files, every file sourceInputs takes, and those it reads
+// takeSnapshot digests the member's source files, every file ownInputs takes of it, and those it reads
 // outside its directory.
-func (pc *planCtx) takeSnapshot(m *member, outside outsideReads) snapshot {
+func (p *Pack) takeSnapshot(pc *planCtx, m *member, outside outsideReads) snapshot {
 	s := snapshot{}
-	s.add(sourceTree{dir: m.dir, exclude: sourceExcludes(m)}, "")
+	s.add(sourceTree{dir: m.dir, exclude: p.sourceExcludes(pc.root, m)}, "")
 	for _, t := range outside.trees {
 		for rel, sum := range pc.treeSnapshot(t) {
 			s[outsideMark+filepath.ToSlash(t.dir)+"/"+rel] = sum
@@ -959,6 +1006,12 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		}
 		// A lost record costs a whole suite next time.
 		_ = writeLastPass(pp.file, &lastPass{Snap: pp.snap, At: at, Report: report, Cases: kept(res.Cases), Containers: res.Containers})
+	}
+	if none := func(d protocol.Diagnostic) bool { return d.Code == codeNoTestRan }; written && !in.Failed && len(silent)+len(res.Cases) == 0 &&
+		mark != markSelection && (!related || pending) && !slices.ContainsFunc(res.Diagnostics, none) {
+		// Vitest and Jest told to pass so, or node --test with a pattern that matches no file.
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNoTestRan,
+			Message: label + ": the test script passed, but no test ran: its runner found none"})
 	}
 	res.Containers = append(res.Containers, outermost(label, res.Containers)...)
 	return res, nil

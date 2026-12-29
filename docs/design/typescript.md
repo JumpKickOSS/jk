@@ -309,7 +309,7 @@ script of the package runs: it is built for a tested package that uses it, and o
 type-checked. A package's own build runs before its tests, whether or not they read it.
 
 **`CI`** is `true` for installs, builds and type-checks. A test script has it only from the job's
-environment, and is keyed on it: Vitest and Jest then write a new test's snapshots, and watch nothing, as
+environment, and is keyed on every variable but the session's (`packs/node/env.go`; so are the build and the type-check scripts): Vitest and Jest then write a new test's snapshots, and watch nothing, as
 their input is no terminal. `react-scripts test` and what wraps it watch unless `CI` is set, so jk sets it
 for them and has `place.cjs` add `--ci=false`, which writes the snapshots. Playwright's report of a
 failure is not served.
@@ -317,7 +317,10 @@ failure is not served.
 **The root's `[node]`.** `build`, `test` and `out` in the root `jk.toml` are the root package's when the
 root is a member, as in every npm, pnpm, Yarn or Bun workspace; `version` and `package-manager` are every
 member's. The packages' tests follow a root build named there, since they often read it with no
-dependency in `package.json` to say so.
+dependency in `package.json` to say so. That build is keyed on the whole tree, what nothing declares
+included, and its outputs are the packages' that have no build script, kept by digest and never laid down; beside a
+package that builds itself it is not replayed, unless it is a `tsc -b` whose configurations say what it writes
+(`packs/node/rootbuild.go`).
 Without it jk does not run the root's build script. Where that script does work of its own (`tsc -b`, a bundler)
 and a package has no script, a warning names the package and the setting; a script that has the packages run
 theirs (`pnpm -r build`, `turbo run build`) is context.
@@ -580,6 +583,11 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   undefined, a union's members narrowed by the literal's own discriminants, an intersection's parts, a
   type parameter by its constraint, an array's or tuple's element. Shorthand, methods, spreads and
   destructuring with defaults go the same way.
+- *What a test puts in a module's place* (`tshost/mocks.cjs`). The objects that a mock's factory gives are
+  followed within its file, and an export of a `__mocks__` file overrides the module's of its name; a
+  factory that cannot be followed is a `may-use` edge with the context `stand-in`, which a rename's answer names.
+- *A moved file's package entries* (`tshost/entries.cjs`) are edited by what each `tsconfig*.json` of the
+  package writes from the file; what names it otherwise is a note of the answer to `Moves`.
 - *What a build of the workspace wrote* (`tshost/sources.cjs`). A declaration in a `.d.ts` that a member's
   build wrote is named as its source's, by the first of these that tells: the declaration map; the
   outputs of the package's tsconfigs, their references and `extends` followed; the path (`dist/a.d.ts`

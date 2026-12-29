@@ -9,7 +9,8 @@
 // or without its extension as written) and the moved file's own relative specifiers, and a
 // project's files, include and exclude lists. Components (*.vue) are not in those programs: the
 // specifiers of their script blocks, and the specifiers naming a moved component, are rewritten
-// here the same way, each resolved as the compiler resolves it.
+// here the same way, each resolved as the compiler resolves it. So are the entries of the package.json
+// (entries.cjs).
 //
 // The answer is edits by workspace path, line and byte column, each with the text it replaces,
 // so jkd refuses to write over a file that changed since. Once jkd has written them, it asks the
@@ -17,6 +18,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+
+const { entryEdits } = require('./entries.cjs');
 
 // moveEdits answers p (p.moves: workspace-relative from and to) through the host's own functions
 // h: compilerFor, isNative, program, nearestConfig.
@@ -151,8 +154,9 @@ function moveEdits(p, h) {
       }
     }
   }
+  const notes = entryEdits(ts, root, moves, moved, edit);
   if (conflicts.length > 0) return fail(`the projects disagree on what the move edits (${conflicts.slice(0, 3).join('; ')}); move the file by hand`);
-  return { edits: [...out.values()] };
+  return { edits: [...out.values()], notes };
 }
 
 // respell is the specifier spec, written in directory dir for target, rewritten for newTarget from

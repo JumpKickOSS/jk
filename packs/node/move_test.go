@@ -246,6 +246,77 @@ func moveEditsOf(t *testing.T, fold bool) {
 	}
 }
 
+// A package's entries go with the file they name or that the compiler writes from it, by whichever
+// tsconfig of the package says so; one that names it by a pattern, or that another tool builds, is said.
+func TestTSHostMoveEditsEntries(t *testing.T) {
+	t.Parallel()
+	const built = `{"compilerOptions":{"target":"ES2020","module":"commonjs","strict":true,"types":[],"declaration":true,"rootDir":"src","outDir":"dist"},"include":["src"]}`
+	const checked = `{"compilerOptions":{"target":"ES2020","module":"commonjs","strict":true,"types":[],"noEmit":true},"include":["src"]}`
+	for _, c := range []struct {
+		name, manifest string
+		configs        map[string]string
+		move           protocol.PathMove
+		edits          []string
+		notes          []string // each a part of one
+	}{
+		{"what tsc writes", `{
+  "main": "dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }, "./other": "./dist/other.js" },
+  "bin": { "core": "./dist/index.js" },
+  "files": ["dist"]
+}`, map[string]string{"tsconfig.json": built}, protocol.PathMove{From: "src/index.ts", To: "src/lib.ts"},
+			[]string{"package.json: ./dist/index.d.ts -> ./dist/lib.d.ts", "package.json: ./dist/index.d.ts -> ./dist/lib.d.ts", "package.json: ./dist/index.js -> ./dist/lib.js",
+				"package.json: ./dist/index.js -> ./dist/lib.js", "package.json: dist/index.js -> dist/lib.js", "src/other.ts: ./index -> ./lib"}, nil},
+		{"by the configuration of the build", `{"main":"./dist/index"}`, map[string]string{"tsconfig.json": checked, "tsconfig.build.json": built},
+			protocol.PathMove{From: "src/index.ts", To: "src/lib.ts"}, []string{"package.json: ./dist/index -> ./dist/lib", "src/other.ts: ./index -> ./lib"}, nil},
+		{"the source itself", `{"main":"src/index.ts","imports":{"#it":"./src/index.ts"},"files":["src/index.ts"]}`, map[string]string{"tsconfig.json": checked},
+			protocol.PathMove{From: "src/index.ts", To: "src/api/lib.ts"}, []string{"package.json: ./src/index.ts -> ./src/api/lib.ts", "package.json: src/index.ts -> src/api/lib.ts", "package.json: src/index.ts -> src/api/lib.ts",
+				"src/other.ts: ./index -> ./api/lib"}, nil},
+		{"what a bundler builds, and a pattern", "{\n  \"main\": \"./dist/index.cjs\",\n  \"exports\": { \"./*\": \"./src/*.ts\" }\n}", map[string]string{"tsconfig.json": checked},
+			protocol.PathMove{From: "src/index.ts", To: "src/lib.ts"}, []string{"src/other.ts: ./index -> ./lib"},
+			[]string{`package.json:2 (main: "./dist/index.cjs") may be what a build makes of src/index.ts`, `package.json:3 (exports: "./src/*.ts") takes src/index.ts by a pattern`}},
+		{"a file no entry names", `{"main":"./dist/index.js","files":["dist/*"]}`, map[string]string{"tsconfig.json": built},
+			protocol.PathMove{From: "src/other.ts", To: "src/more.ts"}, nil, nil},
+		{"a directory", `{"main":"./dist/index.js","exports":{"./deep":"./dist/deep/a.js"}}`, map[string]string{"tsconfig.json": built},
+			protocol.PathMove{From: "src/deep", To: "src/far"}, []string{"package.json: ./dist/deep/a.js -> ./dist/far/a.js"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := tsProject(t, 1, false)
+			if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, map[string]string{"package.json": c.manifest, "src/index.ts": "export const a = 1;\n", "src/other.ts": "import { a } from \"./index\";\nexport const b = a;\n", "src/deep/a.ts": "export const d = 1;\n"})
+			write(t, dir, c.configs)
+			h := startTSHost(t, 512)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if res, evs, err := h.check(ctx, dir, `{"op":"check"}`); err != nil || res.Status != "succeeded" {
+				t.Fatalf("check before: %v %+v %+v", err, res, diagnosticsOf(evs))
+			}
+			res, err := h.moveEdits(ctx, dir, c.move)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := editLines(res.Edits); !slices.Equal(got, c.edits) {
+				t.Errorf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(c.edits, "\n"), res.Diagnostics)
+			}
+			if len(res.Notes) != len(c.notes) {
+				t.Errorf("notes %q, want %q", res.Notes, c.notes)
+			}
+			for i, n := range c.notes {
+				if i < len(res.Notes) && !strings.Contains(res.Notes[i], n) {
+					t.Errorf("note %q, want %q", res.Notes[i], n)
+				}
+			}
+			applyMove(t, dir, res.Edits, c.move)
+			if pr := h.prove(ctx, dir, protocol.Change{Edits: res.Edits, Moves: []protocol.PathMove{c.move}}); pr.Verdict != protocol.ProofProven {
+				t.Errorf("proof: %+v", pr)
+			}
+		})
+	}
+}
+
 // A component's script block names a moved module, and a moved component is named by a module
 // (through the bundler's resolution, which the plain program does not hold) and names a module
 // itself: each specifier is rewritten as written.

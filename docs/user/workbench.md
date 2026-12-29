@@ -137,8 +137,30 @@ Windows, and on Linux what `/proc/sys/fs/binfmt_misc` has an interpreter for (QE
 tests and says what the system answers (macOS without Rosetta installed: "bad CPU type in executable"). A
 program of your own that runs them (`-exec`, `go_linux_arm64_exec` on `PATH`) is used, as `go test` does.
 
+A Node build, type-check or test script runs again when any variable of your environment differs
+from its last run: jk cannot see which ones a script reads. The variables that only say which
+terminal, login or agent session you are in do not count: `_`, `PWD`, `OLDPWD`, `SHLVL`, `COLUMNS`,
+`LINES`, `WINDOWID`, `WINDOW`, `TERM_SESSION_ID`, `ITERM_SESSION_ID`, `WT_SESSION`, `WT_PROFILE_ID`,
+`TMUX`, `TMUX_PANE`, `STY`, `ZELLIJ*`, `KITTY_*`, `WEZTERM_*`, `ALACRITTY_*`, `KONSOLE_DBUS_*`,
+`GNOME_TERMINAL_*`, `VSCODE_*`, `STARSHIP_SESSION_KEY`, `MOTD_SHOWN`, `__JK_*`,
+`FNM_MULTISHELL_PATH`, `SSH_*`, `GPG_TTY`, `XDG_SESSION_ID`, `XDG_VTNR`, `XDG_ACTIVATION_TOKEN`,
+`DESKTOP_STARTUP_ID`, `SESSION_MANAGER`, `DBUS_SESSION_BUS_ADDRESS`, `SECURITYSESSIONID`, `XPC_*`,
+`INVOCATION_ID`, `JOURNAL_STREAM`, `SYSTEMD_EXEC_PID`, `MANAGERPID`, `WSL_INTEROP`, `SESSIONNAME`,
+`CLIENTNAME`, `CLAUDE_CODE_*`, `CLAUDE_PID` (`*` stands for any ending), and jk's own secrets, which
+no script gets. A result that depends on one of them is replayed all the same. A script's `PWD` is
+its package's directory. A type-check that jk answers itself runs no script and depends on no
+variable.
+
 `jk test` in a Node workspace runs the `build` script of the packages whose tests run and of those they
 use. A package with no tests that none of them uses is not built; `jk build` builds it.
+
+The workspace root's own `build` script runs when the root's `jk.toml` names it (`[node] build =
+"build"`), as for a `tsc -b` that builds every package. It runs again after any change in the
+workspace, and when the output of a package it builds is missing or was edited. jk takes that output
+from the package's files: `main`, `exports` or `types` in `package.json`, or `outDir` in
+`tsconfig.json`. If some packages have a `build` script of their own, the root's runs every time,
+since jk cannot tell what it adds to theirs; a plain `tsc -b` that writes nowhere in them does not.
+The tests of the packages come after it.
 
 `jk test --coverage` (`-T`) measures what the tests cover. For Java see
 [java/tests.md](java/tests.md#coverage-and-debugging). For Go it is `go test -coverprofile`: each

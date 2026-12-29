@@ -61,6 +61,9 @@ var tsHostSource string
 //go:embed tshost/facts.cjs
 var tsFactsSource string
 
+//go:embed tshost/mocks.cjs
+var tsMocksSource string
+
 //go:embed tshost/contextual.cjs
 var tsContextualSource string
 
@@ -76,6 +79,9 @@ var tsVueSource string
 //go:embed tshost/move.cjs
 var tsMoveSource string
 
+//go:embed tshost/entries.cjs
+var tsEntriesSource string
+
 //go:embed tshost/proof.cjs
 var tsProofSource string
 
@@ -86,10 +92,12 @@ func tsHostFiles() [][2]string {
 		{"host.cjs", strings.ReplaceAll(tsHostSource, "__JK_CONTRACT__", protocol.ContractVersion)},
 		{"facts.cjs", tsFactsSource},
 		{"contextual.cjs", tsContextualSource},
+		{"mocks.cjs", tsMocksSource},
 		{"sources.cjs", tsSourcesSource},
 		{"native.cjs", tsNativeSource},
 		{"vue.cjs", tsVueSource},
 		{"move.cjs", tsMoveSource},
+		{"entries.cjs", tsEntriesSource},
 		{"proof.cjs", tsProofSource},
 	}
 }
@@ -178,6 +186,8 @@ var tsGraph = &protocol.GraphSupport{
 // (tshost/move.cjs). The host proves a change once written (tshost/proof.cjs), from the program
 // its last check or pass kept.
 var tsRefactor = &protocol.RefactorRules{
+	// As mocks.cjs has them, which follows them in the files the compiler reads.
+	StandIns:   `^(?:.*/)?__mocks__/[^/\n]+\.[cm]?[jt]sx?\n|\b(?:vi|vitest|jest)\s*\.\s*(?:mock|doMock|unstable_mockModule)\s*\(`,
 	Schemes:    []string{"ts"},
 	Identifier: `#?[\p{L}\p{Nl}_$][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}_$]*`,
 	Reserved: []string{"break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",

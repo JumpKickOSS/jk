@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -16,8 +17,36 @@ func TestInputsMovedNamesTheFile(t *testing.T) {
 		"lib/src/other.x": "lib/src/other.x changed",
 	} {
 		p := &prepared{checks: map[string]inputCheck{filepath.Join(root, filepath.FromSlash(file)): {token: "was"}}}
-		if got := p.inputsMoved(pa); got != want {
-			t.Errorf("%s: %q, want %q", file, got, want)
+		if got, own := p.inputsMoved(pa); got != want || own {
+			t.Errorf("%s: %q (the run's own: %v), want %q", file, got, own, want)
+		}
+	}
+}
+
+// What moved is the run's own only when nothing else moved (Input.Written).
+func TestInputsMovedByTheRunItself(t *testing.T) {
+	root := t.TempDir()
+	pa := &PlannedAction{Root: root, Dir: root}
+	if err := os.WriteFile(filepath.Join(root, "new.x"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file := func(own bool) map[string]inputCheck {
+		return map[string]inputCheck{filepath.Join(root, "a.x"): {token: "was", own: own}}
+	}
+	glob := func(own bool) []globCheck { return []globCheck{{dir: root, pattern: "*.x", own: own}} }
+	for _, c := range []struct {
+		name string
+		p    *prepared
+		want string
+		own  bool
+	}{
+		{"a file and a new one of the run's", &prepared{checks: file(true), globs: glob(true)}, "a.x changed", true},
+		{"a new file of the run's beside a file that is not", &prepared{checks: file(false), globs: glob(true)}, "a.x changed", false},
+		{"a file of the run's beside a glob that is not", &prepared{checks: file(true), globs: glob(false)}, "the files matching *.x changed", false},
+		{"nothing", &prepared{globs: []globCheck{{dir: root, pattern: "*.y"}}}, "", false},
+	} {
+		if got, own := c.p.inputsMoved(pa); got != c.want || own != c.own {
+			t.Errorf("%s: %q, the run's own: %v", c.name, got, own)
 		}
 	}
 }

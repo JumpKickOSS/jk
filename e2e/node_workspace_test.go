@@ -804,11 +804,15 @@ func TestNodeModulesRestored(t *testing.T) {
 		t.Fatalf("npm ci made %d entries: the test proves little", len(want))
 	}
 
-	empty := []string{"npm_config_cache=" + filepath.Join(t.TempDir(), "empty-npm-cache")}
-	restored := func(what string, extra []string) string {
+	// npm's cache, emptied in its place: under another path the build would run again, whose script gets it.
+	full := cache + ".full"
+	if err := os.Rename(cache, full); err != nil {
+		t.Fatal(err)
+	}
+	restored := func(what string) string {
 		t.Helper()
 		dir := tsProject(t, seed)
-		r := e.run(dir, extra, filepath.Join(bin, exe("jk")), "build", "-O", "jsonl")
+		r := e.run(dir, withCache, filepath.Join(bin, exe("jk")), "build", "-O", "jsonl")
 		if st := stepStatuses(t, r.stdout); r.code != 0 || st[". node:install"] != "cached" || st[". node:build"] != "cached" {
 			t.Fatalf("%s: the install was not restored: %v\n%s", what, st, r)
 		}
@@ -818,7 +822,7 @@ func TestNodeModulesRestored(t *testing.T) {
 		}
 		return dir
 	}
-	second := restored("a second checkout", empty)
+	second := restored("a second checkout")
 
 	// Edited in place, as a person or a tool may: nothing stored changes.
 	edit := filepath.Join(second, "node_modules", "typescript", "package.json")
@@ -830,7 +834,11 @@ func TestNodeModulesRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	restored("a third checkout after an edit in the second", empty)
+	restored("a third checkout after an edit in the second")
+	_ = os.RemoveAll(cache)
+	if err := os.Rename(full, cache); err != nil {
+		t.Fatal(err)
+	}
 
 	// A key input differs: npm ci runs (from the seed's cache: an empty one would fail).
 	for _, c := range []struct {

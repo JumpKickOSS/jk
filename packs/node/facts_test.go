@@ -1261,6 +1261,84 @@ func TestTSHostFactsOutsideTheProject(t *testing.T) {
 	}
 }
 
+// What a mock's factory gives is followed through variables, functions called or passed by name,
+// spreads, assignments and vi.hoisted, for each call that mocks; a read off the object is a use too.
+// Where it cannot be, the module's exports may be used there.
+func TestTSHostFactsMockForms(t *testing.T) {
+	t.Parallel()
+	const head = `declare const vi: { mock(p: unknown, f?: unknown): void; doMock(p: unknown, f?: unknown): void; hoisted<T>(f: () => T): T; fn(f?: unknown): any; importActual<T>(p: string): Promise<T> };
+declare const jest: { mock(p: string, f?: unknown): void; doMock(p: string, f?: unknown): void; unstable_mockModule(p: string, f: unknown): void; requireActual(p: string): object };
+`
+	forms := []struct {
+		name, src string
+		want      []string // the uses of fm, by its lines from the third
+	}{
+		{"a variable", "vi.mock(\"./money.js\", () => {\n  const m = { fm: vi.fn() };\n  m.fm.mock = 1;\n  return m;\n});", []string{"read@5", "write@4"}},
+		{"a variable outside the factory", "const mm = { fm: 1 };\njest.doMock(\"./money.js\", () => mm);", []string{"write@3"}},
+		{"set by name", "vi.doMock(\"./money.js\", () => {\n  const m: any = {};\n  m.fm = 1;\n  return m;\n});", []string{"write@5"}},
+		{"a function by name", "function make() { return { fm: 1 }; }\njest.unstable_mockModule(\"./money.js\", make);", []string{"write@3"}},
+		{"an arrow by name", "const make = async () => ({ fm: 1 });\nvi.mock(\"./money.js\", make);", []string{"write@3"}},
+		{"a function called", "const make = () => ({ fm: 1 });\nvi.mock(\"./money.js\", () => ({ ...make() }));", []string{"write@3"}},
+		{"hoisted", "const h = vi.hoisted(() => ({ m: { fm: 1 } }));\nvi.mock(\"./money.js\", () => h.m);", []string{"write@3"}},
+		{"hoisted, taken apart", "const { m } = vi.hoisted(() => ({ m: { fm: 1 } }));\nvi.mock(\"./money.js\", () => m);", []string{"write@3"}},
+		{"the module's own beside it", "vi.mock(\"./money.js\", async (orig: () => Promise<object>) => {\n  const real = await orig();\n  return Object.assign({}, real, cond ? { fm: 1 } : { other: 2 });\n});\ndeclare const cond: boolean;", []string{"write@5"}},
+		{"another file's factory", "import { make } from \"./make.js\";\nvi.mock(\"./money.js\", make);", []string{"may-use@4"}},
+		{"a computed object", "vi.mock(\"./money.js\", () => new Proxy({}, {}));", []string{"may-use@3"}},
+		{"the module's own alone", "jest.mock(\"./money.js\", () => ({ ...jest.requireActual(\"./money.js\") }));", nil},
+		{"options", "vi.mock(\"./money.js\", { spy: true });", nil},
+		{"an object that mocks nothing", "const m = { fm: 1 };\nvi.mock(\"./money.js\", () => ({ other: m }));", nil},
+	}
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		files := map[string]string{
+			"tsconfig.json": configFor(t, dir, `{"compilerOptions":{"strict":true,"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","types":[]},"include":["src"]}`),
+			"src/money.ts":  "export function fm(n: number): string { return `${n}`; }\nexport function other() {}\nexport default fm;\n",
+			"src/make.ts":   "export const make = () => ({ fm: 1 });\n",
+			// What stands beside the module, for a test that mocks it with no factory.
+			"src/__mocks__/money.ts": "export const fm = () => \"x\";\nconst fake = () => fm();\nexport { fake as other };\n",
+		}
+		asked := []string{"src/money.ts", "src/make.ts", "src/__mocks__/money.ts"}
+		for i, f := range forms {
+			name := fmt.Sprintf("src/f%d.test.ts", i)
+			files[name] = head + f.src + "\nexport {};\n"
+			asked = append(asked, name)
+		}
+		write(t, dir, files)
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, append(asked, "tsconfig.json")...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frags := decodeFacts(t, res)
+		syms := map[string]string{}
+		for _, d := range frags["src/money.ts"].Decls {
+			syms[d.Name] = d.Symbol
+		}
+		lines := func(file, sym string) []string {
+			var out []string
+			for _, r := range frags[file].Refs {
+				if r.To == sym && (r.Rel != graph.RelMayUse || r.Context == graph.MayStandIn) {
+					out = append(out, fmt.Sprintf("%s@%d", r.Rel, r.Span.Start.Line))
+				}
+			}
+			slices.Sort(out)
+			return out
+		}
+		for i, f := range forms {
+			if got := lines(fmt.Sprintf("src/f%d.test.ts", i), syms["fm"]); !slices.Equal(got, f.want) {
+				t.Errorf("%s: %q, want %q", f.name, got, f.want)
+			}
+		}
+		if got := lines("src/__mocks__/money.ts", syms["fm"]); !slices.Equal(got, []string{"overrides@1"}) {
+			t.Errorf("__mocks__'s export: %q", got)
+		}
+		if got := lines("src/__mocks__/money.ts", syms["other"]); !slices.Equal(got, []string{"exports@3"}) {
+			t.Errorf("__mocks__'s export of another name: %q", got)
+		}
+	})
+}
+
 // The keys of what a mock's factory returns are the mocked module's exports, whether or not the file
 // imports the module: a rename of one renames them. A key of another object is not, nor of a mock of
 // another module, nor default.

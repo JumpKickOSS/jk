@@ -418,17 +418,26 @@ func TestPlanActionShapes(t *testing.T) {
 		t.Errorf("build output %+v", o)
 	}
 	src := build.Inputs[0]
-	for _, want := range []string{"node_modules/**", "dist/**", "inner/**", "jk-results.md", ".angular/**", "*.tsbuildinfo", "**/*.tsbuildinfo"} {
+	for _, want := range []string{"node_modules/**", "dist/a/browser/**", "inner/node_modules/**", "jk-results.md", ".angular/**", "*.tsbuildinfo", "**/*.tsbuildinfo"} {
 		if !slices.Contains(src.Exclude, want) {
 			t.Errorf("build source excludes %v, missing %s", src.Exclude, want)
 		}
 	}
-	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Env == "VITE_API" }) {
-		t.Errorf("build is not keyed on VITE_API: %+v", build.Inputs)
+	// What a script gets of the environment is in its key, by digest; the install reads what it reads.
+	for _, a := range []protocol.Action{build, test} {
+		var names []string
+		for _, k := range a.Key.Material {
+			names = append(names, k.Env...)
+			if len(k.Env) > 0 && k.Value != nil {
+				t.Errorf("%s: the plan holds the value of %v", a.ID, k.Env)
+			}
+		}
+		if want := []string{"HOME", "PATH", "VITE_API"}; !slices.Equal(names, want) {
+			t.Errorf("%s is keyed on %v, want %v", a.ID, names, want)
+		}
 	}
-	// PATH and HOME find the package manager; they key nothing.
-	if slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Env == "PATH" || in.Env == "HOME" }) {
-		t.Errorf("build is keyed on the tool environment: %+v", build.Inputs)
+	if slices.ContainsFunc(install.Key.Material, func(k protocol.KeyItem) bool { return len(k.Env) > 0 }) {
+		t.Errorf("the install is keyed on the environment: %+v", install.Key.Material)
 	}
 	if !slices.ContainsFunc(build.Inputs, func(in protocol.Input) bool { return in.Action == install.ID }) {
 		t.Errorf("build does not take the install: %+v", build.Inputs)

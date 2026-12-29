@@ -44,6 +44,8 @@ type PackageJSON struct {
 	Typings json.RawMessage `json:"typings"`
 	Browser json.RawMessage `json:"browser"`
 	Exports json.RawMessage `json:"exports"`
+	// Imports are its own names for files, for itself alone.
+	Imports json.RawMessage `json:"imports"`
 	// Bin and Directories.Bin are the package's executables: an install links them into
 	// node_modules/.bin and makes the files themselves executable.
 	Bin         json.RawMessage `json:"bin"`
@@ -82,7 +84,7 @@ var unsupportedKeys = map[string]string{
 	"start":          "jk run starts only a server the framework names (Next.js standalone, SvelteKit adapter-node, Nuxt)",
 	"classpath-root": "a JVM member takes the static files under static/",
 	"webapp-root":    "a war's web content is not taken from a Node member yet",
-	"env-prefixes":   "the build is keyed on NODE_ENV and the VITE_, NEXT_PUBLIC_, NUXT_PUBLIC_ and PUBLIC_ variables",
+	"env-prefixes":   "the build is keyed on every variable of your environment",
 	"inputs":         "the build's inputs are the member's files",
 	"steps":          "extra Node steps are not run yet",
 	"exports":        "exports are not read yet",
@@ -222,30 +224,26 @@ func frameworkOutput(dir string, pj *PackageJSON) Output {
 	case has("vite.config.*") != "" || pj.depends("vite"):
 		return Output{Dir: "dist", Static: true, Framework: "vite"}
 	}
-	if scriptRuns(pj.Scripts["build"], "tsc") {
+	// With no script of its own, the root's builds it, as its files say.
+	if script, ok := pj.Scripts["build"]; !ok || scriptRuns(script, "tsc") {
 		if out := tsconfigOutDir(dir); out != "" {
 			return Output{Dir: out, Static: true, Framework: "tsc"}
+		}
+		if out := entryOutput(pj); !ok && out != "" {
+			return Output{Dir: out, Static: true, Framework: "plain"}
 		}
 	}
 	return Output{Dir: "dist", Static: true, Framework: "plain"}
 }
 
-// tsconfigOutDir is tsconfig.json's compilerOptions.outDir, member-relative and clean; "" when
-// it names none (or one outside the member).
+// tsconfigOutDir is the compilerOptions.outDir of tsconfig.json, or of what it extends, member-relative
+// and clean; "" when it names none, one outside the member, or writes nothing.
 func tsconfigOutDir(dir string) string {
-	b, err := os.ReadFile(filepath.Join(dir, "tsconfig.json"))
-	if err != nil {
-		return ""
+	s := settingsOf(filepath.Join(dir, "tsconfig.json"), nil)
+	if rel, ok := relIn(dir, s.outDir); ok && !s.noEmit && s.outDir != "" && safeRel(rel) {
+		return rel
 	}
-	var tc struct {
-		CompilerOptions struct {
-			OutDir string `json:"outDir"`
-		} `json:"compilerOptions"`
-	}
-	if json.Unmarshal(stripJSONC(b), &tc) != nil || tc.CompilerOptions.OutDir == "" || !safeRel(tc.CompilerOptions.OutDir) {
-		return ""
-	}
-	return path.Clean(filepath.ToSlash(tc.CompilerOptions.OutDir))
+	return ""
 }
 
 // stripJSONC turns JSON with comments and trailing commas (a tsconfig.json) into JSON: comments

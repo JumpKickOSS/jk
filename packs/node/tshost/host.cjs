@@ -38,6 +38,7 @@ const { facts, fileKey, throwSite, resolvedAll, unresolved, optionsKey, CODE_FIL
 const native = require('./native.cjs');
 const { Sources, stampOf } = require('./sources.cjs');
 const vue = require('./vue.cjs');
+const { stoodFor } = require('./mocks.cjs');
 const { moveEdits } = require('./move.cjs');
 const { proveChange } = require('./proof.cjs');
 
@@ -517,7 +518,8 @@ function program(c, cwd, configPath, vt, inferred, want, overlay) {
     undefined, undefined, proj.vue && proj.vue.extraFileExtensions) : { options: Object.assign(defaultInferred(ts), emitless), errors: [] };
   if (!parsed) return { configDiags };
   if (inferred) {
-    parsed = { options: inferredOptions(parsed.options), fileNames: inferred.roots, errors: [] };
+    const options = inferredOptions(parsed.options);
+    parsed = { options, fileNames: [...new Set([...inferred.roots, ...stoodFor(c.ts, inferred.roots, options)])], errors: [] };
   } else if (want && !want(parsed)) {
     return { parsed, built: false, configDiags };
   }
