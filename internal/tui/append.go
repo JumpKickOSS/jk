@@ -15,6 +15,11 @@ const HeartbeatInterval = 30 * time.Second
 // BlockedAfter is how long a plain run whose every step waits says nothing of it.
 const BlockedAfter = 5 * time.Second
 
+// QuietTestsAfter is how long tests may say nothing (no result, no line) before a plain run says that
+// they still run, and again while they stay so: they may be slow, or never end, which only a person can
+// tell apart.
+const QuietTestsAfter = time.Minute
+
 // Lines a plain run prints about memory holds and suspends.
 const (
 	holdStartedLine = "JumpKick build paused - Waiting for system memory to become available..."
@@ -51,6 +56,9 @@ type appendRenderer struct {
 	// blockedAt is when the wait blockedFor was last told (tellBlocked).
 	blockedAt  time.Time
 	blockedFor string
+
+	// quietAt is when tests that say nothing were last told (tellQuietTests).
+	quietAt time.Time
 }
 
 func newAppend(o Options, cadence bool) *appendRenderer {
@@ -186,7 +194,7 @@ func (a *appendRenderer) Tick() {
 		return
 	}
 	now := a.run.now()
-	if a.tellBlocked(now) || !a.cadence {
+	if a.tellBlocked(now) || a.tellQuietTests(now) || !a.cadence {
 		return
 	}
 	if held := a.run.held(); held >= 0 {
@@ -231,6 +239,27 @@ func (a *appendRenderer) tellBlocked(now time.Time) bool {
 	line := PlainWedge(PlainPulse, a.run.Title, joinLabel(a.run.memberName(w.member),
 		fmt.Sprintf("waiting %ds for %s", since/time.Second, stepWaitPhrase(w.waiting))))
 	a.printPlain(clipPlain(line, 80))
+	return true
+}
+
+// tellQuietTests says which tests have said nothing for QuietTestsAfter, and how long they have run.
+func (a *appendRenderer) tellQuietTests(now time.Time) bool {
+	w := a.run.quietTests()
+	if w == nil || a.run.held() >= 0 || now.Sub(w.heardAt) < QuietTestsAfter {
+		return false
+	}
+	if now.Sub(a.quietAt) < QuietTestsAfter {
+		return true
+	}
+	a.quietAt = now
+	told := func(d time.Duration) string { return ClockMillis(d.Milliseconds()) }
+	tail := fmt.Sprintf("tests still running after %s", told(now.Sub(w.startedAt)))
+	if w.heardAt.After(w.startedAt) {
+		tail += ", silent for " + told(now.Sub(w.heardAt))
+	} else {
+		tail += ", silent so far"
+	}
+	a.printPlain(clipPlain(PlainWedge(PlainPulse, a.run.Title, joinLabel(a.run.memberName(w.member), tail)), 80))
 	return true
 }
 

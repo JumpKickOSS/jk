@@ -334,6 +334,58 @@ func TestAPlainRunSaysWhatItWaitsFor(t *testing.T) {
 	}
 }
 
+// Tests that say nothing are told of after a minute, and again each minute, with how long they have run: a
+// runner that waits for ever, or a slow one. A line or a result of theirs starts the minute again.
+func TestAPlainRunSaysThatQuietTestsStillRun(t *testing.T) {
+	ref := protocol.StepRef{Member: "web", Step: "test"}
+	for _, tt := range []struct {
+		name  string
+		quiet bool
+		kind  string
+		at    map[int]protocol.JobEvent // by second
+		want  []string
+	}{
+		{name: "never a word", kind: "node:test", want: []string{"tests still running after 1m 00s, silent so far", "tests still running after 2m 00s, silent so far"}},
+		{name: "one line, then a result", kind: "node:test", at: map[int]protocol.JobEvent{30: &protocol.Output{Member: "web", Step: "test", Line: "x"}, 80: &protocol.TestCase{StepRef: ref}},
+			want: []string{"tests still running after 2m 20s, silent for 1m 00s"}},
+		{name: "waits, then runs", kind: "node:test", at: map[int]protocol.JobEvent{1: &protocol.StepWaiting{StepRef: ref, For: "memory"}, 70: &protocol.StepWaiting{StepRef: ref}},
+			want: []string{"tests still running after 1m 00s, silent so far"}},
+		{name: "ended", kind: "node:test", at: map[int]protocol.JobEvent{30: &protocol.StepFinished{StepRef: ref, Status: "succeeded"}}},
+		{name: "no tests", kind: "node:build"},
+		{name: "quiet", kind: "node:test", quiet: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, terminal := range []bool{true, false} {
+				var out bytes.Buffer
+				clock := newClock()
+				r := newAppend(Options{Title: "Test", Quiet: tt.quiet, Console: NewConsole(&out, &out, Plain, Plain), Now: clock.Now, NoTicker: true}, terminal)
+				var seq int64
+				send := func(e protocol.JobEvent) { r.Event(ev(3, &seq, e)) }
+				send(&protocol.JobStarted{Verb: "test", Dir: "/w/shop"})
+				send(&protocol.StepStarted{StepRef: ref, Kind: tt.kind})
+				for s := 1; s <= 145; s++ {
+					clock.Advance(time.Second)
+					if e := tt.at[s]; e != nil {
+						send(e)
+					}
+					if !tt.quiet { // no ticker under -q
+						r.Tick()
+					}
+				}
+				var got []string
+				for line := range strings.Lines(out.String()) {
+					if _, after, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "jk: * Test > web :: tests"); ok {
+						got = append(got, "tests"+after)
+					}
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("terminal %v: told %q, want %q, in\n%s", terminal, got, tt.want, out.String())
+				}
+			}
+		})
+	}
+}
+
 // A submit the daemon refused renders one failure wedge, in every mode, with the exit code of the
 // refusal.
 func TestRefusedSubmit(t *testing.T) {

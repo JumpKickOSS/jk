@@ -7,6 +7,13 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **A `test` script that would watch ends after one run.** With `"test": "vitest"` and Vitest 0.34 to 3.0, `jk test` hung without a
+  word. Vitest, Jest, Mocha, `node --test` and `ng test` are told not to watch, whatever the script or its configuration says, and
+  the tests still see no `CI` that you did not set. `bun --watch` and a plain `node --watch` cannot be told, and are refused. Plain
+  output says every minute that tests which write nothing are still running.
+- **A test runner that cannot start is shown in its own words.** A missing `jest-environment-jsdom`, a setup file that is not there and
+  "No tests found" were reported as "something they ran exits the process". That is said now only where a file of yours calls
+  `process.exit`, with the file's name.
 - **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
   `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
   the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or

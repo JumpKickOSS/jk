@@ -26,8 +26,11 @@ type row struct {
 	message      string
 	waiting      string
 	waitingSince time.Time
-	brief        string
-	seq          int64
+	// startedAt and heardAt are when a test step started and last gave a sign of life: a result, a count,
+	// a line of output.
+	startedAt, heardAt time.Time
+	brief              string
+	seq                int64
 	// remainingTests is the plain "running N tests" count, -1 when the step has none.
 	remainingTests int
 	// override is the plain status a label set ("running 80 tests", "compiling 12 sources").
@@ -234,6 +237,24 @@ func (r *Run) newestActive() *row {
 	return last
 }
 
+// quietTests is the test step under way that has said nothing for longest, nil when none runs.
+func (r *Run) quietTests() *row {
+	var out *row
+	for _, w := range r.rows {
+		if w.state == rowActive && w.waiting == "" && !w.heardAt.IsZero() && (out == nil || w.heardAt.Before(out.heardAt)) {
+			out = w
+		}
+	}
+	return out
+}
+
+// heard notes a sign of life of a test step.
+func (r *Run) heard(ref protocol.StepRef) {
+	if w := r.row(ref.Member, ref.Step); !w.heardAt.IsZero() {
+		w.heardAt = r.now()
+	}
+}
+
 // phaseKey is what names a row's phase: its stage, else its kind's name after the pack, else
 // its step.
 func (w *row) phaseKey() string {
@@ -295,6 +316,9 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 			w.kind = ev.Kind
 		}
 		w.state, w.message, w.waiting, w.override, w.restoring = rowActive, "", "", "", ""
+		if isTestStep(w) {
+			w.startedAt, w.heardAt = r.now(), r.now()
+		}
 		return changeStep
 	case *protocol.StepLabel:
 		w := r.row(ev.Member, ev.Step)
@@ -321,7 +345,12 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 			w.waitingSince = r.now()
 		}
 		w.waiting = ev.For
+		if w.heardAt.Equal(w.startedAt) { // its tests have not begun
+			r.heard(ev.StepRef)
+			w.startedAt = w.heardAt
+		}
 	case *protocol.StepProgress:
+		r.heard(ev.StepRef)
 		// The aggregate bar is the daemon's; a step's own count only keeps a plain "running N
 		// tests" fresh for the next line that prints it, and a live restore's files moving.
 		w := r.row(ev.Member, ev.Step)
@@ -388,6 +417,7 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 			m := r.member(ev.Member)
 			m.output = append(m.output, ev.Line)
 		} else {
+			r.heard(protocol.StepRef{Member: ev.Member, Step: ev.Step})
 			w := r.row(ev.Member, ev.Step)
 			w.output = append(w.output, ev.Line)
 		}
@@ -406,6 +436,7 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 			r.member(ev.Member).ranNone++
 		}
 	case *protocol.TestCase:
+		r.heard(ev.StepRef)
 		if ev.Result.Outcome == protocol.TestFailed || ev.Result.Outcome == protocol.TestAborted {
 			r.testFailures++
 		}
