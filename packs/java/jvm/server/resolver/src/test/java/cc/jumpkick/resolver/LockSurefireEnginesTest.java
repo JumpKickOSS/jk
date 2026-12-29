@@ -429,9 +429,30 @@ class LockSurefireEnginesTest {
     }
 
     @Test
-    void a_member_whose_library_brings_junit4_gets_the_vintage_its_siblings_do_not(@TempDir Path tempDir)
+    void a_library_that_brings_junit4_beside_a_jupiter_locks_vintage_on_its_line(@TempDir Path tempDir)
             throws Exception {
+        // guava-testlib beside JUnit Jupiter: its suites are JUnit 3's, and Surefire adds Vintage.
         Dependency old = test("org.testcontainers:testcontainers", "=1.21.3");
+        Dependency api = test("org.junit.jupiter:junit-jupiter-api", "=5.12.2");
+        Lockfile alone = lock(tempDir, project(old, api));
+        assertThat(versions(alone, VINTAGE)).containsExactly("5.12.2");
+        assertThat(versions(alone, PLATFORM_ENGINE)).containsExactly("1.12.2");
+    }
+
+    @Test
+    void a_member_whose_library_brings_testng_gets_the_engine_its_siblings_do_not(@TempDir Path tempDir)
+            throws Exception {
+        upstream.metadata("com.foo", "ngrules", "1.0");
+        upstream.pom("com.foo", "ngrules", "1.0", pom("com.foo", "ngrules", "1.0", "org.testng:testng:7.12.0"));
+        upstream.leaf("org.testng", "testng", "7.12.0");
+        upstream.metadata("org.junit.support", "testng-engine", "1.1.0");
+        upstream.pom(
+                "org.junit.support",
+                "testng-engine",
+                "1.1.0",
+                pom("org.junit.support", "testng-engine", "1.1.0", "org.junit.platform:junit-platform-engine:6.1.0"));
+        String engine = "org.junit.support:testng-engine:jar:";
+        Dependency old = test("com.foo:ngrules", "=1.0");
         Dependency api = test("org.junit.jupiter:junit-jupiter-api", "=6.1.0");
         Lockfile lock = new LockOrchestrator(repoGroup(tempDir))
                 .withMembers(List.of(
@@ -439,10 +460,10 @@ class LockSurefireEnginesTest {
                         new LockOrchestrator.Member("new", manifest("new", api))))
                 .lock(manifest("root", old, api));
 
-        assertThat(versions(lock.forMember("old"), VINTAGE))
+        assertThat(versions(lock.forMember("old"), engine))
                 .as("the workspace's one graph holds a Jupiter, and would add none")
-                .containsExactly("6.1.0");
-        assertThat(versions(lock.forMember("new"), VINTAGE)).isEmpty();
+                .containsExactly("1.1.0");
+        assertThat(versions(lock.forMember("new"), engine)).isEmpty();
         assertThat(versions(lock.forMember("new"), ENGINE)).containsExactly("6.1.0");
     }
 

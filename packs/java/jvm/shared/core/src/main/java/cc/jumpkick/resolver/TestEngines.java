@@ -251,15 +251,15 @@ public final class TestEngines {
     /**
      * Whether what {@code own} stands for, and not the module's own word for the framework ({@link
      * Row#namedIn}), calls for {@code row}'s engine: a sibling names the framework, or something brings
-     * it and nothing brings one the Platform runs as it is. As Surefire picks its JUnit 4 or TestNG
-     * provider: a JUnit 4 that comes with Testcontainers beside a Jupiter of the module's is a rule's,
-     * not the tests'.
+     * it. A JUnit 4 is enough wherever it comes from, as Surefire adds Vintage for any on the test class
+     * path: beside a Jupiter it may be a rule's (Testcontainers) or a suite's whose cases are JUnit 3's
+     * (guava-testlib), and only the engine tells. A TestNG that a library brings beside a framework the
+     * Platform runs as it is is the library's.
      */
     private static boolean wants(Row row, Set<String> own, Function<Set<String>, Set<String>> reach) {
-        Set<String> named = gas(own);
-        if (named.contains(row.trigger()) || named.contains(row.kotlinTest())) return true;
+        if (row.namedAmong(gas(own))) return true;
         Set<String> reached = gas(reach.apply(withoutLauncher(own)));
-        return reached.contains(row.trigger()) && Collections.disjoint(reached, ENGINED);
+        return reached.contains(row.trigger()) && (row.platformLine() || Collections.disjoint(reached, ENGINED));
     }
 
     /**
@@ -285,7 +285,12 @@ public final class TestEngines {
             return null;
         }
         if (addsJupiter || reached.contains(JupiterLine.API)) return KOTLIN_TEST_JUPITER;
-        return ROWS.stream().filter(wanted).map(Row::kotlinTest).findFirst().orElse(null);
+        boolean engined = !Collections.disjoint(reached, ENGINED);
+        return ROWS.stream()
+                .filter(wanted.and(row -> !engined || row.namedIn(project) || row.namedAmong(gas(own))))
+                .map(Row::kotlinTest)
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -330,7 +335,7 @@ public final class TestEngines {
         if (declaresNoTests(project)) return true;
         if (ROWS.stream().anyMatch(row -> row.namedIn(project))) return false;
         Set<String> named = gas(own);
-        if (named.contains(JUNIT4.trigger()) || named.contains(JUNIT4.kotlinTest())) return false;
+        if (JUNIT4.namedAmong(named)) return false;
         Set<String> reached = gas(reach.apply(withoutLauncher(own)));
         return !reached.contains(TESTNG_GA) && Collections.disjoint(reached, ENGINED);
     }
@@ -408,6 +413,11 @@ public final class TestEngines {
         /** Whether the module declares the framework, or kotlin-test's library for it, on its test classpath. */
         boolean namedIn(JkBuild project) {
             return declaredIn(project) != null || declared(project, kotlinTest) != null;
+        }
+
+        /** The same of the declarations whose {@code group:artifact}s are {@code gas}. */
+        boolean namedAmong(Set<String> gas) {
+            return gas.contains(trigger) || gas.contains(kotlinTest);
         }
 
         /**

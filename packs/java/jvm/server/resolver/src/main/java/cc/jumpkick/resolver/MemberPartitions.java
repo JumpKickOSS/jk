@@ -352,7 +352,7 @@ final class MemberPartitions {
                     && !unionCarries(TestEngines.JUPITER.module())) {
                 flagged.add(TestEngines.JUPITER.module());
             }
-            // The engine of a JUnit 4 or TestNG that comes with a library likewise: the workspace's
+            // The engine of a TestNG that comes with a library likewise: the workspace's
             // solve adds none where a sibling brings a Jupiter.
             for (TestEngines.Row row : TestEngines.ROWS) {
                 if (reach.declared().test().containsKey(row.engine().packageKey())
