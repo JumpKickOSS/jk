@@ -17,6 +17,7 @@
 //	JK_TOY_EXE         the binary the worker and exec argv run (default os.Executable)
 //	JK_TOY_LOG         a file every execution appends "<pack> <action>" to
 //	JK_TOY_UNCACHEABLE a reason every worker execution reports its result not storable for
+//	JK_TOY_FAIL_IF     a file whose presence fails every compile, its key none the wiser
 //	JK_TOY_READS       what every worker execution reports it read beyond its key
 //	                   (ExecuteResult.Reads), comma-separated: env:NAME, file:/abs, dir:/abs,
 //	                   material:NAME, input:NAME (an execution given a dep of that name)
@@ -1276,7 +1277,8 @@ func compile(p protocol.ExecuteParams, hello protocol.WorkerHelloParams, op stri
 	sort.Slice(sources, func(i, j int) bool { return sources[i].Path < sources[j].Path })
 	emit(protocol.WorkerEvent{Type: protocol.WevLabel, Text: fmt.Sprintf("compiling %d files", len(sources))})
 	var all, api strings.Builder
-	failed := false
+	_, broken := os.Stat(os.Getenv("JK_TOY_FAIL_IF"))
+	failed := broken == nil
 	for i, s := range sources {
 		b, err := os.ReadFile(s.Path)
 		if err != nil {

@@ -264,6 +264,16 @@ func (c *Cache) Prune(ctx context.Context, p Policy) (PruneReport, error) {
 		if kerr == nil {
 			r, _ = Parse(data, key)
 		}
+		if failedMark(data) {
+			// It holds off an older result of the remote tier, which a shorter life would let back in.
+			if p.ForeignWindow > 0 && now.Sub(fi.ModTime()) >= max(p.ForeignWindow, p.Grace) {
+				if !p.DryRun {
+					os.Remove(path)
+				}
+				used -= fi.Size()
+			}
+			return nil
+		}
 		if r == nil && otherFormat(data) {
 			// Another version's record (two versions share a home: CI runs the release a
 			// project's form chooses). It is neither read nor taken as junk: it goes only once

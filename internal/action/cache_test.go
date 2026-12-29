@@ -1015,3 +1015,47 @@ func TestSharingKeepsRemoteTiersApart(t *testing.T) {
 		t.Error("uploads under way once flushed")
 	}
 }
+
+// TestAFailedRunStandsForWhatTheKeyHeld: a key whose action failed when it was run again answers
+// with nothing older, of this disk, of another toolchain or of the remote tier, until a run is kept.
+func TestAFailedRunStandsForWhatTheKeyHeld(t *testing.T) {
+	remote := newMemRemote()
+	f := newFixture(t, WithRemote(remote))
+	spec := f.spec("t@1")
+	out := f.tree(filepath.Join(f.dir, "out"), map[string]string{"A.class": "stale"})
+	r, err := storeTree(ctx, f.cache, spec, out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cache.Upload(ctx, r, Namespaces{"java": true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cache.Fail(spec.Key); err != nil {
+		t.Fatal(err)
+	}
+	answers := func(when string, want bool) {
+		t.Helper()
+		_, restorable := f.cache.Restorable(ctx, spec.Key, Want{})
+		r, err := f.cache.Lookup(ctx, spec.Key, Want{})
+		_, i := f.cache.RestorableAmong(ctx, []Key{spec.Key}, Want{})
+		if err != nil || restorable != want || (r != nil) != want || (i == 0) != want || f.cache.Failed(spec.Key) == want {
+			t.Fatalf("%s: restorable %v, lookup %v %v, among %d, failed %v; want an answer: %v", when, restorable, r != nil, err, i, f.cache.Failed(spec.Key), want)
+		}
+	}
+	answers("after the failure", false)
+	if _, err := f.cache.Prune(ctx, DefaultPolicy()); err != nil {
+		t.Fatal(err)
+	}
+	answers("after a prune", false)
+	if _, err := storeTree(ctx, f.cache, spec, out); err != nil {
+		t.Fatal(err)
+	}
+	answers("after a run that was kept", true)
+	if err := f.cache.Fail(spec.Key); err != nil {
+		t.Fatal(err)
+	}
+	f.cache.Mend(spec.Key)
+	if f.cache.Failed(spec.Key) {
+		t.Fatal("mended, and still failed")
+	}
+}

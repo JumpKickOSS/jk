@@ -97,7 +97,11 @@ public final class OpenApiPreset implements Plugin, BuildExtension {
                 "--invoker-package",
                 config.stringOpt("invoker-package").map(p -> p + own).orElse(pkg),
                 "--package-name",
-                pkg));
+                pkg,
+                // Its tests of what it generated are for a project of its own: here they would be
+                // compiled, and shipped, with the sources.
+                "--global-property",
+                "apiTests=false,modelTests=false"));
         config.stringOpt("library").ifPresent(v -> args.addAll(List.of("--library", v)));
         config.stringOpt("model-name-prefix").ifPresent(v -> args.addAll(List.of("--model-name-prefix", v)));
         config.stringOpt("model-name-suffix").ifPresent(v -> args.addAll(List.of("--model-name-suffix", v)));

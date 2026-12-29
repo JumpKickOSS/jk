@@ -10,6 +10,8 @@ import cc.jumpkick.plugin.ProtocolWriter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -111,6 +113,26 @@ final class LangCompilers {
     /** Whether this worker holds a compiler's class loader (Kotlin's or Groovy's) for a next compile. */
     static synchronized boolean holdsCompilers() {
         return !LOADERS.isEmpty();
+    }
+
+    /**
+     * Whether this JVM's Metaspace is half full. A compiler that was let go often stays in memory:
+     * threads, shutdown hooks and the JDK's own caches hold its class loader, some with no way to
+     * let go of it. So a worker that has seen many compilers ends between two compiles, while there
+     * is room for those still running, and the next compile starts another.
+     */
+    static boolean spent() {
+        for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+            if (pool.getName().equals("Metaspace")) {
+                return spent(pool.getUsage().getCommitted(), pool.getUsage().getMax());
+            }
+        }
+        return false;
+    }
+
+    /** {@code max} is -1 for a Metaspace without a limit. */
+    static boolean spent(long committed, long max) {
+        return max > 0 && committed >= max / 2;
     }
 
     private static synchronized Plugin plugin(String artifact, String className, List<Path> closure)

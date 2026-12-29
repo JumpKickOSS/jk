@@ -75,6 +75,16 @@ under `## Unreleased`, which the commit that sets the version renames.
   `NoSuchMethodError`. Files are generated again when any type that the processor could read behind them
   changes, in the module, in a library or in another member (whose private fields and methods do not count). Lombok
   alone costs nothing more. Nothing has to be deleted: this release takes no compile that an earlier one kept.
+- **Kotlin classes follow every change of what they read.** Kotlin's incremental compiler misses uses that do not write a
+  member's name: after `getV()` of a Java class in another member became `long`, a Kotlin `b.v` kept calling the old one, and a
+  green build ended in `NoSuchMethodError`. A changed declaration of a Java or Groovy class, or of a Kotlin interface or
+  annotation, now compiles the Kotlin members that read it in full; a changed method body still compiles nothing more. Nothing
+  has to be deleted.
+- **`jk build -F` replaces what the cache held.** When the forced run failed, the next plain build took the older result from
+  the cache and passed. It runs again now, in every language, until it succeeds.
+- **Many Kotlin, Groovy or Scala versions in one build no longer run the compiler's process out of memory.** Compilers that were let go
+  stay in memory, and after dozens of builds a compile failed. The process is replaced between two compiles before that.
+- **`openapi` no longer compiles the generator's own tests into your code.** The generators for Java wrote them beside the sources.
 - **A new class that takes the place of another by its name compiles its users again**: an `Integer` of your own beside
   code that meant Java's stayed out of it until a full build.
 - **Tests in a folder that `extra-src` names run.** jk took `src/unit/java`, as an import of a Maven or Gradle build

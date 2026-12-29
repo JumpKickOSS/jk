@@ -171,6 +171,10 @@ func (c *Cache) platform(w Want) string {
 // blobs are present; Restorable does.
 func (c *Cache) Lookup(ctx context.Context, key Key, want Want) (*Record, error) {
 	r, err := c.lookupLocal(key, want)
+	if errors.Is(err, errFailed) {
+		c.misses.Add(1)
+		return nil, nil
+	}
 	if err != nil || r != nil {
 		if r != nil {
 			c.hits.Add(1)
@@ -218,7 +222,7 @@ func (c *Cache) restorable(ctx context.Context, key Key, want Want) (*Record, bo
 	if err == nil && r != nil && len(c.local.missing(r)) == 0 {
 		return r, true
 	}
-	if want.LocalOnly {
+	if want.LocalOnly || errors.Is(err, errFailed) {
 		return nil, false
 	}
 	if r := c.lookupRemote(ctx, key, want); r != nil {
@@ -264,6 +268,9 @@ func (c *Cache) readLocal(path string, key Key) (*Record, error) {
 	data, err := readFile(path)
 	if err != nil || data == nil {
 		return nil, err
+	}
+	if failedMark(data) {
+		return nil, errFailed
 	}
 	r, err := Parse(data, key)
 	if err != nil {
@@ -354,11 +361,14 @@ func (c *Cache) takeRemote(key Key, texts map[Key][]byte, want Want) *Record {
 // give): the first this disk holds whole, else the first the remote tier holds, all asked in one
 // lookup. i is the key's index, -1 on a miss.
 func (c *Cache) RestorableAmong(ctx context.Context, keys []Key, want Want) (*Record, int) {
+	failed := map[Key]bool{}
 	for i, k := range keys {
-		if r, err := c.lookupLocal(k, want); err == nil && r != nil && len(c.local.missing(r)) == 0 {
+		r, err := c.lookupLocal(k, want)
+		if err == nil && r != nil && len(c.local.missing(r)) == 0 {
 			c.hits.Add(1)
 			return r, i
 		}
+		failed[k] = errors.Is(err, errFailed)
 	}
 	if want.LocalOnly || c.remote == nil {
 		c.misses.Add(1)
@@ -366,7 +376,7 @@ func (c *Cache) RestorableAmong(ctx context.Context, keys []Key, want Want) (*Re
 	}
 	var ask []Key
 	for _, k := range keys {
-		if !c.remMiss.known(k, c.now()) {
+		if !failed[k] && !c.remMiss.known(k, c.now()) {
 			ask = append(ask, k)
 		}
 	}
@@ -487,6 +497,39 @@ func (c *Cache) PointAt(r *Record) error {
 		return nil
 	}
 	return c.local.writeAt(c.local.TaskPath(r.Task), []byte(r.Key.String()+"\n"))
+}
+
+// failedText is what stands in place of a key's record when the last run under it did not end in a
+// result that was kept (Fail).
+const failedText = "FAILED\n"
+
+func failedMark(data []byte) bool { return string(data) == failedText }
+
+// errFailed: the key's last run here failed, so no record answers for it.
+var errFailed = errors.New("the last run under this key failed")
+
+// Fail replaces what is held under key with a mark: an action that was run again under it failed,
+// or its result could not be kept, so neither the record of an earlier run nor the remote tier's
+// answers the key until a run is stored under it (or Mend). The records other toolchains made go
+// too: the next run of each is a run.
+func (c *Cache) Fail(key Key) error {
+	for _, p := range c.local.variants(key) {
+		c.local.discard(p)
+	}
+	return c.local.writeAt(c.local.RecordPath(key), []byte(failedText))
+}
+
+// Failed is whether the last run under key failed (Fail).
+func (c *Cache) Failed(key Key) bool {
+	data, err := readFile(c.local.RecordPath(key))
+	return err == nil && failedMark(data)
+}
+
+// Mend takes Fail's mark off key: a run of the action was kept, under the key its reads gave.
+func (c *Cache) Mend(key Key) {
+	if c.Failed(key) {
+		c.local.discard(c.local.RecordPath(key))
+	}
 }
 
 // --- storing ---------------------------------------------------------------------------------

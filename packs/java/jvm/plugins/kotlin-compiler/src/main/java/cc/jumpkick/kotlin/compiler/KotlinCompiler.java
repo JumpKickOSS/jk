@@ -110,6 +110,23 @@ public final class KotlinCompiler implements Plugin {
         try (KotlinToolchains.BuildSession session = toolchains.createBuildSession()) {
             ExecutionPolicy policy = toolchains.createInProcessExecutionPolicy();
             KcLogger logger = new KcLogger(proto, sources);
+            // Classpath ABI snapshots let BTA recompile precisely when a dependency changes. Without
+            // them it would not see the change, so a compile that has none keeps no state. Source
+            // edits are tracked by the working dir under SourcesChanges.ToBeCalculated.
+            List<Path> depSnapshots = List.of();
+            if (spec.workingDir != null && spec.snapshotDir != null) {
+                try {
+                    depSnapshots = snapshotClasspath(
+                            spec.classpath,
+                            spec.snapshotDir.toPath(),
+                            btaSnapshotter(toolchains, session, policy, logger));
+                } catch (Exception e) {
+                    PathUtil.deleteRecursively(spec.workingDir.toPath());
+                    PathUtil.deleteRecursively(spec.outputDir.toPath());
+                    Files.createDirectories(spec.outputDir.toPath());
+                    spec.workingDir = null;
+                }
+            }
 
             JvmCompilationOperation.Builder op = jvm.jvmCompilationOperationBuilder(sources, spec.outputDir.toPath());
             // Destination is a first-class builder param above; everything else jk
@@ -149,17 +166,6 @@ public final class KotlinCompiler implements Plugin {
             File workingDir = spec.workingDir; // present ⇒ incremental
             if (workingDir != null) {
                 workingDir.mkdirs();
-                // Classpath ABI snapshots let BTA recompile precisely when a
-                // dependency changes (without them it would fall back to a full
-                // rebuild on any classpath change). Source edits are tracked by
-                // the working dir under SourcesChanges.ToBeCalculated regardless.
-                File snapshotDir = spec.snapshotDir;
-                List<Path> depSnapshots = snapshotDir != null
-                        ? snapshotClasspath(
-                                spec.classpath,
-                                snapshotDir.toPath(),
-                                btaSnapshotter(toolchains, session, policy, logger))
-                        : List.of();
                 Builder ic = op.snapshotBasedIcConfigurationBuilder(
                         workingDir.toPath(), SourcesChanges.ToBeCalculated.INSTANCE, depSnapshots);
                 op.set(JvmCompilationOperation.INCREMENTAL_COMPILATION, ic.build());
@@ -201,40 +207,36 @@ public final class KotlinCompiler implements Plugin {
      * dependency's API moved and recompile the sources that use it. Only the current snapshot of
      * an entry is kept for each version, so the shared snapshot cache stays bounded. The name is the path and not the
      * content: a store jar has one path wherever it is used, so byte-identical entries at two paths
-     * are few and small, while naming by content would read every class byte on every compile. On
-     * any failure the compile runs with no snapshots and stays source-incremental.
+     * are few and small, while naming by content would read every class byte on every compile.
+     * Throws when an entry has none: the compile is then a whole one.
      */
-    static List<Path> snapshotClasspath(List<File> classpath, Path dir, Snapshotter snapshotter) {
-        try {
-            Files.createDirectories(dir);
-            List<Path> out = new ArrayList<>(classpath.size());
-            for (File entry : classpath) {
-                if (!entry.exists()) continue;
-                String prefix = Hashing.sha256Hex(snapshotter.version() + "\n" + entry.getAbsolutePath()) + "-";
-                Path snapshot = dir.resolve(prefix + shapeDigest(entry.toPath()) + SNAPSHOT_SUFFIX);
-                if (!Files.isRegularFile(snapshot)) {
-                    // Written beside and moved in whole: a concurrent compile of another module
-                    // reading the same entry sees either no snapshot or a complete one.
-                    Path staging = dir.resolve(prefix + UUID.randomUUID() + ".tmp");
+    static List<Path> snapshotClasspath(List<File> classpath, Path dir, Snapshotter snapshotter) throws Exception {
+        Files.createDirectories(dir);
+        List<Path> out = new ArrayList<>(classpath.size());
+        for (File entry : classpath) {
+            if (!entry.exists()) continue;
+            String prefix = Hashing.sha256Hex(snapshotter.version() + "\n" + entry.getAbsolutePath()) + "-";
+            Path snapshot = dir.resolve(prefix + shapeDigest(entry.toPath()) + SNAPSHOT_SUFFIX);
+            if (!Files.isRegularFile(snapshot)) {
+                // Written beside and moved in whole: a concurrent compile of another module
+                // reading the same entry sees either no snapshot or a complete one.
+                Path staging = dir.resolve(prefix + UUID.randomUUID() + ".tmp");
+                try {
+                    snapshotter.snapshot(entry.toPath(), staging);
                     try {
-                        snapshotter.snapshot(entry.toPath(), staging);
-                        try {
-                            AtomicWrites.moveInto(staging, snapshot);
-                        } catch (IOException moveFailed) {
-                            // Another compile published the same snapshot first.
-                            if (!Files.isRegularFile(snapshot)) throw moveFailed;
-                        }
-                    } finally {
-                        Files.deleteIfExists(staging);
+                        AtomicWrites.moveInto(staging, snapshot);
+                    } catch (IOException moveFailed) {
+                        // Another compile published the same snapshot first.
+                        if (!Files.isRegularFile(snapshot)) throw moveFailed;
                     }
-                    dropStale(dir, prefix, snapshot.getFileName().toString());
+                } finally {
+                    Files.deleteIfExists(staging);
                 }
-                out.add(snapshot);
+                dropStale(dir, prefix, snapshot.getFileName().toString());
             }
-            return out;
-        } catch (Exception e) {
-            return List.of();
+            out.add(snapshot);
         }
+        return out;
     }
 
     /**

@@ -1059,6 +1059,50 @@ func TestForceRedoesStatefulActions(t *testing.T) {
 	}
 }
 
+// TestARedoReplacesWhatTheCacheHeld: an action asked to run again under a key the cache answered
+// (jk build -F) stands for the key as it ended. A red one is red again on the next plain build,
+// whatever its action read, and a green one is what that build restores.
+func TestARedoReplacesWhatTheCacheHeld(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "broken")
+	for _, reads := range []string{"JK_TOY_READS=", "JK_TOY_READS=env:TOY_READ"} {
+		w := newWS(t, []string{"toy"}, withEnv("JK_TOY_FAIL_IF="+broken, reads))
+		lib := w.member("lib", "toy", `{}`, map[string]string{"src/a.txt": "pub fn a\n"})
+		p := w.plan(lib)
+		for i, s := range []struct {
+			what   string
+			broken bool
+			force  bool
+			want   string
+		}{
+			{"first", false, false, "succeeded"},
+			{"again", false, false, "cache-hit"},
+			{"the cache answers though a run would fail", true, false, "cache-hit"},
+			{"redone, red", true, true, "failed"},
+			{"plain after it", true, false, "failed"},
+			{"cured", false, false, "succeeded"},
+			{"kept", false, false, "cache-hit"},
+			{"redone, green", false, true, "succeeded"},
+			{"kept again", false, false, "cache-hit"},
+		} {
+			if err := os.RemoveAll(broken); err != nil {
+				t.Fatal(err)
+			}
+			if s.broken {
+				if err := os.WriteFile(broken, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, err := w.m.Run(context.Background(), w.s, fmt.Sprintf("job-%d", i), p, RunOptions{Sink: w, Force: s.force, LookupEnv: os.LookupEnv}, nil, sched.KeepGoing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := statuses(r)["lib:toy:compile"]; got != s.want {
+				t.Fatalf("%q, %s: %s, want %s", reads, s.what, got, s.want)
+			}
+		}
+	}
+}
+
 // worker/lease: an execution asks jkd for more memory for the processes it starts (a test JVM to
 // run again on a larger heap). jkd leases it under the execution's lease and holds it until the
 // execution ends; a demand past the whole budget is refused, and the execution goes on.

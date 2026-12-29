@@ -245,6 +245,8 @@ public final class PackWorkerMain {
                 o.exitCode(),
                 "outputs",
                 o.outputs(),
+                "retire",
+                Langs.POOL.equals(pool) && LangCompilers.spent() ? true : null,
                 "uncacheable",
                 o.uncacheable(),
                 "reads",
