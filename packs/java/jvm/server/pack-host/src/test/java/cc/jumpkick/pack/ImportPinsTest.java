@@ -16,6 +16,7 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,9 @@ class ImportPinsTest {
     Path dir;
 
     private int solves;
+
+    /** What each member's POM declares, in its order. */
+    private Map<String, List<String>> declared = Map.of();
 
     @BeforeEach
     void repository() throws Exception {
@@ -92,7 +96,7 @@ class ImportPinsTest {
                         }
                     };
                 })
-                .raise(root, List.of(overrides), ImportProgress.NONE);
+                .raise(root, List.of(overrides), declared, ImportProgress.NONE);
     }
 
     private Path manifest(String at, String tables) throws Exception {
@@ -203,6 +207,75 @@ class ImportPinsTest {
                 .contains("middle = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:leaf\"] }")
                 .contains("leaf = \"org.demo:leaf:2.0\"");
         assertThat(raise(toml.getParent())).as("nothing is left to exclude").isEmpty();
+    }
+
+    /**
+     * Boot's starters: web excludes the logging starter, and log4j2, validation or the tests' starter
+     * brings the base starter again. Maven takes the base starter from what is declared first, so
+     * what web excludes is out in every order that has web first, and in where another is first.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "'web,other', dependencies, true, false",
+        "'other,web', dependencies, false, false",
+        "'web,other', test-dependencies, false, false",
+        "'other,web', test-dependencies, false, true",
+    })
+    void what_the_pom_excludes_is_excluded_from_all_that_brings_it_where_maven_has_none(
+            String order, String table, boolean written, boolean said) throws Exception {
+        publish("logging", "1.0");
+        publish("base", "1.0", "org.demo:logging:1.0");
+        publish("web", "1.0", "org.demo:base:1.0");
+        publish("other", "1.0", "org.demo:base:1.0");
+        String web = "web = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:logging\"] }\n";
+        String other = "other = \"org.demo:other:1.0\"\n";
+        Path toml = manifest(
+                ".",
+                table.equals("dependencies")
+                        ? "[java.dependencies]\n" + other + web
+                        : "[java.dependencies]\n" + web + "\n[java.test-dependencies]\n" + other);
+        declared = Map.of(
+                ".", Arrays.stream(order.split(",")).map(a -> "org.demo:" + a).toList());
+
+        List<String> lines = raise(toml.getParent());
+
+        if (written)
+            assertThat(lines)
+                    .containsExactly(
+                            "root: other excludes org.demo:logging, which the POM excludes from what Maven takes"
+                                    + " first: Maven then has none of it, whatever else brings it");
+        else if (said)
+            assertThat(lines).singleElement().asString().startsWith("root: Maven has org.demo:logging, which the POM");
+        else assertThat(lines).isEmpty();
+        assertThat(Files.readString(toml)
+                        .contains("other = { group = \"org.demo\", version = \"1.0\", exclude = ["
+                                + "\"org.demo:logging\"] }"))
+                .isEqualTo(written);
+        assertThat(raise(toml.getParent())).as("nothing is left to exclude").hasSize(said ? 1 : 0);
+    }
+
+    /** The same through a member: it is settled first, and what uses it needs no exclusion of its own. */
+    @Test
+    void what_a_member_excludes_is_settled_in_the_member() throws Exception {
+        publish("logging", "1.0");
+        publish("base", "1.0", "org.demo:logging:1.0");
+        publish("web", "1.0", "org.demo:base:1.0");
+        publish("other", "1.0", "org.demo:base:1.0");
+        Path root =
+                manifest(".", "[workspace]\nmembers = [\"app\", \"core\"]\n").getParent();
+        Path app = manifest("app", "[java.dependencies]\ncore.workspace = true\nother = \"org.demo:other:1.0\"\n");
+        Path core = manifest(
+                "core",
+                "[java.dependencies]\nother = \"org.demo:other:1.0\"\n"
+                        + "web = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:logging\"] }\n");
+        declared =
+                Map.of("core", List.of("org.demo:web", "org.demo:other"), "app", List.of("x:core", "org.demo:other"));
+
+        assertThat(raise(root)).singleElement().asString().startsWith("core: other excludes org.demo:logging");
+        assertThat(Files.readString(core)).contains("exclude = [\"org.demo:logging\"] }\nweb");
+        assertThat(Files.readString(app))
+                .as("app's own other is one step away, and brings it in Maven too")
+                .doesNotContain("exclude");
     }
 
     /** What no POM of the project pins: Maven has what the nearest asks for, jk the highest. */

@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -37,7 +38,8 @@ import org.jspecify.annotations.Nullable;
  * solved as {@code jk lock} solves it. Where that finds no versions, it is solved again with its
  * pins read as floors, and every pin the graph needs higher is raised where it is written, to the version the
  * graph holds: one line each. A project that locks is left as it was imported, and nothing is locked
- * here. What a module that locks ships otherwise than with Maven is {@link ImportNearest}'s.
+ * here. What a module that locks ships otherwise than with Maven is {@link ImportNearest}'s and
+ * {@link MavenMediation}'s.
  */
 final class ImportPins implements ProjectImport.PinRaise {
 
@@ -93,7 +95,9 @@ final class ImportPins implements ProjectImport.PinRaise {
     }
 
     @Override
-    public List<String> raise(Path lockDir, List<ManagedOverride> overrides, ImportProgress progress) throws Exception {
+    public List<String> raise(
+            Path lockDir, List<ManagedOverride> overrides, Map<String, List<String>> declared, ImportProgress progress)
+            throws Exception {
         Map<String, Path> dirs = memberDirs(lockDir);
         List<String> lines = new ArrayList<>();
         for (int round = 0; round < MAX_ROUNDS; round++) {
@@ -125,7 +129,7 @@ final class ImportPins implements ProjectImport.PinRaise {
             if (raises.isEmpty()) {
                 lines.addAll(refused);
                 lines.addAll(overridden(dirs, solved, overrides));
-                lines.addAll(nearest(dirs, solved));
+                lines.addAll(nearest(dirs, solved, declared));
                 break;
             }
             write(raises.values());
@@ -207,23 +211,59 @@ final class ImportPins implements ProjectImport.PinRaise {
                         : pinnedBy.startsWith(d.module() + ":"));
     }
 
-    /** What {@link ImportNearest} finds in the members that lock, each solved again where that wrote an exclusion. */
-    private List<String> nearest(Map<String, Path> dirs, Map<String, Lockfile> solved) throws Exception {
+    /**
+     * What {@link ImportNearest} and {@link MavenMediation} find in the members that lock. A member
+     * comes after those it uses, and is solved again where one of them or it has a new exclusion.
+     */
+    private List<String> nearest(
+            Map<String, Path> dirs, Map<String, Lockfile> solved, Map<String, List<String>> declared) throws Exception {
         List<String> lines = new ArrayList<>();
-        for (Map.Entry<String, Lockfile> e : solved.entrySet()) {
-            lines.addAll(ImportNearest.exclusions(members.require(e.getKey(), dirs.get(e.getKey())), e.getValue()));
-        }
-        boolean again = !lines.isEmpty();
-        if (again) read(dirs);
-        for (Map.Entry<String, Lockfile> e : solved.entrySet()) {
-            Members.Member m = members.require(e.getKey(), dirs.get(e.getKey()));
-            Lockfile lock = again ? solves.solve(m, false) : e.getValue();
+        List<String> newer = new ArrayList<>();
+        Set<String> changed = new HashSet<>();
+        for (String id : usedFirst(solved.keySet())) {
+            Members.Member m = members.require(id, dirs.get(id));
+            Lockfile lock = solved.get(id);
+            if (m.dependsOn().stream().anyMatch(changed::contains)) {
+                changed.add(id);
+                lock = solves.solve(m, false);
+            }
+            List<String> excluded = ImportNearest.exclusions(m, lock);
+            if (!excluded.isEmpty()) {
+                read(dirs);
+                m = members.require(id, dirs.get(id));
+                lock = solves.solve(m, false);
+            }
+            EdgeSelectors edges = new EdgeSelectors(solves.repositories(m), lock);
+            List<String> settled = new MavenMediation(m, lock, edges, members::get, declared).settle();
+            if (!settled.isEmpty()) {
+                read(dirs);
+                m = members.require(id, dirs.get(id));
+                lock = solves.solve(m, false);
+            }
+            if (!excluded.isEmpty() || !settled.isEmpty()) changed.add(id);
+            lines.addAll(excluded);
+            lines.addAll(settled);
             String junit = JUnitFloor.imported(m, lock);
             if (junit != null) lines.addFirst(junit);
-            String newer = ImportNearest.newer(m, lock, new EdgeSelectors(solves.repositories(m), lock));
-            if (newer != null) lines.add(newer);
+            String line = ImportNearest.newer(m, lock, edges);
+            if (line != null) newer.add(line);
         }
+        lines.addAll(newer);
         return lines;
+    }
+
+    /** {@code ids}, each after the members it depends on. */
+    private Set<String> usedFirst(Set<String> ids) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String id : ids) usedFirst(id, ids, new HashSet<>(), out);
+        return out;
+    }
+
+    private void usedFirst(String id, Set<String> ids, Set<String> open, Set<String> out) {
+        Members.Member m = members.get(id);
+        if (m == null || out.contains(id) || !open.add(id)) return;
+        for (String used : m.dependsOn()) usedFirst(used, ids, open, out);
+        if (ids.contains(id)) out.add(id);
     }
 
     /** The Java members of the project at {@code lockDir} by id, a lone project's {@code .} included. */

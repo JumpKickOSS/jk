@@ -52,7 +52,7 @@ final class ImportNearest {
                 if (tests.isEmpty() || d.impliedBy() != null) continue;
                 List<String> brings = brings(build, m.dir(), lock, scope, d, tests);
                 if (brings.isEmpty()) continue;
-                exclude(file, scope, d, brings);
+                exclude(m, scope, d, brings);
                 out.add(m.name() + ": " + d.library() + " excludes " + String.join(", ", brings)
                         + ", which the POM declares for the tests: Maven then ships none of it, whatever brings it");
             }
@@ -85,7 +85,9 @@ final class ImportNearest {
         return out;
     }
 
-    private static void exclude(Path file, Scope scope, Dependency d, List<String> modules) throws IOException {
+    /** Adds {@code modules} to what {@code d} of {@code m}'s table of {@code scope} excludes. */
+    static void exclude(Members.Member m, Scope scope, Dependency d, List<String> modules) throws IOException {
+        Path file = m.dir().resolve(ManifestNames.MANIFEST);
         Set<String> exclusions = new LinkedHashSet<>(d.exclusions());
         exclusions.addAll(modules);
         Files.writeString(

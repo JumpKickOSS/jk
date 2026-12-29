@@ -70,8 +70,12 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PomImporter {
 
-    /** {@code overrides} are the rows of {@code jkBuild} that a version of the POM's own made ({@link ManagedOverrides}). */
-    public record Result(JkBuild jkBuild, ImportReport report, List<ManagedOverride> overrides) {}
+    /**
+     * {@code overrides} are the rows of {@code jkBuild} that a version of the POM's own made ({@link
+     * ManagedOverrides}); {@code declared} is the {@code group:artifact} of its dependencies, in Maven's order.
+     */
+    public record Result(
+            JkBuild jkBuild, ImportReport report, List<ManagedOverride> overrides, List<String> declared) {}
 
     /**
      * Outcome of importing a multi-module POM tree: the root's {@link JkBuild} (carrying the
@@ -87,7 +91,9 @@ public final class PomImporter {
             /** The {@code ~/.jk/config.toml} tables naming the variables the build's credentials come from. */
             List<UserConfigEditor.CredentialTable> machineCredentials,
             /** As {@link Result#overrides}, of every module. */
-            List<ManagedOverride> overrides) {}
+            List<ManagedOverride> overrides,
+            /** As {@link Result#declared}, by the module's path; {@code .} for a POM on its own. */
+            Map<String, List<String>> declared) {}
 
     /** Fetches a file the POM names by URL (a generator's remote spec); an {@link IOException} is the row's reason. */
     @FunctionalInterface
@@ -296,7 +302,8 @@ public final class PomImporter {
             Set<String> platformSupplied,
             Set<String> bomSupplied,
             Set<String> reactorSupplied,
-            List<ManagedOverride> overrides) {
+            List<ManagedOverride> overrides,
+            List<String> declared) {
 
         /** The result with every platform-supplied dependency written without a version. */
         Result platformManaged() {
@@ -305,7 +312,7 @@ public final class PomImporter {
 
         /** The result with each dependency on a module of {@code supplied} written without a version. */
         Result platformManaged(Set<String> supplied) {
-            return new Result(PlatformManaged.apply(jkBuild, supplied), report, overrides);
+            return new Result(PlatformManaged.apply(jkBuild, supplied), report, overrides, declared);
         }
     }
 
@@ -450,7 +457,16 @@ public final class PomImporter {
                     jkBuild,
                     NodeImportMapping.quinoa(em.model().getProjectDirectory().toPath(), report));
         }
-        return new Imported(jkBuild, report.build(), platformSupplied, bomSupplied, reactorSupplied, overrides);
+        return new Imported(
+                jkBuild,
+                report.build(),
+                platformSupplied,
+                bomSupplied,
+                reactorSupplied,
+                overrides,
+                em.model().getDependencies().stream()
+                        .map(d -> d.getGroupId() + ":" + d.getArtifactId())
+                        .toList());
     }
 
     /**
@@ -617,7 +633,8 @@ public final class PomImporter {
                     single.report(),
                     Set.of(rootFile),
                     List.copyOf(machineCredentials),
-                    single.overrides());
+                    single.overrides(),
+                    Map.of(".", single.declared()));
         }
 
         ImportReport.Builder report = ImportReport.builder();
@@ -733,6 +750,8 @@ public final class PomImporter {
             if (importedBoms.contains(bom)) continue;
             report.warning(bom + " is a BOM no module imports; not a workspace module");
         }
+        Map<String, List<String>> declared = new LinkedHashMap<>();
+        imported.forEach((path, child) -> declared.put(path, child.declared()));
         FrontendImport.Relocated placed = frontends.place(
                 rootModel.model(), Objects.requireNonNull(rootFile.getParent()), rootJkBuild, rewritten, report);
         return new WorkspaceImportResult(
@@ -744,7 +763,8 @@ public final class PomImporter {
                 imported.values().stream()
                         .flatMap(i -> i.overrides().stream())
                         .distinct()
-                        .toList());
+                        .toList(),
+                declared);
     }
 
     /**
@@ -833,7 +853,8 @@ public final class PomImporter {
                 imported.platformSupplied(),
                 imported.bomSupplied(),
                 imported.reactorSupplied(),
-                imported.overrides());
+                imported.overrides(),
+                imported.declared());
     }
 
     /**
