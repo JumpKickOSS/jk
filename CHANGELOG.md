@@ -20,6 +20,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   cannot name is an error in the report, which says what is left out: resources and a web application outside the
   module, Kotlin, Groovy or Scala in a folder of its own, a folder outside the project. Import again if your build names
   such folders, or if its report said "outside JumpKick's layout".
+- **More Gradle builds import.** `jk import build.gradle` works beside a `package.json`. A build that runs its projects
+  in parallel no longer fails now and then with `"this.value" is null` (kotlin-faker), and one that disables its tasks is
+  read. Another project's test classes (`sourceSets.test.output`) are a dependency on its tests.
+- **What a Gradle war or Boot jar leaves out is said**: `exclude` at any level, a filtered `classpath`, and manifest
+  attributes of its own, as are excludes of resources. The war's attributes are written where the jar has none.
+  Rows no longer say that an exclude was lost, beside the dependency-management plugin, when it was not.
 - **`jk import` of a Gradle build keeps what the build leaves out.** `exclude` on a configuration, or on all of them, and
   `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
   application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that

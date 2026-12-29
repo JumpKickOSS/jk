@@ -166,6 +166,29 @@ class GradleNothingDroppedTest {
     }
 
     @Test
+    void what_a_suite_reads_beside_its_own_folder_is_said(@TempDir Path root) throws Exception {
+        write(root, "src/it/java/a/AIT.java");
+        write(root, "common/a/Common.java");
+        String sets = MAIN_AND_TEST
+                + ",{\"name\":\"it\",\"java\":[\"src/it/java\",\"common\",\"none\"],\"resources\":[],\"kotlin\":[],\"groovy\":[],\"scala\":[]}";
+        assertThat(rows(read(root, "\"java\"", sets, "", "")))
+                .contains("source set it: common not imported: the suite is src/it/ alone; move what they hold there");
+    }
+
+    /** governator: Spock 1.1 brings groovy-all, which is none of the libraries that name the compiler. */
+    @Test
+    void a_spock_that_alone_names_the_tests_groovy_moves_to_the_release_for_jks(@TempDir Path root) throws Exception {
+        write(root, "src/test/groovy/p/T.groovy");
+        GradleBuildImport.Result r = read(
+                root,
+                "\"java\",\"groovy\"",
+                MAIN_AND_TEST,
+                declares("testImplementation", "org.spockframework:spock-core:1.1-groovy-2.4"),
+                "");
+        assertThat(coordinates(r.root(), Scope.TEST)).contains("org.spockframework:spock-core:2.5-groovy-6.0");
+    }
+
+    @Test
     void kotlin_test_is_the_library_of_the_framework_gradle_resolved(@TempDir Path root) {
         String kotlin = ",\"kotlinVersion\":\"2.4.10\",\"resolved\":[\"org.jetbrains.kotlin:kotlin-test@2.4.10\"%s]";
         String deps = declares("testImplementation", "org.jetbrains.kotlin:kotlin-test");
@@ -267,6 +290,33 @@ class GradleNothingDroppedTest {
                 .contains("root project g has its own sources: not imported; move them into a module");
     }
 
+    /** governator: {@code project(':a').sourceSets.test.output}, by the directories Gradle hands over. */
+    @Test
+    void the_output_of_another_projects_source_set_is_that_project(@TempDir Path root) {
+        String model = """
+                {"gradle":"9.6.0","rootName":"g","settingsRepositories":[],"projects":[
+                 {"path":":","projectName":"g","dir":"","group":"x","version":"1.0","plugins":[],"pluginClasses":[],"pluginVersions":{},
+                  "bootBuildInfo":false,"repositories":[],"sourceSets":[],"configurations":[],"tasks":[]},
+                 {"path":":a","projectName":"a","dir":"a","buildDir":"build","group":"x","version":"1.0","plugins":["java"],
+                  "pluginClasses":[],"pluginVersions":{},"bootBuildInfo":false,"repositories":[],"sourceSets":[],
+                  "configurations":[],"tasks":[]},
+                 {"path":":b","projectName":"b","dir":"b","buildDir":"build","group":"x","version":"1.0","plugins":["java"],
+                  "pluginClasses":[],"pluginVersions":{},"bootBuildInfo":false,"repositories":[],"sourceSets":[],
+                  "configurations":[{"name":"testImplementation","constraints":[],"dependencies":[
+                    {"kind":"files","files":["a/build/classes/java/test","a/build/resources/test"]},
+                    {"kind":"files","files":["a/build/classes/java/main"]},
+                    {"kind":"files","files":["a/build/classes/java/jmh"]}]}],"tasks":[]}]}
+                """;
+        GradleBuildImport.Result r = GradleModelImporter.importModel(model, root, RefreshVersions.NONE);
+
+        JkBuild b = Objects.requireNonNull(r.modules().get("b"));
+        assertThat(b.dependencies().of(Scope.TEST))
+                .allMatch(d -> d.isWorkspace() && Objects.equals(d.workspaceName(), "a"))
+                .extracting(Dependency::isTestsKind)
+                .containsExactly(true, false);
+        assertThat(rows(r)).filteredOn(m -> m.contains("file dependency")).hasSize(1);
+    }
+
     @Test
     void what_the_script_could_not_read_or_place_is_a_row(@TempDir Path root) {
         GradleBuildImport.Result r = read(root, "\"java\",\"ear\"", MAIN_AND_TEST, "", """
@@ -296,5 +346,8 @@ class GradleNothingDroppedTest {
         }
         assertThat(Pattern.compile("\\bcatch\\s*\\(").matcher(script).results()).hasSize(1);
         assertThat(script).doesNotContain("ignored");
+        assertThat(script)
+                .as("its maps are built by their first reader, and the projects of a parallel build read them at once")
+                .doesNotContain("new JsonSlurper()");
     }
 }

@@ -17,6 +17,7 @@ import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.Project;
@@ -724,6 +725,7 @@ final class GradleModelImporter {
                         .findFirst())
                 .orElse(null);
         if (!holdsSources(p, compiler, true)) {
+            if (version == null) version = ImportedCompiler.testLibraryFor(compiler, deps);
             if (version != null && holdsSources(p, compiler, false))
                 ImportedCompiler.raiseTestLibraries(compiler, deps, VersionSelector.parse(version), local);
             return null;
@@ -1060,6 +1062,11 @@ final class GradleModelImporter {
                 if (scope == Scope.TEST
                         && !d.files().isEmpty()
                         && d.files().stream().allMatch(f -> f.startsWith(ownOutput(p)))) return;
+                Dependency output = siblingOutput(scope, d.files());
+                if (output != null) {
+                    addWorkspaceEdge(deps.computeIfAbsent(scope, s -> new ArrayList<>()), output);
+                    return;
+                }
                 local.warning("file dependency " + String.join(", ", d.files()) + " (" + configuration
                         + ") has no coordinate; dropped");
             }
@@ -1068,6 +1075,33 @@ final class GradleModelImporter {
                         + ") is not a coordinate or project; dropped");
         }
     }
+
+    /**
+     * The edge on the one project {@code files} are the output of ({@code
+     * project(':a').sourceSets.test.output}): its main, or its tests for a test scope; null for others.
+     */
+    private @Nullable Dependency siblingOutput(Scope scope, List<String> files) {
+        if (files.isEmpty()) return null;
+        for (GradleModel.Project q : model.projects()) {
+            String sibling = namesByPath.get(q.path());
+            String output = ownOutput(q);
+            if (sibling == null || !files.stream().allMatch(f -> f.startsWith(output))) continue;
+            Set<String> sets = files.stream()
+                    .map(f -> OUTPUT_OF_SET.matcher(f.substring(output.length())))
+                    .map(m -> m.matches() ? m.group(1) : "")
+                    .collect(Collectors.toSet());
+            if (sets.equals(Set.of("main"))) return Dependency.workspace(sibling);
+            if (sets.equals(Set.of("test")) && scope == Scope.TEST) {
+                return Dependency.workspace(sibling)
+                        .withLibrary(sibling + "-tests")
+                        .withKind(DependencyKind.TESTS);
+            }
+        }
+        return null;
+    }
+
+    /** {@code classes/java/test}, {@code classes/test} before Gradle 4, {@code resources/test}. */
+    private static final Pattern OUTPUT_OF_SET = Pattern.compile("(?:classes(?:/[^/]+)?|resources)/([^/]+)");
 
     /** The root-relative directory {@code p} builds into, with a trailing {@code /}. */
     private static String ownOutput(GradleModel.Project p) {
@@ -1116,7 +1150,9 @@ final class GradleModelImporter {
             if (!c.name().equals("testFixturesApi")) continue;
             for (GradleModel.Dependency d : c.dependencies()) {
                 if (!d.kind().equals("module") || d.isPlatform()) continue;
-                if (test.stream().anyMatch(e -> e.module().equals(d.module()))) continue;
+                if (test.stream()
+                        .anyMatch(e -> e.module().equals(d.module()) && Objects.equals(e.classifier(), d.classifier())))
+                    continue;
                 mapModule(consumer, Scope.TEST, d, deps, local, platformed);
             }
         }
@@ -1297,9 +1333,24 @@ final class GradleModelImporter {
                                 : "source set " + s.name() + ": src/" + suite
                                         + " is a test suite, compiled with the tests;" + " jk test -s " + suite
                                         + " runs it");
-                continue;
+                if (suite != null) reportBesideSuite(p, s, "src/" + suite + "/", local);
             }
         }
+    }
+
+    /** The folders of source set {@code s} that lie elsewhere than in {@code suite}, of which jk reads nothing. */
+    private void reportBesideSuite(
+            GradleModel.Project p, GradleModel.SourceSet s, String suite, ImportReport.Builder local) {
+        String out = p.buildDir() == null || p.buildDir().isEmpty() ? "build/" : p.buildDir() + "/";
+        String left = Stream.of(s.java(), s.kotlin(), s.groovy(), s.scala(), s.resources())
+                .flatMap(List::stream)
+                .distinct()
+                .filter(root -> !root.startsWith(suite) && !root.startsWith(out))
+                .filter(root -> holdsFiles(buildRoot.resolve(p.dir()).resolve(root)))
+                .collect(Collectors.joining(", "));
+        if (!left.isEmpty())
+            local.error("source set " + s.name() + ": " + left + " not imported: the suite is " + suite
+                    + " alone; move what they hold there");
     }
 
     /** Whether a task of a plugin an import rule maps writes {@code dir}: that table generates it. */

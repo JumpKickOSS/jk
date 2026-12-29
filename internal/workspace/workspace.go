@@ -592,7 +592,9 @@ func (l *loader) decide(man *Manifest, native []nativeMatch, inherit, dir string
 					files = append(files, n.File+" ("+n.Pack+")")
 				}
 			}
-			return "", nil, &Error{Pos: Pos{File: dir}, Msg: fmt.Sprintf("files of several packs: %s; add a %s with pack = %q (or another) to choose the one that builds it", strings.Join(files, ", "), ManifestName, level[0])}
+			found := "files of several packs: " + strings.Join(files, ", ")
+			return "", nil, &ToolChoiceError{Packs: level, Found: found, Err: &Error{Pos: Pos{File: dir},
+				Msg: fmt.Sprintf("%s; add a %s with pack = %q (or another) to choose the one that builds it", found, ManifestName, level[0])}}
 		}
 		primary = level[0]
 	case man != nil && inherit != "":
@@ -621,15 +623,16 @@ func buildFilesOnly(native []nativeMatch) bool {
 	return true
 }
 
-// ToolChoiceError is a directory without a jk.toml holding build files (RoleBuild) of several
-// packs that the wrapper rule does not decide: each pack's wrapper is there, or none is. Its
+// ToolChoiceError is a directory without a jk.toml that several packs would build: it holds the
+// marker files of more than one (a build.gradle beside a package.json), or build files (RoleBuild) of
+// several that the wrapper rule does not decide: each pack's wrapper is there, or none is. Its
 // message says how a build chooses (a jk.toml naming the pack); Found alone says what is there, for
 // a verb that chooses otherwise (jk import, by the file it is given).
 type ToolChoiceError struct {
 	Err   *Error              // the build's error: what is there and how a jk.toml chooses
 	Found string              // what is in the directory: the build files and wrappers
-	Packs []string            // the packs with build files there
-	Files map[string][]string // each pack's build files there
+	Packs []string            // the packs with files there
+	Files map[string][]string // each pack's build files there, where the wrapper rule was asked
 }
 
 func (e *ToolChoiceError) Error() string { return e.Err.Error() }
