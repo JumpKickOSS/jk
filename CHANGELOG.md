@@ -275,9 +275,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   service and no library's signature, which kept it from starting, and is `<name>-<version>-all.jar`
   beside the plain jar. A member has the root's repositories. Gradle keeps an `optional = true`
   dependency from dependents, holds a managed version where a library asks for a newer one, and names a
-  project and its jar by the artifact, so `libs/core` and `apps/core` build side by side. Maven's war
-  holds its own optional dependencies and needs no `web.xml`. The root has the version it declares, and
-  one without sources may share its name with a member.
+  project and its jar by the artifact, so `libs/core` and `apps/core` build side by side. Neither tool's war
+  holds an optional dependency, as jk's does not, and Maven's needs no `web.xml`. The root has the version it
+  declares, and one without sources may share its name with a member.
 - **Every key an export leaves out is named**, `[java.test] fixtures`, repository logins and jk's own
   tables among them; what the root says is said once, not for each member.
 - **A `kotlin`, `groovy` or `scala` older than jk compiles with is refused** at its line in `jk.toml`,

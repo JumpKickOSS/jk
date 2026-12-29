@@ -133,8 +133,10 @@ func TestJavaMemberIsWhereItsTableSays(t *testing.T) {
 	}
 }
 
-// Spring Boot's packager writes a jar of its own: it holds the runtime member and neither the
-// provided nor the development one, which is beside the program jk run starts all the same.
+// Spring Boot's program is its own container, so nobody else brings what is provided: its jar and jk
+// run have a provided member with that member's packages, as they have a provided library. Boot's Maven
+// plugin does the same with a module of <scope>provided</scope>, and its Gradle plugin with a
+// providedRuntime project. A runtime member is there too, and a development one in jk run alone.
 func TestJavaSpringBootMemberScopes(t *testing.T) {
 	e := springBootEnvWith(t, javatest.FixturePackages)
 	root := filepath.Join(t.TempDir(), "ws")
@@ -157,10 +159,10 @@ func TestJavaSpringBootMemberScopes(t *testing.T) {
 	if !slices.ContainsFunc(names, func(n string) bool { return strings.HasPrefix(n, "BOOT-INF/lib/spring-boot-") }) {
 		t.Fatalf("not a boot jar: %v", names)
 	}
-	if got, want := shippedMembers(names), []string{"jspecify", "late"}; !slices.Equal(got, want) {
+	if got, want := shippedMembers(names), []string{"commons-lang3", "jspecify", "late", "prov"}; !slices.Equal(got, want) {
 		t.Errorf("the boot jar ships %v, want %v; it holds %v", got, want, names)
 	}
-	if r := e.jk(root, "run", "-m", "sb", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada param=name has late tool.") {
+	if r := e.jk(root, "run", "-m", "sb", "--", "ada"); r.code != 0 || !strings.Contains(r.stdout, "hello ada param=name has prov late tool.") {
 		t.Errorf("jk run -m sb: %s", r)
 	}
 }
