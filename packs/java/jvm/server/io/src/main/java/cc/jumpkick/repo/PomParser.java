@@ -91,6 +91,8 @@ public final class PomParser {
 
         Map<String, String> ctx = new LinkedHashMap<>(properties);
         putImplicitProperties(ctx, groupId, artifactId, version, packaging, parent);
+        // A property of the parent's may have the same name, and comes first: the merge values these then.
+        if (parent == null) putBareNames(ctx, groupId, artifactId, version, packaging, null);
 
         List<Pom.Dep> deps = parseDependencies(childElement(project, "dependencies"), ctx);
         List<Pom.Dep> managed = parseDependencies(management(project), ctx);
@@ -182,11 +184,33 @@ public final class PomParser {
             ctx.put(Interned.of(prefix + "packaging"), Interned.of(packaging));
         }
         if (parent == null) return;
-        for (String prefix : List.of("project.parent.", "parent.")) {
+        for (String prefix : List.of("project.parent.", "pom.parent.")) {
             ctx.put(Interned.of(prefix + "groupId"), Interned.of(parent.groupId()));
             ctx.put(Interned.of(prefix + "artifactId"), Interned.of(parent.artifactId()));
             ctx.put(Interned.of(prefix + "version"), Interned.of(parent.version()));
         }
+    }
+
+    /**
+     * The names old POMs write without a prefix ({@code ${version}}, {@code ${parent.version}}), which
+     * Maven looks up in the model last of all: a property of the same name, the parent chain's too,
+     * comes first. They are for valuing a POM's own fields and are no property a child inherits.
+     */
+    static void putBareNames(
+            Map<String, String> ctx,
+            @Nullable String groupId,
+            String artifactId,
+            @Nullable String version,
+            String packaging,
+            Pom.@Nullable Parent parent) {
+        if (groupId != null) ctx.putIfAbsent("groupId", groupId);
+        ctx.putIfAbsent("artifactId", artifactId);
+        if (version != null) ctx.putIfAbsent("version", version);
+        ctx.putIfAbsent("packaging", packaging);
+        if (parent == null) return;
+        ctx.putIfAbsent("parent.groupId", parent.groupId());
+        ctx.putIfAbsent("parent.artifactId", parent.artifactId());
+        ctx.putIfAbsent("parent.version", parent.version());
     }
 
     /**

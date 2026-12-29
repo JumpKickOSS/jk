@@ -324,9 +324,9 @@ class PomParserTest {
                       <version>${pom.version}</version>
                     </dependency>
                     <dependency>
-                      <groupId>${parent.groupId}</groupId>
-                      <artifactId>${parent.artifactId}-tests</artifactId>
-                      <version>${parent.version}</version>
+                      <groupId>${project.parent.groupId}</groupId>
+                      <artifactId>${project.parent.artifactId}-tests</artifactId>
+                      <version>${pom.parent.version}</version>
                     </dependency>
                   </dependencies>
                 </project>

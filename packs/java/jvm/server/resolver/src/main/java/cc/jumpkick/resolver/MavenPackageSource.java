@@ -20,6 +20,7 @@ import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.GradleModuleMetadata;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.Pom;
+import cc.jumpkick.repo.PomInterpolation;
 import cc.jumpkick.repo.PomParseException;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.pubgrub.PackageSource;
@@ -38,6 +39,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -221,8 +223,8 @@ public final class MavenPackageSource implements PackageSource {
     /** One sentence per profile, or per POM, of a decided package whose modules the graph lacks; see {@link #leftOut()}. */
     private final Set<String> leftOut = ConcurrentHashMap.newKeySet();
 
-    /** Package key → why a version of it was left out: its POM does not read as one. */
-    private final Map<String, Set<String>> unreadablePoms = new ConcurrentHashMap<>();
+    /** Package key → version → why it was left out: its POM does not read as one, or asks for what has no value. */
+    private final Map<String, Map<String, String>> unreadablePoms = new ConcurrentHashMap<>();
 
     /** Catalog and POM reads completed, speculative ones included; see {@link #readsCompleted}. */
     private final AtomicLong readsCompleted = new AtomicLong();
@@ -551,7 +553,7 @@ public final class MavenPackageSource implements PackageSource {
 
     @Override
     public List<String> refusalNotes(String pkg) {
-        List<String> out = new ArrayList<>(unreadablePoms.getOrDefault(pkg, Set.of()));
+        List<String> out = new ArrayList<>(new TreeMap<>(unreadablePoms.getOrDefault(pkg, Map.of())).values());
         RepoGroup group = declared.reposFor(pkg);
         for (RepositorySpec spec : group.blocked()) out.add(blockedNote(spec));
         for (MavenRepo repo : group.passedOver()) out.add(passedOverNote(repo));
@@ -850,6 +852,7 @@ public final class MavenPackageSource implements PackageSource {
         Set<String> excl = view.keySet();
         Expansion read = rawEdges(pkg, version);
         List<RawEdge> raw = read.edges();
+        refuseUnvalued(pkg, version, raw, excl);
         for (RawEdge edge : raw) {
             if (edge.latest()) latestEdges.add(gaOf(edge.depPkg()));
         }
@@ -886,8 +889,10 @@ public final class MavenPackageSource implements PackageSource {
             addManagedExclusions(child, edge.depPkg());
             addBomExclusions(child, edge.depPkg());
             exclusions.register(edge.depPkg(), pkg + "@" + version, child);
-            if (edge.declaredVersion() != null) declare(edge.depPkg(), edge.declaredVersion(), pkg, version);
-            out.add(Term.positive(edge.depPkg(), governedOrOwn(pkg, version, edge)));
+            if (edge.declaredVersion() != null && PomInterpolation.unvalued(edge.declaredVersion()) == null) {
+                declare(edge.depPkg(), edge.declaredVersion(), pkg, version);
+            }
+            out.add(Term.positive(edge.depPkg(), allowed(pkg, version, edge)));
         }
         // What this expansion kept and dropped, so the resolver can tell once the round has
         // decided whether the converged set disagrees with either.
@@ -895,6 +900,46 @@ public final class MavenPackageSource implements PackageSource {
         List<Term> immutable = List.copyOf(out);
         prefetchTransitiveAsync(immutable);
         return immutable;
+    }
+
+    /**
+     * Refuses {@code pkg@version} where its POM asks for a package by a property nothing gives a value,
+     * in the coordinate or the version. One an exclusion leaves out, or whose version a BOM or a
+     * declared dependency gives, is no fault.
+     */
+    private void refuseUnvalued(String pkg, String version, List<RawEdge> raw, Set<String> excl)
+            throws VersionUnavailableException {
+        for (RawEdge edge : raw) {
+            String property = PomInterpolation.unvalued(edge.depPkg());
+            if (property == null && allowed(pkg, version, edge) == edge.constraint()) {
+                property = PomInterpolation.unvalued(edge.declaredVersion());
+            }
+            if (property == null || edge.constraintOnly() || isExcluded(edge.depPkg(), excl)) continue;
+            String asked = PackageId.parse(edge.depPkg()).display();
+            String why = "the POM of " + gaOf(pkg) + ":" + version + " depends on " + asked
+                    + (edge.declaredVersion() == null ? "" : ":" + edge.declaredVersion())
+                    + ", and nothing gives " + property + " a value; exclude " + gaOf(edge.depPkg())
+                    + (asked.contains("${") ? "" : ", or declare it with a version");
+            unreadable(pkg, version, why);
+            throw VersionUnavailableException.unreadable(why, new PomParseException(why));
+        }
+    }
+
+    /**
+     * {@link #governedOrOwn}, and any version where the POM's own names a property without a value and
+     * the project declares the package.
+     */
+    private VersionSet allowed(String pkg, String version, RawEdge edge) {
+        VersionSet governed = governedOrOwn(pkg, version, edge);
+        return governed == edge.constraint()
+                        && exactRoots.containsKey(gaOf(edge.depPkg()))
+                        && PomInterpolation.unvalued(edge.declaredVersion()) != null
+                ? VersionSet.ALL
+                : governed;
+    }
+
+    private void unreadable(String pkg, String version, String why) {
+        unreadablePoms.computeIfAbsent(pkg, k -> new ConcurrentHashMap<>()).put(version, why);
     }
 
     /** POM edges for {@code pkg@version}, cached without inherited exclusions; a read, with no say in the graph. */
@@ -925,9 +970,7 @@ public final class MavenPackageSource implements PackageSource {
             throw new VersionUnavailableException(e.getMessage());
         } catch (PomParseException e) {
             String why = "the POM of " + coord.toGav() + " does not read as one: " + e.getMessage();
-            unreadablePoms
-                    .computeIfAbsent(pkg, k -> ConcurrentHashMap.newKeySet())
-                    .add(why);
+            unreadable(pkg, version, why);
             throw VersionUnavailableException.unreadable(why, e);
         } finally {
             readsCompleted.incrementAndGet();
@@ -1000,14 +1043,20 @@ public final class MavenPackageSource implements PackageSource {
                     out.add(metaversionEdge(depPkg, edgeVersion, edgeExcl, platforms));
                     continue;
                 }
-                String declared = VersionSelectors.looksLikeMavenRange(edgeVersion) ? null : edgeVersion;
                 VersionSet constraint = constraintForManagedEdge(depPkg, edgeVersion);
+                boolean bare = !VersionSelectors.looksLikeMavenRange(edgeVersion)
+                        && (PomInterpolation.unvalued(edgeVersion) == null || !managedByBom(depPkg));
+                String declared = bare ? edgeVersion : null;
                 out.add(new RawEdge(depPkg, constraint, edgeExcl, declared, false, false, platforms));
             }
         }
         Expansion read = new Expansion(List.copyOf(out), pom, asked);
         cache.put(key, read);
         return read;
+    }
+
+    private boolean managedByBom(String depPkg) {
+        return firstNonBlank(bomConstraints.get(gaOf(depPkg)), bomConstraints.get(depPkg)) != null;
     }
 
     /** Whether a consumer of the POM takes {@code dep}, by its scope and as no optional one. */
@@ -1044,6 +1093,7 @@ public final class MavenPackageSource implements PackageSource {
             String pkg = decision.getKey();
             if (substituted().containsKey(gaOf(pkg)) || !PackageId.isMavenPackageKey(pkg)) continue;
             Expansion read = rawEdges(pkg, decision.getValue());
+            passedOver(pkg, decision.getValue());
             Set<String> excluded = exclusions.exclusionsFor(pkg);
             Set<String> dropped = new HashSet<>(excluded);
             PlatformConstraints.BomExclusions managed = bomExclusions.get(gaOf(pkg));
@@ -1081,6 +1131,15 @@ public final class MavenPackageSource implements PackageSource {
                                     + ", which this workspace builds; the module is used and not locked");
                 }
             }
+        }
+    }
+
+    /** Says which version a POM asks for of {@code pkg} the lock passed over, since its own POM is no use. */
+    private void passedOver(String pkg, String taken) {
+        Map<String, String> why = unreadablePoms.getOrDefault(pkg, Map.of());
+        for (String wanted : new TreeSet<>(why.keySet())) {
+            if (!wantedVersions(pkg).contains(wanted) || Versions.compare(wanted, taken) >= 0) continue;
+            leftOut.add(why.get(wanted) + "; the lock takes " + gaOf(pkg) + " " + taken + " in its place");
         }
     }
 
@@ -1230,6 +1289,7 @@ public final class MavenPackageSource implements PackageSource {
         String trimmed = version.trim();
         String ga = PackageId.parse(depPkg).ga();
         String bomPin = firstNonBlank(bomConstraints.get(ga), bomConstraints.get(depPkg));
+        if (bomPin != null && PomInterpolation.unvalued(trimmed) != null) trimmed = bomPin;
 
         // Maven bracket ranges in POMs (AndroidX loves `[1.4.0]` exact / floor-as-bracket).
         // Platform ENFORCED must still win for managed GAs — otherwise compose-bom pins lose to
