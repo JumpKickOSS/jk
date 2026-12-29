@@ -57,8 +57,8 @@ final class LangCompile {
         return out;
     }
 
-    /** The Java declarations a Kotlin state was compiled against, in its incremental directory. */
-    private static final String JAVA_API_FILE = "jk-java-api";
+    /** The declarations a Kotlin state was compiled against, in its incremental directory. */
+    private static final String READS_FILE = "jk-reads";
 
     /** Each Java source kotlinc reads, with jk's digest of its declarations, one per line, sorted. */
     static String javaApi(KotlincRequest req) throws IOException {
@@ -174,7 +174,8 @@ final class LangCompile {
 
     /**
      * kotlinc through jk's Kotlin compiler plugin, incremental in {@code state}'s {@code ic-<config>}
-     * directory, which starts over when the configuration or a Java declaration it read moved.
+     * directory, which starts over when the configuration moved, or a declaration it read whose uses
+     * Kotlin's incremental compiler does not find ({@link KotlinReads}).
      */
     private static LangCompilers.Said kotlinc(
             PackWorkerMain.Exec x,
@@ -212,27 +213,53 @@ final class LangCompile {
                 J.str(spec, "moduleName"),
                 in.javaRoots(),
                 List.of());
-        // Kotlin's incremental state tracks its own sources and the classpath, not a Java
-        // declaration it read from source: after such an edit it would compile nothing and
-        // leave classes linked against a signature that is gone. As jk's engine does
-        // (LangCompile.javaDeclarationsMoved), the state starts over when one moved.
-        String javaApi = javaApi(req);
-        Path apiFile = ic == null ? null : ic.resolve(JAVA_API_FILE);
-        if (apiFile != null && Files.isDirectory(ic) && !javaApi.equals(readOrEmpty(apiFile))) {
-            PathUtil.deleteRecursively(ic);
-            PathUtil.deleteRecursively(work);
-            Files.createDirectories(work);
+        // Kotlin's incremental compiler tracks its own sources, not a Java declaration it read from
+        // source, and misses uses of a class of the class path: where one moved it would leave
+        // classes linked against a signature that is gone, so the state starts over.
+        String reads = ic == null ? "" : javaApi(req) + "\n\n" + KotlinReads.classpath(readByKotlin(in, friends));
+        boolean kept = ic != null && Files.isDirectory(ic) && reads.equals(readOrEmpty(ic.resolve(READS_FILE)));
+        if (ic != null && !kept) startOver(ic, work);
+        Map<String, String> own = kept ? KotlinReads.own(work) : Map.of();
+        LangCompilers.Said said = kotlinc(req, ic, reads);
+        if (kept && said.exit() == 0 && KotlinReads.moved(own, KotlinReads.own(work))) {
+            startOver(ic, work);
+            said = kotlinc(req, ic, reads);
         }
+        return said;
+    }
+
+    /** The class path and the friends', whose {@code internal} declarations are read too. */
+    private static List<Path> readByKotlin(Request in, List<Path> friends) {
+        List<Path> out = new ArrayList<>(in.classpath());
+        for (Path friend : friends) if (!out.contains(friend) && Files.exists(friend)) out.add(friend);
+        return out;
+    }
+
+    private static void startOver(Path ic, Path work) throws IOException {
+        PathUtil.deleteRecursively(ic);
+        PathUtil.deleteRecursively(work);
+        Files.createDirectories(work);
+    }
+
+    /**
+     * One run of kotlinc on {@code req}. What its state was compiled against is noted once it
+     * succeeded, and not before: a state whose compile was cut off is no state.
+     */
+    private static LangCompilers.Said kotlinc(KotlincRequest req, @Nullable Path ic, String reads) throws Exception {
+        if (ic != null) Files.deleteIfExists(ic.resolve(READS_FILE));
         LangCompilers.Said said;
         Path specFile = KotlincSpec.write(req);
         try {
             said = LangCompilers.compile(
-                    "jk-kotlin-compiler", "cc.jumpkick.kotlin.compiler.KotlinCompiler", in.closure(), specFile);
+                    "jk-kotlin-compiler",
+                    "cc.jumpkick.kotlin.compiler.KotlinCompiler",
+                    req.workerClasspath(),
+                    specFile);
         } finally {
             Files.deleteIfExists(specFile);
         }
-        if (apiFile != null && said.exit() == 0 && Files.isDirectory(ic)) {
-            Files.writeString(apiFile, javaApi, StandardCharsets.UTF_8);
+        if (ic != null && said.exit() == 0 && Files.isDirectory(ic)) {
+            Files.writeString(ic.resolve(READS_FILE), reads, StandardCharsets.UTF_8);
         }
         return said;
     }

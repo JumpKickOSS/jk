@@ -2,6 +2,7 @@
 package cc.jumpkick.kotlin.compiler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.io.IOException;
@@ -154,7 +155,7 @@ class ClasspathSnapshotTest {
     }
 
     @Test
-    void a_missing_entry_is_skipped_and_a_failing_snapshot_degrades_to_none(@TempDir Path tmp) throws Exception {
+    void a_missing_entry_is_skipped_and_a_failing_snapshot_is_said(@TempDir Path tmp) throws Exception {
         Path present = write(tmp.resolve("present.jar"), "jar");
         File absent = tmp.resolve("absent.jar").toFile();
         RecordingSnapshotter snapshotter = new RecordingSnapshotter();
@@ -172,13 +173,13 @@ class ClasspathSnapshotTest {
 
         List<Path> out = KotlinCompiler.snapshotClasspath(
                 List.of(absent, present.toFile()), tmp.resolve("snapshots"), snapshotter);
-        List<Path> failed = KotlinCompiler.snapshotClasspath(List.of(present.toFile()), tmp.resolve("other"), broken);
 
         assertThat(out).hasSize(1);
         assertThat(snapshotter.requested).containsExactly(present);
-        assertThat(failed)
-                .as("no snapshots: the compile stays source-incremental")
-                .isEmpty();
+        assertThatThrownBy(
+                        () -> KotlinCompiler.snapshotClasspath(List.of(present.toFile()), tmp.resolve("other"), broken))
+                .as("no snapshots: the compile is a whole one")
+                .hasMessage("boom");
     }
 
     private static Path write(Path file, String content) throws IOException {

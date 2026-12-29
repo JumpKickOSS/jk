@@ -409,6 +409,9 @@ func (x *Executor) Check(ctx context.Context, n *sched.Node) (bool, error) {
 		var ok bool
 		r, ok = c.Restorable(ctx, p.spec.Key, want)
 		tLook = time.Now()
+		if !ok && c.Failed(p.spec.Key) {
+			return false, nil // nor does an older run's result, whatever it read
+		}
 		if !ok {
 			// The stable key leads to what earlier runs read beyond it, valued now (reads.go).
 			var spec action.Spec
@@ -551,7 +554,7 @@ func (x *Executor) takeOver(pa *PlannedAction, ea *earlyAction, step *sched.Step
 }
 
 // Run implements sched.Runner: execute on a worker or as a process, collect and store outputs.
-func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) error {
+func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) (err error) {
 	pa := n.Data.(*PlannedAction)
 	defer x.finished(pa)
 	if ea := x.ranEarly(ctx, pa); ea != nil {
@@ -594,6 +597,19 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 	var prev ledger
 	key := ""
 	stable := p.stable
+	stored := false
+	if c := x.cache(); c != nil && cacheable(pa) && pa.Tests == nil { // a test action has its last run (lastrun.go)
+		defer func() {
+			// What an earlier run left under the key is not this one's: a failed run's next one
+			// must fail too, and a forced one was asked for in its place.
+			if stored || ctx.Err() != nil || (err == nil && !x.opts.Force) {
+				return
+			}
+			if ferr := c.Fail(stable.Key); ferr != nil {
+				x.m.logf("action %s: its older result is still in the cache: %v", pa.ID, ferr)
+			}
+		}()
+	}
 	// last is how this run ends for the newest-run rule (lastrun.go), set once it is known.
 	var last *action.LastRun
 	var before map[string]string
@@ -864,7 +880,13 @@ func (x *Executor) Run(ctx context.Context, n *sched.Node, step *sched.Step) err
 			if last != nil {
 				last.Why = "it could not be stored"
 			}
-		} else if last != nil {
+		} else {
+			stored = true
+			if spec.Key != stable.Key {
+				c.Mend(stable.Key)
+			}
+		}
+		if err == nil && last != nil {
 			last.Kept, last.Key = true, spec.Key
 			if settled && !reads.Empty() {
 				if b, err := json.Marshal(relReads(readsBase(pa), normalReads(reads))); err == nil {
