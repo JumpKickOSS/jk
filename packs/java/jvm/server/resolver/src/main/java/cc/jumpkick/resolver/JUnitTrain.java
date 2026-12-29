@@ -25,7 +25,8 @@ import org.jspecify.annotations.Nullable;
  * held at one release, whichever solve brought it.
  *
  * <p>The release is the one the module declares or its platform tables manage, as Surefire takes it
- * off the resolved classpath, where the module's own declaration is the nearest; else the newest that
+ * off the resolved classpath, where the module's own declaration is the nearest ({@link
+ * JupiterLine#release}); else the newest that
  * any library asks for, as Gradle takes it from the BOM each JUnit artifact names. The main
  * dependencies' JUnit is on the test classpath whatever the tests ask for: a newer one there is the
  * tests' too.
@@ -102,7 +103,7 @@ record JUnitTrain(String jupiter, boolean overMain) {
         Dependency jupiter = JupiterLine.declaredJupiter(project);
         if (jupiter != null) {
             String held = held(main, test, jupiter.module());
-            if (held != null) return held;
+            if (held != null) return JupiterLine.release(jupiter.module(), held, managed);
         }
         String train = JupiterLine.trainVersion(project, managed);
         if (train != null) return train;

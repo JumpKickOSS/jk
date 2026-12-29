@@ -176,13 +176,27 @@ public final class JupiterLine {
      */
     public static @Nullable String trainVersion(JkBuild project, Map<String, String> managed) {
         Dependency jupiter = declaredJupiter(project);
-        if (jupiter != null) {
-            String declared = number(jupiter.version());
-            if (declared != null) return declared;
-        }
-        for (var e : managed.entrySet()) {
-            if (e.getKey().startsWith(JUPITER_GROUP + ":junit-jupiter")) return e.getValue();
-        }
+        if (jupiter == null) return managedRelease(managed);
+        String declared = number(jupiter.version());
+        return declared == null ? managedRelease(managed) : release(jupiter.module(), declared, managed);
+    }
+
+    /**
+     * The Jupiter release of a module that declares {@code module} at {@code version}: that one, or what
+     * {@code managed} holds the engine at where {@code version} is its word too. The aggregate {@code
+     * junit-jupiter} is an empty jar, so with its version from a BOM of 6 and the engine managed at
+     * 5.14.4, 5.14.4 is what runs.
+     */
+    static String release(String module, String version, Map<String, String> managed) {
+        String runs = version.equals(managed.get(module)) ? managedRelease(managed) : null;
+        return runs == null ? version : runs;
+    }
+
+    /** The version {@code managed} (module to version) holds Jupiter at, its engine's before its API's; or null. */
+    private static @Nullable String managedRelease(Map<String, String> managed) {
+        for (String module : List.of(ENGINE, API)) if (managed.containsKey(module)) return managed.get(module);
+        for (String module : ON_JUPITER)
+            if (!module.equals(VINTAGE) && managed.containsKey(module)) return managed.get(module);
         return null;
     }
 
@@ -218,13 +232,11 @@ public final class JupiterLine {
 
     /**
      * The launcher version a managed Jupiter implies when nothing manages the launcher itself: the
-     * Platform line of the first Jupiter artifact {@code managed} (module to version) holds, or null.
+     * Platform line of the Jupiter {@code managed} (module to version) holds, or null.
      */
     public static @Nullable String launcherForManaged(Map<String, String> managed) {
-        for (var e : managed.entrySet()) {
-            if (e.getKey().startsWith(JUPITER_GROUP + ":junit-jupiter")) return platformVersion(e.getValue());
-        }
-        return null;
+        String jupiter = managedRelease(managed);
+        return jupiter == null ? null : platformVersion(jupiter);
     }
 
     /**
