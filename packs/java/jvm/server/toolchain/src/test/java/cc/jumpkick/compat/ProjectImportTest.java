@@ -15,7 +15,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -52,6 +54,44 @@ class ProjectImportTest {
                 .as("the root manifest is not written either")
                 .doesNotExist();
         assertThat(Files.readString(root.resolve("core/jk.toml"))).isEqualTo("name = \"prior\"\n");
+    }
+
+    /** What jk refuses in a manifest is said by the import that wrote it, not by the next verb. */
+    @Test
+    void a_manifest_jk_would_refuse_is_an_error_of_the_import(@TempDir Path root) {
+        ImportReport.Builder out = ImportReport.builder();
+        Path top = root.resolve("jk.toml");
+        Path app = root.resolve("app/jk.toml");
+        String project = "version = \"1\"\n[java]\ngroup = \"g\"\n";
+        WrittenManifests.check(
+                Map.of(
+                        top,
+                        "name = \"r\"\n" + project,
+                        app,
+                        "name = \"a\"\n" + project + "[java.processor-dependencies]\nno-such-thing = \"unresolved\"\n"),
+                Set.of(),
+                top,
+                f -> root.relativize(f).toString(),
+                out);
+        WrittenManifests.check(
+                Map.of(
+                        top,
+                        "name = \"r\"\n" + project,
+                        app,
+                        "name = \"a\"\n" + project + "[java.dependencies]\ngone.workspace = true\n"),
+                Set.of(),
+                top,
+                f -> root.relativize(f).toString(),
+                out);
+        assertThat(out.build().issues())
+                .extracting(ImportReport.Issue::message)
+                .satisfiesExactly(
+                        m -> assertThat(m)
+                                .startsWith("app/jk.toml: jk does not read")
+                                .contains("no-such-thing"),
+                        m -> assertThat(m)
+                                .startsWith("app/jk.toml: jk does not read")
+                                .contains("`gone`"));
     }
 
     /**

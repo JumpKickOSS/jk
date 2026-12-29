@@ -83,25 +83,11 @@ public final class JkBuildRenderer {
      * other {@code handle = "group:artifact"}.
      */
     public static String render(JkBuild jkBuild, LibraryCatalog catalog) {
-        return render(jkBuild, catalog, false);
-    }
-
-    /**
-     * As {@link #render(JkBuild, LibraryCatalog)} for a front end: a module whose node build is all
-     * it has (a {@code package.json} and no JVM sources), which the node pack builds. It says {@code
-     * pack = "node"}, and its node toolchain and settings are the node pack's {@code [java.node]} table,
-     * not the JVM pack's {@code [java] node} / {@code [java.node]}.
-     */
-    public static String renderFrontEnd(JkBuild jkBuild, LibraryCatalog catalog) {
-        return render(jkBuild, catalog, true);
-    }
-
-    private static String render(JkBuild jkBuild, LibraryCatalog catalog, boolean frontEnd) {
         Objects.requireNonNull(jkBuild, "jkBuild");
         Objects.requireNonNull(catalog, "catalog");
         StringBuilder sb = new StringBuilder();
-        renderProject(sb, jkBuild.project(), frontEnd);
-        if (!frontEnd) NodeTomlRenderer.renderNodeKey(sb, jkBuild);
+        renderProject(sb, jkBuild.project());
+        NodeTomlRenderer.renderNodeKey(sb, jkBuild);
         renderInstall(sb, jkBuild.project());
         renderPluginTables(sb, jkBuild);
         renderApplication(sb, jkBuild.applicationOpt().orElse(null));
@@ -115,7 +101,7 @@ public final class JkBuildRenderer {
         renderJlink(sb, jkBuild.build().jlink());
         renderResources(sb, jkBuild.build().resources());
         TestScanToml.renderJar(sb, jkBuild.build().jarExclude());
-        NodeTomlRenderer.renderNode(sb, jkBuild, frontEnd ? NODE_PACK : PACK + ".node");
+        NodeTomlRenderer.renderNode(sb, jkBuild, PACK + ".node");
         NodeTomlRenderer.renderEnv(sb, jkBuild.build().env());
         renderDokka(sb, jkBuild.build().dokka());
         renderResolve(sb, jkBuild.build());
@@ -131,6 +117,31 @@ public final class JkBuildRenderer {
         renderRepositories(sb, jkBuild.repositories());
         renderDependencies(sb, jkBuild, catalog);
         return sb.toString();
+    }
+
+    /**
+     * As {@link #render(JkBuild, LibraryCatalog)} for a front end: a module whose node build is all
+     * it has (a {@code package.json} and no JVM sources), which the node pack builds. It says {@code
+     * pack = "node"}, and its node toolchain and settings are the node pack's {@code [node]} table,
+     * not the JVM pack's {@code [java] node} / {@code [java.node]}. It has no {@code [java]} table: one
+     * would make it a JVM module too, and a dependency on it one on that module's classes.
+     */
+    static String renderFrontEnd(JkBuild jkBuild) {
+        StringBuilder sb = new StringBuilder();
+        renderName(sb, jkBuild.project());
+        sb.append("pack     = ").append(quote(NODE_PACK)).append('\n');
+        NodeTomlRenderer.renderNode(sb, jkBuild, NODE_PACK);
+        NodeTomlRenderer.renderEnv(sb, jkBuild.build().env());
+        return sb.toString();
+    }
+
+    private static void renderName(StringBuilder sb, Project p) {
+        sb.append("name     = ").append(quote(p.name())).append('\n');
+        sb.append("version  = ").append(quote(p.version())).append('\n');
+        if (p.description() != null) {
+            // Longer key than the rest of the block; emit unpadded.
+            sb.append("description = ").append(quote(p.description())).append('\n');
+        }
     }
 
     /**
@@ -407,14 +418,8 @@ public final class JkBuildRenderer {
      * pack = "node"} for a front end), then the pack's table {@code [java]}: the group, the JDK, the
      * sources and javadoc modes, the Kotlin, Groovy and Scala versions and the Java level as {@code version}.
      */
-    private static void renderProject(StringBuilder sb, Project p, boolean frontEnd) {
-        sb.append("name     = ").append(quote(p.name())).append('\n');
-        sb.append("version  = ").append(quote(p.version())).append('\n');
-        if (p.description() != null) {
-            // Longer key than the rest of the block; emit unpadded.
-            sb.append("description = ").append(quote(p.description())).append('\n');
-        }
-        if (frontEnd) sb.append("pack     = ").append(quote(NODE_PACK)).append('\n');
+    private static void renderProject(StringBuilder sb, Project p) {
+        renderName(sb, p);
         sb.append("\n[").append(PACK).append("]\n");
         sb.append("group    = ").append(quote(p.group())).append('\n');
         String jdkTable = JdkTable.render("jdk", p.jdkSpec());

@@ -522,11 +522,13 @@ class PomInheritanceImportTest {
         assertThat(result.jkBuild().project().group()).isEqualTo("org.nowhere");
         assertThat(result.jkBuild().project().version()).isEqualTo("9");
         assertThat(versions(result.jkBuild().dependencies().of(Scope.MAIN)))
-                .containsExactly("com.google.guava:guava=unresolved", "org.slf4j:slf4j-api=2.0.16");
+                .containsExactly("org.slf4j:slf4j-api=2.0.16");
         assertThat(result.report().issues())
                 .filteredOn(i -> i.severity() == ImportReport.Severity.ERROR)
                 .extracting(ImportReport.Issue::message)
-                .anyMatch(m -> m.startsWith("parent org.nowhere:gone:9 not resolved ("));
+                .anyMatch(m -> m.startsWith("parent org.nowhere:gone:9 not resolved ("))
+                .anyMatch(m -> m.startsWith("com.google.guava:guava: no version in the POM"));
+        JkBuildParser.parse(JkBuildRenderer.render(result.jkBuild()));
         assertThat(result.report().renderMarkdown("pom.xml")).contains("## Tier 3 — not imported");
     }
 

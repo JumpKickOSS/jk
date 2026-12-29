@@ -412,6 +412,15 @@ final class PluginFacts {
      * javac no processor path and discovers processors on its classpath, which jk's tests then do not.
      */
     record ProcessorPaths(List<Pom.Dep> shared, List<Pom.Dep> test, boolean testOwn) {
+        /** These less the paths that have no version. */
+        ProcessorPaths versioned() {
+            return new ProcessorPaths(versioned(shared), versioned(test), testOwn);
+        }
+
+        private static List<Pom.Dep> versioned(List<Pom.Dep> paths) {
+            return paths.stream().filter(p -> usable(p.version()) != null).toList();
+        }
+
         /** Every path, the shared ones first. */
         List<Pom.Dep> all() {
             List<Pom.Dep> all = new ArrayList<>(shared);

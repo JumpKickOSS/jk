@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 final class DependencyMapping {
 
     /** The version literal written when nothing in the chain supplies one; the report names the dependency. */
+    /** The version of a dependency that has none yet; no manifest holds it ({@link Versionless}). */
     static final String UNRESOLVED = "unresolved";
 
     /** Maven types whose artifact is the module's plain jar. */
@@ -57,7 +58,6 @@ final class DependencyMapping {
                     + " Declare the jar, with classifier if needed");
             return Optional.empty();
         }
-        warnUnresolvedVersion(dep, report);
         warnMetaversion(dep, report);
         Scope scope = scope(dep.scope());
         if (isPom(dep) && !aggregators.bringsLibraries(dep)) {
@@ -65,7 +65,8 @@ final class DependencyMapping {
                     + " declare the libraries the code uses");
             scope = Scope.PLATFORM;
         }
-        Dependency d = ImportedJUnit.raiseToEngineFloor(toDependency(dep), scope, report);
+        Dependency d = toDependency(dep);
+        if (!Versionless.is(d)) d = ImportedJUnit.raiseToEngineFloor(d, scope, report);
         // A BOM import governs versions, not a classpath subtree; its exclusions have nothing to prune.
         if (scope != Scope.PLATFORM) d = ExclusionMapping.apply(d, dep, report);
         // kind=tests is only legal under [java.test-dependencies]/[java.test-dev-dependencies], so a test-jar
@@ -180,11 +181,5 @@ final class DependencyMapping {
         if (meta == null || version == null) return;
         report.warning(dep.module() + ": " + version.trim() + " written as latest; jk lock pins the newest"
                 + (meta == MavenMetaversion.RELEASE ? " release" : " version"));
-    }
-
-    static void warnUnresolvedVersion(Pom.Dep dep, ImportReport.Builder report) {
-        if (PluginFacts.usable(dep.version()) != null) return;
-        report.warning(
-                dep.module() + ": no version in the parent chain; written =unresolved. Pin it and" + " re-import");
     }
 }

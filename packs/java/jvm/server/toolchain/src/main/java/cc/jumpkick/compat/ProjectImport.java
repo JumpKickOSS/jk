@@ -25,11 +25,13 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -267,7 +269,37 @@ public final class ProjectImport {
             FrontEndManifests.Split split = rootDir == null
                     ? null
                     : FrontEndManifests.split(c.root(), rootDir, frontend.moves(), manifests.keySet());
+            Set<Path> frontEnds = new HashSet<>();
+            manifests.forEach((file, build) -> {
+                Path dir = file.getParent();
+                if (dir != null && FrontEndManifests.isFrontEnd(build, dir, frontend.moves())) frontEnds.add(file);
+            });
+            ImportReport.Builder left = rebuilt(report);
+            // Every file is written beside its place first, so a failure before the last one is
+            // written leaves the tree as it was, and an import without --overwrite can run again.
+            Map<Path, String> texts = new LinkedHashMap<>();
+            for (Map.Entry<Path, JkBuild> e : manifests.entrySet()) {
+                Path dir = e.getKey().getParent();
+                // Spell handles by the catalog the parse of this file reads, downloaded and project
+                // layers included, so a shortened entry names the same coordinate.
+                LibraryCatalog catalog = LibraryCatalog.forProject(dir != null ? dir : effectiveBaseDir);
+                texts.put(
+                        e.getKey(),
+                        frontEnds.contains(e.getKey())
+                                ? JkBuildRenderer.renderFrontEnd(e.getValue())
+                                : JkBuildRenderer.render(e.getValue(), catalog));
+            }
+            Map<Path, String> jvm = new LinkedHashMap<>(texts);
+            jvm.keySet().removeAll(frontEnds);
+            Set<String> frontEndNames = new HashSet<>();
+            for (Path f : frontEnds) {
+                JkBuild build = Objects.requireNonNull(manifests.get(f));
+                frontEndNames.add(build.project().name());
+                WrittenManifests.frontEndLibraries(build, display(effectiveBaseDir, f), left);
+            }
+            WrittenManifests.check(jvm, frontEndNames, out, f -> display(effectiveBaseDir, f), left);
             if (dryRun) {
+                report = left.build();
                 wrote.addAll(manifests.keySet());
                 if (split != null) wrote.add(split.manifest());
                 wrote.addAll(frontend.rewrites().keySet());
@@ -277,26 +309,10 @@ public final class ProjectImport {
                     + (split == null ? 0 : 1)
                     + frontend.moves().size()
                     + frontend.rewrites().size());
-            // Every file is written beside its place first, so a failure before the last one is
-            // written leaves the tree as it was, and an import without --overwrite can run again.
-            Map<Path, String> texts = new LinkedHashMap<>();
-            for (Map.Entry<Path, JkBuild> e : manifests.entrySet()) {
-                Path dir = e.getKey().getParent();
-                // Spell handles by the catalog the parse of this file reads, downloaded and project
-                // layers included, so a shortened entry names the same coordinate.
-                LibraryCatalog catalog = LibraryCatalog.forProject(dir != null ? dir : effectiveBaseDir);
-                boolean frontEnd = dir != null && FrontEndManifests.isFrontEnd(e.getValue(), dir, frontend.moves());
-                texts.put(
-                        e.getKey(),
-                        frontEnd
-                                ? JkBuildRenderer.renderFrontEnd(e.getValue(), catalog)
-                                : JkBuildRenderer.render(e.getValue(), catalog));
-            }
             if (split != null) {
                 texts.put(out, texts.get(out) + split.rootMembers());
                 texts.put(split.manifest(), split.text());
             }
-            ImportReport.Builder left = rebuilt(report);
             texts.replaceAll((file, text) -> secrets.without(text, display(effectiveBaseDir, file), left));
             report = left.build();
             texts.putAll(frontend.rewrites());

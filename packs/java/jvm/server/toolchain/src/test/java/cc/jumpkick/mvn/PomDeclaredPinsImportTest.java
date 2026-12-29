@@ -219,9 +219,6 @@ class PomDeclaredPinsImportTest {
                 .isNull();
         assertThat(DeclaredPins.exactRemoteVersion(Dependency.of("lib", "g:a", VersionSelector.parse("1.0-SNAPSHOT"))))
                 .isNull();
-        assertThat(DeclaredPins.exactRemoteVersion(
-                        Dependency.of("lib", "g:a", VersionSelector.parse(DependencyMapping.UNRESOLVED))))
-                .isNull();
         assertThat(DeclaredPins.exactRemoteVersion(Dependency.workspace("core")))
                 .isNull();
         assertThat(DeclaredPins.exactRemoteVersion(Dependency.platformManaged("lib", "g:a")))
