@@ -206,10 +206,11 @@ func Parse(data []byte, want Key) (*Record, error) {
 			if haveTask {
 				return nil, refused("two TASK lines")
 			}
-			if !isWord(body) {
+			task := decodeValue(body)
+			if !isTask(task) {
 				return nil, torn("TASK %q", body)
 			}
-			r.Task, haveTask = body, true
+			r.Task, haveTask = task, true
 		case "KEY":
 			if haveKey {
 				return nil, refused("two KEY lines")
@@ -386,7 +387,7 @@ func (r *Record) MarshalText() ([]byte, error) {
 		}
 		b.WriteByte('\n')
 	}
-	line("TASK", r.Task)
+	line("TASK", encodeValue(r.Task))
 	line("KEY", r.Key.String())
 	line("FORMAT", strconv.Itoa(Format))
 	if r.Kind != "" {
@@ -456,8 +457,8 @@ func (r *Record) MarshalText() ([]byte, error) {
 }
 
 func (r *Record) validate() error {
-	if !isWord(r.Task) {
-		return fmt.Errorf("record task %q: want one word", r.Task)
+	if !isTask(r.Task) {
+		return fmt.Errorf("record task %q: want a name with no control character", r.Task)
 	}
 	for name, v := range map[string]string{"kind": r.Kind, "producer": r.Producer, "host": r.Host, "target": r.Target} {
 		if v != "" && !isWord(v) {
