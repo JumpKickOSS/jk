@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -132,9 +133,13 @@ func TestJavaUnreadableOutsideTheSourceTree(t *testing.T) {
 			}
 		}
 		chmod(c.rel, 0o755)
+		want := first.code
+		if slices.Contains(c.args, "-s") {
+			want = 2 // the suite holds no test, and a run that names it alone ran none
+		}
 		r := e.jk(dir, c.args...)
-		if strings.Contains(r.stdout+r.stderr, "permission denied") || r.code != first.code {
-			t.Errorf("jk %v, %s readable again: want what the first run said (rc %d): %s", c.args, c.rel, first.code, r)
+		if strings.Contains(r.stdout+r.stderr, "permission denied") || r.code != want {
+			t.Errorf("jk %v, %s readable again: want rc %d and no word of it: %s", c.args, c.rel, want, r)
 		}
 	}
 
@@ -143,21 +148,21 @@ func TestJavaUnreadableOutsideTheSourceTree(t *testing.T) {
 	// What takes every suite says that it left the directory out, from the kept plan too; what
 	// would not have read it says nothing.
 	for _, c := range []struct {
-		warns int
-		args  []string
+		warns, code int
+		args        []string
 	}{
-		{1, []string{"test", "-A"}},
-		{1, []string{"test", "-A"}},
-		{1, []string{"-O", "jsonl", "test", "-A"}},
-		{1, []string{"test", "-g"}},
-		{0, []string{"test"}},
-		{0, []string{"test", "-s", "test"}},
-		{0, []string{"build"}},
+		{1, 0, []string{"test", "-A"}},
+		{1, 0, []string{"test", "-A"}},
+		{1, 0, []string{"-O", "jsonl", "test", "-A"}},
+		{1, 0, []string{"test", "-g"}},
+		{0, 0, []string{"test"}},
+		{0, 2, []string{"test", "-s", "test"}}, // the suite holds no test
+		{0, 0, []string{"build"}},
 	} {
 		r := e.jk(dir, c.args...)
 		out := filepath.ToSlash(r.stdout + r.stderr)
-		if n := strings.Count(out, "app/pgdata: permission denied; tests there"); r.code != 0 || n != c.warns {
-			t.Errorf("jk %v beside a data directory nobody named: warned %d times, want %d: %s", c.args, n, c.warns, r)
+		if n := strings.Count(out, "app/pgdata: permission denied; tests there"); r.code != c.code || n != c.warns {
+			t.Errorf("jk %v beside a data directory nobody named: warned %d times, want %d and rc %d: %s", c.args, n, c.warns, c.code, r)
 		}
 	}
 	// A source whose name shows makes it a suite, though the directory tells no more of it.
