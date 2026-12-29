@@ -123,12 +123,8 @@ class ProcessorFilesTest {
         assertThat(ProcessorFiles.imported(from, "c.jar!d/e.config")).isEqualTo(dir.resolve("a/c.jar"));
         assertThat(ProcessorFiles.imported(from, "~/x.config"))
                 .isEqualTo(Path.of(System.getProperty("user.home"), "x.config"));
-        String set = System.getenv().keySet().stream()
-                .filter(n -> n.equalsIgnoreCase("PATH"))
-                .findFirst()
-                .orElseThrow();
-        assertThat(ProcessorFiles.expanded("a<" + set + ">b<JK_TEST_NOT_SET>"))
-                .isEqualTo("a" + System.getenv(set) + "b<JK_TEST_NOT_SET>");
+        assertThat(ProcessorFiles.expanded("a<PATH>b<JK_TEST_NOT_SET>"))
+                .isEqualTo("a" + System.getenv("PATH") + "b<JK_TEST_NOT_SET>");
     }
 
     @Test

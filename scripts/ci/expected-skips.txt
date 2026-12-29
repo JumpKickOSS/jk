@@ -32,6 +32,7 @@ batch suites e2e TestJavaImportLintAsMaven
 batch suites e2e TestJavaImportUsesTheTerminalsGradleHome
 batch suites e2e TestJavaIntellij
 batch suites e2e TestJavaJavaFX
+batch suites e2e TestJavaKotlinOldLibrary
 batch suites e2e TestJavaKspMemberProcessor
 batch suites e2e TestJavaKspRound
 batch suites e2e TestJavaLint
@@ -44,10 +45,12 @@ batch suites e2e TestJavaNativeImage
 batch suites e2e TestJavaNativeRequiredGraalVM
 batch suites e2e TestJavaNativeSpringBootImage
 batch suites e2e TestJavaPluginProtobuf
+batch suites e2e TestJavaProvidedJarsReachEveryCompiler/platform-kotlin
 batch suites e2e TestJavaQuarkus
 batch suites e2e TestJavaQuarkusConditionalDependencies
 batch suites e2e TestJavaQuarkusRepositoryLogin
 batch suites e2e TestJavaQuarkusRootClaim
+batch suites e2e TestJavaQuarkusWorkspace
 batch suites e2e TestJavaToolRun
 batch suites e2e TestLeakHelper
 batch suites e2e TestManagerCost
@@ -103,6 +106,7 @@ merge suites e2e TestJavaImportLintAsMaven
 merge suites e2e TestJavaImportUsesTheTerminalsGradleHome
 merge suites e2e TestJavaIntellij
 merge suites e2e TestJavaJavaFX
+merge suites e2e TestJavaKotlinOldLibrary
 merge suites e2e TestJavaKspMemberProcessor
 merge suites e2e TestJavaKspRound
 merge suites e2e TestJavaLint
@@ -115,10 +119,12 @@ merge suites e2e TestJavaNativeImage
 merge suites e2e TestJavaNativeRequiredGraalVM
 merge suites e2e TestJavaNativeSpringBootImage
 merge suites e2e TestJavaPluginProtobuf
+merge suites e2e TestJavaProvidedJarsReachEveryCompiler/platform-kotlin
 merge suites e2e TestJavaQuarkus
 merge suites e2e TestJavaQuarkusConditionalDependencies
 merge suites e2e TestJavaQuarkusRepositoryLogin
 merge suites e2e TestJavaQuarkusRootClaim
+merge suites e2e TestJavaQuarkusWorkspace
 merge suites e2e TestJavaTestJvmThatDoesNotExit
 merge suites e2e TestJavaToolRun
 merge suites e2e TestLeakHelper
