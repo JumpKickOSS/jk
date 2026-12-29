@@ -4,6 +4,23 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+- **What jk runs as an annotation processor runs in an exported build.** `jk export gradle` and `jk export maven` wrote the
+  processor tables alone, so Lombok as a provided dependency, AutoService or MapStruct on the class path did not run under
+  Gradle, nor under Maven on JDK 23 or later. Both do now, on every JDK, and keep `-proc:none`, `inherit = false`, the tests'
+  own `[java.javac.test]`, and KSP under Gradle. A KSP processor under Maven is named as left out. A library in two scopes is
+  written once in the POM: Maven read the last, and main sources did not compile where that was the tests'.
+- **A library whose jar only its Gradle module file names has its jar.** Some Kotlin and Spring Boot libraries publish
+  `name-1.0-plain.jar` and no `name-1.0.jar`; the lock had a row without a file and the build failed on missing
+  classes. In every scope, brought by another library too, with a checksum. Run `jk lock` where a project has one.
+- **A BOM gives its parent's versions.** An `import` of a POM that is no BOM but whose parent manages versions, such as
+  `sentinel-core`, gives those of its own version, as in Maven; jk used older ones. Run `jk lock` where a project has such a BOM.
+- **`jk import` writes only what jk reads.** An `<annotationProcessorPaths>` entry with no version anywhere was written as
+  `=unresolved`, and a front end in a Maven build with a `[java]` table that a front end may not have: both stopped the next
+  `jk lock`. The first is left out and named, and the import reads what it wrote and reports a file jk would refuse.
+- **More that an import keeps or says**: PMD older than 6 becomes PMD 7, as 6 did; heap, JVM arguments, system
+  properties, environment and tags of Gradle's `integrationTest` task are its suite's settings; gRPC stubs generated for the tests
+  alone; versions that `consistent-versions` gives from the root project; and no more row about `testFixtures` in Kotlin that
+  were imported.
 
 ## Unreleased
 

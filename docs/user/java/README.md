@@ -78,7 +78,8 @@ only by a wrapper that names the same digest.
 A version that the build sets over its parent's or BOM's (`<tomcat.version>` under `spring-boot-starter-parent`,
 `ext['tomcat.version']`, a profile's property, `dependencyManagement` in Gradle) is written where a class path has
 the library: a BOM the project moves up in `[java.platform-dependencies]`, anything else in
-`[java.managed-dependencies]`, which beats every BOM. The report names them.
+`[java.managed-dependencies]`, which beats every BOM. The report names them. A dependency or an annotation processor
+with no version in the POM, its parents or its BOMs is left out, and the report asks for its version.
 
 A Maven build is read as Maven on one JDK would read it, and the import says which ("evaluated as
 JDK 21 (…)", first in its report, with the profiles that JDK, the OS or a property activated): the
@@ -104,7 +105,7 @@ on a JDK outside it Maven would read another build. Delete the line to lift it.
 | `jk guard` | The house rules in `jk-guards.toml`, over the compiled classes, and the lint tools of `[java.lint]` (Checkstyle, PMD, SpotBugs, detekt); `run-on = "build"` in that table lints in every build too ([below](#lint-runs-under-jk-guard-not-jk-build)) |
 | `jk audit`, `jk deny` | The locked dependencies against advisories (OSV), and against the licence and source policy in `[java.deny]` |
 | `jk ide`, `jk vscode`, `jk sync`, `jk bsp` | IDE project files, a synced lock with every jar on disk, a Build Server Protocol server |
-| `jk export maven\|gradle\|bom` | Write the project in another build tool's format. The Maven and Gradle builds run the tests `jk test` runs (the default suite), at the lock's versions; each table or key they leave out is a warning that names it. A framework table's compiler options are in them (`-parameters`, Kotlin's `plugin.spring`); its other build steps are not. A repository's login is never written: give it to the tool itself |
+| `jk export maven\|gradle\|bom` | Write the project in another build tool's format. The Maven and Gradle builds run the tests `jk test` runs (the default suite), at the lock's versions; each table or key they leave out is a warning that names it. They run the annotation processors jk runs, those it finds on the class path too, on every JDK (a KSP processor not under Maven, which has no plugin for it). A framework table's compiler options are in them (`-parameters`, Kotlin's `plugin.spring`); its other build steps are not. A repository's login is never written: give it to the tool itself |
 
 Dependencies: [dependencies.md](dependencies.md). Packaging: [packaging.md](packaging.md). Build plugins and
 `jk trust plugin`: [plugins.md](plugins.md). The
