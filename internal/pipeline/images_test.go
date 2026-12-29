@@ -34,6 +34,9 @@ func TestImageReference(t *testing.T) {
 		{name: "one name for several", member: pack.Member{Name: "tools"}, program: "a", several: true, set: workspace.Image{Name: "x"}, says: "each of its programs"},
 		{name: "a registry that names no host", member: pack.Member{Name: "web"}, req: protocol.ImageRequest{Registry: "acme"}, says: "write docker.io/acme for Docker Hub"},
 		{name: "plain HTTP", member: pack.Member{Name: "web"}, req: protocol.ImageRequest{Registry: "http://r.example"}, says: "over HTTPS"},
+		{name: "a tag with a login", member: pack.Member{Name: "web"}, req: protocol.ImageRequest{Tag: "bob:zqxlogin@r.example/x/web:1"}, says: "tag r.example/x/web:1 is given with a login"},
+		{name: "a name with a login", member: pack.Member{Name: "web"}, set: workspace.Image{Name: "bob:zqxlogin@r.example/x"}, several: true, says: "[image] name r.example/x is given with a login"},
+		{name: "a registry with a login", member: pack.Member{Name: "web"}, set: workspace.Image{Registry: "bob:zqxlogin@r.example:5000/x"}, says: "registry r.example:5000/x is given with a login: name it without one, and run docker login r.example:5000 or"},
 		{name: "a tag that is none", member: pack.Member{Name: "web"}, req: protocol.ImageRequest{Tag: "a b"}, says: "is not an image's name"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,7 +65,7 @@ func TestImageBase(t *testing.T) {
 			t.Errorf("%q: %q %v", set, got, err)
 		}
 	}
-	for set, says := range map[string]string{"x:{minor}": "{minor} stands for nothing", "A B": "is not an image's name"} {
+	for set, says := range map[string]string{"x:{minor}": "{minor} stands for nothing", "A B": "is not an image's name", "bob:zqxlogin@r.example/x": "[image] base r.example/x is given with a login"} {
 		if _, err := baseOf(p, workspace.Image{Base: set}); err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%q: %v", set, err)
 		}

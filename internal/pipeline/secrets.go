@@ -34,20 +34,20 @@ func (p *Pipeline) Secrets(j *daemon.Job) *secrets.Set {
 	return set
 }
 
-// requestLogins is what is secret of the logins in the URLs a job was asked with.
+// requestLogins is what is secret of the logins in the URLs and the names of images a job was asked with.
 func requestLogins(b *protocol.BuildRequest) (out []string) {
 	if b == nil {
 		return nil
 	}
 	if b.Publish != nil {
-		out = append(out, secrets.Logins(b.Publish.Repository)...)
+		out = append(out, secrets.GivenLogins(b.Publish.Repository)...)
 	}
 	if b.Image != nil {
-		out = append(out, secrets.Logins(b.Image.Registry)...)
-		out = append(out, secrets.Logins(b.Image.Tag)...)
+		out = append(out, secrets.ImageLogins(b.Image.Registry)...)
+		out = append(out, secrets.ImageLogins(b.Image.Tag)...)
 	}
 	if b.Audit != nil {
-		out = append(out, secrets.Logins(b.Audit.Source)...)
+		out = append(out, secrets.GivenLogins(b.Audit.Source)...)
 	}
 	return out
 }

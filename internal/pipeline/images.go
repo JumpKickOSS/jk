@@ -169,7 +169,7 @@ func (g *images) Settings(m pack.PlannedMember) (*protocol.ImageSettings, error)
 	if err != nil {
 		return nil, err
 	}
-	out := &protocol.ImageSettings{Base: set.Base, Name: set.Name, User: set.User, Platforms: set.Platforms, Ports: set.Ports,
+	out := &protocol.ImageSettings{Base: secrets.WithoutImageLogin(set.Base), Name: secrets.WithoutImageLogin(set.Name), User: set.User, Platforms: set.Platforms, Ports: set.Ports,
 		Env: set.Env, Labels: set.Labels, Asked: asked || g.named && slices.Contains(g.picked, m.ID)}
 	if len(out.Platforms) == 0 {
 		out.Platforms = []string{defaultImagePlatform}
@@ -341,6 +341,9 @@ var notInTag = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(
 func (g *images) reference(plan *pack.Plan, p protocol.ImagePlan, set workspace.Image, several bool) (name.Tag, error) {
 	m := plan.Members[p.Member]
 	repo := set.Name
+	if err := noImageLogin("[image] name", repo); err != nil {
+		return name.Tag{}, err
+	}
 	if several {
 		if repo != "" {
 			return name.Tag{}, fmt.Errorf("[image] name %q would be the name of each of its programs' images; --main names one program, or leave name out", repo)
@@ -363,13 +366,14 @@ func (g *images) reference(plan *pack.Plan, p protocol.ImagePlan, set workspace.
 	}
 	registry := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(firstOf(g.req.Registry, set.Registry), "https://"), "docker://"), "/")
 	if strings.HasPrefix(registry, "http://") {
-		return name.Tag{}, fmt.Errorf("registry %s: images are moved over HTTPS (plain HTTP only to this machine, named without http://)", secrets.WithoutLogins(registry))
-	}
-	if bare := strings.TrimPrefix(secrets.WithoutUser("https://"+registry), "https://"); bare != registry {
-		host, _, _ := strings.Cut(bare, "/")
-		return name.Tag{}, fmt.Errorf("registry %s is given with a login: name it without one, and run docker login %s or podman login %s, whose stored login jk uses", bare, host, host)
+		return name.Tag{}, fmt.Errorf("registry %s: images are moved over HTTPS (plain HTTP only to this machine, named without http://)", secrets.WithoutImageLogin(registry))
 	}
 	tag := firstOf(g.req.Tag, set.Tag)
+	for _, part := range [][2]string{{"registry", registry}, {"tag", tag}} {
+		if err := noImageLogin(part[0], part[1]); err != nil {
+			return name.Tag{}, err
+		}
+	}
 	if tag == "" {
 		tag = "latest"
 		if v := firstOf(m.Version, m.Read.Version); v != "" {
@@ -386,12 +390,22 @@ func (g *images) reference(plan *pack.Plan, p protocol.ImagePlan, set workspace.
 	}
 	ref, err := name.NewTag(full + ":" + tag)
 	if err != nil {
-		return ref, fmt.Errorf("%s:%s is not an image's name", full, secrets.WithoutLogins(tag))
+		return ref, fmt.Errorf("%s:%s is not an image's name", full, tag)
 	}
 	if registry != "" && ref.RegistryStr() == name.DefaultRegistry && !strings.HasPrefix(registry, "docker.io") && !strings.HasPrefix(registry, "index.docker.io") {
 		return ref, fmt.Errorf("registry %q names no host: write docker.io/%s for Docker Hub", registry, registry)
 	}
 	return ref, nil
+}
+
+// noImageLogin refuses an image's name, or the part of one that what is, given with a login.
+func noImageLogin(what, given string) error {
+	bare := secrets.WithoutImageLogin(given)
+	if bare == given {
+		return nil
+	}
+	host, _, _ := strings.Cut(bare, "/")
+	return fmt.Errorf("%s %s is given with a login: name it without one, and run docker login %s or podman login %s, whose stored login jk uses", what, bare, host, host)
 }
 
 func firstOf(vs ...string) string {
@@ -418,6 +432,9 @@ func baseOf(p protocol.ImagePlan, set workspace.Image) (string, error) {
 	})
 	if unknown != nil {
 		return "", unknown
+	}
+	if err := noImageLogin("[image] base", base); err != nil {
+		return "", err
 	}
 	if _, err := name.ParseReference(base); err != nil {
 		return "", fmt.Errorf("[image] base: %q is not an image's name", base)

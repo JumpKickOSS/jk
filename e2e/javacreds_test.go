@@ -3,6 +3,7 @@ package e2e
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -124,11 +125,12 @@ func TestJavaLoginsAsJkReadsThem(t *testing.T) {
 	javaPacks(t)          // skips before corpJar's javac where there is no assembled pack or no JDK
 	parallel(t, jvmSlots) // the rows make the envs, one after another in this slot
 	repo := newCredsRepo(t)
+	password := credsPass
 	settings := func(server, bind bool) string {
 		var b strings.Builder
 		b.WriteString("<settings>\n")
 		if server {
-			b.WriteString("<servers><server><id>corp</id><username>" + credsUser + "</username><password>" + credsPass + "</password></server></servers>\n")
+			b.WriteString("<servers><server><id>corp</id><username>" + credsUser + "</username><password>" + password + "</password></server></servers>\n")
 		}
 		if bind {
 			b.WriteString("<profiles><profile><id>corp</id><repositories><repository><id>corp</id><url>" + repo.srv.URL + "/maven/</url></repository></repositories></profile></profiles>\n")
@@ -137,16 +139,22 @@ func TestJavaLoginsAsJkReadsThem(t *testing.T) {
 		b.WriteString("</settings>\n")
 		return b.String()
 	}
+	password = "stale-pw"
+	stale := settings(true, true)
+	password = credsPass
 	cases := []struct {
 		name     string
+		before   string // settings.xml of a build before this one, by the same jkd, which is refused
 		settings string
 		env      []string
 		ok       bool
 	}{
-		{"no login anywhere", "", nil, false},
-		{"settings.xml server, bound by a profile", settings(true, true), nil, true},
-		{"settings.xml server, unbound", settings(true, false), nil, false},
-		{"JK_REPO_CORP_* from the shell", "", []string{"JK_REPO_CORP_USERNAME=" + credsUser, "JK_REPO_CORP_PASSWORD=" + credsPass,
+		{"no login anywhere", "", "", nil, false},
+		{"settings.xml server, bound by a profile", "", settings(true, true), nil, true},
+		{"settings.xml server, unbound", "", settings(true, false), nil, false},
+		{"settings.xml server, put right after a refusal", stale, settings(true, true), nil, true},
+		{"settings.xml server, added after a refusal", settings(false, true), settings(true, true), nil, true},
+		{"JK_REPO_CORP_* from the shell", "", "", []string{"JK_REPO_CORP_USERNAME=" + credsUser, "JK_REPO_CORP_PASSWORD=" + credsPass,
 			"JK_REPO_CORP_HOST=" + repo.srv.URL}, true},
 	}
 	for _, c := range cases {
@@ -155,11 +163,11 @@ func TestJavaLoginsAsJkReadsThem(t *testing.T) {
 			// Online, for the loopback repository; everything else the fixture needs is seeded.
 			e.vars = slices.DeleteFunc(e.vars, func(kv string) bool { return strings.HasPrefix(kv, "JK_PACK_JAVA_OFFLINE=") })
 			e.vars = append(e.vars, c.env...)
-			if c.settings != "" {
+			if c.before+c.settings != "" {
 				if err := os.MkdirAll(filepath.Join(e.user, ".m2"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				write(t, filepath.Join(e.user, ".m2", "settings.xml"), c.settings)
+				write(t, filepath.Join(e.user, ".m2", "settings.xml"), cmp.Or(c.before, c.settings))
 			}
 			dir := fixture(t, "javaapp")
 			toml, _ := os.ReadFile(filepath.Join(dir, "jk.toml"))
@@ -171,6 +179,12 @@ func TestJavaLoginsAsJkReadsThem(t *testing.T) {
 			g := filepath.Join(dir, "src/main/java/com/example/Greeter.java")
 			b, _ := os.ReadFile(g)
 			write(t, g, strings.Replace(string(b), `"Hello, " + StringUtils.capitalize(name)`, `com.corp.Secret.word() + " says hello, " + StringUtils.capitalize(name)`, 1))
+			if c.before != "" {
+				if r := e.jk(dir, "-O", "jsonl", "build"); r.code == 0 {
+					t.Fatal("jk build passed with the login of before")
+				}
+				write(t, filepath.Join(e.user, ".m2", "settings.xml"), c.settings)
+			}
 			before := len(repo.requests())
 			r := e.jk(dir, "-O", "jsonl", "build")
 			asked := repo.requests()[before:]

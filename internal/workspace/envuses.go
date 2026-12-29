@@ -41,13 +41,19 @@ func (m *Manifest) EnvUses() (refs []secrets.Setting, forwarded []string) {
 	return refs, forwarded
 }
 
-// Logins is what is secret of the logins written in the manifest's URLs, whichever table holds them.
+// Logins is what is secret of the logins written in the manifest's URLs, whichever table holds them,
+// and in the names of images.
 func (m *Manifest) Logins() []string {
 	if m == nil || m.doc == nil {
 		return nil
 	}
 	var out []string
 	var walk func(v any)
+	image := func(v any) {
+		if s, ok := v.(string); ok {
+			out = append(out, secrets.ImageLogins(s)...)
+		}
+	}
 	walk = func(v any) {
 		switch t := v.(type) {
 		case string:
@@ -57,8 +63,16 @@ func (m *Manifest) Logins() []string {
 				walk(e)
 			}
 		case map[string]any:
-			for _, e := range t {
+			for k, e := range t {
 				walk(e)
+				if k == "image" {
+					image(e)
+					if names, ok := e.(map[string]any); ok {
+						for _, part := range []string{"base", "name", "registry", "tag"} {
+							image(names[part])
+						}
+					}
+				}
 			}
 		}
 	}

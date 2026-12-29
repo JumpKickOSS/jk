@@ -434,7 +434,7 @@ var exampleResults = map[string][]any{
 	"creds/login":       {&CredsLookupResult{Scheme: "bearer", Secret: "made-up"}, &CredsLookupResult{}},
 	"creds/forge":       {&CredsLookupResult{Scheme: "bearer", Secret: "made-up"}, &CredsLookupResult{}},
 	"job/env":           {&JobEnvResult{Vars: map[string]string{"AWS_REGION": "eu-west-1"}}, &JobEnvResult{Unknown: true}},
-	"creds/lookup":      {&CredsLookupResult{Scheme: "basic", Username: "ci-user", Secret: "made-up"}, &CredsLookupResult{}},
+	"creds/lookup":      {&CredsLookupResult{Scheme: "basic", Username: "ci-user", Secret: "made-up", Files: []string{"/home/ci/.m2/settings.xml"}}, &CredsLookupResult{}},
 	"project/templates": {&TemplatesResult{Templates: []TemplateInfo{{Pack: "java", ID: "app", Name: "app", Language: "java", Description: "Blank application", Layouts: []string{"traditional", "simple"}, Source: "shipped"}}}},
 	"project/new": {&NewProjectResult{Dir: "/work/svc", Pack: "java", Template: "app", Files: []string{"jk.toml", "src/main/java/com/acme/Main.java"}, Workspace: "/work", Member: "svc"},
 		&NewProjectResult{Dir: "/work/lib", Manifest: "name = \"lib\"\n", Files: []string{"jk.toml"}}},

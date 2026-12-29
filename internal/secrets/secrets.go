@@ -20,6 +20,7 @@ import (
 	"cmp"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -65,8 +66,8 @@ func New(values ...string) *Set {
 func (s *Set) Part() *Set { return &Set{all: s} }
 
 // Add puts into the set the values at least MinLength long, and vars, the names of variables a
-// credential is taken from. A value of several lines is masked whole and by each of its lines:
-// output is recorded a line at a time.
+// credential is taken from. A value of several lines is masked whole and by each of its lines that says
+// something of it (tellingLine): output is recorded a line at a time, and an indented one breaks the whole.
 func (s *Set) Add(values, vars []string) {
 	if s.all != nil {
 		s.all.Add(values, vars)
@@ -90,7 +91,9 @@ func (s *Set) Add(values, vars []string) {
 			continue
 		}
 		for line := range strings.FieldsFuncSeq(v, func(r rune) bool { return r == '\r' || r == '\n' }) {
-			take(strings.TrimSpace(line))
+			if line = strings.TrimSpace(line); tellingLine(line) {
+				take(line)
+			}
 		}
 	}
 	if len(h.values) == known && !slices.ContainsFunc(vars, func(v string) bool { return !slices.Contains(h.vars, v) }) {
@@ -103,6 +106,17 @@ func (s *Set) Add(values, vars []string) {
 	slices.Sort(h.vars)
 	h.vars = slices.Compact(h.vars)
 	s.held.Store(h)
+}
+
+// armour is the line before or after a key's text, which every key of its kind has.
+var armour = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^-{4,5} ?(?:BEGIN|END) [A-Z0-9 ]+ ?-{4,5}$`) })
+
+// tellingLine reports whether a line of a secret is one by itself, where it is long enough. The armour of a
+// key is not, nor a line without a letter or a digit (a rule of dashes, a bracket): masked, they would
+// blank every certificate and every rule a build prints and hide nothing. Any other line is, an
+// ordinary word too, as a whole secret is that is one: which line of a secret matters is not known.
+func tellingLine(line string) bool {
+	return !armour().MatchString(line) && strings.ContainsFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
 // now is the set as it is; a nil one is empty.

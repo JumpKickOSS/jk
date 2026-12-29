@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
@@ -50,6 +52,28 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ResolutionsTest {
+
+    /** jkd keeps the answer while none of them changes: a file that is not there yet is among them. */
+    @Test
+    void a_logins_answer_names_the_files_it_comes_from(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        read(members, dir, List.of(ws("app")), "app", "[java.repositories]\ncorp = \"https://nexus.example/m2/\"\n");
+        Path settings = dir.resolve("settings.xml");
+        Map<String, String> shell = Map.of("JK_M2_SETTINGS", settings.toString(), "M2_HOME", dir.toString());
+
+        Map<String, Object> answer = RequestShell.where(
+                shell,
+                () -> new Resolutions(members)
+                        .credsLookup(Map.of("realm", "corp", "url", "https://nexus.example/m2/a.pom")));
+
+        assertThat(answer).containsOnlyKeys("files");
+        assertThat((List<Object>) answer.get("files"))
+                .contains(
+                        settings.toString(),
+                        dir.resolve("conf/settings.xml").toString(),
+                        members.get("app").dir().resolve("jk.toml").toString(),
+                        JkDirs.userConfigFile().toAbsolutePath().toString());
+    }
 
     /**
      * guava's shape: guava-tests' tests depend on guava-testlib, which depends on guava. The

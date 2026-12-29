@@ -86,6 +86,7 @@ type testState struct {
 	// finished, and not running then.
 	cut     *cutTest
 	stopped bool
+	paused  bool // a parallel test waiting its turn
 	// program: its last line of output is go test's "ok" of its package, so the action after it is
 	// the package's.
 	program bool
@@ -95,7 +96,8 @@ type testState struct {
 
 type pkgState struct {
 	path        string
-	tests       map[string]*testState
+	tests       map[string]*testState   // by name, each its own
+	named       map[string][]*testState // by the name the stream has for them, the last to have an event last (masked.go)
 	roots       []*testState
 	action      string
 	elapsed     float64
@@ -139,7 +141,7 @@ func Parse(r io.Reader, member string, locate Locate, tested map[string]bool) (*
 	pkg := func(path string) *pkgState {
 		p := pkgs[path]
 		if p == nil {
-			p = &pkgState{path: path, tests: map[string]*testState{}, order: len(pkgOrder)}
+			p = &pkgState{path: path, tests: map[string]*testState{}, named: map[string][]*testState{}, order: len(pkgOrder)}
 			pkgs[path] = p
 			pkgOrder = append(pkgOrder, p)
 		}
@@ -193,7 +195,7 @@ func Parse(r io.Reader, member string, locate Locate, tested map[string]bool) (*
 				}
 				// A benchmark's result line may arrive with no Test.
 				if m := benchLine().FindStringSubmatch(ev.Output); m != nil {
-					if t := p.tests[m[1]]; t != nil {
+					if t := p.last(m[1]); t != nil {
 						t.output.WriteString(ev.Output)
 					}
 				}
@@ -204,33 +206,30 @@ func Parse(r io.Reader, member string, locate Locate, tested map[string]bool) (*
 			}
 			continue
 		}
-		t := p.tests[ev.Test]
+		t := p.of(&ev)
 		if t == nil {
-			n++
-			t = &testState{name: ev.Test, order: n}
-			p.tests[ev.Test] = t
+			var parent *testState
+			name := ev.Test
 			if i := strings.LastIndexByte(ev.Test, '/'); i >= 0 {
 				// The nearest test the name extends: a subtest's own name may hold a slash
 				// (t.Run("pingcap/errors") under TestExtractStacktrace is
 				// TestExtractStacktrace/pingcap/errors), so its parent is the longest prefix
 				// that ran, not the name cut at its last slash.
-				var parent *testState
-				for j := i; j >= 0 && parent == nil; j = strings.LastIndexByte(ev.Test[:j], '/') {
-					parent = p.tests[ev.Test[:j]]
+				for ; i >= 0 && parent == nil; i = strings.LastIndexByte(ev.Test[:i], '/') {
+					if parent = p.last(ev.Test[:i]); parent != nil {
+						name = parent.name + ev.Test[i:]
+					}
 				}
 				if parent == nil {
 					// A parent seen only through its child (never happens with go test, but a
 					// stream may be cut): make it.
 					n++
-					parent = &testState{name: ev.Test[:i], order: n}
-					p.tests[ev.Test[:i]] = parent
-					p.roots = append(p.roots, parent)
+					cut := ev.Test[:strings.LastIndexByte(ev.Test, '/')]
+					parent = p.add(cut, cut, nil, n)
 				}
-				t.parent = parent
-				parent.children = append(parent.children, t)
-			} else {
-				p.roots = append(p.roots, t)
 			}
+			n++
+			t = p.add(ev.Test, name, parent, n)
 		}
 		switch ev.Action {
 		case "output":
@@ -245,6 +244,8 @@ func Parse(r io.Reader, member string, locate Locate, tested map[string]bool) (*
 			default:
 				t.logLines = append(t.logLines, ev.Output)
 			}
+		case "pause", "cont":
+			t.paused = ev.Action == "pause"
 		case "pass", "fail", "skip", "bench":
 			t.action = ev.Action
 			t.elapsed = ev.Elapsed

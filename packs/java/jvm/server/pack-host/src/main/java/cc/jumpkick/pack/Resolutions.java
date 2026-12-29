@@ -70,6 +70,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -1237,6 +1238,23 @@ final class Resolutions {
                 && CredentialHelpers.forget(found.login().secret())) {
             found = find(realm, url);
         }
+        Set<Path> files = new LinkedHashSet<>(found.files());
+        files.addAll(MavenSettings.loginFiles());
+        files.add(JkDirs.userConfigFile());
+        for (Members.Member m : members.all().values()) {
+            Path root = members.workspaceDir(m.id());
+            if (root != null) files.add(root.resolve(ManifestNames.MANIFEST));
+            if (m.build().repositories().stream().anyMatch(r -> r.name().equals(realm))) {
+                files.add(m.dir().resolve(ManifestNames.MANIFEST));
+            }
+        }
+        Map<String, Object> out = answer(found);
+        // jkd keeps the answer while none of these changes, one that is not there coming to be included.
+        out.put("files", files.stream().map(f -> f.toAbsolutePath().toString()).toList());
+        return out;
+    }
+
+    private static Map<String, Object> answer(Found found) {
         return switch (found.login()) {
             case RepoCredential.Basic b -> J.obj("scheme", "basic", "username", b.username(), "secret", b.password());
             case RepoCredential.Bearer b -> J.obj("scheme", "bearer", "secret", b.token());
@@ -1263,8 +1281,11 @@ final class Resolutions {
         return find(realm, url).login();
     }
 
-    /** A login, and of an anonymous one the login found and not sent ({@link RepoCredentialResolver#unsent}). */
-    private record Found(RepoCredential login, @Nullable String unsent) {}
+    /**
+     * A login, of an anonymous one the login found and not sent ({@link RepoCredentialResolver#unsent}),
+     * and the secret files read for it.
+     */
+    private record Found(RepoCredential login, @Nullable String unsent, Set<Path> files) {}
 
     private Found find(@Nullable String realm, URI url) {
         // The caller's shell (bound as jk's request shell by the host), then this process's.
@@ -1284,7 +1305,8 @@ final class Resolutions {
         JkdFetch.Caller through = jkd;
         ForgeTokens tokens = through == null ? ForgeTokens.NONE : through::forgeToken;
         RepoCredentialResolver resolver = RepoCredentialResolver.withEnv(env, tokens);
-        return new Found(resolver.resolve(realm, url, inline), resolver.unsent());
+        RepoCredential login = resolver.resolve(realm, url, inline);
+        return new Found(login, resolver.unsent(), resolver.files());
     }
 
     /**

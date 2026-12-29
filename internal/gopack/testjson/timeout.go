@@ -120,7 +120,7 @@ func markCut(p *pkgState) {
 	}
 	used := map[*goroutine]bool{}
 	for _, name := range leaves(running) {
-		t := p.tests[name]
+		t := p.last(name)
 		if t == nil || t.action != "" {
 			continue
 		}

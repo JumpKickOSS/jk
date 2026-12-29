@@ -328,6 +328,29 @@ class ShippingTest {
                         + " and jk publishes to http(s), s3 and gs URLs only");
     }
 
+    /** Resolved below such a URL, a file went beside its last segment. */
+    @Test
+    void aPublishIsNotSentBelowAQuery(@TempDir Path dir) throws Exception {
+        Members.Member core = workspaceMembers(dir).get("core");
+        List<RepositorySpec> repos =
+                List.of(new RepositorySpec("signed", URI.create("https://repo.example.com/base/x?token=zqxlogin")));
+        for (String to : List.of(
+                "signed",
+                "https://repo.example.com/base/x?token=zqxlogin",
+                "https://repo.example.com/base/x?a=1",
+                "https://repo.example.com/base/x#a",
+                "s3://corp/base/x?a=1")) {
+            assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, to, false)
+                            .refusal())
+                    .as(to)
+                    .contains("has a query or a fragment")
+                    .doesNotContain("zqxlogin");
+        }
+        assertThat(Shipping.target(core, repos, PomMetadata.EMPTY, "bob:zqxlogin@repo.example.com/x", false)
+                        .refusal())
+                .startsWith("--repository `repo.example.com/x` is not `central`");
+    }
+
     /** A login in a repository's URL is ignored, as jk lock ignores it: it is in no plan and no message. */
     @Test
     void aLoginInAUrlIsNotPartOfWhereAPublishGoes(@TempDir Path dir) throws Exception {
