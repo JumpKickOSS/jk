@@ -527,7 +527,7 @@ final class ManifestBuildTable {
         String javaWhere = "[java.test.suites." + name + "]";
         if (!TestSuites.maySuite(name)) {
             throw new JkBuildParseException((core != null && core.contains(List.of(name)) ? where : javaWhere)
-                    + " — a suite name is " + TestSuites.NAME_RULE + ", and not main, test, guard or fixtures");
+                    + " — a suite name is " + TestSuites.NAME_RULE + ", and " + TestSuites.TAKEN_NAMES);
         }
         TomlTable neutral = half(core, name, where, "tags = [\"" + name + "\"]");
         TomlTable jvm = half(java, name, javaWhere, "jvm-args = [\"-Xmx1g\"]");

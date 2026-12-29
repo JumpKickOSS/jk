@@ -96,6 +96,53 @@ func TestJavaSuiteNamesHoldCapitals(t *testing.T) {
 	run(&protocol.TestSelection{AllSuites: true}, "DeepTest#runs()=passed", "PlainTest#runs()=passed", "SmokeTest#runs()=passed")
 }
 
+// TestJavaFoldersOfGradleThatAreNoSuites: an Android build's instrumented tests are never compiled, by
+// -A neither, and that they need a device is said to who asks (info); Gradle's fixtures folder that
+// the manifest does not name is a warning that says how to, and none once it is named.
+func TestJavaFoldersOfGradleThatAreNoSuites(t *testing.T) {
+	f := setup(t)
+	dir := t.TempDir()
+	manifest := "name = \"app\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n" + junitDeps
+	write(t, filepath.Join(dir, "jk.toml"), manifest)
+	write(t, filepath.Join(dir, "src/test/java/com/example/PlainTest.java"), suiteTest("PlainTest", true))
+	device := strings.Replace(suiteTest("DeviceTest", true), "class DeviceTest", "class DeviceTest extends androidx.test.Absent", 1)
+	write(t, filepath.Join(dir, "src/androidTest/java/com/example/DeviceTest.java"), device)
+	write(t, filepath.Join(dir, "src/androidTestDebug/java/com/example/DeviceTest.java"), device)
+	fixture := filepath.Join(dir, "src/testFixtures/java/com/example/Fix.java")
+	write(t, fixture, "package com.example;\n\npublic class Fix extends absent.Absent {}\n")
+	b := newBuilder(t, f, dir)
+	b.verb = "test"
+	run := func(warned ...string) {
+		t.Helper()
+		b.request = &protocol.BuildRequest{Tests: &protocol.TestSelection{AllSuites: true}}
+		did, _ := b.build()
+		passed(t, b, "test -A", did)
+		if got := ran(b); !slices.Equal(got, []string{"PlainTest#runs()=passed"}) {
+			t.Errorf("ran %v", got)
+		}
+		if said := notCompiled(b.plan.Diagnostics); !slices.Equal(said, warned) {
+			t.Errorf("warned %q, want %q", said, warned)
+		}
+		var told []string
+		for _, d := range b.plan.Diagnostics {
+			if d.Code == "java:not-compiled" && d.Severity == "info" {
+				told = append(told, d.Message)
+			}
+		}
+		if want := []string{
+			"app: the tests in src/androidTest need a device or an emulator, and jk does not run them",
+			"app: the tests in src/androidTestDebug need a device or an emulator, and jk does not run them",
+		}; !slices.Equal(told, want) {
+			t.Errorf("told %q, want %q", told, want)
+		}
+	}
+	run(`app: src/testFixtures is not compiled: name it, [java.test] fixtures = "src/testFixtures/java"`)
+
+	write(t, fixture, "package com.example;\n\npublic class Fix {}\n")
+	write(t, filepath.Join(dir, "jk.toml"), manifest+"\n[java.test]\nfixtures = \"src/testFixtures/java\"\n")
+	run()
+}
+
 // TestJavaMemberFoldersWithSpaces: members whose folders hold a space build, test and are read by each
 // other, and are cached.
 func TestJavaMemberFoldersWithSpaces(t *testing.T) {

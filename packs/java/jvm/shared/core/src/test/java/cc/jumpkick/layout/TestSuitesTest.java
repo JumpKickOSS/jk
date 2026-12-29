@@ -190,7 +190,18 @@ class TestSuitesTest {
 
     @Test
     void a_suite_is_named_as_its_folder_is_written(@TempDir Path tmp) throws Exception {
-        for (String name : List.of("integrationTest", "Smoke", "intTest", "Test", "Guard", "not a suite")) {
+        for (String name : List.of(
+                "integrationTest",
+                "Smoke",
+                "intTest",
+                "Test",
+                "Guard",
+                "not a suite",
+                // Gradle's fixtures, and what an Android build runs on a device.
+                "testFixtures",
+                "androidTest",
+                "androidTestDebug",
+                "androidTests")) {
             Path file = tmp.resolve("src").resolve(name).resolve("java/ATest.java");
             Files.createDirectories(file.getParent());
             Files.writeString(file, "class ATest {}");
@@ -198,7 +209,7 @@ class TestSuitesTest {
         // Test and Guard are test and guard where a file system ignores case.
         assertThat(TestSuites.discover(tmp, false))
                 .filteredOn(n -> !n.equals("test"))
-                .containsExactly("Smoke", "intTest", "integrationTest");
+                .containsExactly("Smoke", "androidTests", "intTest", "integrationTest");
         assertThat(TestSuites.resolve(
                                 TestSelection.of(List.of("integrationTest"), false, List.of(), List.of()),
                                 tmp,
