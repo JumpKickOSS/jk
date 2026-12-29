@@ -572,7 +572,6 @@ export interface RunOwner {
 }
 
 export interface RunRecord {
-  args?: unknown;
   begunAt: EpochMillis;
   buildNumber: number;
   checks?: string[];
