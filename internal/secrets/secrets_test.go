@@ -330,3 +330,33 @@ func TestAKeyOfSeveralLines(t *testing.T) {
 		t.Error("a line that says nothing is masked by itself")
 	}
 }
+
+// A folder with a random name, as a Mac's temporary one, is no secret for standing in a .env file's
+// path of the work. What the variable's name or a URL's login says is one stays one.
+func TestDeclaredKnowsTheWorksOwnFolders(t *testing.T) {
+	const folder, token = "609dj45d7gl546wl1mn7dsbh0000gn", "x7Kq9ZpL2mVb8RtY4wNc"
+	base := t.TempDir()
+	root := filepath.Join(base, folder, "mywork")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, env string
+		want      []string
+	}{
+		{"the work's folder", "PROJECT=/x/" + folder + "/mywork", nil},
+		{"another random word in the path", "PROJECT=/x/" + folder + "/" + token, []string{token}},
+		{"a variable said to be secret", "API_TOKEN=" + folder, []string{folder}},
+		{"a password that is a folder's name", "DB=postgres://me:mywork@db/x", []string{"me:mywork", "//me:mywork@", "postgres://me:mywork@", "mywork"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(root, ".env"), []byte(c.env+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := Declared([]string{root}, nil, func(string) (string, bool) { return "", false })
+			if !slices.Equal(got, c.want) {
+				t.Errorf("%q, want %q", got, c.want)
+			}
+		})
+	}
+}

@@ -340,15 +340,23 @@ func withoutNamespace(p string) string {
 // Declared is the secret values of work in dirs whose environment is lookup: what is secret (Of) of the
 // effective value of every name a dirs' .env file declares (lookup's when it has the name, else the
 // file's), and lookup's value of every name in forwarded (names a manifest takes from the environment)
-// that LooksSecret.
+// that LooksSecret. A random string that is a directory's name on the way to one of dirs, as a Mac's
+// temporary folder has, is none where only its looks say so: every path of the work holds it.
 func Declared(dirs, forwarded []string, lookup func(string) (string, bool)) []string {
-	var out []string
+	var out, onTheWay []string
+	for _, d := range dirs {
+		onTheWay = append(onTheWay, strings.Split(filepath.ToSlash(d), "/")...)
+	}
 	for _, d := range dirs {
 		for name, v := range ReadDotEnv(filepath.Join(d, ".env")) {
 			if ev, ok := lookup(name); ok {
 				v = ev
 			}
-			out = append(out, Of(name, v)...)
+			for _, s := range Of(name, v) {
+				if LooksSecret(name) || !looksRandom(s) || !slices.Contains(onTheWay, s) {
+					out = append(out, s)
+				}
+			}
 		}
 	}
 	for _, name := range forwarded {
