@@ -107,7 +107,7 @@ func (e *call) moveType(ctx context.Context, r tools.RefactorRequest, v graphsvc
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, creates: creates, deletes: deletes, move: true, check: c})
 	if err != nil {
-		return "", e.brokenBefore(ctx, r, c.scope.members, err)
+		return "", err
 	}
 	body := typeMoveSummary(r.Address, r.To, edits, moves, creates, deletes, res.Notes, out.edited)
 	// The pack's spellings of the name left in the tree as written: candidates, applied with also.

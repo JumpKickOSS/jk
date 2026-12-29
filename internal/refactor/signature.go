@@ -2168,7 +2168,7 @@ func (p *sigPlan) done(aside []string) string {
 		left = append(left, fmt.Sprintf("the %d use%s under Not done above", len(p.notDone), plural(len(p.notDone))))
 	}
 	if len(aside) > 0 {
-		left = append(left, firstPaths(aside, 5)+", which jk did not read")
+		left = append(left, firstPaths(aside, 5)+", which jk did not read whole")
 	}
 	if n := len(p.evals); n > 0 {
 		left = append(left, fmt.Sprintf("whether anything relied on the %d argument%s named above being evaluated once, as the compiler does not say", n, plural(n)))

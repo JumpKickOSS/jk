@@ -590,6 +590,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   Windows, and on Linux what an emulator such as QEMU is registered for.
 - **A Go declaration is named by its package in a module whose path ends in a version.** `jk code usages lib.Foo` found
   nothing in `example.com/lib/v2` or `gopkg.in/lib.v3`, and `rename`, `delete`, `move` and `impact` neither.
+- **A project that does not build can be refactored where it does.** An error in one package had every `rename`,
+  `delete`, `move` and `signature` refused, or undone as if the edits had caused it. They are now judged by whether they
+  add an error, and the answer says that the project did not build before. Where the package edited, or one that
+  writes the name, does not type-check, nothing is edited, and the answer names the file. Tests that do not compile and still write
+  the name are left to check by hand.
 - **An unknown key in `[go]`, `[go.image]` or `[node]` is named with its file, its line and the nearest key.** What a pack
   says of any other key of its table has its place too.
 - **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,

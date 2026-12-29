@@ -353,21 +353,25 @@ func (m *mcpBackends) FindJob(_ context.Context, id int64) (tools.Run, bool, err
 	return r, true, nil
 }
 
-// findingsOf is rec's errors and warnings that name a file, once each, the file absolute (a
+// findingsOf is rec's errors, and its warnings that name a file, once each, the file absolute (a
 // relative one is the workspace root's, ws).
 func findingsOf(rec *journal.Record, ws string) []tools.Finding {
 	var out []tools.Finding
 	for _, d := range rec.Diagnostics {
-		loc := d.Diagnostic.Location
-		if loc == nil || loc.File == "" || d.Diagnostic.Severity != protocol.SeverityError && d.Diagnostic.Severity != protocol.SeverityWarning {
+		failed := d.Diagnostic.Severity == protocol.SeverityError
+		var loc protocol.Location
+		if d.Diagnostic.Location != nil {
+			loc = *d.Diagnostic.Location
+		}
+		if !failed && (loc.File == "" || d.Diagnostic.Severity != protocol.SeverityWarning) {
 			continue
 		}
 		file := loc.File
-		if !filepath.IsAbs(file) && ws != "" {
+		if file != "" && !filepath.IsAbs(file) && ws != "" {
 			file = filepath.Join(ws, filepath.FromSlash(file))
 		}
 		msg, _, _ := strings.Cut(strings.TrimSpace(d.Diagnostic.Message), "\n")
-		f := tools.Finding{File: file, Line: loc.Line, Col: loc.Col, Error: d.Diagnostic.Severity == protocol.SeverityError, Message: strings.TrimSpace(msg)}
+		f := tools.Finding{File: file, Line: loc.Line, Col: loc.Col, Error: failed, Message: strings.TrimSpace(msg)}
 		if !slices.Contains(out, f) {
 			out = append(out, f)
 		}

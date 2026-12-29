@@ -3,7 +3,6 @@ package refactor
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"jumpkick.build/jk/internal/callform"
@@ -140,7 +139,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, move: true, check: c})
 	if err != nil {
-		return "", e.brokenBefore(ctx, r, c.scope.members, err)
+		return "", err
 	}
 	if isDir {
 		removeEmptyDirs(filepath.Join(root, filepath.FromSlash(from)))
@@ -166,19 +165,6 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	return out.render(body, cands, start,
 		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
-}
-
-// brokenBefore is err, a move undone because the build after it failed: that members do not build
-// without the move either, where they do not.
-func (e *call) brokenBefore(ctx context.Context, r tools.RefactorRequest, members []string, err error) error {
-	var ref *refusal
-	if !errors.As(err, &ref) || !ref.undone.whole() || ref.run == nil || ref.run.Cancelled() {
-		return err
-	}
-	if run, berr := e.build(ctx, r, members); berr == nil && !run.Success() {
-		return refuse("Nothing was moved: %s does not build without the move either, so every file was restored; fix this first:\n%s", strings.Join(orRootAll(members), ", "), e.failText(ctx, run))
-	}
-	return err
 }
 
 // declaredNames are the names the files moves moves declare.

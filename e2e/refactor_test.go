@@ -310,6 +310,7 @@ func TestGoRefactor(t *testing.T) {
 	t.Run("a type moved to another package", func(t *testing.T) { goMoveType(t, e.sub(t)) })
 	t.Run("uses that write no name, and a module below", func(t *testing.T) { goUnnamedUses(t, e.sub(t)) })
 	t.Run("moves in modules of their own", func(t *testing.T) { goNestedMoves(t, e.sub(t)) })
+	t.Run("a project that does not build elsewhere", func(t *testing.T) { goBrokenElsewhere(t, e.sub(t)) })
 	t.Run("a module whose path ends in a version", func(t *testing.T) { goVersionedNames(t, e.sub(t)) })
 	t.Run("a module replaced by one of another path", func(t *testing.T) { goReplacedPath(t, e.sub(t)) })
 	t.Run("an embedded method, an import left unused, a symbol id", func(t *testing.T) { goEmbedded(t, e.sub(t)) })
@@ -389,6 +390,47 @@ func goTree(t *testing.T, e *env, files map[string]string) (dir string, ask func
 		}
 	}
 	return dir, ask, vet
+}
+
+// goBrokenElsewhere: a project that did not build before is refactored by whether the edits add an
+// error, and the answer says it did not build; what a package that does not type-check does with the
+// name is not known, so nothing is edited there or where such a package writes it.
+func goBrokenElsewhere(t *testing.T, e *env) {
+	files := map[string]string{
+		"go.mod":     "module example.com/brk\n\ngo 1.24\n",
+		"lib/lib.go": "package lib\n\nfunc Foo(a int) int { return a }\n\nfunc Unused() {}\n\ntype Box struct{ N int }\n\nfunc Other() {}\n",
+		"app/app.go": "package app\n\nimport \"example.com/brk/lib\"\n\nfunc App() int { return lib.Foo(1) }\n",
+		"bad/bad.go": "package bad\n\nfunc Bad() int { return undefinedName }\n",
+	}
+	broken := "the project did not build before "
+	dir, ask, _ := goTree(t, e, files)
+	first := "either (1 error, the first bad/bad.go:3: undefined: undefinedName)"
+	ask(true, []string{"Renamed lib.Foo to Fob: 2 edits in 2 files", broken + "the edits " + first, "Nothing is left"}, "rename", "lib.Foo", "Fob")
+	ask(true, []string{"Changed the parameters of lib.Fob", broken}, "signature", "lib.Fob", "a int", "b int <- 0")
+	ask(true, []string{"Deleted lib.Unused", broken + "the delete " + first}, "delete", "lib.Unused")
+	ask(true, []string{"Moved lib.Box to box.Box", broken + "the move " + first, "Not read, as it does not compile: bad"}, "rename", "lib.Box", "box.Box")
+	ask(true, []string{"Moved lib/lib.go to lib/x.go", broken}, "rename", "file:lib/lib.go", "lib/x.go")
+	if b := read(t, filepath.Join(dir, "app", "app.go")); !strings.Contains(b, "lib.Fob(1, 0)") {
+		t.Errorf("app/app.go:\n%s", b)
+	}
+	// An error the edits add undoes them, whatever failed before.
+	had := read(t, filepath.Join(dir, "lib", "x.go"))
+	ask(false, []string{"Nothing was kept", "it did not have before", "redeclared", "every file was restored"}, "rename", "lib.Fob", "Other")
+	ask(false, []string{"bad/bad.go does not type-check"}, "rename", "bad.Bad", "Good")
+	// The package that does not type-check uses the name.
+	write(t, filepath.Join(dir, "bad", "bad.go"), "package bad\n\nimport \"example.com/brk/lib\"\n\nvar b = undefinedName.Fob + lib.Fob(1, 2)\n")
+	ask(false, []string{"bad/bad.go", "type-check"}, "rename", "lib.Fob", "Foo")
+	ask(false, []string{"example.com/brk/bad does not compile here"}, "rename", "file:lib/x.go", "far/x.go")
+	if b := read(t, filepath.Join(dir, "lib", "x.go")); b != had {
+		t.Errorf("lib/x.go was not restored:\n%s", b)
+	}
+
+	// The tests alone do not compile: the build passes, and what they write is named.
+	files["bad/bad.go"] = "package bad\n"
+	files["lib/lib_test.go"] = "package lib\n\nimport \"testing\"\n\nfunc TestFoo(t *testing.T) { gone.Foo(Foo(1)) }\n"
+	_, ask, _ = goTree(t, e, files)
+	ask(true, []string{"Renamed lib.Foo to Fob", "Not proven at lib/lib_test.go:5", "Left to check by hand: lib/lib_test.go"}, "rename", "lib.Foo", "Fob")
+	ask(true, []string{"Deleted lib.Unused"}, "delete", "lib.Unused")
 }
 
 // goVersionedNames: in a module whose path ends in a version every verb takes a declaration by the name

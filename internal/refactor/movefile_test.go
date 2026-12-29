@@ -347,7 +347,7 @@ func TestRenameFile(t *testing.T) {
 			[]string{"Nothing was kept: after the move the build failed, so every file was restored.", "E keys.ts:5:12"}, nil,
 			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"], "src/util/date/DateUtils.ts": "", "src/a.ts": tree["src/a.ts"]}, true},
 		{"the build fails without the move too", "file:src/util/DateUtils.ts", "src/util/date/DateUtils.ts", nil, []testRun{{status: "failed"}, {status: "failed"}},
-			[]string{"Nothing was moved: the workspace root does not build without the move either, so every file was restored; fix this first:"}, nil,
+			[]string{"Nothing was kept: after the move the build failed, as it did before the move (build #8), and one of the two names no error to compare them by, so every file was restored."}, nil,
 			map[string]string{"src/util/DateUtils.ts": tree["src/util/DateUtils.ts"]}, true},
 		{"within its directory", "file:pkg/a.go", "b.go", nil, []testRun{{status: "succeeded"}},
 			[]string{"Moved pkg/a.go to pkg/b.go: no file names it.", "Checked by JumpKick: build #7 of the workspace root passed; check steps not run: vet ("}, []string{"Not done"},

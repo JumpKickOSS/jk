@@ -187,6 +187,14 @@ others are restored, and the answer names yours and the directory that keeps the
 the edits. If jk is killed on the way, the next refactoring in the workspace first puts the files
 back and says so.
 
+A project that does not build is refactored all the same where it can be: the build after the edits is compared
+with one without them, by file and message, and the edits are kept when they add no error. The answer then says
+"the project did not build before the edits either (1 error, the first …)". Where the package edited, or one that writes
+the name, does not type-check, its uses cannot be known whole: nothing is edited, and the answer names the file to
+fix. A Java member whose own sources do not compile has no exact facts, so nothing of it is refactored. Where
+only tests do not compile, the change is kept, and the answer names each place in them that still writes the name ("Not
+proven at …", "Left to check by hand: …").
+
 Edits proven by a rebuild, or undone: `jk code rename`, `delete`, `move` (a static member),
 `pull-up`. MCP `rename`, `delete`\*, `move`\*, `pull_up`\*. A file moves by `rename` of
 `file:<path>` to its new path, a directory, or (Go, Java) a package's name (`example.com/shop/stock`,

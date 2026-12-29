@@ -24,16 +24,19 @@ func (verdictJournal) Verdict(_ context.Context, r tools.Run) (string, error) {
 func TestNotKeptSaysWhyTheBuildDidNotPass(t *testing.T) {
 	e := New(Config{Journal: verdictJournal{}})
 	ctx := context.Background()
+	kept := func(run tools.Run, what string) error {
+		return e.verdictOf(ctx, e.buildFailure(ctx, run, what), restored{}).refusal()
+	}
 	for _, c := range []struct {
 		name      string
 		err       error
 		want, not []string
 	}{
-		{"failed check", e.notKept(ctx, tools.Run{Status: "failed"}, "the edits", restored{}),
+		{"failed check", kept(tools.Run{Status: "failed"}, "the edits"),
 			[]string{"Nothing was kept: after the edits the build failed, so every file was restored.", "E Square.java:22:12 hashCode()"},
 			[]string{"cancelled"}},
-		{"cancelled check", e.notKept(ctx, tools.Run{Status: "cancelled"}, "the move", restored{}),
-			[]string{"the build after the move was cancelled before it finished, so every file was restored", "nothing says the move did not compile", "— the daemon was stopped"},
+		{"cancelled check", kept(tools.Run{Status: "cancelled"}, "the move"),
+			[]string{"the build after the move was cancelled before it finished, so every file was restored", "nothing says the edits are wrong, so ask again", "— the daemon was stopped"},
 			[]string{"build failed"}},
 		{"failed facts build", e.notExact(ctx, tools.Run{Status: "failed"}),
 			[]string{"Nothing was edited: the workspace does not build now", "E Square.java:22:12"}, nil},

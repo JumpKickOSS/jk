@@ -376,8 +376,8 @@ import of every file resolves to the module it did before (the moved file at its
 shadowing a directory's index, or taking a `paths` alias's import, is refuted. A move whose edits
 are all inside string literals (its specifiers) checks again only the changed files: every import
 resolving as before, every name binds as before. Where it cannot tell,
-the member's check build proves it, as a rename's; a failed build restores every file, and says so
-when the member does not build without the move either. The old path's other spellings in the workspace's files (documents,
+the member's check build proves it, as a rename's; a failed build restores every file unless the
+project failed the same way without the move (`internal/refactor/before.go`: the errors the edits add). The old path's other spellings in the workspace's files (documents,
 configuration strings, from the root or from the file's directory, with or without the
 extension) are candidates, applied with `also`. On the agent bench's `ts1-move` (typeorm,
 `src/util/DateUtils.ts` to `src/util/date/DateUtils.ts`): one call, 31 edits in 31 files, the

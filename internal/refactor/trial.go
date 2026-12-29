@@ -50,6 +50,10 @@ type proof struct {
 	run     tools.Run // the build, when one ran
 	apart   string    // what checked ends with of what the build did not cover (apartOf, outsideOf)
 	left    []string  // the files not read that write the name (outsideOf)
+	// stood: the build failed as the tree without the change does, and no error is the change's.
+	stood bool
+	// unjudged is the scope of a failed build that no build of the tree without the change covers.
+	unjudged *buildScope
 }
 
 // build is what checked says of the compiler's part: a build, and the steps it ran or did not.
@@ -80,7 +84,7 @@ func (e *Engine) buildFailure(ctx context.Context, run tools.Run, what string) f
 	}
 	f := failure{why: "after " + what + " the build failed", run: &run}
 	for _, x := range run.Findings {
-		if x.Error {
+		if x.Error && x.File != "" {
 			f.at = append(f.at, place{path: x.File, line: x.Line, col: byteCol(x.File, x.Line, x.Col)})
 		}
 	}
@@ -101,9 +105,18 @@ func byteCol(file string, line, col int) int {
 	return col
 }
 
+// verdictOf is f with what undoing the change left and the failed run's verdict, read once the files are back.
+func (e *Engine) verdictOf(ctx context.Context, f failure, back restored) failure {
+	f.undone = back
+	if f.run != nil {
+		f.detail = e.verdictIn(ctx, *f.run)
+	}
+	return f
+}
+
 // refusal is the answer when f is the last attempt's failure, its edits undone.
 func (f failure) refusal() error {
-	return &refusal{msg: fmt.Sprintf("Nothing was kept: %s, so %s%s.%s", f.why, f.undone.said(), f.after(), f.trailer()), undone: f.undone, run: f.run}
+	return &refusal{msg: fmt.Sprintf("Nothing was kept: %s, so %s%s.%s", f.why, f.undone.said(), f.after(), f.trailer())}
 }
 
 // refusalWith is refusal, with the uses matched by name only listed after it: the change may need
@@ -115,7 +128,7 @@ func (f failure) refusalWith(cands []Candidate, form callform.Form) error {
 	}
 	lines := candidateLines(cands)
 	return &refusal{msg: fmt.Sprintf("Nothing was kept: %s, so %s.%s\n%s\nThe compiler points at none of them; if the change needs some, name them in the same call: %s.",
-		f.why, f.undone.said(), f.trailer(), strings.Join(lines, "\n"), form.Also("c1,c2")), undone: f.undone, run: f.run}
+		f.why, f.undone.said(), f.trailer(), strings.Join(lines, "\n"), form.Also("c1,c2"))}
 }
 
 // after is what the restored sentence adds: a cancelled run judged nothing.
@@ -197,11 +210,6 @@ func (e *call) proven(ctx context.Context, r tools.RefactorRequest, cs []fileCha
 			return proof{}, refuse("Nothing was edited: %s changed since its facts were read; build and ask again.", f.path)
 		}
 	}
-	u, err := writer{}.write(c.v.Root, e.stateDir(c.v.Root), cs)
-	if err != nil {
-		return proof{}, err
-	}
-	e.keep(u)
 	var ch changed
 	for _, f := range cs {
 		if f.to != "" {
@@ -210,7 +218,10 @@ func (e *call) proven(ctx context.Context, r tools.RefactorRequest, cs []fileCha
 			ch.paths = append(ch.paths, f.path)
 		}
 	}
-	pr, err := e.prove(ctx, r, c, ch)
+	u, pr, err := e.tried(ctx, r, c, ch, func() (*undoRec, error) { return writer{}.write(c.v.Root, e.stateDir(c.v.Root), cs) })
+	if u == nil {
+		return proof{}, err
+	}
 	var unread *graphUnread
 	switch {
 	case errors.As(err, &unread) && buildProves:
@@ -218,11 +229,8 @@ func (e *call) proven(ctx context.Context, r tools.RefactorRequest, cs []fileCha
 		return pr, err
 	case err != nil:
 		return pr, undone(err, u.undo())
-	case !pr.ok && pr.fail.run != nil:
-		return pr, e.notKept(ctx, pr.run, c.what, u.undo())
 	case !pr.ok:
-		pr.fail.undone = u.undo()
-		return pr, pr.fail.refusal()
+		return pr, e.verdictOf(ctx, pr.fail, u.undo()).refusal()
 	}
 	u.forget()
 	return pr, nil
@@ -371,11 +379,7 @@ func (e *call) put(t trial, edits map[string][]Edit) (*undoRec, error) {
 	if err != nil {
 		return nil, err
 	}
-	u, err := writer{}.write(t.root, e.stateDir(t.root), cs)
-	if err == nil {
-		e.keep(u)
-	}
-	return u, err
+	return writer{}.write(t.root, e.stateDir(t.root), cs)
 }
 
 // wrote are the files t with edits writes, as they are named after it.
@@ -388,23 +392,20 @@ func (t trial) wrote(edits map[string][]Edit) []string {
 // members' tests. Unless proven, it is undone before it returns.
 func (e *call) write(ctx context.Context, t trial, taken []Candidate) (written, error) {
 	edits := withTaken(t.edits, taken)
-	u, err := e.put(t, edits)
-	if err != nil {
+	w := written{edits: edits, taken: taken}
+	ch := changed{edits: edits, taken: taken, moves: t.moves, paths: t.wrote(edits)}
+	var err error
+	if w.u, w.proof, err = e.tried(ctx, t.r, t.check, ch, func() (*undoRec, error) { return e.put(t, edits) }); w.u == nil {
 		return written{}, err
 	}
-	w := written{u: u, edits: edits, taken: taken}
-	w.proof, err = e.prove(ctx, t.r, t.check, changed{edits: edits, taken: taken, moves: t.moves, paths: t.wrote(edits)})
 	if err == nil && w.proof.ok && t.tests() {
 		w.tests, err = e.testEdited(ctx, t, touchedPaths(edits, t.moves))
 	}
 	if err != nil {
-		return written{}, undone(err, u.undo())
+		return written{}, undone(err, w.u.undo())
 	}
 	if !w.proof.ok {
-		w.proof.fail.undone = u.undo()
-		if w.proof.fail.run != nil {
-			w.proof.fail.detail = e.verdictIn(ctx, *w.proof.fail.run)
-		}
+		w.proof.fail = e.verdictOf(ctx, w.proof.fail, w.u.undo())
 	}
 	return w, nil
 }
