@@ -32,6 +32,8 @@ class TomlFileReadBudgetTest {
 
     @BeforeEach
     void clear() {
+        // The first manifest of a process loads the plugins' tables, which reads this repository's own manifest.
+        JkBuildParser.parse("name = \"first\"\n[java]\ngroup = \"g\"\nversion = 25\n");
         TomlFile.clearCache();
     }
 
