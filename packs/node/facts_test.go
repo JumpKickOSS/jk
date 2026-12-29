@@ -1389,6 +1389,48 @@ vi.fn(); export const free = { fm: money };
 	})
 }
 
+// The types a JavaScript file's JSDoc gives are uses; in a TypeScript file they are prose.
+func TestTSHostFactsJSDocTypes(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		const js = `/** @type {import("./types").Shape} */
+export const one = { a: 1 };
+/**
+ * Not a use: Shape.
+ * @param {import("./types").Shape} s
+ * @returns {number}
+ */
+export function f(s) { return s.a; }
+`
+		write(t, dir, map[string]string{
+			"tsconfig.json": `{"compilerOptions":{"strict":true,"allowJs":true,"checkJs":true,"noEmit":true,"target":"ES2020","module":"commonjs","types":[]},"include":["src"]}`,
+			"src/types.ts":  "export interface Shape { a: number }\n",
+			"src/m.js":      js,
+			"src/n.ts":      "import type { Shape } from \"./types\";\n/** @type {Shape} */\nexport const n: Shape = { a: 1 };\n",
+		})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, "src/m.js", "src/n.ts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := decodeFacts(t, res)
+		for file, want := range map[string][]int{"src/m.js": {1, 5}, "src/n.ts": {1, 3}} {
+			var at []int
+			for _, r := range got[file].Refs {
+				if r.To == "ts . . . `src/types`/Shape#" {
+					at = append(at, r.Span.Start.Line)
+				}
+			}
+			slices.Sort(at)
+			if at = slices.Compact(at); !slices.Equal(at, want) {
+				t.Errorf("%s uses it on lines %v, want %v", file, at, want)
+			}
+		}
+	})
+}
+
 // A class or an object inside a function, or with no name, overrides what it implements as one at
 // the file's top does.
 func TestTSHostFactsLocalOverrides(t *testing.T) {

@@ -250,8 +250,12 @@ factory (another file makes its object, or it is computed) the closing line is "
 A TypeScript or JavaScript file that moves takes with it the entries of its `package.json` (`main`, `module`, `types`, `browser`, `exports`,
 `bin`, `imports`, `files`, `typesVersions`) that name it, or that name what `tsc` writes from it by the
 package's `tsconfig*.json` (`dist/index.js` of `src/index.ts`). An entry with a pattern (`./src/*.ts`), and one that
-a bundler seems to build from the file, are listed under "Names the file, not edited"; a path to it in a `tsconfig.json`, a
+a bundler seems to build from the file, are listed under "Names the file or its own place, not edited"; a path to it in a `tsconfig.json`, a
 bundler's or a test runner's configuration is listed as `c1, c2, …`. The answer then ends with "Not done: …".
+What a file names by its own place is edited like an import, in the file moved and in those that name it:
+`new URL("./job.ts", import.meta.url)`, `import.meta.resolve`, `require.resolve`, the module of a `vi.mock` or a `jest.mock`. Listed
+and not edited: an `import.meta.glob` or a `require.context` that takes other files than before, `__dirname`,
+`import.meta.dirname` and `import.meta.url` in a file whose directory changed, and an alias in a component that no `tsconfig` has.
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept when the change does not compile;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
 line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each
@@ -291,8 +295,8 @@ counted.
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
-and delete (`TestGoRefactor`); Go's rules
-declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
+and delete (`TestGoRefactor`), and a file, a package or a top-level type moves by `rename` (above); the
+verb `move`, for a static member, and `pull-up` are for Java alone, since Go has neither.
 
 **Changing a function's parameters**: `jk code signature <address> <param>…`, MCP `signature`
 (`address`, `params`, `check`). The params are the new list in order; each is one of:

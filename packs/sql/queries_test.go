@@ -70,6 +70,10 @@ func TestQueryUses(t *testing.T) {
 			"uses table:moves 1", "uses table:stock 1"}},
 		{"a view beside a schema", "schema.sql", "CREATE VIEW v AS SELECT status FROM orders;", []string{
 			"uses column:orders.status 1", "uses table:orders 1"}},
+		{"a partial index's and an expression's columns", "schema.sql", "CREATE TABLE orders (id int, gone date, name text);\nCREATE INDEX a ON orders (id)\nWHERE gone IS NULL;\nCREATE INDEX b ON orders (lower(name));", []string{
+			"alters table:orders 2", "alters table:orders 4", "uses column:orders.gone 3", "uses column:orders.id 2", "uses column:orders.name 4"}},
+		{"what checks, defaults and generated columns read", "schema.sql", "CREATE TABLE t (a int CHECK (a > 0), b int,\nc int GENERATED ALWAYS AS (a + b) STORED,\nCONSTRAINT k CHECK (b < c));", []string{
+			"uses column:t.a 1", "uses column:t.a 2", "uses column:t.b 2", "uses column:t.b 3", "uses column:t.c 3"}},
 		{"COPY and a trigger's columns", "q.sql", "COPY orders (id) TO STDOUT;\nCREATE TRIGGER t AFTER UPDATE OF status ON orders EXECUTE FUNCTION f();", []string{
 			"uses column:orders.id 1", "uses column:orders.status 2", "uses table:orders 1", "uses table:orders 2"}},
 		{"a tool's parameters name no column", "q.sql", "SELECT 1 FROM orders WHERE id = @status AND x = sqlc.arg(total);", []string{

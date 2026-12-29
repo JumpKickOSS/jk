@@ -3,6 +3,7 @@ package refactor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"jumpkick.build/jk/internal/callform"
@@ -141,6 +142,10 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, move: true, check: c})
 	if err != nil {
+		var no *refusal
+		if len(notes) > 0 && errors.As(err, &no) { // what failed may be one of these
+			return "", refuse("%s\n%s", no.msg, strings.Join(noteLines(notes), "\n"))
+		}
 		return "", err
 	}
 	if isDir {
@@ -169,9 +174,9 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	body = append(body, mentionLines(cands)...)
 	const unsearched = " Not searched: paths built at run time, files jk does not read (ignored, binary or over 1 MiB)."
 	if len(notes) > 0 {
-		notDone := "Not done: edit by hand what names the file above."
+		notDone := "Not done: edit by hand what is listed above."
 		if len(cands) > 0 {
-			notDone = "Not done: edit by hand what names the file above; the mentions still spell the old path, and where they mean the file moved, apply them with " + callform.Of(ctx).Also("c1,c2") + " (or all)."
+			notDone = "Not done: edit by hand what is listed above; the mentions still spell the old path, and where they mean the file moved, apply them with " + callform.Of(ctx).Also("c1,c2") + " (or all)."
 		}
 		return out.render(body, cands, start, notDone+unsearched, notDone+unsearched), nil
 	}
@@ -615,7 +620,7 @@ const notesShown = 10
 
 // noteLines lists what names a moved file and was not edited, as the pack says it.
 func noteLines(notes []string) []string {
-	out := []string{fmt.Sprintf("Names the file, not edited (%d):", len(notes))}
+	out := []string{fmt.Sprintf("Names the file or its own place, not edited (%d):", len(notes))}
 	for _, n := range notes[:min(len(notes), notesShown)] {
 		out = append(out, "  "+n)
 	}

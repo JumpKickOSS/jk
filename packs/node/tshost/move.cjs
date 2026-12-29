@@ -10,7 +10,7 @@
 // project's files, include and exclude lists. Components (*.vue) are not in those programs: the
 // specifiers of their script blocks, and the specifiers naming a moved component, are rewritten
 // here the same way, each resolved as the compiler resolves it. So are the entries of the package.json
-// (entries.cjs).
+// (entries.cjs), and what a file names by its own place (places.cjs).
 //
 // The answer is edits by workspace path, line and byte column, each with the text it replaces,
 // so jkd refuses to write over a file that changed since. Once jkd has written them, it asks the
@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { entryEdits } = require('./entries.cjs');
+const { placeEdits } = require('./places.cjs');
 
 // moveEdits answers p (p.moves: workspace-relative from and to) through the host's own functions
 // h: compilerFor, isNative, program, nearestConfig.
@@ -111,20 +112,37 @@ function moveEdits(p, h) {
       }
     }
   }
-  const options = programs.length > 0 ? programs[0].getCompilerOptions() : {};
+  // Every project's options, each once: a tsconfig.json that only refers to others (create-vue's) has no
+  // paths, and the project of a component is none of the compiler's to say.
+  const options = [];
+  for (const prog of programs) {
+    const o = prog.getCompilerOptions();
+    const k = JSON.stringify([o.paths, o.pathsBasePath, o.baseUrl, o.moduleResolution, o.module, o.customConditions]);
+    if (!options.some((x) => x.k === k)) options.push({ k, o });
+  }
   const resolve = (spec, from) => {
-    const r = ts.resolveModuleName(spec, from, options, ts.sys);
-    if (r && r.resolvedModule && r.resolvedModule.resolvedFileName) return slash(r.resolvedModule.resolvedFileName);
+    for (const { o } of options.length > 0 ? options : [{ o: {} }]) {
+      const r = ts.resolveModuleName(spec, from, o, ts.sys);
+      if (r && r.resolvedModule && r.resolvedModule.resolvedFileName) return slash(r.resolvedModule.resolvedFileName);
+    }
     const f = slash(path.resolve(path.dirname(from), spec));
     return fs.existsSync(f) && fs.statSync(f).isFile() ? f : undefined;
   };
+  // byTail reports whether a specifier that resolves to nothing ends, past its first name, as a moved
+  // file's path does.
+  const byTail = (spec) => {
+    const tail = spec.replace(/^[^/]*\//, '/').replace(MODULE_EXT, '');
+    return tail.length > 1 && tail.startsWith('/') && moves.some((m) => m.from.replace(MODULE_EXT, '').replace(/\/index$/, '').endsWith(tail) || m.from.endsWith(tail));
+  };
   // rewrite edits the relative specifiers specs ({text, start, end}) of the file f (its content
   // text) whose target or whose file moves; only targets onlyIf takes.
+  const unresolved = [];
   const rewrite = (f, text, specs, onlyIf) => {
     const fNew = moved(f) || slash(f);
     for (const s of specs) {
       const relative = s.text.startsWith('.');
       const target = resolve(s.text, f);
+      if (!target && !relative && byTail(s.text)) unresolved.push(`${slash(path.relative(root, fNew))}:${at(text, s.start).line}  "${s.text}" may name it by an alias that no tsconfig's paths has`);
       if (!target || (onlyIf && !onlyIf(target))) continue;
       const tNew = moved(target) || target;
       if (fNew === slash(f) && tNew === target) continue;
@@ -134,27 +152,36 @@ function moveEdits(p, h) {
     }
   };
   // A component's script blocks.
+  const files = []; // what placeEdits reads
   for (const f of components(cwd)) {
     const text = fs.readFileSync(f, 'utf8');
     rewrite(f, text, scriptSpecifiers(text));
+    for (const block of text.matchAll(SCRIPT)) {
+      files.push({ name: f, text, base: block.index + block[0].indexOf('>') + 1, sf: ts.createSourceFile(f + '.tsx', block[1], ts.ScriptTarget.Latest, true) });
+    }
   }
   // The importers of a moved file no program resolves (a component, which a shim declares as an
   // ambient module, so the language service leaves its importers alone).
   const sourceExt = /\.(d\.)?[cm]?[jt]sx?$/;
-  const movesOther = moves.some((m) => !sourceExt.test(m.from));
-  if (movesOther) {
-    const seen = new Set();
-    for (const prog of programs) {
-      for (const sf of prog.getSourceFiles()) {
-        if (seen.has(sf.fileName) || /\/node_modules\//.test(sf.fileName) || sf.isDeclarationFile) continue;
-        seen.add(sf.fileName);
-        // An import the compiler made (tslib's, under importHelpers) has no place in the text.
-        const specs = (sf.imports || []).filter((lit) => lit.pos >= 0 && lit.end >= 0).map((lit) => ({ text: lit.text, start: lit.getStart(sf) + 1, end: lit.end - 1 }));
-        rewrite(sf.fileName, sf.text, specs, (t) => !sourceExt.test(t) && moved(t) !== undefined);
-      }
+  const seen = new Set();
+  for (const prog of programs) {
+    for (const sf of prog.getSourceFiles()) {
+      if (seen.has(sf.fileName) || /\/node_modules\//.test(sf.fileName) || sf.isDeclarationFile) continue;
+      seen.add(sf.fileName);
+      files.push({ name: sf.fileName, text: sf.text, base: 0, sf });
+      // An import the compiler made (tslib's, under importHelpers) has no place in the text.
+      const specs = (sf.imports || []).filter((lit) => lit.pos >= 0 && lit.end >= 0).map((lit) => ({ text: lit.text, start: lit.getStart(sf) + 1, end: lit.end - 1 }));
+      rewrite(sf.fileName, sf.text, specs, (t) => !sourceExt.test(t) && moved(t) !== undefined);
     }
   }
-  const notes = entryEdits(ts, root, moves, moved, edit);
+  // aliased are the absolute patterns that the projects' paths make of the pattern p.
+  const aliased = (p) => options.flatMap(({ o }) => Object.entries(o.paths || {}).flatMap(([k, to]) => {
+    const head = k.replace(/\*$/, '');
+    if (!k.endsWith('*') || !p.startsWith(head)) return [];
+    return to.map((t) => slash(path.resolve(o.baseUrl || o.pathsBasePath || cwd, t.replace(/\*$/, ''))) + '/' + p.slice(head.length));
+  }));
+  const own = placeEdits({ ts, cwd, root, moves, moved, files, rewrite, edit, aliased });
+  const notes = [...entryEdits(ts, root, moves, moved, edit), ...new Set(unresolved), ...own];
   if (conflicts.length > 0) return fail(`the projects disagree on what the move edits (${conflicts.slice(0, 3).join('; ')}); move the file by hand`);
   return { edits: [...out.values()], notes };
 }

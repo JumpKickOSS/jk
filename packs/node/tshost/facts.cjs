@@ -858,6 +858,7 @@ class FileFacts {
     this.sigs = new Map(); // ts.Symbol -> its declarations with parameters
     this.generics = new Map(); // ts.Symbol -> how each type parameter's keys are taken
     this.visitor = (c) => this.visit(c);
+    this.documented = new Set(); // the comments docTypes has read
   }
 
   // resolve follows an import or export alias to what it names.
@@ -1073,8 +1074,27 @@ class FileFacts {
     }
     if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.overrides(n);
     this.unseen(n);
+    if (n.jsDoc) this.docTypes(n.jsDoc);
     ts.forEachChild(n, this.visitor);
     if (pushed) this.from.pop();
+  }
+
+  // docTypes records the types the JSDoc of a JavaScript file's node gives, which are the compiler's
+  // there: @type {Shape}, @param {import("./shapes.js").Shape} s, @import { Shape } from "./shapes.js".
+  // In a TypeScript file they are prose.
+  docTypes(docs) {
+    const ts = this.ts;
+    const SK = ts.SyntaxKind;
+    if (!/\.[cm]?jsx?$/.test(this.sf.fileName)) return;
+    const types = (n) => {
+      if (n.kind === SK.JSDocTypeExpression || n.kind === SK.JSDocImportTag || n.kind === SK.ExpressionWithTypeArguments) this.visit(n);
+      else ts.forEachChild(n, types);
+    };
+    for (const d of docs) {
+      if (this.documented.has(d.pos)) continue; // one comment is several nodes'
+      this.documented.add(d.pos);
+      ts.forEachChild(d, types);
+    }
   }
 
   // declare records a declaration's name; returns its id.

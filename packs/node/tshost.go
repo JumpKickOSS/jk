@@ -79,6 +79,9 @@ var tsVueSource string
 //go:embed tshost/move.cjs
 var tsMoveSource string
 
+//go:embed tshost/places.cjs
+var tsPlacesSource string
+
 //go:embed tshost/entries.cjs
 var tsEntriesSource string
 
@@ -98,6 +101,7 @@ func tsHostFiles() [][2]string {
 		{"vue.cjs", tsVueSource},
 		{"move.cjs", tsMoveSource},
 		{"entries.cjs", tsEntriesSource},
+		{"places.cjs", tsPlacesSource},
 		{"proof.cjs", tsProofSource},
 	}
 }
