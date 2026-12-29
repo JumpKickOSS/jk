@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.RequestScope;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.StatIdentity;
@@ -33,8 +34,14 @@ public final class InputTrees {
     /** What one request may retain; a tree's walk past it is dropped and answered live. */
     private static final long MAX_RETAINED_BYTES = 32L << 20;
 
+    /**
+     * The tree of a source root: what lies in another member's folder below it is that member's ({@link
+     * MemberFolders}), and is left out.
+     */
     public static Snapshot of(Path root) {
-        return of(root, WalkSkip.ID_NONE);
+        Snapshot tree = of(root, WalkSkip.ID_NONE);
+        List<Path> members = MemberFolders.below(root);
+        return members.isEmpty() ? tree : new Apart(tree, members);
     }
 
     public static Snapshot of(Path root, String skipId) {
@@ -110,6 +117,17 @@ public final class InputTrees {
          * @throws UnreadableDirectory when a directory of the tree is there and cannot be listed
          */
         List<Path> withExtension(String ext);
+    }
+
+    /** {@code tree} without what lies in the folders of {@code members}. */
+    private record Apart(Snapshot tree, List<Path> members) implements Snapshot {
+
+        @Override
+        public List<Path> withExtension(String ext) {
+            return tree.withExtension(ext).stream()
+                    .filter(f -> members.stream().noneMatch(f::startsWith))
+                    .toList();
+        }
     }
 
     public record FileRef(Path path, String name, StatIdentity identity) {

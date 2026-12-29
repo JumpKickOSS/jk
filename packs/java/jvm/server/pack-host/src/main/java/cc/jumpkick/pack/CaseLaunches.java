@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.ClasspathResolver;
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.jsonl.MiniJson;
@@ -521,7 +522,7 @@ final class CaseLaunches {
         try {
             Path root = dir.resolve(rel);
             if (!Files.isDirectory(root)) return 0;
-            PathUtil.forEachRegularFile(root, (f, x) -> {
+            PathUtil.forEachRegularFile(root, MemberFolders.skip(root), (f, x) -> {
                 if (f.toString().endsWith(suffix)) n[0]++;
             });
         } catch (IOException e) {

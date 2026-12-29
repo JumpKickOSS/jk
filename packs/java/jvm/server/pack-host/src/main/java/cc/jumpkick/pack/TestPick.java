@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.TestSuites;
@@ -392,7 +393,7 @@ final class TestPick {
 
     private static boolean declaresOneBelow(Path root, Predicate<String> selects) throws IOException {
         if (!Files.isDirectory(root)) return false;
-        return PathUtil.anyRegularFile(root, d -> false, f -> {
+        return PathUtil.anyRegularFile(root, MemberFolders.skip(root), f -> {
             if (!f.toString().endsWith(".java")) return declaresOne(root, f, selects);
             String rel = root.relativize(f).toString().replace('\\', '/');
             return selects.test(

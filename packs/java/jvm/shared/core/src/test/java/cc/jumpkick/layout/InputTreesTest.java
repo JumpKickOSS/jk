@@ -204,7 +204,43 @@ class InputTreesTest {
         Files.writeString(root.resolve("jk.toml"), "name = \"ws\"\n\n[workspace]\nmembers = [\".\", \"guard\"]\n");
         assertThat(TestSuites.hasGuardSuite(root, true)).isFalse();
         Files.writeString(root.resolve("jk.toml"), "name = \"ws\"\n");
+        assertThat(TestSuites.hasGuardSuite(root, true))
+                .as("a project no list names")
+                .isFalse();
+        Files.delete(root.resolve("guard/jk.toml"));
         assertThat(TestSuites.hasGuardSuite(root, true)).isTrue();
+    }
+
+    /**
+     * A member's folder inside another member is the inner one's alone, though only the workspace root
+     * lists both: no suite, not the test folder and no source of the outer one, at any depth.
+     */
+    @Test
+    void a_member_inside_a_member_is_nothing_of_the_outer_one() throws Exception {
+        Path root = dir.resolve("ws");
+        Path shop = root.resolve("shop");
+        Files.createDirectories(shop);
+        Files.writeString(
+                root.resolve("jk.toml"),
+                "name = \"ws\"\n\n[workspace]\nmembers = [\"shop\", \"shop/core\", \"shop/test\", \"shop/src/a\","
+                        + " \"shop/it/deep\", \"shop/src/web\"]\n");
+        for (String member : List.of("", "core/", "test/", "src/a/", "it/deep/", "src/web/", "perf/", "e2e/")) {
+            Files.writeString(
+                    Files.createDirectories(shop.resolve(member + "src")).resolve("A.java"), "class A {}");
+        }
+        Files.writeString(Files.createDirectories(shop.resolve("it/src")).resolve("ItTest.java"), "class ItTest {}");
+        Files.writeString(shop.resolve("perf/jk.toml"), "name = \"perf\"\n"); // reached by path, on no list
+        Files.writeString(Files.createDirectories(shop.resolve("src/web/java")).resolve("W.java"), "class W {}");
+
+        assertThat(TestSuites.discover(shop, true)).containsExactly("e2e", "it");
+        assertThat(TestSuites.javaRoots(shop, true, "test")).isEmpty();
+        assertThat(TestSuites.javaRoots(shop, true, "it")).containsExactly(shop.resolve("it/src"));
+        assertThat(TestSuites.discover(shop, false)).isEmpty();
+        assertThat(InputTrees.of(shop.resolve("src")).withExtension(".java"))
+                .containsExactly(shop.resolve("src/A.java"));
+        assertThat(InputTrees.of(shop.resolve("src/a/src")).withExtension(".java"))
+                .as("its own sources stay")
+                .containsExactly(shop.resolve("src/a/src/A.java"));
     }
 
     private static TestSelection.Resolved resolved(Path module, Map<String, DeclaredSuite> declared, String... suites) {

@@ -41,10 +41,10 @@ final class BuildLogic {
     static final String OP = "logic-script";
 
     /** The input role of the script itself. */
-    private static final String ROLE_SCRIPT = "script";
+    static final String ROLE_SCRIPT = "script";
 
     /** The input role of what the script may read. */
-    private static final String ROLE_READS = "reads";
+    static final String ROLE_READS = "reads";
 
     /** The action's output: the script's {@code outDir}. */
     private static final String OUTPUT = "out";

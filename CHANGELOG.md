@@ -11,6 +11,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   release imported a POM with `log4j-core`'s test-jar among its tests with an `exclude` of `log4j-core` itself, and
   the program ran without it. Who imported with one of them imports again; 0.75.0's own imports are right. A
   test-jar, or a jar with a classifier, is a jar of its own.
+- **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
+  `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
+  under `src`. This holds for workspaces written by hand too, and needs no new import.
 - **`jk import` of a Gradle build keeps what the build leaves out.** `exclude` on a configuration, or on all of them, and
   `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
   application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that

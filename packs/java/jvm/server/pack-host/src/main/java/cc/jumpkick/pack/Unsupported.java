@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.config.BuildLogicToml;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaTable;
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.UnreadableDirectory;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -268,11 +270,13 @@ final class Unsupported {
                 ? List.of(m.dir().resolve("src"), m.dir().resolve("test"))
                 : List.of(m.dir().resolve("src"));
         for (Path root : roots) {
+            Predicate<Path> others = MemberFolders.skip(root);
             try {
                 if (PathUtil.anyRegularFile(
                         root,
-                        d -> d.getFileName() != null
-                                && d.getFileName().toString().equals("resources"),
+                        d -> others.test(d)
+                                || d.getFileName() != null
+                                        && d.getFileName().toString().equals("resources"),
                         f -> f.toString().endsWith(ext))) return true;
             } catch (IOException e) {
                 throw UnreadableDirectory.of(root, e);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.test.SourceClassNames;
@@ -127,7 +128,7 @@ final class TestSites {
             if (Files.isRegularFile(root)) {
                 add(root, index);
             } else if (Files.isDirectory(root)) {
-                PathUtil.forEachRegularFile(root, (f, a) -> add(f, index));
+                PathUtil.forEachRegularFile(root, MemberFolders.skip(root), (f, a) -> add(f, index));
             }
         } catch (IOException e) {
             Log.debug("test sources below " + root + " not read for a failure's location", e);

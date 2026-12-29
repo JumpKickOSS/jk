@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.compile.JavacDefaults;
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
@@ -889,7 +890,7 @@ final class MemberActions {
      */
     private void sayUncompiled(Part part, List<String> java, List<String> beside, String base, @Nullable String extra) {
         List<String> others = Langs.roots(m, part);
-        UnaryOperator<String> home = l -> m.simpleLayout() ? others.getFirst() : base + l;
+        UnaryOperator<String> home = l -> !m.simpleLayout() ? base + l : part == Part.TESTS ? "test/src" : "src";
         for (String said : UncompiledSources.said(m.dir(), java, others, beside, home, extra)) {
             diags.add(diagnostic("warning", "java:not-compiled", m.name() + ": " + said));
         }
@@ -924,7 +925,7 @@ final class MemberActions {
                 files.add(p);
             } else if (Files.isDirectory(p)) {
                 try {
-                    PathUtil.forEachRegularFile(p, (f, a) -> {
+                    PathUtil.forEachRegularFile(p, MemberFolders.skip(p), (f, a) -> {
                         if (f.toString().endsWith(".java")
                                 && filter.takes(p.relativize(f).toString().replace('\\', '/'))) files.add(f);
                     });

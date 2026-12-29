@@ -32,9 +32,9 @@ class ProjectAloneTest {
             assertThat(ProjectAlone.reading(() -> JkBuildParser.parseLocal(root))
                             .isWorkspaceRoot())
                     .isFalse();
-            assertThat(ProjectAlone.reading(() -> WorkspaceModules.members(dir)))
+            assertThat(ProjectAlone.reading(() -> MemberFolders.below(dir)))
                     .as("another project's directory stays one")
-                    .accepts("app");
+                    .containsExactly(dir.resolve("app"));
         }
     }
 }

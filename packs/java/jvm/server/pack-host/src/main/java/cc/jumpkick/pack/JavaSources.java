@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.layout.UnreadableDirectory;
@@ -72,13 +73,14 @@ final class JavaSources {
             Path at = SiblingGraph.norm(member.resolve(root));
             if (Files.isRegularFile(at)) return null; // one file, named: the globs do not apply
             try {
+                Predicate<Path> others = MemberFolders.skip(at);
                 Predicate<Path> source = f -> f.toString().endsWith(".java")
                         && (elsewhere == null || !f.equals(SiblingGraph.norm(member.resolve(elsewhere))));
                 if (PathUtil.anyRegularFile(
                         at,
-                        d -> false,
+                        others,
                         f -> source.test(f) && filter.takes(at.relativize(f).toString()))) return null;
-                if (PathUtil.anyRegularFile(at, d -> false, source::test)) found.add(root);
+                if (PathUtil.anyRegularFile(at, others, source::test)) found.add(root);
             } catch (IOException e) {
                 throw UnreadableDirectory.of(at, e);
             }

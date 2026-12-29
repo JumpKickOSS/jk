@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.jsonl.MiniJson;
 import cc.jumpkick.layout.FixtureRoots;
@@ -73,7 +74,9 @@ record Resources(
             List<BuildBlock.ClassResource> fromClasses,
             Map<String, String> written) {
         List<String> roots = new ArrayList<>();
-        if (!filtered.contains(layoutRoot)) roots.add(layoutRoot);
+        // The layout's own folder may be another member's: a member at test holds test/resources.
+        if (!filtered.contains(layoutRoot)
+                && !MemberFolders.holds(m.dir(), m.dir().resolve(layoutRoot))) roots.add(layoutRoot);
         for (String d : dirs) if (!filtered.contains(d) && !roots.contains(d)) roots.add(clean(d));
         List<String> f = new ArrayList<>();
         for (String d : filtered) {

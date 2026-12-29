@@ -14,7 +14,7 @@ import java.util.Optional;
  */
 public final class WorkspaceScan {
 
-    private static final int MAX_DEPTH = 8192;
+    static final int MAX_DEPTH = 8192;
 
     private static final String MEMBERS = "workspace.members";
 

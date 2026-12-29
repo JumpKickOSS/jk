@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.KeyedLocks;
@@ -11,6 +12,7 @@ import cc.jumpkick.layout.FixtureRoots;
 import cc.jumpkick.layout.LanguageRuntimes;
 import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.SourceFilter;
+import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
@@ -102,7 +104,12 @@ final class Langs {
         boolean test = part == Part.TESTS;
         List<String> layout;
         if (m.simpleLayout()) {
-            layout = List.of(test ? "test/src" : "src");
+            // test may be another member's folder: then the tests have none here.
+            layout = !test
+                    ? List.of("src")
+                    : TestSuites.javaRoots(m.dir(), true, TestSuites.DEFAULT).isEmpty()
+                            ? List.of()
+                            : List.of("test/src");
         } else {
             String base = test ? "src/test/" : "src/main/";
             layout = List.of(base + "java", base + "kotlin", base + "groovy", base + "scala");
@@ -122,7 +129,7 @@ final class Langs {
             Path root = m.dir().resolve(r);
             if (!Files.isDirectory(root)) continue;
             try {
-                PathUtil.forEachRegularFile(root, (f, attrs) -> {
+                PathUtil.forEachRegularFile(root, MemberFolders.skip(root), (f, attrs) -> {
                     String n = f.getFileName().toString();
                     if (n.endsWith(".kt")) seen[0] = true;
                     else if (n.endsWith(".groovy")) seen[1] = true;
