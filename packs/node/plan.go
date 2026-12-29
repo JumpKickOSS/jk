@@ -325,7 +325,7 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 	} else {
 		modules = protocol.Input{Role: "modules", Action: m.installer + ":node:install", Output: "modules"}
 	}
-	scriptPWD(env, m.dir, plat.OS == "windows")
+	ofScripts(env, m.dir, plat.OS == "windows")
 	inputs := append(p.ownInputs(pc.root, m), modules)
 	outside := p.outsideReads(m, pc, w)
 	pc.outside[m.id] = outside

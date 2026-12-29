@@ -1557,9 +1557,9 @@ func (pc *planCtx) testEnvNames(set map[string]string) []string {
 // command sets to the package's directory for each test binary; GOROOT, which it sets to its own, the
 // bound toolchain's (the job's may name another install, whose compiler the bound go refuses); jk's own secrets, which jkd takes
 // out of every process it starts; and how this one jk command answers, which jk gotest takes out of
-// the go test it runs (testwatch.Withheld).
+// the go test it runs (secrets.OfCommand).
 func (pc *planCtx) testReplayIgnored(name string) bool {
-	return name == "PWD" || name == "GOROOT" || secrets.Own(name) || pc.watch != "" && testwatch.Withheld(name)
+	return name == "PWD" || name == "GOROOT" || secrets.Own(name) || pc.watch != "" && secrets.IsOfCommand(name)
 }
 
 // boundsTimeout reports whether go test flags (the request's, or GOFLAGS) set -timeout: the

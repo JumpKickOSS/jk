@@ -208,9 +208,9 @@ func TestRemoteCacheSharesReadKeyedTestResults(t *testing.T) {
 }
 
 // TestRemoteCacheSharesTestResultsWithoutReads: a test result whose suite read nothing beyond
-// its planned key (no read set) reaches another home through the remote cache, in both languages
-// whose tests replay so: home B, with no last run of its own, replays home A's result. (A result
-// with a read set: TestRemoteCacheSharesReadKeyedTestResults.)
+// its planned key (no read set) reaches another home through the remote cache: home B, with no last run of its own, replays home A's result. (A result
+// with a read set: TestRemoteCacheSharesReadKeyedTestResults. Go and Node:
+// TestRemoteCacheSharesResultsOfAlikeEnvironments.)
 func TestRemoteCacheSharesTestResultsWithoutReads(t *testing.T) {
 	parallel(t, generalSlots)
 	srv := cachetest.New()
@@ -260,36 +260,35 @@ func TestRemoteCacheSharesTestResultsWithoutReads(t *testing.T) {
 			t.Errorf("home B: java:test %q, want cached (A's result); calls %v", got, srv.Calls)
 		}
 	})
+}
+
+// TestRemoteCacheSharesResultsOfAlikeEnvironments: the result of a Go test and of a Node script reaches
+// a second home through the remote cache: a machine whose person has the same paths (every variable they
+// may read keys the step, HOME and JK_HOME among them) but its own empty home, another checkout with its
+// files written at other times, an agent's command, and no right to upload. Another value of a variable
+// runs them.
+func TestRemoteCacheSharesResultsOfAlikeEnvironments(t *testing.T) {
+	parallel(t, generalSlots)
+	t.Run("go", func(t *testing.T) {
+		sharesWithAlike(t, map[string]string{
+			"go.mod":          "module example.com/shared\n\ngo 1.25\n",
+			"shared_test.go":  "package shared\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n",
+			"testdata/a.json": "{}\n",
+		}, "go:test")
+	})
 	t.Run("node", func(t *testing.T) {
 		needNode(t)
-		checkout := func() string {
-			dir := filepath.Join(t.TempDir(), "web")
-			writeFile(t, filepath.Join(dir, "package.json"), `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "test": "node --test" } }
-`)
-			writeFile(t, filepath.Join(dir, "package-lock.json"), `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }
-`)
-			writeFile(t, filepath.Join(dir, "test/sum.test.mjs"), "import test from \"node:test\";\nimport assert from \"node:assert\";\ntest(\"adds\", () => assert.equal(1 + 1, 2));\n")
-			return dir
-		}
-		a := newEnv(t)
-		remote(a, true)
-		if got := testStatus(a, checkout(), "node:test"); got != "succeeded" {
-			t.Fatalf("home A: node:test %q", got)
-		}
-		a.stopDaemon()
-		b := newEnv(t)
-		remote(b, false)
-		if got := testStatus(b, checkout(), "node:test"); got != "cached" {
-			t.Errorf("home B: node:test %q, want cached (A's result); calls %v", got, srv.Calls)
-		}
+		sharesWithAlike(t, map[string]string{
+			"package.json":      `{ "name": "web", "version": "1.0.0", "private": true, "scripts": { "build": "node build.mjs", "test": "node --test" } }` + "\n",
+			"package-lock.json": `{ "name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": true, "packages": { "": { "name": "web", "version": "1.0.0" } } }` + "\n",
+			"build.mjs":         "import { mkdirSync, writeFileSync } from \"node:fs\";\nmkdirSync(\"dist\", { recursive: true });\nwriteFileSync(\"dist/out.js\", \"export default 1;\\n\");\n",
+			"test/sum.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert\";\ntest(\"adds\", () => assert.equal(1 + 1, 2));\n",
+		}, "node:build", "node:test")
 	})
 }
 
-// TestRemoteCacheSharesGoTestResults: a Go test result reaches a second home through the remote
-// cache: a machine whose person has the same paths (every variable a test may read keys the step, HOME
-// and JK_HOME among them) but its own empty home, another checkout with its files written at other
-// times, an agent's command, and no right to upload. Another value of a variable runs the tests.
-func TestRemoteCacheSharesGoTestResults(t *testing.T) {
+// sharesWithAlike is TestRemoteCacheSharesResultsOfAlikeEnvironments for one project's files and steps.
+func sharesWithAlike(t *testing.T, files map[string]string, steps ...string) {
 	srv := cachetest.New()
 	defer srv.Close()
 	srv.Token = "tok"
@@ -298,11 +297,7 @@ func TestRemoteCacheSharesGoTestResults(t *testing.T) {
 	checkout := func() string {
 		dir := filepath.Join(t.TempDir(), "shared")
 		written = written.Add(-time.Hour)
-		for name, text := range map[string]string{
-			"go.mod":          "module example.com/shared\n\ngo 1.25\n",
-			"shared_test.go":  "package shared\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n",
-			"testdata/a.json": "{}\n",
-		} {
+		for name, text := range files {
 			f := filepath.Join(dir, filepath.FromSlash(name))
 			writeFile(t, f, text)
 			if err := os.Chtimes(f, written, written); err != nil {
@@ -313,19 +308,22 @@ func TestRemoteCacheSharesGoTestResults(t *testing.T) {
 	}
 	e := newEnv(t)
 	own := slices.Clone(e.vars)
-	step := func(dir string, vars ...string) string {
+	check := func(what, want, dir string, vars ...string) {
 		t.Helper()
 		e.vars = append(slices.Clone(own), "JK_CACHE_REMOTE="+srv.URL, "JK_CACHE_REMOTE_TOKEN=tok")
 		e.vars = append(e.vars, vars...)
 		r := e.jk(dir, "-O", "jsonl", "test")
 		if r.code != 0 {
-			t.Fatalf("jk test: %s", r)
+			t.Fatalf("%s: jk test: %s", what, r)
 		}
-		return stepStatuses(t, r.stdout)[". go:test"]
+		got := stepStatuses(t, r.stdout)
+		for _, s := range steps {
+			if got[". "+s] != want {
+				t.Errorf("%s: %s %q, want %s; calls %v", what, s, got[". "+s], want, srv.Calls)
+			}
+		}
 	}
-	if got := step(checkout(), "JK_CACHE_REMOTE_WRITE=1"); got != "succeeded" {
-		t.Fatalf("the first home: go:test %q", got)
-	}
+	check("the first home", "succeeded", checkout(), "JK_CACHE_REMOTE_WRITE=1")
 	e.stopDaemon() // flushes the uploads
 	for _, d := range []string{e.home, e.user} {
 		if err := os.RemoveAll(d); err != nil {
@@ -336,12 +334,8 @@ func TestRemoteCacheSharesGoTestResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := checkout()
-	if got := step(dir, "JK_AGENT=1"); got != "cached" {
-		t.Errorf("the second home: go:test %q, want cached (the first's result); calls %v", got, srv.Calls)
-	}
-	if got := step(dir, "SOME_SETTING=1"); got != "succeeded" {
-		t.Errorf("another variable set: go:test %q, want a run", got)
-	}
+	check("the second home", "cached", dir, "JK_AGENT=1")
+	check("another variable set", "succeeded", dir, "SOME_SETTING=1")
 }
 
 // stepKeys lists a build's finished steps, one a line: member, step, status and action key.

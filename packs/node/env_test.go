@@ -32,6 +32,7 @@ func TestScriptKeys(t *testing.T) {
 		"API_URL": true, "NODE_ENV": true, "CI": true, "TERM": true, "NO_COLOR": true, "HOME": true, "PATH": true, "TZ": true, "LANG": true, "npm_config_registry": true, "GITHUB_RUN_ID": true,
 		"PWD": false, "SHLVL": false, "_": false, "SSH_AUTH_SOCK": false, "SSH_CLIENT": false, "WT_SESSION": false, "TMUX_PANE": false, "KITTY_PID": false, "=C:": false,
 		"CLAUDE_CODE_SESSION_ID": false, "JK_CACHE_REMOTE_TOKEN": false,
+		"JK_AGENT": false, "JK_CACHE_REMOTE": false, "JK_CACHE_REMOTE_WRITE": false,
 	} {
 		a, b, none := keys(false, map[string]string{name: "a"}), keys(false, map[string]string{name: "b"}), keys(false, nil)
 		if want && (len(a) != 1 || a["env "+name] == b["env "+name]) || !want && len(a) != 0 || len(none) != 0 {
@@ -67,11 +68,12 @@ func TestSessionEnvIsDocumented(t *testing.T) {
 	}
 }
 
-// A script gets its package's directory as PWD, not the caller's, which its key leaves out.
+// A script gets its package's directory as PWD and nothing of how jk was asked, not the caller's, which
+// its key leaves out.
 func TestScriptsGetTheirOwnPWD(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, map[string]string{"package-lock.json": "{}", "package.json": `{"scripts":{"build":"tsc","typecheck":"tsc --noEmit","test":"vitest run"}}`})
-	res := readAndPlan(t, dir, "", "build", nil, map[string]string{"PWD": "/elsewhere"})
+	res := readAndPlan(t, dir, "", "build", nil, map[string]string{"PWD": "/elsewhere", "JK_AGENT": "1"})
 	n := 0
 	for _, a := range res.Actions {
 		if a.Kind == KindInstall {
@@ -80,6 +82,9 @@ func TestScriptsGetTheirOwnPWD(t *testing.T) {
 		n++
 		if got := a.Run.Exec.Env["PWD"]; got != dir {
 			t.Errorf("%s: PWD=%q, want %q", a.ID, got, dir)
+		}
+		if got, ok := a.Run.Exec.Env["JK_AGENT"]; !ok || got != "" {
+			t.Errorf("%s: JK_AGENT=%q (set %v), want it empty", a.ID, got, ok)
 		}
 	}
 	if n != 3 {

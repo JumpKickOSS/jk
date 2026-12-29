@@ -39,6 +39,17 @@ func Own(name string) bool { return ownRE().MatchString(name) }
 // tooling) reads them for itself. A manifest may not ask for them either.
 var daemonOnly = []string{"JK_CACHE_REMOTE_TOKEN", "JK_RELEASE_SIGNING_KEY", "JK_CACHE_KEY_SEED"}
 
+// OfCommand are the variables that say how one jk command answers its caller and which remote cache
+// it uses. They are no secret, but no business of a project's tests and scripts either: those do not
+// get their values, and no key holds them, so an agent's run and a person's, or the CI that uploads
+// results and the machine that only reads them, share one.
+var OfCommand = []string{"JK_AGENT", "JK_CACHE_REMOTE", "JK_CACHE_REMOTE_WRITE"}
+
+// IsOfCommand reports whether name is one of OfCommand, in any case.
+func IsOfCommand(name string) bool {
+	return slices.ContainsFunc(OfCommand, func(c string) bool { return strings.EqualFold(c, name) })
+}
+
 // DaemonOnly reports whether name is a secret no process jkd starts may hold, in any case.
 func DaemonOnly(name string) bool {
 	return slices.ContainsFunc(daemonOnly, func(d string) bool { return strings.EqualFold(d, name) })

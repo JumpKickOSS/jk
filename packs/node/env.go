@@ -26,7 +26,7 @@ import (
 // NO_COLOR, FORCE_COLOR.
 var sessionEnv = map[string]string{
 	"_":      "the command the shell started last",
-	"PWD":    "the shell's directory; a script is given its package's (scriptPWD)",
+	"PWD":    "the shell's directory; a script is given its package's (ofScripts)",
 	"OLDPWD": "the directory before that",
 	"SHLVL":  "how many shells are around this one",
 
@@ -64,7 +64,8 @@ func ofSession(name string) bool {
 }
 
 // scriptKeys are the key's items for the environment a script gets: one a variable, by a digest of its
-// value (jkd seals that: protocol.KeyItem.Env). jk's own secrets, which no script gets, are not among them.
+// value (jkd seals that: protocol.KeyItem.Env). jk's own secrets and secrets.OfCommand, whose
+// values no script gets, are not among them.
 func scriptKeys(env map[string]string, windows bool) []protocol.KeyItem {
 	var out []protocol.KeyItem
 	seen := map[string]bool{}
@@ -73,7 +74,7 @@ func scriptKeys(env map[string]string, windows bool) []protocol.KeyItem {
 		if windows {
 			name = strings.ToUpper(k) // Path is PATH, and may be here under both names
 		}
-		if seen[name] || ofSession(name) || secrets.Own(name) {
+		if seen[name] || ofSession(name) || secrets.Own(name) || secrets.IsOfCommand(name) {
 			continue
 		}
 		seen[name] = true
@@ -96,9 +97,13 @@ func lastingPath(v string) string {
 	return strings.Join(dirs, string(filepath.ListSeparator))
 }
 
-// scriptPWD puts the directory a script runs in into its environment, as a shell started there would:
-// the caller's is another, and keyed nowhere (sessionEnv).
-func scriptPWD(env map[string]string, dir string, windows bool) {
+// ofScripts puts into a script's environment what it has otherwise than the caller, whose own is keyed
+// nowhere: the directory it runs in as PWD, as a shell started there would, and nothing in the
+// variables of the jk command (secrets.OfCommand).
+func ofScripts(env map[string]string, dir string, windows bool) {
+	for _, k := range secrets.OfCommand {
+		env[k] = ""
+	}
 	if !windows {
 		env["PWD"] = cmp.Or(dir, ".")
 	}

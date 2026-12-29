@@ -152,9 +152,11 @@ func sameAtTwoPaths(t *testing.T, newHome func(*testing.T) *env, cases []twoPath
 			continue
 		}
 		t.Run(c.name+" from the remote cache", func(t *testing.T) {
-			// A Go test's key holds every variable of the shell, home folder included: its result stays
-			// home without a key seed (TestRemoteCacheSharesGoTestResults).
-			maps.DeleteFunc(made[c.name], func(step, _ string) bool { return strings.HasSuffix(step, "go:test") })
+			// The key of a Go test and of a Node script holds every variable of the shell, home folder
+			// included: these homes have two (TestRemoteCacheSharesResultsOfAlikeEnvironments).
+			maps.DeleteFunc(made[c.name], func(step, _ string) bool {
+				return strings.HasSuffix(step, "go:test") || strings.HasSuffix(step, "node:build") || strings.HasSuffix(step, "node:test")
+			})
 			replayed(t, c, made[c.name], steps(t, b, at(c, "third")))
 		})
 	}

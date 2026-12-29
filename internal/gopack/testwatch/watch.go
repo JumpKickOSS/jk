@@ -75,23 +75,12 @@ import (
 // Command is the jk sub-command: `jk gotest -times FILE -- go test -json ...`.
 const Command = "gotest"
 
-// withheld are the variables that say how one jk command answers its caller and which remote cache
-// it uses. They are no business of a project's tests, so the go test run here does not get them, and
-// the Go pack leaves them out of the step's key: an agent's run and a person's, or the CI that
-// uploads results and the machine that only reads them, share one.
-var withheld = []string{"JK_AGENT", "JK_CACHE_REMOTE", "JK_CACHE_REMOTE_WRITE"}
-
 // FreshEnv, set, asks jk gotest for a run of the tests that go's own cache does not answer: go test then
 // has -count=1, ahead of the caller's flags.
 const FreshEnv = "JK_GOTEST_FRESH"
 
 // ofJk are the variables jk gives this process for itself, which the go test run here does not get.
 var ofJk = []string{FreshEnv, protocol.MemoryBudgetEnv}
-
-// Withheld reports whether name is a variable the go test run here does not get, in any case.
-func Withheld(name string) bool {
-	return slices.ContainsFunc(withheld, func(w string) bool { return strings.EqualFold(w, name) })
-}
 
 // Times is how many times a package's slowest remembered run it may take before it is taken for
 // hung, above the floor.
@@ -157,7 +146,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	cmd := proc.Command(argv[0], argv[1:]...)
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return Withheld(name) || slices.Contains(ofJk, name) || name == *unset
+		return secrets.IsOfCommand(name) || slices.Contains(ofJk, name) || name == *unset
 	})
 	cmd.Stderr = stderr
 	cmd.Stdin = os.Stdin

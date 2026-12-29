@@ -157,7 +157,8 @@ terminal, login or agent session you are in do not count: `_`, `PWD`, `OLDPWD`, 
 `DESKTOP_STARTUP_ID`, `SESSION_MANAGER`, `DBUS_SESSION_BUS_ADDRESS`, `SECURITYSESSIONID`, `XPC_*`,
 `INVOCATION_ID`, `JOURNAL_STREAM`, `SYSTEMD_EXEC_PID`, `MANAGERPID`, `WSL_INTEROP`, `SESSIONNAME`,
 `CLIENTNAME`, `CLAUDE_CODE_*`, `CLAUDE_PID` (`*` stands for any ending), and jk's own secrets, which
-no script gets. A result that depends on one of them is replayed all the same. A script's `PWD` is
+no script gets. A result that depends on one of them is replayed all the same. `JK_AGENT`, `JK_CACHE_REMOTE` and
+`JK_CACHE_REMOTE_WRITE` do not count either: every script gets them empty. A script's `PWD` is
 its package's directory. A type-check that jk answers itself runs no script and depends on no
 variable.
 

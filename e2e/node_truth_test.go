@@ -108,6 +108,7 @@ func TestRootBuildByTsc(t *testing.T) {
 	e := tsHostEnv(t, seed)
 	for _, fixture := range []string{"ts59", "ts"} {
 		t.Run(fixture, func(t *testing.T) {
+			e := e.sub(t)
 			b, err := os.ReadFile(filepath.Join(seed, "fixtures", fixture, "package.json"))
 			if err != nil {
 				t.Fatal(err)

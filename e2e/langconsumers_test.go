@@ -150,6 +150,7 @@ func TestJavaConsumersOfLanguageLibraries(t *testing.T) {
 		}
 	})
 	t.Run("jk", func(t *testing.T) {
+		e := e.sub(t)
 		dir := t.TempDir()
 		deps := ""
 		for _, n := range names {

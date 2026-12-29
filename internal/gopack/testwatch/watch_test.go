@@ -314,13 +314,13 @@ func TestMainCutsAHungPackage(t *testing.T) {
 }
 
 // The go test run here is not given the variables the Go pack leaves out of the step's key
-// (Withheld), nor what jk tells jk gotest alone, and is given every other.
+// (secrets.OfCommand), nor what jk tells jk gotest alone, and is given every other.
 func TestMainWithholdsJksOwn(t *testing.T) {
 	sh, err := exec.LookPath("env")
 	if err != nil {
 		t.Skip("no env command")
 	}
-	for _, n := range slices.Concat(withheld, ofJk) {
+	for _, n := range slices.Concat(secrets.OfCommand, ofJk) {
 		t.Setenv(n, "withheld-value")
 	}
 	t.Setenv("TESTWATCH_PROBE", "given")
