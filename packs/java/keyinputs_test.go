@@ -56,6 +56,8 @@ func TestJavaKeyInputs(t *testing.T) {
 	rootScript := map[string]string{"../.jk/scripts/after-build.groovy": "println 0\n"}
 	scala := src("src/main/scala/demo/Main.scala")
 	const ksp = "[java.processor-dependencies]\nlombok = \"1.18.48\"\n\n[java.build]\nksp-version = \"2.98."
+	stubs := t.TempDir()
+	stub := "../../" + filepath.Base(stubs) + "/a.astub" // from a member's folder, in another of the test's own
 	const plugin = "[[java.kotlin-plugins]]\nid = \"com.example.plugin\"\ncoordinate = \"com.example.kotlin:plugin:2.98."
 	const intellij = "[java.intellij]\nversion = \"98.1\"\nlibraries = [\"platform:core\"]\n"
 	rows := []struct {
@@ -184,6 +186,8 @@ func TestJavaKeyInputs(t *testing.T) {
 		{kind: "key resourceJars", on: job{verb: "native", table: main, env: graal1}, edit: job{table: main + "\n[java.micronaut]\nversion = \"98.0.0\"\n", env: graal1}, lib: true},
 		{kind: "key unshipped", on: job{verb: "native", table: main, env: graal1}, edit: job{table: boot + main, env: graal1}},
 		{kind: "added output", on: job{verb: "native", table: boot + main, env: graal1}, edit: job{files: map[string]string{"config/application.yml": "a: 1\n"}, env: graal1}},
+		{kind: "key processorFiles", on: job{table: "[java.provided-dependencies]\nlombok = \"1.18.48\"\n"}, edit: job{files: map[string]string{"lombok.config": "lombok.accessors.chain = true\n"}}},
+		{kind: "key processorFiles", on: job{table: "[java.javac]\nargs = ['-Astubs=" + stubs + "']\n", files: map[string]string{stub: "1"}}, edit: job{files: map[string]string{stub: "2"}}},
 		{kind: "toolchain", edit: job{jdk: "toolchain:jdk:other-25"}},
 	}
 	root, wsRoot := t.TempDir(), t.TempDir()

@@ -94,6 +94,7 @@ final class LangCompile {
         Path scratch = null;
         Path work;
         if (state != null) {
+            ProcessorFiles.startOver(spec, state);
             work = state.resolve(STATE_CLASSES);
         } else {
             scratch = HostTemp.directory("lang");
@@ -132,7 +133,7 @@ final class LangCompile {
         } finally {
             if (scratch != null) PathUtil.deleteRecursively(scratch);
         }
-        return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0);
+        return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, ProcessorFiles.moved(spec, state));
     }
 
     /**

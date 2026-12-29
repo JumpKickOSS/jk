@@ -560,6 +560,17 @@ under `## Unreleased`, which the commit that sets the version renames.
   Windows deletes no program that runs. jk now ends it when it has been idle for two seconds.
 - **A malformed `package.json` is named with its line and column**, not `rpc error -32000 (request-failed)`.
 - **`usages` and `impact` say "Nothing uses it" only when the answer is complete**, else "No use found".
+- **Lombok, MapStruct and `lombok-mapstruct-binding` build in every module, and again with `--redo`.** The second
+  module on one daemon failed with "Unknown property … in result type": jk kept the processors' classes loaded, and
+  Lombok notes in a static field that it has run. Annotation processors and javac plugins now start anew for each compile, as in
+  Maven and Gradle; only Error Prone's and NullAway's classes stay loaded. A full rebuild with Lombok takes longer for it.
+- **Java files in `src/main/groovy`, `src/main/scala` and their test folders are compiled**, as Gradle and Maven do.
+  They were left out of the jar and the tests of a green build. A source that nothing compiles (Java in
+  `src/main/kotlin`, Kotlin in an `extra-src` folder) is now a warning, `java:not-compiled`.
+- **An edit of `lombok.config` rebuilds what it decides.** `jk build` said "Built before, same inputs" and kept the old
+  classes. Each `lombok.config` beside or above a source, in the workspace or outside it, and each file it imports,
+  is now an input of the compiles that run Lombok, as is a file or directory that a processor's option names by an
+  absolute path (the Checker Framework's `-Astubs=`).
 - **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
   "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
 - **A Node package that only the workspace root's `build` script would build is named,** with the remedy
@@ -576,13 +587,6 @@ under `## Unreleased`, which the commit that sets the version renames.
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
   of one type, file or package are still changed together. `usages` says how many declarations it answers for.
-- **Lombok, MapStruct and `lombok-mapstruct-binding` build in every module, and again with `--redo`.** The second
-  module on one daemon failed with "Unknown property … in result type": jk kept the processors' classes loaded, and
-  Lombok notes in a static field that it has run. Annotation processors and javac plugins now start anew for each compile, as in
-  Maven and Gradle; only Error Prone's and NullAway's classes stay loaded. A full rebuild with Lombok takes longer for it.
-- **Java files in `src/main/groovy`, `src/main/scala` and their test folders are compiled**, as Gradle and Maven do.
-  They were left out of the jar and the tests of a green build. A source that nothing compiles (Java in
-  `src/main/kotlin`, Kotlin in an `extra-src` folder) is now a warning, `java:not-compiled`.
 
 ## 0.75.0
 

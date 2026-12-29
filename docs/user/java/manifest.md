@@ -56,6 +56,12 @@ compile, the Kotlin and Groovy compiles that read the Java beside them, the java
 take the same files; in the code graph a left-out file has syntactic facts only. Globs that leave
 out every source there is get a warning (`java:no-sources`): the build passes with nothing compiled.
 
+**What annotation processors read beside the sources.** Lombok's `lombok.config` counts as a source of each
+compile that runs Lombok: every one beside or above a source, up to the first with
+`config.stopBubbling = true`, and what its `import` lines name, in the workspace or outside it. So does
+a file or directory that an option of a processor or a compiler plugin names by its absolute path
+(`-Astubs=/path/to/stubs`). One that is edited, added, renamed or removed compiles the member in full.
+
 A root's `[java…]` tables are inherited by its members. An unknown key inside `[java]` is the Java
 harness's error, not the core's.
 
