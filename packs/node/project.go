@@ -67,7 +67,8 @@ type Config struct {
 	Version any `json:"version,omitempty"`
 	// Out is the directory the build writes, relative to the member (default: the framework's).
 	Out string `json:"out,omitempty"`
-	// Build and Test name the package.json scripts the build and the tests run ("build", "test").
+	// Build and Test name the package.json scripts the build and the tests run: "build", and "test" or
+	// test:unit (testScript).
 	Build string `json:"build,omitempty"`
 	Test  string `json:"test,omitempty"`
 	// PackageManager names the manager when no lock file does ("npm").

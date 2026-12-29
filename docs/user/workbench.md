@@ -162,6 +162,20 @@ no script gets. A result that depends on one of them is replayed all the same. `
 its package's directory. A type-check that jk answers itself runs no script and depends on no
 variable.
 
+The tests of a Node package are its `test` script. A package without one whose `test:unit` script runs
+Vitest, Jest, Mocha, `node --test` or `ng test` (create-vue writes `"test:unit": "vitest"`) has that run instead, since
+it can be nothing else; jk's runs have no terminal, so a bare `vitest` runs once and ends. For any
+other name, say it in the package's `jk.toml`, or in the workspace root's for every package that has the script:
+
+```toml
+[node]
+test = "test:ci"   # the package.json script jk test and jk build run; "test" when not set
+```
+
+Where no script runs, `jk test` warns with the scripts that look like tests and this setting, and so does
+`jk build` when one of them starts a runner named above. jk never picks a browser's tests (`test:e2e`) itself: they
+often want a server.
+
 `jk test` in a Node workspace runs the `build` script of the packages whose tests run and of those they
 use. A package with no tests that none of them uses is not built; `jk build` builds it.
 

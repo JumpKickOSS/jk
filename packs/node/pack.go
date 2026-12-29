@@ -100,6 +100,7 @@ type member struct {
 	label   string
 	pj      *PackageJSON
 	cfg     Config
+	ownTest bool // its own jk.toml has [node] test
 	manager Manager
 	out     Output
 	warn    []string
@@ -274,6 +275,7 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 			guardSuites, guardSet = *test.GuardSuites, true
 		}
 	}
+	ownTest := false
 	for i, raw := range []json.RawMessage{in.RootTables, in.Tables} {
 		if len(raw) == 0 {
 			continue
@@ -291,9 +293,10 @@ func (p *Pack) memberRead(_ context.Context, in protocol.MemberReadParams) (prot
 			c.Build, c.Test, c.Out = "", "", ""
 		}
 		cfg = merge(cfg, c)
+		ownTest = i == 1 && c.Test != ""
 		warn = append(warn, w...)
 	}
-	m := &member{id: in.Member, dir: in.Dir, pj: pj, cfg: cfg, warn: warn,
+	m := &member{id: in.Member, dir: in.Dir, pj: pj, cfg: cfg, ownTest: ownTest, warn: warn,
 		guardTier: !guardSet || len(guardSuites) == 0 || slices.Contains(guardSuites, "default")}
 	for _, w := range in.Workspace {
 		if rel, ok := osfile.Below(in.Dir, w.Dir); ok && w.Member != in.Member && rel != "." {

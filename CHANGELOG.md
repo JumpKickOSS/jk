@@ -14,6 +14,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Svelte, Astro, MDX and HTML files count.** jk does not read the code in them, and `usages` said "Nothing uses it", a rename
   "Nothing is left", and a delete went through, while such a file used the name. Every answer now names the files and lines
   that write it, without `-v`, in `-O jsonl` (`elsewhere`) and over MCP; a delete is refused. Prose does not count.
+- **A create-vue app's tests run.** Its script is `test:unit`, not `test`, and `jk test` said "No tests to run" and passed. jk runs
+  `test:unit` where there is no `test` and a runner jk knows is in it. For other names, a warning gives the scripts that look like tests
+  and the setting, `[node] test = "…"`, which is now in the docs. Expect such an app's `jk build` to run tests that it did not run before.
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.
