@@ -2,7 +2,10 @@ package secrets
 
 import (
 	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 )
 
 // A URL that a person, a build file or a variable gives may hold a login: a user and a password before
@@ -99,6 +102,73 @@ func Logins(text string) (out []string) {
 		return rest
 	})
 	return out
+}
+
+// GivenLogins is Logins of what was given for a URL, which may lack its scheme (see URLForMessage).
+func GivenLogins(given string) []string {
+	if given != "" && !strings.Contains(given, "://") {
+		given = "https://" + given
+	}
+	return Logins(given)
+}
+
+// An image's name has no scheme (registry.example/app:1.0), so no login in one is seen by the functions
+// above. The two below are for a value known to be such a name, or a part of one: in any other text
+// bob:pw@host is not told from npm:left-pad@1.3.0 or an address of a mailbox.
+
+// WithoutImageLogin is an image's name without the login before its registry.
+func WithoutImageLogin(name string) string {
+	scheme, _, rest := cutImageLogin(name)
+	return scheme + rest
+}
+
+// ImageLogins is what is secret of the login in an image's name, for a Set.
+func ImageLogins(name string) (out []string) {
+	_, login, rest := cutImageLogin(name)
+	if login == "" || strings.Contains(login, "${") {
+		return nil
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	out = append(out, login+"@"+host)
+	if looksRandom(login) {
+		out = append(out, login)
+	}
+	if user, password, ok := strings.Cut(login, ":"); ok && password != "" {
+		if looksRandom(user) {
+			out = append(out, user)
+		}
+		out = append(out, login, login+"@")
+		if !slices.Contains(append(strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:@.", r) }), user), password) {
+			out = append(out, password, unescaped(password))
+		}
+	}
+	return out
+}
+
+// digest is what an image's name ends with that says which: name@sha256:….
+var digest = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`@(?:sha\d+:[^@]*|[a-z][a-z0-9]*(?:[+._-][a-z0-9]+)*:[0-9a-fA-F]{32,})$`)
+})
+
+func cutImageLogin(name string) (scheme, login, rest string) {
+	if i := strings.Index(name, "://"); i >= 0 {
+		scheme, name = name[:i+len("://")], name[i+len("://"):]
+	}
+	bare, which := name, ""
+	if at := digest().FindStringIndex(name); at != nil {
+		bare, which = name[:at[0]], name[at[0]:]
+	}
+	at := strings.LastIndex(bare, "@")
+	if at < 1 {
+		return scheme, "", name
+	}
+	login, bare = bare[:at], bare[at+1:]
+	if host, _, _ := strings.Cut(bare, "/"); !strings.Contains(login, ":") {
+		if _, port, ok := strings.Cut(host, ":"); ok && strings.Trim(port, "0123456789") != "" {
+			return scheme, "", name // git@github.com:x/y, a repository of git's
+		}
+	}
+	return scheme, login, bare + which
 }
 
 func withoutUser(scheme, rest string) string {

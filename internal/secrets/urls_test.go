@@ -89,3 +89,40 @@ func TestURLForMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestImageLogins(t *testing.T) {
+	sha := "@sha256:" + strings.Repeat("ab", 32)
+	for in, want := range map[string]struct {
+		name   string
+		logins []string
+	}{
+		"bob:made-up@r.example/x/app:1":          {"r.example/x/app:1", []string{"bob:made-up@r.example", "bob:made-up", "bob:made-up@", "made-up", "made-up"}},
+		"bob:made-up@r.example:5000/x" + sha:     {"r.example:5000/x" + sha, []string{"bob:made-up@r.example:5000", "bob:made-up", "bob:made-up@", "made-up", "made-up"}},
+		"docker://bob:p%40/w@r.example/x":        {"docker://r.example/x", []string{"bob:p%40/w@r.example", "bob:p%40/w", "bob:p%40/w@", "p%40/w", "p@/w"}},
+		"bob:p@ss@localhost:5000/x":              {"localhost:5000/x", []string{"bob:p@ss@localhost:5000", "bob:p@ss", "bob:p@ss@", "p@ss", "p@ss"}},
+		"bob:x@r.example/x":                      {"r.example/x", []string{"bob:x@r.example", "bob:x", "bob:x@"}},
+		"bob@r.example/x":                        {"r.example/x", []string{"bob@r.example"}},
+		"${CI_USER}:${CI_PASSWORD}@r.example/x":  {"r.example/x", nil},
+		"r.example/x/app:1.0" + sha:              {"r.example/x/app:1.0" + sha, nil},
+		"app" + sha:                              {"app" + sha, nil},
+		"app@sha256:cut":                         {"app@sha256:cut", nil},
+		"app@sha512:" + strings.Repeat("0", 128): {"app@sha512:" + strings.Repeat("0", 128), nil},
+		"r.example:5000/app:1.0":                 {"r.example:5000/app:1.0", nil},
+		"@acme/web":                              {"@acme/web", nil},
+		"git@github.com:x/y":                     {"git@github.com:x/y", nil},
+		"":                                       {"", nil},
+	} {
+		if got := WithoutImageLogin(in); got != want.name {
+			t.Errorf("WithoutImageLogin(%q) = %q, want %q", in, got, want.name)
+		}
+		if got := ImageLogins(in); !slices.Equal(got, want.logins) {
+			t.Errorf("ImageLogins(%q) = %q, want %q", in, got, want.logins)
+		}
+	}
+	// Text that is no image's name is not read as one.
+	for _, s := range []string{"app" + sha, "bob@mail.example", "npm:left-pad@1.3.0", "@acme/web@1.0.0", "git@github.com:x/y", "mailto:bob@mail.example"} {
+		if got := WithoutLogins(s); got != s || Logins(s) != nil {
+			t.Errorf("%q reads %q, with the logins %q", s, got, Logins(s))
+		}
+	}
+}

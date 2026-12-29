@@ -69,8 +69,9 @@ Masked are the values your project declares:
 - those of the variables `[env] require` and `optional` list, where the name reads as a credential, and what a
   setting with such a name takes from your shell (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`);
 - the password in a proxy's URL (`HTTPS_PROXY`, `HTTP_PROXY`), and that URL;
-- a login written in a URL of a `jk.toml`, or in one you give `jk publish --repository`, `jk image --registry`
-  or `jk audit --advisories`.
+- a login written in a URL of a `jk.toml`, or in one you give `jk publish --repository` or `jk audit --advisories`,
+  and one in an image's name, which has no `https://` (`bob:password@registry.example/app`): in `[image]`, or given to
+  `jk image --registry` or `--tag`.
 
 A value of several lines, such as a PEM key, is masked whole and by each of its lines, wherever your project declares
 it. A `.env` file holds one in quotes, as [dev.md](dev.md#environment) says. Its `-----BEGIN …-----` and `-----END …-----`

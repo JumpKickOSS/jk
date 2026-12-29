@@ -698,6 +698,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   a build printed such a key, delete its records in `~/.jk` and the project's `target`, and replace the key.
 - **A login you correct is used by the next command.** After a refusal the old one was sent for up to a minute, and
   one removed from `settings.xml` for some seconds more. jk now looks whether the file changed before each use.
+- **A login in an image's name is kept and shown nowhere.** `jk image --tag bob:password@host/app` printed it, and
+  `--registry` left it in the history. Both are refused, as is one in `[image]` `base` or `name`, and the message says
+  how to log in.
 
 ## 0.75.0
 

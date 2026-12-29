@@ -31,49 +31,79 @@ import (
 func TestUrlLoginsStayNowhere(t *testing.T) {
 	const login = "zqxTr0ub4dor"
 	at := "https://bob:" + login + "@h.example/m2/"
+	// As an image's name, and a URL without its scheme.
+	bare := "bob:" + login + "@h.example/x"
 	said := func(err error) string { return fmt.Sprint(err) }
+	record := func(t *testing.T, b *protocol.BuildRequest) string {
+		root := t.TempDir()
+		j, err := journal.Open(filepath.Join(root, "journal"), journal.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := j.Begin(journal.Meta{Workspace: root, Dir: root, Verb: "publish", LatestResults: "-", Request: b})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		var all strings.Builder
+		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				b, _ := os.ReadFile(p)
+				all.Write(b)
+			}
+			return nil
+		})
+		return all.String()
+	}
+	events := func(b *protocol.BuildRequest) string {
+		set := (&secrets.Set{}).Part()
+		set.Add(requestLogins(b), nil)
+		return set.String("h.example refused bob:" + login + ", " + bare)
+	}
+	manifest := func(t *testing.T, more string) string {
+		root := t.TempDir()
+		writeFiles(t, root, map[string]string{"jk.toml": "name = \"ws\"\n" + more})
+		p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close(context.Background())
+		return p.Secrets(&daemon.Job{Verb: "build", Dir: root}).String("h.example refused bob:" + login + ", " + bare)
+	}
 	for _, tc := range []struct {
 		place string
 		what  func(t *testing.T) string
 	}{
 		{"a job's record", func(t *testing.T) string {
-			root := t.TempDir()
-			j, err := journal.Open(filepath.Join(root, "journal"), journal.Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			r, err := j.Begin(journal.Meta{Workspace: root, Dir: root, Verb: "publish", LatestResults: "-",
-				Request: &protocol.BuildRequest{Publish: &protocol.PublishRequest{Repository: at},
-					Image: &protocol.ImageRequest{Registry: at}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer r.Close()
-			var all strings.Builder
-			_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-				if err == nil && !d.IsDir() {
-					b, _ := os.ReadFile(p)
-					all.Write(b)
-				}
-				return nil
-			})
-			return all.String()
+			return record(t, &protocol.BuildRequest{Publish: &protocol.PublishRequest{Repository: at}, Image: &protocol.ImageRequest{Registry: at}})
 		}},
-		{"a job's events, of the request's URL", func(t *testing.T) string {
-			set := (&secrets.Set{}).Part()
-			set.Add(requestLogins(&protocol.BuildRequest{Publish: &protocol.PublishRequest{Repository: at}}), nil)
-			return set.String("h.example refused bob:" + login)
+		{"a job's record, of an image's registry", func(t *testing.T) string {
+			return record(t, &protocol.BuildRequest{Image: &protocol.ImageRequest{Registry: bare}})
+		}},
+		{"a job's record, of an image's tag", func(t *testing.T) string {
+			return record(t, &protocol.BuildRequest{Image: &protocol.ImageRequest{Tag: bare + "/r:1"}})
+		}},
+		{"a job's record, of URLs without a scheme", func(t *testing.T) string {
+			return record(t, &protocol.BuildRequest{Publish: &protocol.PublishRequest{Repository: bare}, Audit: &protocol.AuditRequest{Source: bare}})
+		}},
+		{"a job's events, of the request's URL", func(*testing.T) string {
+			return events(&protocol.BuildRequest{Publish: &protocol.PublishRequest{Repository: at}})
+		}},
+		{"a job's events, of the request's registry", func(*testing.T) string {
+			return events(&protocol.BuildRequest{Image: &protocol.ImageRequest{Registry: bare}})
+		}},
+		{"a job's events, of the request's tag", func(*testing.T) string {
+			return events(&protocol.BuildRequest{Image: &protocol.ImageRequest{Tag: bare + "/r:1"}})
+		}},
+		{"a job's events, of the request's URL without a scheme", func(*testing.T) string {
+			return events(&protocol.BuildRequest{Publish: &protocol.PublishRequest{Repository: bare}})
 		}},
 		{"a job's events, of jk.toml's URLs", func(t *testing.T) string {
-			root := t.TempDir()
-			writeFiles(t, root, map[string]string{"jk.toml": "name = \"ws\"\n[built.repositories]\ncorp = { url = \"" + at + "\" }\n"})
-			p, err := New(Config{Home: filepath.Join(root, ".home"), HelperDir: t.TempDir(), InProcess: []InProcessPack{fakeInProcess("built")}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer p.Close(context.Background())
-			return p.Secrets(&daemon.Job{Verb: "build", Dir: root}).String("h.example refused bob:" + login)
+			return manifest(t, "[built.repositories]\ncorp = { url = \""+at+"\" }\n")
 		}},
+		{"a job's events, of jk.toml's image base", func(t *testing.T) string { return manifest(t, "[image]\nbase = \""+bare+"\"\n") }},
+		{"a job's events, of jk.toml's image registry", func(t *testing.T) string { return manifest(t, "[image]\nregistry = \""+bare+"\"\n") }},
+		{"a job's events, of jk.toml's image tag", func(t *testing.T) string { return manifest(t, "[image]\ntag = \""+bare+"\"\n") }},
 		{"a question's failure", func(t *testing.T) string {
 			return said(maskedError(&secrets.Set{}, &rpc.Error{Code: rpc.CodeRequestFailed, Message: "no pack has the template " + at}))
 		}},
