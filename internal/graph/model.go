@@ -332,6 +332,9 @@ const (
 	// begins the context, and the framework's name ends it ("name:next").
 	MayName  = "name:"
 	MayPlace = "place:"
+	// MayMembers is a value whose members a framework or a tool reads by their names (a configuration's
+	// keys). One it only hands to the project's own code (a directory's exports, a component) has none.
+	MayMembers = "members:"
 	// MayStandIn is a value put in the place of the declaration's module (a test's mock), whose members
 	// the facts could not follow: it may hold one of the declaration's name.
 	MayStandIn = "stand-in"

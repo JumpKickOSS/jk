@@ -209,11 +209,11 @@ func conventional(g *graph.Graph, n graph.Node) (by string, named bool, at strin
 			return by, false, fmt.Sprintf("%s:%d", e.File, e.Span.Line())
 		}
 	}
-	// The members of a value it uses it reads by their names.
 	if n.Kind == graph.KindProperty || n.Kind == graph.KindMethod {
-		if p, ok := g.Node(n.Parent); ok && (p.Kind == graph.KindConstant || p.Kind == graph.KindVariable) {
-			by, _, at := conventional(g, p)
-			return by, by != "", at
+		for _, e := range g.Incoming(n.Parent, graph.RelMayUse) {
+			if by, ok := strings.CutPrefix(e.Context, graph.MayMembers); ok {
+				return by, true, fmt.Sprintf("%s:%d", e.File, e.Span.Line())
+			}
 		}
 	}
 	return "", false, ""

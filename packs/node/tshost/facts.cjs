@@ -1054,7 +1054,11 @@ class FileFacts {
       const how = (each || c.names.has(e.name)) && e.name !== 'default' && s.name === e.name ? 'name:' : 'place:';
       const head = this.vm && this.vm.head;
       const at = head ? this.vm.span(head[0], head[1]) : span(this.sf, d.getStart(this.sf), d.getStart(this.sf));
-      for (const id of this.idsOf(s)) this.refs.push({ to: id, rel: 'may-use', file: 0, span: at, ctx: how + c.by });
+      // It reads the members of what it uses itself, not of what it hands to the project's own code.
+      const reads = !each && !this.vm && (this.ts.isVariableDeclaration(d) || this.ts.isExportAssignment(d));
+      for (const id of this.idsOf(s)) {
+        for (const ctx of reads ? [how, 'members:'] : [how]) this.refs.push({ to: id, rel: 'may-use', file: 0, span: at, ctx: ctx + c.by });
+      }
     }
   }
 
