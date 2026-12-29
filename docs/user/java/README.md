@@ -66,6 +66,11 @@ own install of the version and held to the checksum jk verified it with; any oth
 Maven wrapper's likewise) is installed apart, by its host and `distributionSha256Sum`, and reused
 only by a wrapper that names the same digest.
 
+A version that the build sets over its parent's or BOM's (`<tomcat.version>` under `spring-boot-starter-parent`,
+`ext['tomcat.version']`, a profile's property, `dependencyManagement` in Gradle) is written where a class path has
+the library: a BOM the project moves up in `[java.platform-dependencies]`, anything else in
+`[java.managed-dependencies]`, which beats every BOM. The report names them.
+
 A Maven build is read as Maven on one JDK would read it, and the import says which ("evaluated as
 JDK 21 (…)", first in its report, with the profiles that JDK, the OS or a property activated): the
 runtime the project names (`.sdkmanrc`'s `java=`, `.java-version`, `.tool-versions`), else the

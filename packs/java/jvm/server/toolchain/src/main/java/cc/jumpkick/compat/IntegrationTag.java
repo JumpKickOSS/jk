@@ -62,7 +62,7 @@ final class IntegrationTag {
             modules.put(e.getKey(), keep(e.getValue(), base.resolve(e.getKey()), shared));
         }
         return new ProjectImport.Converted(
-                root, modules, c.report(), c.frontend(), c.machineCredentials(), c.pinsResolved());
+                root, modules, c.report(), c.frontend(), c.machineCredentials(), c.pinsResolved(), c.overrides());
     }
 
     private static JkBuild keep(JkBuild build, Path dir, Shared shared) throws IOException {

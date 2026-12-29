@@ -2,6 +2,7 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.compat.ImportProgress;
+import cc.jumpkick.compat.ManagedOverride;
 import cc.jumpkick.compat.ProjectImport;
 import cc.jumpkick.config.JkBuildEditor;
 import cc.jumpkick.config.JkBuildParser;
@@ -9,6 +10,8 @@ import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.EdgeSelectors;
@@ -19,8 +22,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -44,6 +49,10 @@ final class ImportPins implements ProjectImport.PinRaise {
 
     /** Whether a manifest holds the Java pack's table; a front end's holds the node pack's. */
     private static final Pattern JAVA_TABLE = Pattern.compile("(?m)^\\[java[.\\]]");
+
+    /** A managed table that lost its last row. */
+    private static final Pattern EMPTY_TABLE =
+            Pattern.compile("(?m)^\\[java\\.managed-dependencies]\\n(?:\\s*\\n)*(?=\\[|\\z)");
 
     /** The solves of one import's members. */
     interface Solves {
@@ -84,7 +93,7 @@ final class ImportPins implements ProjectImport.PinRaise {
     }
 
     @Override
-    public List<String> raise(Path lockDir, ImportProgress progress) throws Exception {
+    public List<String> raise(Path lockDir, List<ManagedOverride> overrides, ImportProgress progress) throws Exception {
         Map<String, Path> dirs = memberDirs(lockDir);
         List<String> lines = new ArrayList<>();
         for (int round = 0; round < MAX_ROUNDS; round++) {
@@ -115,6 +124,7 @@ final class ImportPins implements ProjectImport.PinRaise {
             }
             if (raises.isEmpty()) {
                 lines.addAll(refused);
+                lines.addAll(overridden(dirs, solved, overrides));
                 lines.addAll(nearest(dirs, solved));
                 break;
             }
@@ -122,6 +132,79 @@ final class ImportPins implements ProjectImport.PinRaise {
             for (Raise r : raises.values()) lines.add(line(lockDir, r));
         }
         return lines;
+    }
+
+    /**
+     * Keeps the rows of {@code overrides} that decide a version in some member's lock and takes the
+     * others out of the manifests: a line for the kept, and one for each library that jk has at another
+     * version all the same, unless the member itself writes that. A row of a member that does not lock stays.
+     */
+    static List<String> overridden(
+            Map<String, Path> dirs, Map<String, Lockfile> solved, List<ManagedOverride> overrides) throws IOException {
+        List<ManagedOverride> met = new ArrayList<>();
+        Set<String> lines = new LinkedHashSet<>();
+        for (Map.Entry<String, Path> e : dirs.entrySet()) {
+            // The root's tables are every member's.
+            Set<String> readers = e.getKey().equals(".") ? dirs.keySet() : Set.of(e.getKey());
+            Path file = e.getValue().resolve(ManifestNames.MANIFEST);
+            String text = Files.readString(file);
+            String kept = text;
+            for (Scope scope : List.of(Scope.PLATFORM, Scope.MANAGED)) {
+                for (Dependency d :
+                        JkBuildParser.parseLocal(file).dependencies().of(scope)) {
+                    List<ManagedOverride> of =
+                            overrides.stream().filter(o -> o.wrote(scope, d)).toList();
+                    if (of.isEmpty()) continue;
+                    boolean decides = readers.stream()
+                            .map(solved::get)
+                            .anyMatch(lock -> lock == null
+                                    || lock.artifacts().stream().anyMatch(row -> decides(scope, d, row.pinnedBy())));
+                    if (decides) {
+                        met.addAll(of);
+                        continue;
+                    }
+                    kept = JkBuildEditor.removeDependency(kept, scope, d.library());
+                    for (String id : readers) {
+                        if (scope != Scope.MANAGED || writes(dirs.get(id), d.module())) continue;
+                        for (Lockfile.Artifact row : solved.get(id).artifacts()) {
+                            if (!d.module().equals(row.moduleGroup() + ":" + row.moduleArtifact())
+                                    || row.version().equals(of.getFirst().version())) continue;
+                            lines.add(d.module() + " " + of.getFirst().version()
+                                    + ", which the build sets, cannot be kept: jk has " + row.version());
+                        }
+                    }
+                }
+            }
+            if (!kept.equals(text))
+                Files.writeString(file, EMPTY_TABLE.matcher(kept).replaceAll(""));
+        }
+        List<String> out = new ArrayList<>(lines);
+        if (!met.isEmpty()) out.addFirst(ManagedOverride.line(met));
+        return out;
+    }
+
+    /** Whether the member at {@code dir} declares {@code module} at a version of its own. */
+    private static boolean writes(Path dir, String module) throws IOException {
+        for (List<Dependency> of :
+                JkBuildParser.parseLocal(dir.resolve(ManifestNames.MANIFEST))
+                        .dependencies()
+                        .byScope()
+                        .entrySet()
+                        .stream()
+                        .filter(e -> e.getKey() != Scope.MANAGED && e.getKey() != Scope.PLATFORM)
+                        .map(Map.Entry::getValue)
+                        .toList()) {
+            for (Dependency d : of) if (d.module().equals(module) && !d.isPlatformManaged()) return true;
+        }
+        return false;
+    }
+
+    /** Whether the row {@code pinnedBy} names is {@code d} of {@code scope}. */
+    private static boolean decides(Scope scope, Dependency d, @Nullable String pinnedBy) {
+        return pinnedBy != null
+                && (scope == Scope.MANAGED
+                        ? pinnedBy.equals("jk.toml:" + d.library())
+                        : pinnedBy.startsWith(d.module() + ":"));
     }
 
     /** What {@link ImportNearest} finds in the members that lock, each solved again where that wrote an exclusion. */

@@ -122,6 +122,7 @@ gradle.allprojects { Project p ->
             def m = describeProject(p, p.rootProject, probeIds)
             m.resolved = resolvedVersions(p, m)
             read(p, "which dependencies the configurations' exclude acts on") { leaveOut(p, m, left) }
+            managedOnClasspaths(p, m)
             m.shipped = shipped(p)
             m.leftOut = leftOut(p)
             m.unread = UNREAD[p.path] ?: []
@@ -324,6 +325,14 @@ def privateField(Object target, String name) {
     return f.get(target)
 }
 
+// Adds to `managedVersions` what the dependency-management plugin manages of the libraries the class paths hold.
+def managedOnClasspaths(Project p, Map m) {
+    def dm = p.extensions.findByName('dependencyManagement')
+    if (dm == null || m.managedVersions == null) return
+    def held = m.resolved.collect { it.substring(0, it.lastIndexOf('@')) } as Set
+    dm.managedVersions.each { k, v -> if (held.contains(k.toString())) m.managedVersions[k.toString()] = v.toString() }
+}
+
 // Every module version the project's classpaths resolve, as `group:artifact@version`; what an
 // included build stands in for goes to `m.fromIncluded`, as `group:artifact`.
 def resolvedVersions(Project p, Map m) {
@@ -373,33 +382,19 @@ def resolvedVersions(Project p, Map m) {
     if (included) m.fromIncluded = included.sort()
     if (supplied) m.supplied = supplied.sort()
     if (ruled) m.ruledVersions = ruled.sort()
-    def overridden = read(p, 'the versions the build gives in the place of its BOMs', []) { overriddenVersions(p, m, resolved) }
+    def overridden = read(p, 'the versions dependencyManagement gives', []) { overriddenVersions(p, resolved) }
     if (overridden) m.overriddenVersions = overridden.sort()
     if (substituted) m.substituted = substituted.sort { it.module }
     if (heldBack) m.heldBack = heldBack.sort { it.module + it.asked }
     return resolved.sort()
 }
 
-// The `resolved` versions that the build gives a library itself: `dependencyManagement { dependencies { } }`,
-// and a property that stands for one of a BOM's (`ext['log4j2.version']`, `bomProperty`).
-def overriddenVersions(Project p, Map m, Collection resolved) {
+// The `resolved` versions that the build gives a library itself, in `dependencyManagement { dependencies { } }`.
+def overriddenVersions(Project p, Collection resolved) {
     def dm = p.extensions.findByName('dependencyManagement')
     if (dm == null) return []
-    def own = ownManagement(dm)
-    def versions = resolved.collect { [module: it.substring(0, it.lastIndexOf('@')), version: it.substring(it.lastIndexOf('@') + 1), at: it] }
-    def out = versions.findAll { privateField(own, 'explicitVersions')[it.module] == it.version }*.at as Set
-    def moved = dm.importedProperties.any { k, v -> p.hasProperty(k) && p.property(k).toString() != v } ||
-            (p.rootProject.allprojects as List).any { it.buildFile.isFile() && it.buildFile.text.contains('bomProperty') }
-    def boms = (m.importedBoms ?: [m.springBootBom]).findAll { it != null && !it.contains('$') }
-    if (!moved || !boms) return out
-    // Each BOM as published. Gradle tells what a platform gives of the libraries of the graph alone.
-    def detached = p.configurations.detachedConfiguration((boms.collect { p.dependencies.platform(it) } +
-            versions.collect { p.dependencies.create(it.module) }) as Dependency[])
-    def published = platformVersions(detached.incoming.resolutionResult.root).groupBy { it.substring(0, it.lastIndexOf('@')) }
-    if (!published) throw new IllegalStateException('no version read from ' + boms.join(', '))
-    def managed = dm.managedVersions
-    out.addAll(versions.findAll { managed[it.module] == it.version && !published[it.module]?.contains(it.at) }*.at)
-    return out
+    def explicit = privateField(ownManagement(dm), 'explicitVersions')
+    return resolved.findAll { explicit[it.substring(0, it.lastIndexOf('@'))] == it.substring(it.lastIndexOf('@') + 1) }
 }
 
 // Whether `d` is a library's own dependency on kotlin-stdlib, whose version an enforced platform may

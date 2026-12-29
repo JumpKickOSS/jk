@@ -353,6 +353,13 @@ class JkBuildEditorTest {
     }
 
     @Test
+    void remove_finds_a_quoted_key() {
+        String start = "[java.managed-dependencies]\n\"jackson-module-scala_2.13\" = \"a:b:1\"\nkept = \"a:c:1\"\n";
+        assertThat(JkBuildEditor.removeDependency(start, Scope.MANAGED, "jackson-module-scala_2.13"))
+                .isEqualTo("[java.managed-dependencies]\nkept = \"a:c:1\"\n");
+    }
+
+    @Test
     void remove_when_scope_missing_throws_clear_error() {
         assertThatThrownBy(() -> JkBuildEditor.removeDependency(BASE, Scope.TEST, "anything"))
                 .isInstanceOf(IllegalStateException.class)

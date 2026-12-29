@@ -12,8 +12,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that
   bring the library.
 - **What else a Gradle build does to its class paths is written or named.** Versions that a lock file,
-  `strictly`, `dependencyManagement { }` or a property of Boot's BOM (`ext['log4j2.version']`) gives go to
-  `[java.managed-dependencies]`. Projects replaced by
+  `strictly` or `dependencyManagement { }` gives go to `[java.managed-dependencies]`. Projects replaced by
   libraries, capability conflicts, `components { }` rules, variants asked for by attribute, libraries that a plugin
   adds, and a platform of the tests alone that moves main's versions have a row in the report.
 - **`applicationDefaultJvmArgs` are `[java.application] jvm-args` after an import**, the level a Kotlin test compile
@@ -64,6 +63,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   no longer shipped because another one brings it (Mockito in a war), a Gradle war leaves out all that
   `providedRuntime` brings, and `<excludes>` of Boot's Maven plugin are kept. A library that jk ships
   newer than Maven did is named in the report, with both versions. Import again to have it.
+- **`jk import` keeps a version that a property sets over the parent's or the BOM's.** `<tomcat.version>` or
+  `<jackson-bom.version>` under `spring-boot-starter-parent`, Spring Boot's own way past a CVE, was lost without a
+  word, as were `ext['tomcat.version']`, `gradle.properties` and `bomProperty` in Gradle: jk locked the version the
+  property replaces. What the class path has of it is now written, and named in the report. Import again if your build
+  sets one.
 - **A JDK installed while the daemon runs is used** by the next build that needs one of its line. It took a restart.
 - **A large step no longer stops every build on the machine while it waits.** Steps that end before it
   could start run ahead of it. A build that waits more than five seconds says for what in plain output.

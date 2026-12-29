@@ -37,6 +37,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -226,6 +227,9 @@ final class GradleModelImporter {
     /** Gradle project path → the jk module name the sibling edge uses. */
     private final Map<String, String> namesByPath = new LinkedHashMap<>();
 
+    /** Per module path, what the dependency-management plugin gives beside the BOMs written. */
+    private final Map<String, GradleBuildImport.ManagedVersions> managed = new LinkedHashMap<>();
+
     private final Map<String, RepositorySpec> repositories = new LinkedHashMap<>();
     /** The {@code ~/.jk/config.toml} tables that carry the credentials the build reads from the environment. */
     private final List<UserConfigEditor.CredentialTable> machineCredentials = new ArrayList<>();
@@ -319,7 +323,7 @@ final class GradleModelImporter {
             for (GradleModel.Repository r : root.repositories()) repository(r);
             JkBuild single =
                     memberBuild(root, GradleModuleSettings.artifactName(root, report), "", declaredRepositories());
-            return new GradleBuildImport.Result(single, Map.of(), finish(), machineCredentials, true);
+            return new GradleBuildImport.Result(single, Map.of(), finish(), machineCredentials, true, managed);
         }
         nameMembers(members);
         Project rootProject = rootProject(root, members);
@@ -347,7 +351,7 @@ final class GradleModelImporter {
                         members.stream().map(GradleModel.Project::dir).toList()))
                 .repositories(declaredRepositories())
                 .build();
-        return new GradleBuildImport.Result(rootBuild, modules, finish(), machineCredentials, true);
+        return new GradleBuildImport.Result(rootBuild, modules, finish(), machineCredentials, true, managed);
     }
 
     /** What the init script could not read is said; it may be what makes the imported build another one. */
@@ -435,14 +439,16 @@ final class GradleModelImporter {
         Set<String> applied = new LinkedHashSet<>(p.plugins());
         ImportReport.Builder local = ImportReport.builder();
         Map<Scope, List<Dependency>> deps = new EnumMap<>(Scope.class);
-        boolean platformed = bomPlatforms(p, applied, deps, local);
+        List<String> boms = bomPlatforms(p, applied, deps, local);
+        boolean platformed = !boms.isEmpty();
+        if (platformed) managed.put(modulePath, new GradleBuildImport.ManagedVersions(boms, managedAsResolved(p)));
         for (GradleModel.Unread u : p.unread()) unread(u, local);
         for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
         shipped(p, deps, local);
         leftOut(p, deps, platformed);
         compileOnly(p, deps);
-        ruled(p, deps, local);
+        ruled(p, deps, platformed, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
@@ -493,7 +499,9 @@ final class GradleModelImporter {
         reportSourceSets(p, local);
 
         String jdk = GradleJdks.pin(p);
-        ImportedLombok.tooOld(deps, p.resolved(), Project.majorOf(jdk), local);
+        Map<String, String> versions = new HashMap<>(p.managedVersions());
+        versions.putAll(p.resolved());
+        ImportedLombok.tooOld(deps, versions, Project.majorOf(jdk), local);
         int java = GradleLevels.main(p);
         GradleJdks.reportVendor(p, local);
         String kotlin = p.kotlinVersion();
@@ -747,13 +755,13 @@ final class GradleModelImporter {
      * its {@code [java.platform-dependencies]} entries, so the version-less dependencies they manage stay
      * platform-managed; a block naming none under a Boot plugin on the classpath imports Boot's BOM.
      * Boot's BOM is written only without the Boot plugin, whose {@code [java.spring-boot]} table brings it.
-     * A BOM whose version reads a property nothing defines is a row. Answers whether a BOM was written.
+     * A BOM whose version reads a property nothing defines is a row. Answers the BOMs the manifest then has.
      */
-    private boolean bomPlatforms(
+    private List<String> bomPlatforms(
             GradleModel.Project p, Set<String> applied, Map<Scope, List<Dependency>> deps, ImportReport.Builder local) {
         List<String> boms = new ArrayList<>(p.importedBoms());
         if (boms.isEmpty() && p.springBootBom() != null) boms.add(p.springBootBom());
-        boolean written = false;
+        List<String> written = new ArrayList<>();
         for (String bom : boms) {
             if (bom.indexOf('$') >= 0) {
                 local.warning("BOM " + bom + ": version reads an undefined property; declare it in"
@@ -767,17 +775,26 @@ final class GradleModelImporter {
                 continue;
             }
             if (bom.equals(p.springBootBom()) && applied.contains("org.springframework.boot")) {
-                written = true;
+                written.add(bom);
                 continue;
             }
             List<Dependency> platforms = deps.computeIfAbsent(Scope.PLATFORM, s -> new ArrayList<>());
             String module = parts[0] + ":" + parts[1];
-            written = true;
+            written.add(bom);
             if (platforms.stream().anyMatch(d -> d.module().equals(module))) continue;
             platforms.add(
                     Dependency.of(shortNames.of(module).orElse(parts[1]), module, VersionSelector.parse(parts[2])));
         }
         return written;
+    }
+
+    /** What the dependency-management plugin manages and Gradle has at that version, or resolves on no class path. */
+    private static Map<String, String> managedAsResolved(GradleModel.Project p) {
+        Map<String, String> out = new LinkedHashMap<>(p.managedVersions());
+        out.entrySet()
+                .removeIf(e ->
+                        !p.resolved().getOrDefault(e.getKey(), e.getValue()).equals(e.getValue()));
+        return out;
     }
 
     // --- configurations -----------------------------------------------------
@@ -826,10 +843,11 @@ final class GradleModelImporter {
         }
     }
 
-    private void ruled(GradleModel.Project p, Map<Scope, List<Dependency>> deps, ImportReport.Builder local) {
+    private void ruled(
+            GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed, ImportReport.Builder local) {
         List<Dependency> managed = new ArrayList<>(deps.getOrDefault(Scope.MANAGED, List.of()));
         Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toSet());
-        for (String[] given : GradleVersions.ruled(p, written, local)) {
+        for (String[] given : GradleVersions.ruled(p, written, platformed, local)) {
             String artifact = given[0].substring(given[0].indexOf(':') + 1);
             managed.add(
                     Dependency.of(shortNames.of(given[0]).orElse(artifact), given[0], VersionSelector.parse(given[1])));

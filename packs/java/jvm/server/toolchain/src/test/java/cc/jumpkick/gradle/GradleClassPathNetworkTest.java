@@ -82,9 +82,9 @@ class GradleClassPathNetworkTest {
         assertThat(rows(r)).isEmpty();
     }
 
-    /** The versions are above and below the BOM's, of libraries declared and not. */
+    /** The versions are above and below the BOM's, of libraries declared and not; the import compares them with it. */
     @Test
-    void the_versions_dependency_management_and_a_boms_property_give_are_managed(@TempDir Path tmp) throws Exception {
+    void the_versions_managed_beside_a_bom_are_read(@TempDir Path tmp) throws Exception {
         GradleBuildImport.Result r = imported(tmp, "build.gradle", """
                 plugins {
                     id 'java'
@@ -103,16 +103,33 @@ class GradleClassPathNetworkTest {
                 }
                 """);
 
+        assertThat(Objects.requireNonNull(r.managed().get("")).versions())
+                .containsEntry("org.apache.logging.log4j:log4j-to-slf4j", "2.25.2")
+                .containsEntry("org.apache.logging.log4j:log4j-api", "2.25.2")
+                .containsEntry("commons-codec:commons-codec", "1.15");
         assertThat(r.root().dependencies().of(Scope.MANAGED))
-                .extracting(d -> d.module() + ":" + d.version().raw())
-                .contains(
-                        "org.apache.logging.log4j:log4j-to-slf4j:2.25.2",
-                        "org.apache.logging.log4j:log4j-api:2.25.2",
-                        "commons-codec:commons-codec:1.15");
+                .as("written once, by the comparison with the BOM")
+                .isEmpty();
         assertThat(excluded(r.root(), Scope.MAIN))
                 .containsEntry("httpclient", List.of("commons-logging:commons-logging"));
-        assertThat(rows(r))
-                .anyMatch(m -> m.startsWith("dependencyManagement { } or a property of its BOM gives commons-codec:"));
+    }
+
+    @Test
+    void the_versions_dependency_management_gives_without_a_bom_are_managed(@TempDir Path tmp) throws Exception {
+        GradleBuildImport.Result r = imported(tmp, "build.gradle", """
+                plugins {
+                    id 'java'
+                    id 'io.spring.dependency-management' version '1.1.7'
+                }
+                repositories { mavenCentral() }
+                dependencyManagement { dependencies { dependency 'commons-codec:commons-codec:1.15' } }
+                dependencies { implementation 'org.apache.httpcomponents:httpclient:4.5.13' }
+                """);
+
+        assertThat(r.root().dependencies().of(Scope.MANAGED))
+                .extracting(d -> d.module() + ":" + d.version().raw())
+                .containsExactly("commons-codec:commons-codec:1.15");
+        assertThat(rows(r)).anyMatch(m -> m.startsWith("dependencyManagement { } gives commons-codec:"));
     }
 
     @Test

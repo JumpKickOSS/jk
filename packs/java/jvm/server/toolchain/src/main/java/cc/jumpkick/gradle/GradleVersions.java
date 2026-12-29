@@ -138,7 +138,8 @@ final class GradleVersions {
      * what another library asks for is written there for a declared one too: jk refuses the lock of a
      * plain pin that a dependency's need is above.
      */
-    static List<String[]> ruled(GradleModel.Project p, Set<String> managed, ImportReport.Builder report) {
+    static List<String[]> ruled(
+            GradleModel.Project p, Set<String> managed, boolean platformed, ImportReport.Builder report) {
         Set<String> declared = new HashSet<>();
         for (GradleModel.Configuration c : p.configurations())
             for (GradleModel.Dependency d : c.dependencies()) declared.add(d.module());
@@ -155,14 +156,14 @@ final class GradleVersions {
                     + String.join(", ", out.stream().map(r -> r[0] + " " + r[1]).toList())
                     + ": written to [java.managed-dependencies]");
         }
-        boolean platformed = p.springBootBom() != null || !p.importedBoms().isEmpty();
+        // Beside a BOM these are among what is compared with it (ManagedVersions).
         List<String[]> overridden = p.overriddenVersions().entrySet().stream()
-                .filter(e -> (platformed || !declared.contains(e.getKey())) && !managed.contains(e.getKey()))
+                .filter(e -> !platformed && !declared.contains(e.getKey()) && !managed.contains(e.getKey()))
                 .map(e -> new String[] {e.getKey(), e.getValue()})
                 .toList();
         if (!overridden.isEmpty()) {
             out.addAll(overridden);
-            report.warning("dependencyManagement { } or a property of its BOM gives "
+            report.warning("dependencyManagement { } gives "
                     + String.join(
                             ", ",
                             overridden.stream().map(r -> r[0] + " " + r[1]).toList())

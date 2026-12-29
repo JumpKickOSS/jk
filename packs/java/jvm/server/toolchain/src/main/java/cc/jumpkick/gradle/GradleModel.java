@@ -110,7 +110,7 @@ record GradleModel(
             Map<String, Set<String>> supplied,
             /** {@code group:artifact} → the version a rule or a force of the build gives it. */
             Map<String, String> ruledVersions,
-            /** {@code group:artifact} → the version {@code dependencyManagement { }} or a property gives it, whatever its BOM says. */
+            /** {@code group:artifact} → the version {@code dependencyManagement { }} gives it by name. */
             Map<String, String> overriddenVersions,
             /** {@code group:artifact}, or {@code project :x} → what Gradle puts in its place. */
             Map<String, Substitute> substituted,
