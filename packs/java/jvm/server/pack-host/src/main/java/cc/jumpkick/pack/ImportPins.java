@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -213,13 +214,22 @@ final class ImportPins implements ProjectImport.PinRaise {
 
     /**
      * What {@link ImportNearest} and {@link MavenMediation} find in the members that lock. A member
-     * comes after those it uses, and is solved again where one of them or it has a new exclusion.
+     * comes after those it uses, and is solved again where one of them or it has a new exclusion. One
+     * that others use keeps what it declares for its own tests: its exclusions are theirs too, and
+     * Maven has the library on their class paths.
      */
     private List<String> nearest(
             Map<String, Path> dirs, Map<String, Lockfile> solved, Map<String, List<String>> declared) throws Exception {
         List<String> lines = new ArrayList<>();
         List<String> newer = new ArrayList<>();
         Set<String> changed = new HashSet<>();
+        Map<String, MavenMediation.Module> imported = new HashMap<>();
+        Set<String> used = new HashSet<>();
+        for (String id : dirs.keySet()) {
+            Members.Member m = members.require(id, dirs.get(id));
+            imported.put(id, MavenMediation.Module.of(m));
+            used.addAll(m.dependsOn());
+        }
         for (String id : usedFirst(solved.keySet())) {
             Members.Member m = members.require(id, dirs.get(id));
             Lockfile lock = solved.get(id);
@@ -227,14 +237,14 @@ final class ImportPins implements ProjectImport.PinRaise {
                 changed.add(id);
                 lock = solves.solve(m, false);
             }
-            List<String> excluded = ImportNearest.exclusions(m, lock);
+            List<String> excluded = used.contains(id) ? List.of() : ImportNearest.exclusions(m, lock);
             if (!excluded.isEmpty()) {
                 read(dirs);
                 m = members.require(id, dirs.get(id));
                 lock = solves.solve(m, false);
             }
             EdgeSelectors edges = new EdgeSelectors(solves.repositories(m), lock);
-            List<String> settled = new MavenMediation(m, lock, edges, members::get, declared).settle();
+            List<String> settled = new MavenMediation(m, lock, edges, imported, declared).settle();
             if (!settled.isEmpty()) {
                 read(dirs);
                 m = members.require(id, dirs.get(id));

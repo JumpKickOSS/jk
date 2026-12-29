@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.Pom;
@@ -17,7 +20,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -42,12 +44,15 @@ final class MavenMediation {
     private static final List<Scope> BESIDE = List.of(Scope.TEST, Scope.PROVIDED);
 
     private final Members.Member m;
+    private final Module now;
+    private final Module imported;
     private final Lockfile lock;
     private final EdgeSelectors edges;
-    private final Function<String, Members.@Nullable Member> members;
+    private final Map<String, Module> modules;
     private final Map<String, List<String>> declared;
 
     private final Map<String, Lockfile.Artifact> rows = new LinkedHashMap<>();
+    private final Set<String> locked = new HashSet<>();
     private final Map<String, List<String>> managed = new LinkedHashMap<>();
 
     /** The libraries Maven has, and those an exclusion took off the way it went. */
@@ -59,20 +64,40 @@ final class MavenMediation {
     private final Set<String> absent = new LinkedHashSet<>();
 
     /**
-     * {@code declared} is the {@code group:artifact} of what each member's POM declares, in its order
-     * ({@code members} finds a member by its id): the manifest has its tables sorted.
+     * {@code modules} are the members by id as they were imported, before any exclusion was added:
+     * Maven sees none of those. {@code declared} is the {@code group:artifact} of what each member's
+     * POM declares, in its order: the manifest has its tables sorted.
      */
     MavenMediation(
             Members.Member m,
             Lockfile lock,
             EdgeSelectors edges,
-            Function<String, Members.@Nullable Member> members,
-            Map<String, List<String>> declared) {
+            Map<String, Module> modules,
+            Map<String, List<String>> declared)
+            throws IOException {
         this.m = m;
+        this.now = Module.of(m);
+        this.imported = modules.getOrDefault(m.id(), now);
         this.lock = lock;
         this.edges = edges;
-        this.members = members;
+        this.modules = modules;
         this.declared = declared;
+    }
+
+    /** A member with its tables read as {@code jk lock} reads them, and the ids of the siblings they name by handle. */
+    record Module(Members.Member member, JkBuild build, Map<String, String> siblings) {
+
+        static Module of(Members.Member m) throws IOException {
+            Map<String, String> siblings = new LinkedHashMap<>();
+            m.siblings()
+                    .values()
+                    .forEach(of -> of.forEach(s -> siblings.put(s.declared().library(), s.id())));
+            return new Module(m, JkBuildParser.parse(m.dir().resolve(ManifestNames.MANIFEST)), siblings);
+        }
+
+        String name() {
+            return member.group() + ":" + member.name();
+        }
     }
 
     /** A library or member on Maven's way: its {@code key} there, and one of the two it is. */
@@ -80,15 +105,11 @@ final class MavenMediation {
             String key,
             String module,
             Lockfile.@Nullable Artifact row,
-            Members.@Nullable Member member,
+            @Nullable Module member,
             List<String> exclusions) {}
 
     /** Writes the exclusions {@code m} needs to have what Maven has, a line for each, and one for what jk leaves out. */
     List<String> settle() throws IOException {
-        boolean excludes = m.build().dependencies().byScope().values().stream()
-                .flatMap(List::stream)
-                .anyMatch(d -> !d.exclusions().isEmpty());
-        if (!excludes) return List.of();
         walk();
         List<String> out = new ArrayList<>();
         left.removeAll(reached);
@@ -96,7 +117,7 @@ final class MavenMediation {
         for (List<Scope> tables : List.of(PASSED, BESIDE)) {
             left.removeAll(written);
             for (Scope scope : tables) {
-                for (Dependency d : m.build().dependencies().of(scope)) {
+                for (Dependency d : now.build().dependencies().of(scope)) {
                     if (left.isEmpty() || d.impliedBy() != null) continue;
                     List<String> brings = brings(scope, d);
                     if (brings.isEmpty()) continue;
@@ -111,8 +132,7 @@ final class MavenMediation {
         absent.removeAll(left);
         if (!absent.isEmpty())
             out.add(m.name() + ": Maven has " + String.join(", ", absent)
-                    + ", which the POM excludes and a dependency declared before the exclusion brings; jk leaves it"
-                    + " out. Declare it to have it");
+                    + ", which it meets before the exclusion that leaves it out of jk's. Declare it to have it");
         return out;
     }
 
@@ -120,11 +140,12 @@ final class MavenMediation {
     private void walk() throws IOException {
         for (Lockfile.Artifact row : lock.artifacts()) {
             rows.putIfAbsent(EdgeSelectors.key(row), row);
+            locked.add(row.moduleGroup() + ":" + row.moduleArtifact());
         }
-        List<Members.Member> tables = new ArrayList<>(List.of(m));
-        Members.Member root = members.apply(".");
-        if (root != null && root != m) tables.add(root);
-        for (Members.Member t : tables) {
+        List<Module> tables = new ArrayList<>(List.of(imported));
+        Module root = modules.get(".");
+        if (root != null && root != imported) tables.add(root);
+        for (Module t : tables) {
             for (Dependency d : t.build().dependencies().of(Scope.MANAGED)) manage(d.module(), d.exclusions());
             for (Dependency d : t.build().dependencies().of(Scope.PLATFORM)) {
                 if (d.version() instanceof VersionSelector.Exact at)
@@ -133,7 +154,7 @@ final class MavenMediation {
         }
         Set<String> taken = new LinkedHashSet<>();
         ArrayDeque<Node> queue = new ArrayDeque<>();
-        for (Node n : below(m, GRAPH, d -> true, List.of())) if (taken.add(n.key())) queue.add(n);
+        for (Node n : below(imported, GRAPH, d -> true, List.of())) if (taken.add(n.key())) queue.add(n);
         while (!queue.isEmpty()) {
             Node at = queue.remove();
             reached.add(at.module());
@@ -148,7 +169,7 @@ final class MavenMediation {
     private List<String> brings(Scope scope, Dependency d) {
         Set<String> out = new LinkedHashSet<>();
         Set<List<Object>> seen = new HashSet<>();
-        ArrayDeque<Node> queue = new ArrayDeque<>(below(m, List.of(scope), d::equals, List.of()));
+        ArrayDeque<Node> queue = new ArrayDeque<>(below(now, List.of(scope), d::equals, List.of()));
         while (!queue.isEmpty()) {
             Node at = queue.remove();
             if (at.row() != null && left.contains(at.module())) out.add(at.module());
@@ -174,28 +195,25 @@ final class MavenMediation {
     }
 
     /** What the entries {@code taken} of {@code of}'s tables bring under {@code above}, in the order its POM declares them. */
-    private List<Node> below(Members.Member of, List<Scope> tables, Predicate<Dependency> taken, List<String> above) {
-        Map<Dependency, String> siblings = new LinkedHashMap<>();
-        for (Scope scope : tables) {
-            for (Members.Sibling s : of.siblings().getOrDefault(scope, List.of())) siblings.put(s.declared(), s.id());
-        }
+    private List<Node> below(Module of, List<Scope> tables, Predicate<Dependency> taken, List<String> above) {
         List<Node> out = new ArrayList<>();
         for (Scope scope : tables) {
             for (Dependency d : of.build().dependencies().of(scope)) {
                 if (d.impliedBy() != null || !taken.test(d)) continue;
-                List<String> exclusions = with(d.exclusions(), above, of == m ? "" : d.module());
-                String id = siblings.get(d);
-                Members.Member sibling = id == null ? null : members.apply(id);
+                List<String> exclusions = with(d.exclusions(), above, of == now || of == imported ? "" : d.module());
+                Module sibling = modules.get(of.siblings().getOrDefault(d.library(), ""));
                 if (sibling != null) {
-                    String module = sibling.group() + ":" + sibling.name();
+                    String module = sibling.name();
                     out.add(new Node(module + " " + d.kind(), module, null, sibling, exclusions));
                 } else {
                     Lockfile.Artifact row = rows.get(d.packageKey());
                     if (row != null) out.add(new Node(d.packageKey(), d.module(), row, null, exclusions));
+                    else if (!EdgeSelectors.excludes(above, d.module()) && !locked.contains(d.module()))
+                        absent.add(d.module());
                 }
             }
         }
-        List<String> order = declared.getOrDefault(of.id(), List.of());
+        List<String> order = declared.getOrDefault(of.member().id(), List.of());
         out.sort(Comparator.comparingInt(n -> {
             int at = order.indexOf(n.module());
             return at < 0 ? order.size() : at;

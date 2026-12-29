@@ -1,0 +1,108 @@
+# What real Maven 3.9.11 gives each module: name | module | boms | managed | dependencies | runtime | tests [| jk runtime | jk tests].
+# A dependency is scope target[!excluded,...]; @x is a sibling. The last two are there where jk differs by design.
+lib log:1
+lib log:2
+lib base:1 log:1
+lib base:2 log:2
+lib web:1 base:1
+lib web:2 base:2
+lib val:1 base:1
+lib tst:1 base:1
+lib slf:1
+lib l4j:1 slf:1
+lib slim:1 base:1!log
+lib lang:1
+lib lang:2
+lib lang:3
+lib text:1 lang:1
+lib text:2 lang:2
+lib cafe:1 lang:2
+lib deep:1 text:2
+lib core:1
+lib core:2
+lib core:3
+lib data:1 core:1
+lib data:2 core:2
+lib data:3 core:3
+lib mod:1 core:1
+lib mod:2 core:2
+lib mod:3 core:3
+lib sj:1 data:1 mod:1
+lib sj:2 data:2 mod:2
+bom boot:1 base:1 log:1 web:1 val:1 tst:1 core:2 data:2 mod:2 sj:2 lang:2 text:1
+bom jb:1 core:1 data:1 mod:1
+bom jb:3 core:3 data:3 mod:3
+bom lb:1 lang:1
+bom lb:3 lang:3
+bom xb:1 base:1!log web:1
+onlyone | app |  |  | compile web:1!log | base:1 web:1 | base:1 web:1
+second | app |  |  | compile web:1!log, compile val:1 | base:1 val:1 web:1 | base:1 val:1 web:1
+secondfirst | app |  |  | compile val:1, compile web:1!log | base:1 log:1 val:1 web:1 | base:1 log:1 val:1 web:1
+all | app |  |  | compile web:1!log, compile val:1!log | base:1 val:1 web:1 | base:1 val:1 web:1
+tests | app |  |  | compile web:1!log, test tst:1 | base:1 web:1 | base:1 tst:1 web:1
+testsfirst | app |  |  | test tst:1, compile web:1!log | base:1 log:1 web:1 | base:1 log:1 tst:1 web:1 | base:1 web:1 | base:1 tst:1 web:1
+testsother | app |  |  | compile web:1!log, compile val:1, test tst:1 | base:1 val:1 web:1 | base:1 tst:1 val:1 web:1
+testsexcl | app |  |  | compile web:1, test tst:1!log | base:1 log:1 web:1 | base:1 log:1 tst:1 web:1
+testsonly | app |  |  | test web:1!log, test tst:1 |  | base:1 tst:1 web:1
+testslog | app |  |  | compile web:1!log, test log:1 | base:1 web:1 | base:1 log:1 web:1
+mainlog | app |  |  | compile web:1!log, compile log:1 | base:1 log:1 web:1 | base:1 log:1 web:1
+runtimebring | app |  |  | compile web:1!log, runtime val:1 | base:1 val:1 web:1 | base:1 val:1 web:1
+providedbring | app |  |  | compile web:1!log, provided val:1 | base:1 web:1 | base:1 val:1 web:1
+innerexcl | app |  |  | compile slim:1, compile val:1 | base:1 slim:1 val:1 | base:1 slim:1 val:1
+innerlast | app |  |  | compile val:1, compile slim:1 | base:1 log:1 slim:1 val:1 | base:1 log:1 slim:1 val:1
+bomexcl | app | xb:1 |  | compile web, compile val:1 | base:1 val:1 web:1 | base:1 val:1 web:1
+bootexcl | app | boot:1 |  | compile web!log, compile l4j:1, compile val, test tst | base:1 l4j:1 slf:1 val:1 web:1 | base:1 l4j:1 slf:1 tst:1 val:1 web:1
+sibexcl | core |  |  | compile web:1!log | base:1 web:1 | base:1 web:1
+sibexcl | app |  |  | compile @core, compile val:1 | @core base:1 log:1 val:1 web:1 | @core base:1 log:1 val:1 web:1
+sibexcl2 | core |  |  | compile web:1!log, compile val:1 | base:1 val:1 web:1 | base:1 val:1 web:1
+sibexcl2 | app |  |  | compile @core | @core base:1 val:1 web:1 | @core base:1 val:1 web:1
+exclsib | core |  |  | compile web:1 | base:1 log:1 web:1 | base:1 log:1 web:1
+exclsib | app |  |  | compile @core!log, compile val:1 | @core base:1 log:1 val:1 web:1 | @core base:1 log:1 val:1 web:1
+exclsibtest | core |  |  | compile web:1 | base:1 log:1 web:1 | base:1 log:1 web:1
+exclsibtest | app |  |  | compile @core!log, test tst:1 | @core base:1 log:1 web:1 | @core base:1 log:1 tst:1 web:1 | @core base:1 web:1 | @core base:1 tst:1 web:1
+sibtest | core |  |  | compile web:1!log | base:1 web:1 | base:1 web:1
+sibtest | app |  |  | compile @core, test tst:1 | @core base:1 log:1 web:1 | @core base:1 log:1 tst:1 web:1 | @core base:1 web:1 | @core base:1 tst:1 web:1
+sibbom | core |  |  | compile lang:1, compile text:1 | lang:1 text:1 | lang:1 text:1
+sibbom | app | boot:1 |  | compile @core | @core lang:2 text:1 | @core lang:2 text:1
+sibnewer | core |  |  | compile lang:3 | lang:3 | lang:3
+sibnewer | app | boot:1 |  | compile @core | @core lang:2 | @core lang:2
+sibown | core | lb:3 |  | compile lang | lang:3 | lang:3
+sibown | app | boot:1 |  | compile @core | @core lang:2 | @core lang:2
+sibownold | core | lb:1 |  | compile lang | lang:1 | lang:1
+sibownold | app | boot:1 |  | compile @core | @core lang:2 | @core lang:2
+sibnobom | core |  |  | compile lang:1 | lang:1 | lang:1
+sibnobom | app |  |  | compile @core, compile text:2 | @core lang:1 text:2 | @core lang:1 text:2 | @core lang:2 text:2 | @core lang:2 text:2
+sibbomonly | core | boot:1 |  | compile text | lang:2 text:1 | lang:2 text:1
+sibbomonly | app |  |  | compile @core | @core lang:1 text:1 | @core lang:1 text:1 | @core lang:2 text:1 | @core lang:2 text:1
+sibdirect | core |  |  | compile lang:3 | lang:3 | lang:3
+sibdirect | app |  |  | compile @core, compile lang:2 | @core lang:2 | @core lang:2
+sibdirectold | core |  |  | compile lang:1 | lang:1 | lang:1
+sibdirectold | app |  |  | compile @core, compile lang:2 | @core lang:2 | @core lang:2
+sibtestdirect | core |  |  | compile lang:3 | lang:3 | lang:3
+sibtestdirect | app |  |  | compile @core, test lang:2 | @core | @core lang:2
+sibmanaged | core |  |  | compile lang:1 | lang:1 | lang:1
+sibmanaged | app |  | lang:3 | compile @core | @core lang:3 | @core lang:3
+sibsib | core |  |  | compile lang:1 | lang:1 | lang:1
+sibsib | mid |  |  | compile @core | @core lang:1 | @core lang:1
+sibsib | app | boot:1 |  | compile @mid | @core @mid lang:2 | @core @mid lang:2
+sibsibmid | core |  |  | compile lang:1 | lang:1 | lang:1
+sibsibmid | mid | lb:3 |  | compile @core | @core lang:3 | @core lang:3
+sibsibmid | app |  |  | compile @mid | @core @mid lang:1 | @core @mid lang:1 | @core @mid lang:3 | @core @mid lang:3
+twosibs | core |  |  | compile lang:1 | lang:1 | lang:1
+twosibs | mid |  |  | compile lang:3 | lang:3 | lang:3
+twosibs | app |  |  | compile @core, compile @mid | @core @mid lang:1 | @core @mid lang:1 | @core @mid lang:3 | @core @mid lang:3
+twosibslast | core |  |  | compile lang:3 | lang:3 | lang:3
+twosibslast | mid |  |  | compile lang:1 | lang:1 | lang:1
+twosibslast | app |  |  | compile @core, compile @mid | @core @mid lang:3 | @core @mid lang:3
+sibruntime | core |  |  | runtime lang:1 | lang:1 | lang:1
+sibruntime | app | boot:1 |  | compile @core | @core lang:2 | @core lang:2
+sibintests | core |  |  | compile lang:3 | lang:3 | lang:3
+sibintests | app |  |  | compile text:1, test @core | lang:1 text:1 | @core lang:1 text:1
+bomraised | app | boot:1 |  | compile text, compile mod:3 | core:2 lang:2 mod:3 text:1 | core:2 lang:2 mod:3 text:1
+bomdeclared | app | boot:1 |  | compile lang:3, compile text | lang:3 text:1 | lang:3 text:1
+bomdeclaredold | app | boot:1 |  | compile lang:1, compile text | lang:1 text:1 | lang:1 text:1
+nearest | app |  |  | compile lang:1, compile cafe:1 | cafe:1 lang:1 | cafe:1 lang:1 | cafe:1 lang:2 | cafe:1 lang:2
+nearestdeep | app |  |  | compile text:1, compile deep:1 | deep:1 lang:1 text:1 | deep:1 lang:1 text:1 | deep:1 lang:2 text:2 | deep:1 lang:2 text:2
+managedup | app |  | lang:3 | compile text:1 | lang:3 text:1 | lang:3 text:1
+manageddown | app |  | lang:1 | compile text:2 | lang:1 text:2 | lang:1 text:2
+testversion | app |  |  | compile text:1, test cafe:1 | lang:1 text:1 | cafe:1 lang:1 text:1
