@@ -89,6 +89,7 @@ func (f *fx) standInTools(t *testing.T) {
 		jar("com.google.devtools.ksp:symbol-processing-aa-embeddable:" + v)
 		jar("com.example.kotlin:plugin:" + v)
 	}
+	f.standInKotlin(t)
 	// Micronaut's platform alone: its plugin has the image embed the application's own resources.
 	f.standIn(t, "io.micronaut.platform:micronaut-platform:98.0.0", ".jar", nil)
 	jar("com.jetbrains.intellij.platform:core:98.1")
@@ -98,6 +99,12 @@ func (f *fx) standInTools(t *testing.T) {
 	jar("junit:junit:4.13.2")
 	jar("org.hamcrest:hamcrest-core:1.3")
 	f.standIn(t, "com.jetbrains.intellij.idea:ideaIC:98.1", ".zip", zipOf(t, map[string][]byte{"lib/app.jar": zipOf(t, nil), "build.txt": []byte("IC-98.1")}))
+}
+
+// standInKotlin puts the library of the Kotlin the rows name in the test's Maven repository.
+func (f *fx) standInKotlin(t *testing.T) {
+	t.Helper()
+	f.standIn(t, "org.jetbrains.kotlin:kotlin-stdlib:2.5.0", ".jar", zipOf(t, nil))
 }
 
 // standInGraal is the home of a GraalVM of one release: what a plan reads of one.

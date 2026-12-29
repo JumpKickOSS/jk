@@ -21,6 +21,7 @@ import (
 // workspace, planned on one manager (one host), as jkd plans a workspace's members.
 func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 	f := setup(t)
+	f.standInKotlin(t)
 	root := t.TempDir()
 	b := newBuilder(t, f, filepath.Join(root, "plain"))
 	cases := []struct {
@@ -47,12 +48,12 @@ func TestJavaSaysWhatItDoesNotBuild(t *testing.T) {
 		// is planned (the seeded store holds the default compilers since the wave C merge; a member
 		// whose compiler cannot be had is an error, e2e TestJavaOtherLanguagesNeverFalseGreen).
 		{name: "kotlin key", key: `kotlin = "2.4.10"`, built: true},
-		{name: "kotlin sources", file: "src/main/kotlin/demo/Main.kt", built: true, plans: ":java:compile-kotlin"},
+		{name: "kotlin sources", key: `kotlin = "2.5.0"`, file: "src/main/kotlin/demo/Main.kt", built: true, plans: ":java:compile-kotlin"},
 		{name: "scala", key: `scala = "3.7.3"`, built: true},
 		{name: "groovy", key: `groovy = "5.0.2"`, built: true},
 		{name: "groovy sources", file: "src/test/groovy/demo/ThingSpec.groovy", built: true, plans: ":java:compile-test-groovy"},
 		// Test fixtures in them too (e2e TestJavaFixturesInOtherLanguages).
-		{name: "kotlin fixtures", file: "src/fixtures/kotlin/demo/Fix.kt", built: true, plans: ":java:compile-fixtures-kotlin"},
+		{name: "kotlin fixtures", key: `kotlin = "2.5.0"`, file: "src/fixtures/kotlin/demo/Fix.kt", built: true, plans: ":java:compile-fixtures-kotlin"},
 		{name: "groovy fixtures", file: "src/fixtures/groovy/demo/Fix.groovy", built: true, plans: ":java:compile-fixtures-groovy"},
 		// Multi-release jars are built (TestJavaMultiReleaseJar).
 		{name: "multi-release", table: "[java.multi-release]\n17 = \"src/main/java17\"", built: true, plans: ":java:jar"},

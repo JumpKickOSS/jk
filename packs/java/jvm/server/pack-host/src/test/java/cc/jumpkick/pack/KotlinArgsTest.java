@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** What a Kotlin compile is given: the member's arguments beside jk's own. */
 class KotlinArgsTest {
@@ -51,19 +53,33 @@ class KotlinArgsTest {
     }
 
     @Test
-    void a_library_the_compiler_does_not_compile_for_is_named_with_what_to_write() {
+    void a_library_the_compiler_does_not_compile_for_is_named_with_what_to_write(@TempDir Path dir) {
         JkBuild unnamed = JkBuildParser.parse("name = \"m\"\nversion = \"1\"\n[java]\ngroup = \"g\"\nversion = 21\n");
-        assertThat(KotlinArgs.tooOld(unnamed, "2.5.0", "2.1.21"))
+        assertThat(KotlinArgs.libraryProblem(unnamed, dir, "2.5.0", "2.1.21"))
                 .isEqualTo("kotlin-stdlib 2.1.21 on the class path is older than 2.2, the oldest library Kotlin 2.5.0"
                         + " compiles for. Add kotlin = \"2.5.0\" to [java] and run jk lock: it takes the library to"
                         + " the compiler's version");
         JkBuild named = JkBuildParser.parse(
                 "name = \"m\"\nversion = \"1\"\n[java]\ngroup = \"g\"\nversion = 21\nkotlin = \"2.4.10\"\n");
-        assertThat(KotlinArgs.tooOld(named, "2.4.10", "1.9.25"))
+        assertThat(KotlinArgs.libraryProblem(named, dir, "2.4.10", "1.9.25"))
                 .contains("older than 2.0", "compiles for. Run jk lock:");
-        assertThat(KotlinArgs.tooOld(named, "2.4.10", "2.0.21")).isNull();
-        assertThat(KotlinArgs.tooOld(unnamed, "2.5.0", "2.2.0")).isNull();
-        assertThat(KotlinArgs.tooOld(unnamed, "2.5.0", null)).isNull();
+        assertThat(KotlinArgs.libraryProblem(named, dir, "2.4.10", "2.0.21")).isNull();
+        assertThat(KotlinArgs.libraryProblem(unnamed, dir, "2.5.0", "2.2.0")).isNull();
+    }
+
+    /** Its classes would compile, against the compiler's own library, and fail in the JVM that runs them. */
+    @Test
+    void sources_with_no_library_are_named_with_what_to_write(@TempDir Path dir) {
+        String member = "name = \"m\"\nversion = \"1\"\n[java]\ngroup = \"g\"\nversion = 21\n";
+        assertThat(KotlinArgs.libraryProblem(JkBuildParser.parse(member), dir, "2.5.0", null))
+                .isEqualTo("the Kotlin sources have no kotlin-stdlib on the class path. Add kotlin = \"2.5.0\" to"
+                        + " [java] and run jk lock: it adds the compiler's library");
+        JkBuild named = JkBuildParser.parse(member + "kotlin = \"2.5.0\"\n");
+        assertThat(KotlinArgs.libraryProblem(named, dir, "2.5.0", null)).isNull();
+        // The platform an IntelliJ plugin compiles against has the IDE's own, which no lock row names.
+        JkBuild ide = JkBuildParser.parse(
+                member + "[java.intellij]\nversion = \"2026.2\"\n" + "libraries = [\"platform:ide-impl\"]\n");
+        assertThat(KotlinArgs.libraryProblem(ide, dir, "2.5.0", null)).isNull();
     }
 
     @Test

@@ -7,6 +7,7 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.Profile;
 import cc.jumpkick.version.Versions;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -29,18 +30,25 @@ record KotlinArgs(List<String> own) {
     }
 
     /**
-     * What is wrong with compiling for {@code stdlib}, the library on the member's class path, or null:
-     * code for an API newer than the library's may call what it lacks, and the compiler takes no older
-     * one. {@code jk lock} moves the library to a compiler [java] kotlin names, so that is the answer.
+     * What is wrong with the library {@code b}, at {@code dir}, has for its Kotlin, or null. {@code
+     * stdlib} is the one the lock puts on its class path. With none the classes compile, against the
+     * compiler's own, and fail where they run. Code for an API newer than the library's may call what
+     * it lacks, and the compiler takes no older one. {@code jk lock} gives a member that names {@code
+     * kotlin} the compiler's library, so that is the answer to both.
      */
-    static @Nullable String tooOld(JkBuild b, String compiler, @Nullable String stdlib) {
-        if (stdlib == null || !KotlinResolver.belowOldest(compiler, stdlib)) return null;
+    static @Nullable String libraryProblem(JkBuild b, Path dir, String compiler, @Nullable String stdlib) {
+        boolean named = b.project().kotlin() != null;
+        String add = "Add kotlin = \"" + compiler + "\" to [java] and run jk lock";
+        if (stdlib == null) {
+            // An IDE's own library is among the jars its plugin puts there, which are no rows of the lock.
+            if (named || PluginProvided.compiles(b, dir)) return null;
+            return "the Kotlin sources have no kotlin-stdlib on the class path. " + add
+                    + ": it adds the compiler's library";
+        }
+        if (!KotlinResolver.belowOldest(compiler, stdlib)) return null;
         return "kotlin-stdlib " + stdlib + " on the class path is older than "
                 + KotlinResolver.oldestLanguage(compiler) + ", the oldest library Kotlin " + compiler
-                + " compiles for. "
-                + (b.project().kotlin() == null
-                        ? "Add kotlin = \"" + compiler + "\" to [java] and run jk lock"
-                        : "Run jk lock")
+                + " compiles for. " + (named ? "Run jk lock" : add)
                 + ": it takes the library to the compiler's version";
     }
 
