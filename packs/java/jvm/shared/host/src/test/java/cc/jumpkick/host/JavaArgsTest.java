@@ -80,8 +80,10 @@ class JavaArgsTest {
                 }
                 """);
         assertThat(printed(source)).containsExactly("caf\u00e9", "na\u00efve");
-        assertThat(printed(source, "-Dstdout.encoding=ISO-8859-1", "-Dstderr.encoding=ISO-8859-1"))
-                .containsExactly("caf\ufffd", "na\ufffdve");
+        if (Runtime.version().feature() >= 19) { // an older JDK does not read these names
+            assertThat(printed(source, "-Dstdout.encoding=ISO-8859-1", "-Dstderr.encoding=ISO-8859-1"))
+                    .containsExactly("caf\ufffd", "na\ufffdve");
+        }
         assertThat(printed(source, "-Dsun.stdout.encoding=ISO-8859-1", "-Dsun.stderr.encoding=ISO-8859-1"))
                 .containsExactly("caf\ufffd", "na\ufffdve");
     }
