@@ -129,8 +129,10 @@ final class ScopeTags {
         Set<String> before = found.get(module);
         if (before == null) {
             found.put(module, excluded);
-        } else if (!before.retainAll(excluded)) {
+        } else if (MemberPaths.keeps(before, excluded)) {
             return;
+        } else {
+            found.put(module, MemberPaths.common(before, excluded));
         }
         queue.add(module);
     }

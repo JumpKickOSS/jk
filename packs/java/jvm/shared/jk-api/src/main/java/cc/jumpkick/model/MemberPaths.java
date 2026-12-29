@@ -3,6 +3,7 @@ package cc.jumpkick.model;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -229,22 +230,42 @@ public final class MemberPaths {
     }
 
     /** Whether one of {@code patterns} ({@link Dependency#exclusion}) names {@code module}, a {@code group:artifact}. */
-    static boolean excludes(List<String> patterns, String module) {
+    static boolean excludes(Collection<String> patterns, String module) {
         if (module.indexOf(':') < 0) return false;
         for (String pattern : patterns) if (covers(pattern, module)) return true;
         return false;
     }
 
-    /** The patterns for what both {@code a} and {@code b} exclude. */
+    /**
+     * The patterns for what both {@code a} and {@code b} exclude, each once however another covers it:
+     * {@code g:*} and {@code g:a} come to {@code g:a}, {@code g:*} and {@code *:a} too.
+     */
+    public static Set<String> common(Collection<String> a, Collection<String> b) {
+        if (a.isEmpty() || b.isEmpty()) return Set.of();
+        Set<String> others = b instanceof Set<String> set ? set : new HashSet<>(b);
+        Set<String> out = new LinkedHashSet<>();
+        for (String p : a) if (others.contains(p)) out.add(p);
+        if (out.size() == a.size() && out.size() == b.size()) return out;
+        List<String> wide = a.stream().filter(MemberPaths::wide).toList();
+        List<String> otherWide = b.stream().filter(MemberPaths::wide).toList();
+        for (String p : a) for (String q : otherWide) addBoth(p, q, out);
+        for (String p : wide) for (String q : b) addBoth(p, q, out);
+        return out;
+    }
+
+    private static boolean wide(String pattern) {
+        return pattern.indexOf('*') >= 0;
+    }
+
+    private static void addBoth(String p, String q, Set<String> out) {
+        String pattern = both(p, q);
+        if (pattern != null) out.add(pattern);
+    }
+
+    /** {@link #common}, without a pattern that another of them covers. */
     public static List<String> meet(List<String> a, List<String> b) {
         if (a.equals(b)) return a;
-        Set<String> both = new LinkedHashSet<>();
-        for (String p : a) {
-            for (String q : b) {
-                String pattern = both(p, q);
-                if (pattern != null) both.add(pattern);
-            }
-        }
+        Set<String> both = common(a, b);
         List<String> out = new ArrayList<>();
         for (String p : both) {
             if (both.stream().noneMatch(q -> !q.equals(p) && covers(q, p))) out.add(p);
@@ -253,13 +274,13 @@ public final class MemberPaths {
     }
 
     /** Whether what {@code fewer} excludes, {@code more} excludes too. */
-    static boolean keeps(List<String> fewer, List<String> more) {
-        for (String p : fewer) if (!excludes(more, p)) return false;
+    public static boolean keeps(Collection<String> fewer, Collection<String> more) {
+        for (String p : fewer) if (!more.contains(p) && !excludes(more, p)) return false;
         return true;
     }
 
     /** Whether {@code pattern} names all that {@code other}, a pattern or a module, does. */
-    private static boolean covers(String pattern, String other) {
+    public static boolean covers(String pattern, String other) {
         int p = pattern.indexOf(':');
         int o = other.indexOf(':');
         return named(pattern.substring(0, p), other.substring(0, o))

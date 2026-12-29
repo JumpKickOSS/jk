@@ -1,8 +1,8 @@
 # Small workspaces of a random run of nine hundred, each with a class path an earlier jk had wrong:
 #   lib <name> <what its POM depends on>
 #   <member> | <its entries: scope target[?][!excluded]...> | main compiles with | the program runs with | a war holds | <Maven and Gradle where they differ>
-# @m0 is a member and ? an optional entry. Maven 3.9.11 differs where it reads the exclusions of the nearest
-# path alone, and gives a direct entry its own scope whatever else brings it; Gradle 9.1.0 (whose
+# @m0 is a member and ? an optional entry; !s* excludes every library, !@* every member, !*a a in any group, !** all.
+# Maven 3.9.11 differs where it reads the exclusions of the nearest path alone, and gives a direct entry its own scope whatever else brings it; Gradle 9.1.0 (whose
 # configurations have no word for it) where the member's own provided entry is off the program.
 workspace 1
 lib a
@@ -333,3 +333,81 @@ m0 | test c, main e!d!f, export a | a e | a e | a e |
 m1 | main d, provided b, provided @m0 | @m0 a b c d e | a c d | a c d | Gradle runs: a b c d
 m2 | provided b, main a | a b | a | a |
 m3 | export @m2!@m0!a, main @m1!@m2!a, runtime f | @m1 @m2 b c d | @m1 @m2 a b c d e f | @m1 @m2 a b c d e f | Maven compiles: @m1 @m2 a b c d
+workspace 34
+lib a
+lib b a
+lib c b
+lib d
+lib e d
+lib f e
+m0 |  |  |  |  |
+m1 | export c!*a, export b!**, runtime a!*b!s* | b c | a b c | a b c |
+workspace 35
+lib a
+lib b
+lib c b
+lib d b
+lib e a!*f!s* c
+lib f e!a!d
+m0 | provided f!*c, runtime b!**!*f, main c!*a!s*, provided e!c!f | a c e f | b c | b c |
+m1 | provided d!*c, main @m0!@m0 | @m0 b c d | @m0 b c | @m0 b c | Maven compiles: @m0 c d
+workspace 36
+lib a
+lib b a
+lib c a
+lib d c!**!s*
+lib e b d!c
+lib f b!*c!s* d!b
+m0 | runtime b!*a, test e!d |  | b | b |
+m1 | provided @m0?, provided f, provided b!*c!s* | @m0 b c d f |  |  |
+m2 | provided e!d, provided @m0!*a | @m0 a b e |  |  |
+workspace 37
+lib a
+lib b
+lib c a
+lib d b!*a
+lib e a!s* d
+lib f e
+m0 | main f!*b, main d!b!c | a d e f | a d e f | a d e f |
+m1 | test @m0!d |  |  |  |
+m2 | provided @m0!*e, main f!a, provided c!d | @m0 a b c d e f | b d e f | b d e f | Maven compiles: @m0 a c d e f; Maven runs: d e f
+workspace 38
+lib a
+lib b a!**!*c
+lib c a!*a b!*a!*e
+lib d a!d
+lib e c
+lib f c
+m0 | test e!b, test f!*b!*d |  |  |  |
+m1 | provided a!d, main d!b!f, provided @m0!*c, test e? | @m0 a d | d | d | Gradle runs: a d
+m2 | runtime a!*f, runtime @m0, export d!*d | a d | @m0 a d | @m0 a d | Maven compiles: d
+workspace 39
+lib a
+lib b
+lib c
+lib d c!*c
+lib e c d
+lib f a e!f
+m0 | export f!d | a c e f | a c e f | a c e f |
+m1 | provided c!b, main @m0?!*a!*c, main e!s* | @m0 c e f | @m0 e f | e |
+m2 | test c?!*d, provided f!*a, test d?!*b!*c | c d e f |  |  | Maven compiles: e f
+workspace 40
+lib a
+lib b
+lib c a!d
+lib d b c
+lib e a!c
+lib f a b e
+m0 | provided d?!*a!*f, test f!*c, main e!a | b c d e | e | e |
+m1 | runtime e!s* |  | e | e |
+m2 | export f?!*a, main @m1!*a, main @m0!*b | @m0 @m1 b e f | @m0 @m1 b e f | @m0 @m1 e |
+workspace 41
+lib a
+lib b a!d
+lib c
+lib d b!*d
+lib e a!** b c d!*b
+lib f a b c e
+m0 | test d!**!s*, main f!*a | b c d e f | b c d e f | b c d e f | Maven compiles: b c e f; Maven runs: b c e f
+m1 | export @m0!s* | @m0 | @m0 | @m0 |
+m2 | export @m0?!@*!s*, export b!*d, test c | @m0 a b | @m0 a b | a b |

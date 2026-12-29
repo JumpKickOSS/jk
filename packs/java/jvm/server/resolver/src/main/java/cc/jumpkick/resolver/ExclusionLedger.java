@@ -2,6 +2,7 @@
 package cc.jumpkick.resolver;
 
 import cc.jumpkick.lock.Lockfile;
+import cc.jumpkick.model.MemberPaths;
 import cc.jumpkick.model.PackageId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,9 +20,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A dependency is out only when <em>every</em> path reaching it excludes it, which is Gradle's
  * rule, so the set applied when a package expands is the <strong>intersection</strong> of the views
- * the paths to it registered, not their union. Maven reads the nearest path alone; the import of a
- * Maven project writes what that leaves out. A registration is kept per origin — the {@code
- * parent@version} coordinate whose edge reached the package, or the manifest handle ({@code
+ * the paths to it registered, by what each pattern names ({@link MemberPaths#common}), not their
+ * union. Maven reads the nearest path alone; the import of a Maven project writes what that leaves
+ * out. A registration is kept per origin — the {@code parent@version} coordinate whose edge reached the package, or the manifest handle ({@code
  * jk.toml:<handle>}) that declares it — and only the live origins count: a manifest handle always,
  * a parent coordinate while the solve the ledger is read against decided that parent at that
  * version. Before a round has decided, every origin is live. Each pattern remembers the origins
@@ -120,29 +121,32 @@ final class ExclusionLedger {
         Map<String, Map<String, Set<String>>> byOrigin = registrations.get(pkg);
         if (byOrigin == null) return mains == null ? Map.of() : mains;
         Map<String, String> round = decided;
-        Set<String> patterns = null;
         List<Map<String, Set<String>>> live = new ArrayList<>();
+        Set<String> patterns = null;
         if (mains != null) {
             live.add(mains);
-            patterns = new LinkedHashSet<>(mains.keySet());
+            patterns = mains.keySet();
         }
         for (Map.Entry<String, Map<String, Set<String>>> e : byOrigin.entrySet()) {
             if (!isLive(e.getKey(), round) || (mains != null && !fromHeld(e.getKey()))) continue;
             live.add(e.getValue());
-            if (patterns == null) {
-                patterns = new LinkedHashSet<>(e.getValue().keySet());
-            } else {
-                patterns.retainAll(e.getValue().keySet());
-            }
+            Set<String> named = e.getValue().keySet();
+            patterns = patterns == null ? named : MemberPaths.common(patterns, named);
             if (patterns.isEmpty()) return Map.of();
         }
         if (patterns == null) return Map.of();
         Map<String, Set<String>> out = new LinkedHashMap<>();
-        for (String pattern : patterns) {
-            Set<String> from = new LinkedHashSet<>();
-            for (Map<String, Set<String>> view : live) from.addAll(view.getOrDefault(pattern, Set.of()));
-            out.put(pattern, Set.copyOf(from));
+        for (String pattern : patterns) out.put(pattern, new LinkedHashSet<>());
+        for (Map<String, Set<String>> view : live) {
+            // What a path declared for more than the pattern left this out as well.
+            List<String> wide =
+                    view.keySet().stream().filter(p -> p.indexOf('*') >= 0).toList();
+            out.forEach((pattern, from) -> {
+                from.addAll(view.getOrDefault(pattern, Set.of()));
+                for (String p : wide) if (MemberPaths.covers(p, pattern)) from.addAll(view.get(p));
+            });
         }
+        out.replaceAll((pattern, from) -> Set.copyOf(from));
         return out;
     }
 

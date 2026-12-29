@@ -102,6 +102,9 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **An `exclude` counts on the path it is on.** What a shipped dependency excludes was in the jar when a provided one
   brought it, and what a provided one excludes was missing at run time in a few graphs. A war no longer holds the
   libraries of an optional member it leaves out. Run `jk lock` in a workspace, or where you use `exclude`.
+- **`exclude` patterns meet by what they name.** With `org.slf4j:*` on one dependency and
+  `org.slf4j:slf4j-log4j12` on another, the library that both leave out was in the program. Run `jk lock` where you use
+  a `*`, or a library's POM does.
 - **Tests run again where a build holds JUnit back under a newer BOM**, such as Jupiter 5.14.4 managed beside `junit-bom`
   6.1.3. `jk lock` failed with "junit-platform-launcher 1.14.4 does not run junit-jupiter 6.1.3".
 - **A lock never lacks a row for a library that is an Android archive.** Robolectric 4.18.1 could not be built: jk said to
