@@ -137,7 +137,7 @@ func TestPlanSignatureGoLibraryInterface(t *testing.T) {
 // refused naming it, with the usages to rename it by hand.
 func TestPlanRenameLibraryInterface(t *testing.T) {
 	tr, g := goKindsTree(t)
-	_, err := planRename(g, tr.root, nil, "J.MarshalJSON", "ToJSON", noneBuilt, callform.MCP)
+	_, err := planRename(g, tr.root, nil, nil, "J.MarshalJSON", "ToJSON", noneBuilt, callform.MCP)
 	var ref *refusal
 	if !errors.As(err, &ref) {
 		t.Fatalf("got %v, want a refusal", err)

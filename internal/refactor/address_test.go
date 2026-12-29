@@ -83,7 +83,7 @@ func TestAnAddressNamesOneDeclaration(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			tr, g := named(t, c.decls...)
 			rename := func(a string) (int, error) {
-				p, err := planRename(g, tr.root, langRules, a, "renamed", noneBuilt, callform.MCP)
+				p, err := planRename(g, tr.root, langRules, nil, a, "renamed", noneBuilt, callform.MCP)
 				if err != nil {
 					return 0, err
 				}
@@ -105,14 +105,17 @@ func TestAnAddressNamesOneDeclaration(t *testing.T) {
 			for verb, plan := range map[string]func(a string) error{
 				"rename": func(a string) error { _, err := rename(a); return err },
 				"delete": func(a string) error {
-					_, err := planDelete(g, tr.root, langRules, a, "", noneBuilt)
+					_, err := planDelete(g, tr.root, langRules, nil, a, "", noneBuilt)
 					return err
 				},
 				"signature": func(a string) error {
 					_, err := resolveTarget(g, newPlanCache(tr.root), tr.root, a, map[string]bool{}, false, nil, callform.MCP)
 					return err
 				},
-				"move": func(a string) error { _, err := planMove(g, tr.root, moveRules, a, "Nowhere", noneBuilt); return err },
+				"move": func(a string) error {
+					_, err := planMove(g, tr.root, moveRules, nil, a, "Nowhere", noneBuilt)
+					return err
+				},
 				"pull up": func(a string) error {
 					_, err := planPullUp(g, tr.root, moveRules, a, "", noneBuilt)
 					return err
@@ -154,10 +157,10 @@ func addressesIn(err error) []string {
 // declaration either.
 func TestDeleteOfANameOfTwoPackages(t *testing.T) {
 	tr, g := named(t, in("a/a.x", "lang . . . a/f().", graph.KindFunction, "f", ""), in("b/b.x", "lang . . . b/f().", graph.KindFunction, "f", ""))
-	if d, err := planDelete(g, tr.root, langRules, "f", "", noneBuilt); err == nil {
+	if d, err := planDelete(g, tr.root, langRules, nil, "f", "", noneBuilt); err == nil {
 		t.Errorf("deletes %v", d.Symbols)
 	}
-	d, err := planDelete(g, tr.root, langRules, "a.f", "", noneBuilt)
+	d, err := planDelete(g, tr.root, langRules, nil, "a.f", "", noneBuilt)
 	if err != nil || len(d.Symbols) != 1 {
 		t.Errorf("a.f: %v %v", d, err)
 	}
@@ -170,7 +173,7 @@ func TestAnAddressOfMany(t *testing.T) {
 		ds = append(ds, in(fmt.Sprintf("p%d/a.x", i), fmt.Sprintf("lang . . . p%d/f().", i), graph.KindFunction, "f", ""))
 	}
 	tr, g := named(t, ds...)
-	_, err := planRename(g, tr.root, langRules, "f", "x", noneBuilt, callform.MCP)
+	_, err := planRename(g, tr.root, langRules, nil, "f", "x", noneBuilt, callform.MCP)
 	if n := len(addressesIn(err)); n != maxAddresses || !strings.Contains(err.Error(), "names more than one declaration") || !strings.HasSuffix(err.Error(), "\n  and more") {
 		t.Errorf("%d listed: %v", n, err)
 	}

@@ -73,6 +73,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 
 	tests := verb == "test" || ((verb == "build" || verb == "") && (req == nil || !req.SkipTests))
+	tests = tests && !packsdk.Skips(req, KindTest) // Maven still compiles them
 	phase := "package"
 	if verb == "compile" {
 		phase, tests = "compile", false
@@ -132,13 +133,13 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		Cost: &protocol.Cost{Locks: []string{PackName + ":reactor:" + filepath.Clean(m.dir)}},
 	}
 	// Maven's home is the person's HOME, as settingsItems reads it, not the account's its JVM would
-	// find. Not keyed: the settings under it are. A MAVEN_OPTS of the caller's stands as it is, and
-	// mvn splits the variable at white space, so a home with some cannot be named in it.
+	// find. Not keyed: the settings under it are. mvn splits the variable at white space, so a home
+	// with some cannot be named in it.
 	opts := jvmtool.UTF8Output
 	if home := jvmtool.MovedHome(env, plat); home != "" && !strings.ContainsAny(home, " \t") {
 		opts += " -Duser.home=" + home
 	}
-	a.Run.Exec.Env = map[string]string{"MAVEN_OPTS": opts}
+	a.Run.Exec.Env = map[string]string{"MAVEN_OPTS": jvmtool.WithCallers(opts, "MAVEN_OPTS", env)}
 	for _, e := range []string{"MAVEN_OPTS", "MAVEN_ARGS"} {
 		a.Inputs = append(a.Inputs, protocol.Input{Role: "env", Env: e})
 	}

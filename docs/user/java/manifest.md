@@ -33,7 +33,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 | `[java.build]` | `extra-src` (more source roots), `include-src` and `exclude-src` (which main sources compile, below) |
 | `[java.build-info]` | Writes `git.properties` (branch, commit, version, nearest tag) into the jar, and in a Spring Boot member `META-INF/build-info.properties`. `file` names the first otherwise. The times are the commit's, so one commit's builds are the same; a member outside a checkout gets no time |
 | `[java.jar]` | `exclude`: globs over entry names the jar leaves out (the jar plugin's `<excludes>`, Gradle's `jar { exclude(…) }`) |
-| `[java.application]` | `main` (what `jk run` starts), `jvm-args`, `assembly`, `lib-dir` (with it `lib-versions = false`, file names without versions, and `lib-exclude`) |
+| `[java.application]` | `main` (what `jk run` starts; a build fails where neither the member nor its runtime class path has the class, and `jk code rename` edits it with the class), `jvm-args`, `assembly`, `lib-dir` (with it `lib-versions = false`, file names without versions, and `lib-exclude`) |
 | `[java.test]` | JVM half of testing: `jvm-args`, `system-properties`, `fixtures`, `jdk` (the tests' Java line, [tests.md](tests.md)), … |
 | `[java.publish]` | POM metadata, `repository`, `hold` |
 | `[java.format]` | Per-language style, import order |

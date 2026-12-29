@@ -1282,6 +1282,13 @@ final class Plugins {
                                 // A packager that generates the entry point takes a main only if there is one.
                                 "mainOptional",
                                 scanShape != null && scanShape.ownEntryPoint() ? true : null,
+                                // The main class declared, unless the entry point is the packager's own.
+                                MainClass.SPEC,
+                                b.mainClass() == null
+                                                || b.mainClass().isBlank()
+                                                || scanShape != null && scanShape.ownEntryPoint()
+                                        ? null
+                                        : b.mainClass(),
                                 SPEC_SCAN_MAIN,
                                 scanMain,
                                 Unshipped.SPEC,

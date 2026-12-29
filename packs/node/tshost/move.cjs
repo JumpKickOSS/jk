@@ -9,7 +9,8 @@
 // or without its extension as written) and the moved file's own relative specifiers, and a
 // project's files, include and exclude lists. Components (*.vue) are not in those programs: the
 // specifiers of their script blocks, and the specifiers naming a moved component, are rewritten
-// here the same way, each resolved as the compiler resolves it. So are the entries of the package.json
+// here the same way, each resolved as the compiler resolves it, and so are those of the package's files
+// that no project includes (tests beside the sources, a script, a tool's configuration). So are the entries of the package.json
 // (entries.cjs), and what a file names by its own place (places.cjs).
 //
 // The answer is edits by workspace path, line and byte column, each with the text it replaces,
@@ -153,7 +154,8 @@ function moveEdits(p, h) {
   };
   // A component's script blocks.
   const files = []; // what placeEdits reads
-  for (const f of components(cwd)) {
+  const sources = walk(cwd);
+  for (const f of sources.filter((f) => f.endsWith('.vue'))) {
     const text = fs.readFileSync(f, 'utf8');
     rewrite(f, text, scriptSpecifiers(text));
     for (const block of text.matchAll(SCRIPT)) {
@@ -164,7 +166,13 @@ function moveEdits(p, h) {
   // ambient module, so the language service leaves its importers alone).
   const sourceExt = /\.(d\.)?[cm]?[jt]sx?$/;
   const seen = new Set();
+  const held = new Set(); // the files of the programs, and what a build writes
+  const outputs = [];
   for (const prog of programs) {
+    const o = prog.getCompilerOptions();
+    for (const d of [o.outDir, o.declarationDir]) if (d && !moves.some((m) => canon(m.from).startsWith(canon(d) + '/'))) outputs.push(canon(d) + '/');
+    for (const sf of prog.getSourceFiles()) held.add(canon(sf.fileName));
+
     for (const sf of prog.getSourceFiles()) {
       if (seen.has(sf.fileName) || /\/node_modules\//.test(sf.fileName) || sf.isDeclarationFile) continue;
       seen.add(sf.fileName);
@@ -173,6 +181,30 @@ function moveEdits(p, h) {
       const specs = (sf.imports || []).filter((lit) => lit.pos >= 0 && lit.end >= 0).map((lit) => ({ text: lit.text, start: lit.getStart(sf) + 1, end: lit.end - 1 }));
       rewrite(sf.fileName, sf.text, specs, (t) => !sourceExt.test(t) && moved(t) !== undefined);
     }
+  }
+  // The files no program holds.
+  for (const f of sources) {
+    const k = canon(f);
+    if (!MODULE_EXT.test(f) || held.has(k) || outputs.some((d) => k.startsWith(d))) continue;
+    let text;
+    try {
+      if (fs.statSync(f).size > MAX_LOOSE) continue;
+      text = fs.readFileSync(f, 'utf8');
+    } catch (err) {
+      unresolved.push(`${slash(path.relative(root, f))} cannot be read (${err.code || err.message}): what it names is not edited`);
+      continue;
+    }
+    const found = ts.preProcessFile(text, true, true);
+    const specs = [];
+    for (const r of found.importedFiles.concat(found.referencedFiles)) {
+      const start = text.indexOf(r.fileName, r.pos); // r.pos is the quote's, or its directive's
+      if (start >= 0 && !text.slice(r.pos, start).includes('\n')) specs.push({ text: r.fileName, start, end: start + r.fileName.length });
+    }
+    rewrite(f, text, specs);
+    let sf;
+    files.push({ name: f, text, base: 0, get sf() {
+      return (sf = sf || ts.createSourceFile(f, text, ts.ScriptTarget.Latest, true));
+    } });
   }
   // aliased are the absolute patterns that the projects' paths make of the pattern p.
   const aliased = (p) => options.flatMap(({ o }) => Object.entries(o.paths || {}).flatMap(([k, to]) => {
@@ -264,10 +296,13 @@ function scriptSpecifiers(text) {
   return out;
 }
 
-// components are the *.vue files under dir, outside installed and hidden directories.
-function components(dir) {
+// MAX_LOOSE is the size of a file that is read though no program holds it: a larger one is generated.
+const MAX_LOOSE = 1 << 20;
+
+// walk is the modules and components under dir, outside installed and hidden directories.
+function walk(dir) {
   const out = [];
-  const walk = (d) => {
+  const into = (d) => {
     let ents;
     try {
       ents = fs.readdirSync(d, { withFileTypes: true });
@@ -277,11 +312,11 @@ function components(dir) {
     for (const e of ents) {
       if (e.name.startsWith('.') || e.name === 'node_modules') continue;
       const f = path.join(d, e.name);
-      if (e.isDirectory()) walk(f);
-      else if (e.isFile() && e.name.endsWith('.vue')) out.push(f);
+      if (e.isDirectory()) into(f);
+      else if (e.isFile() && (e.name.endsWith('.vue') || MODULE_EXT.test(e.name))) out.push(f);
     }
   };
-  walk(dir);
+  into(dir);
   return out;
 }
 

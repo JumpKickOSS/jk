@@ -592,6 +592,43 @@ type RefactorRules struct {
 	// something in a module's place by its names (a test's mocks). In one that the exact tier did not
 	// read, an old name that a rename left may be such a name: the answer says to look.
 	StandIns string `json:"standIns,omitempty"`
+	// Manifest says where a manifest (jk.toml) names the language's types: a rename, a move or a
+	// delete of one takes such a place for a use. Absent: nowhere.
+	Manifest *RefactorManifest `json:"manifest,omitempty"`
+}
+
+// RefactorManifest is where the strings of a manifest name a language's types, and how. A key is
+// dotted, with * for any one part; an array's elements have the array's key.
+type RefactorManifest struct {
+	// Tables are the tables in whose strings, however deep, a type's qualified name is that type.
+	Tables []string `json:"tables"`
+	// Entry are the keys whose whole string is the name of a type run by its entry function
+	// (RefactorRules.Entry): a name without a namespace is one there, and the key follows that
+	// function to another type.
+	Entry []string `json:"entry,omitempty"`
+	// Simple are the keys whose strings name a type by its name alone too, after the last ":" when
+	// they hold one.
+	Simple []string `json:"simple,omitempty"`
+	// Names are the ways a qualified name is written.
+	Names []RefactorTypeName `json:"names"`
+	// FileTypes are the types that hold what a source file declares outside any type.
+	FileTypes []RefactorFileType `json:"fileTypes,omitempty"`
+}
+
+// RefactorTypeName is a way to write a type's qualified name: Namespace separates the parts of its
+// namespace and the type, Nested a type and one declared in it.
+type RefactorTypeName struct {
+	Namespace string `json:"namespace"`
+	Nested    string `json:"nested"`
+}
+
+// RefactorFileType names the type that holds the declarations outside any type of a file whose name
+// ends in Suffix: Name, with {Name} for the file's name without the suffix, its first letter
+// upper-cased and each character no name may have an underscore. A file may give the type another
+// name, which a move of the file then keeps.
+type RefactorFileType struct {
+	Suffix string `json:"suffix"`
+	Name   string `json:"name"`
 }
 
 // RefactorPlaceholder is the value a call passes for a new parameter of Type (written with its
@@ -1853,7 +1890,9 @@ type WorkerRun struct {
 }
 
 // Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack}, ${memoryBytes},
-// ${memoryMiB}, ${output:<name>}, ${input:<name>}, for an action that asks for state, ${state},
+// ${memoryMiB}, ${output:<name>}, ${input:<name>}, ${env:<name>} (the job's value of a variable the
+// action takes as an input, empty when it has none; a variable of env that places its own so holds
+// what env says, and otherwise the job's value wins), for an action that asks for state, ${state},
 // and for an action that runs tests, ${testTimes}: the path of a TestTimes file of what the
 // member's test containers took before, written for the run and removed after it, for the pack's
 // runner to bound a hung test with (Go: jk gotest).

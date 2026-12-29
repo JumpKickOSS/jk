@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pack/packtest"
+	"jumpkick.build/jk/packs/jvmtool"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -378,6 +379,8 @@ func TestMemberAction(t *testing.T) {
 			all("classes", "resources", "libs", "distributions", "test-results"), true},
 		{"build without tests", "build", &protocol.BuildRequest{SkipTests: true}, false, nil, ".:gradle:build-no-tests", "--console=plain --no-scan --continue build -x test",
 			all("classes", "resources", "libs", "distributions"), false},
+		{"a check build compiles the tests", "build", &protocol.BuildRequest{SkipKinds: []string{KindTest}}, false, nil, ".:gradle:build-test-classes", "--console=plain --no-scan --continue build testClasses -x test",
+			all("classes", "resources", "libs", "distributions"), false},
 		{"compile", "compile", nil, false, nil, ".:gradle:classes", "--console=plain --no-scan --continue classes", all("classes", "resources"), false},
 		{"offline", "test", nil, true, nil, ".:gradle:build", "--offline --console=plain --no-scan --continue build",
 			all("classes", "resources", "libs", "distributions", "test-results"), true},
@@ -496,6 +499,14 @@ func TestMemberAction(t *testing.T) {
 	other := t.TempDir()
 	if moved := key(merge(env, map[string]string{"GRADLE_USER_HOME": other})); moved["user-gradle-properties"] != "absent" {
 		t.Errorf("GRADLE_USER_HOME is not where the person's Gradle home is read: %v", moved)
+	}
+
+	// A GRADLE_OPTS of the person's comes after jk's, which stand unless it says otherwise.
+	for v, want := range map[string]string{"": jvmtool.UTF8Output, "-Xmx1g": jvmtool.UTF8Output + " ${env:GRADLE_OPTS}"} {
+		a, _, _ := memberAction(&member{id: ".", dir: root, label: "greeter", build: b}, tok, plat, "test", nil, merge(env, map[string]string{"GRADLE_OPTS": v}))
+		if got := a.Run.Exec.Env["GRADLE_OPTS"]; got != want {
+			t.Errorf("with the person's GRADLE_OPTS %q: %q, want %q", v, got, want)
+		}
 	}
 
 	// The variables that change the build are inputs, set or not for the launcher's, and one is as

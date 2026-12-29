@@ -105,6 +105,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	}
 	edits := map[string][]Edit{}
 	var notes []string // what names the file and the pack did not edit
+	var spelled []protocol.Spelling
 	if fm2 != nil && fm2.Edits {
 		res, err := fm.MoveEdits(ctx, r.Dir, own.Member, own.Pack, []protocol.PathMove{{From: from, To: to}})
 		if err != nil {
@@ -115,7 +116,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 				return "", refuse("Nothing was moved: %s", d.Message)
 			}
 		}
-		notes = res.Notes
+		notes, spelled = res.Notes, res.Spellings
 		if edits, err = moveEdits(root, res.Edits); err != nil {
 			return "", err
 		}
@@ -124,6 +125,11 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	if err != nil {
 		return "", err
 	}
+	ms, err := readManifests(root, own.Members, v.Refactor)
+	if err != nil {
+		return "", err
+	}
+	ms.edits(v.Graph, own.Rules, append(fileTypes(v.Graph, own.Rules, moves), respelledTypes(v.Graph, own.Rules, from, spelled)...), edits)
 	// A build proves the move where a pack builds the file; a file no pack builds is only moved.
 	build := own.Pack != "" && fm2 != nil
 	c := check{v: v, what: "the move", names: declaredNames(v.Graph, moves)}
@@ -154,6 +160,9 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	// The mentions are read from the tree as moved: the moved files under their new paths, the
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
+	if len(spelled) > 0 {
+		cands = mergeMentions(cands, nameMentions(root, movedPaths(paths, moves), spelled))
+	}
 	notes = append(notes, elsewhereNotes(root, v.Graph, moves, cands)...)
 	body := moveSummary(from, to, into, isDir, edits, moves, out.edited, len(notes) > 0)
 	if !isDir {
@@ -183,6 +192,20 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	return out.render(body, cands, start,
 		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
+}
+
+// mergeMentions is a with the mentions of b that lie in none of a's, numbered anew by place.
+func mergeMentions(a, b []Candidate) []Candidate {
+	out := slices.Clone(a)
+	for _, c := range b {
+		if !slices.ContainsFunc(a, func(x Candidate) bool {
+			return x.Path == c.Path && x.Span.Start.Less(c.Span.End) && c.Span.Start.Less(x.Span.End)
+		}) {
+			out = append(out, c)
+		}
+	}
+	numberCandidates(out)
+	return out
 }
 
 // elsewhereNotes are the lines that name one of the files moved by its path in code no extractor reads

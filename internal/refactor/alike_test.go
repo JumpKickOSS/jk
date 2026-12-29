@@ -33,7 +33,7 @@ func TestRenameMemberAlikeByShape(t *testing.T) {
 	}
 	f.Refs = []graph.Ref{{To: opts, Rel: graph.RelTypeRef, Span: span(use, 2, "o", 0)}}
 	g := tr.graph()
-	p, err := planRename(g, tr.root, langRules, "Options.strict", "exact", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Options.strict", "exact", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,10 +69,10 @@ func TestAnotherPackagesInterface(t *testing.T) {
 	}
 	f.Refs = []graph.Ref{{To: shutter + "Shut().", Rel: graph.RelCall, Span: span(app, 3, "Shut", 0)}}
 	g := tr.graph()
-	if _, err := planDelete(g, tr.root, langRules, "Box.Shut", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "every member shutter.Shut()'s type asks for") {
+	if _, err := planDelete(g, tr.root, langRules, nil, "Box.Shut", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "every member shutter.Shut()'s type asks for") {
 		t.Errorf("delete: %v", err)
 	}
-	p, err := planRename(g, tr.root, langRules, "Box.Shut", "Fini", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Box.Shut", "Fini", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

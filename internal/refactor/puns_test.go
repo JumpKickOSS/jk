@@ -110,7 +110,7 @@ func TestRenameWritesAPunApart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := punTree(t)
-			p, err := planRename(tr.graph(), tr.root, langRules, tc.address, tc.to, noneBuilt, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, langRules, nil, tc.address, tc.to, noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +148,7 @@ func TestRenameTakesAPunByNameApart(t *testing.T) {
 		{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelImport, Span: span(useSrc, 1, "origin", 0)},
 		{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelRead, Span: span(useSrc, 2, "origin", 0), Grade: graph.Inferred},
 	}
-	p, err := planRename(tr.graph(), tr.root, langRules, "p.origin", "source", noneBuilt, callform.MCP)
+	p, err := planRename(tr.graph(), tr.root, langRules, nil, "p.origin", "source", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestRenameAtAMocksShorthand(t *testing.T) {
 				f.Refs = append(f.Refs, graph.Ref{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelImport, Span: span(tc.src, 1, "origin", 0)},
 					graph.Ref{From: "lang . . . p/u/o.", To: pConst, Rel: graph.RelRead, Span: at})
 			}
-			p, err := planRename(tr.graph(), tr.root, langRules, "p.origin", "source", noneBuilt, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, langRules, nil, "p.origin", "source", noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +216,7 @@ func TestRenameLeavesAPunItCannotPlace(t *testing.T) {
 			f := tr.file("src/b.ts", brokenSrc, graph.Exact)
 			f.Decls = []graph.Decl{{Symbol: "lang . . . p/b/o.", Kind: graph.KindConstant, Name: "o", Span: span(brokenSrc, 1, "o", 0)}}
 			f.Refs = []graph.Ref{{From: "lang . . . p/b/o.", To: pConst, Rel: graph.RelRead, Span: span(brokenSrc, 1, "origin", 0), Grade: tc.grade}}
-			p, err := planRename(tr.graph(), tr.root, langRules, "p.origin", "source", noneBuilt, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, langRules, nil, "p.origin", "source", noneBuilt, callform.MCP)
 			if tc.grade == graph.Bound {
 				if err == nil || !strings.Contains(err.Error(), "Nothing was edited: jk cannot tell whether origin at src/b.ts:1 is a shorthand, one name for a property and its value (the parser finds a syntax error around it)") {
 					t.Fatalf("want the refusal, got %v", err)
@@ -312,7 +312,7 @@ func TestRenameALiteralsOwnShorthandProperty(t *testing.T) {
 				{From: cLit, To: cOrigin, Rel: graph.RelRead, Span: span(src, 2, "origin", 0)},
 				{From: cGot, To: cProp, Rel: graph.RelRead, Span: span(src, 3, "origin", 0)},
 			}
-			p, err := planRename(tr.graph(), tr.root, langRules, "lit.origin", "start", noneBuilt, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, langRules, nil, "lit.origin", "start", noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -732,7 +732,7 @@ func TestRenameOfAPropertySetInPlace(t *testing.T) {
 			{Symbol: lit + "port.", Parent: lit, Kind: graph.KindProperty, Name: "port", Span: graph.SpanOn(2, 6, 10)},
 		}
 		f.Refs = []graph.Ref{{From: lit, To: c.to, Rel: graph.RelWrite, Span: graph.SpanOn(2, 6, 10)}}
-		_, err := planRename(tr.graph(), tr.root, nil, "base.port", "socket", noneBuilt, callform.CLI)
+		_, err := planRename(tr.graph(), tr.root, nil, nil, "base.port", "socket", noneBuilt, callform.CLI)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "o/a.x:2") {
 			t.Errorf("%s: %v\nwant %q", name, err, c.want)
 		}

@@ -161,7 +161,7 @@ func editLines(p *Plan) []string {
 func TestPlanMethodFamily(t *testing.T) {
 	tr, g := shapes(t)
 	for _, address := range []string{"Shape.area", "Sq.area"} {
-		p, err := planRename(g, tr.root, langRules, address, "surface", noneBuilt, callform.MCP)
+		p, err := planRename(g, tr.root, langRules, nil, address, "surface", noneBuilt, callform.MCP)
 		if err != nil {
 			t.Fatalf("%s: %v", address, err)
 		}
@@ -194,7 +194,7 @@ func TestPlanUnboundUsesInAnExactFileAreCandidates(t *testing.T) {
 		{From: "lang . . . p/Keys#", To: sSqArea, Rel: graph.RelCall, Span: span(keySrc, 3, "area", 0), Grade: graph.Inferred},
 		{From: "lang . . . p/Keys#", To: sSqArea, Rel: graph.RelCall, Span: span(keySrc, 3, "size", 0), Grade: graph.Inferred},
 	}
-	p, err := planRename(tr.graph(), tr.root, langRules, "Sq.area", "surface", func(string) bool { return true }, callform.MCP)
+	p, err := planRename(tr.graph(), tr.root, langRules, nil, "Sq.area", "surface", func(string) bool { return true }, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestPlanUnboundUsesInAnExactFileAreCandidates(t *testing.T) {
 // theFieldItsAccessorsAndEveryBoundUseAreRenamed; a constructor call spelled this(…) stays.
 func TestPlanFieldWithAccessors(t *testing.T) {
 	tr, g := shapes(t)
-	p, err := planRename(g, tr.root, langRules, "Sq.side", "edge", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Sq.side", "edge", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestPlanFieldWithAccessors(t *testing.T) {
 // aClassItsFileAndEveryUseJavacResolvedAreRenamed.
 func TestPlanTypeWithConstructorsAndFile(t *testing.T) {
 	tr, g := shapes(t)
-	p, err := planRename(g, tr.root, langRules, "Sq", "Box", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Sq", "Box", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestPlanRefusals(t *testing.T) {
 		// A related type's method of the same signature: Sq implements Shape.
 		{"Sq.grow", "area", "Sq already declares"},
 	} {
-		_, err := planRename(g, tr.root, langRules, c.address, c.to, noneBuilt, callform.MCP)
+		_, err := planRename(g, tr.root, langRules, nil, c.address, c.to, noneBuilt, callform.MCP)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "Nothing was edited") {
 			t.Errorf("%s → %s: %v, want %q", c.address, c.to, err, c.want)
 		}
@@ -299,7 +299,7 @@ func TestPlanRefusesALibraryOverride(t *testing.T) {
 		}
 	}
 	g := tr.graph()
-	_, err := planRename(g, tr.root, langRules, "Sq.grow", "enlarge", noneBuilt, callform.MCP)
+	_, err := planRename(g, tr.root, langRules, nil, "Sq.grow", "enlarge", noneBuilt, callform.MCP)
 	if err == nil || !strings.Contains(err.Error(), "outside the workspace") {
 		t.Errorf("err %v", err)
 	}
@@ -313,12 +313,12 @@ func TestPlanRefusesAFileWithoutExactFacts(t *testing.T) {
 	f.Decls = []graph.Decl{{Symbol: "lang . . . p/UseTest#t().", Kind: graph.KindMethod, Name: "t", Span: span(testSrc, 3, "t", 0)}}
 	f.Mentions = []graph.Mention{{From: "lang . . . p/UseTest#t().", Kind: graph.MentionMember, Text: "p.Sq#area", Span: span(testSrc, 3, "area", 0)}}
 	g := tr.graph()
-	_, err := planRename(g, tr.root, langRules, "Sq.area", "surface", func(p string) bool { return true }, callform.MCP)
+	_, err := planRename(g, tr.root, langRules, nil, "Sq.area", "surface", func(p string) bool { return true }, callform.MCP)
 	if err == nil || !strings.Contains(err.Error(), "p/UseTest.x") || !strings.Contains(err.Error(), "no exact facts") {
 		t.Fatalf("a member's file without exact facts: %v", err)
 	}
 	// Outside any built member the same use is a candidate, listed and not edited.
-	p, err := planRename(g, tr.root, langRules, "Sq.area", "surface", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Sq.area", "surface", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestPlanRefusesANameAnEditedFileImports(t *testing.T) {
 	lib := tr.file("l/Box.x", "package l\nclass Box {}\n", graph.Exact)
 	lib.Decls = []graph.Decl{{Symbol: "lang maven lib 1 l/Box#", Kind: graph.KindType, Name: "Box", Span: graph.SpanOn(2, 7, 10)}}
 	g := tr.graph()
-	_, err := planRename(g, tr.root, langRules, "Sq", "Box", noneBuilt, callform.MCP)
+	_, err := planRename(g, tr.root, langRules, nil, "Sq", "Box", noneBuilt, callform.MCP)
 	if err == nil || !strings.Contains(err.Error(), "imports another Box") {
 		t.Errorf("err %v", err)
 	}
@@ -416,12 +416,12 @@ func TestPlanDelete(t *testing.T) {
 		{"Shape.area", "Sq.area() overrides it"},
 		{"Nope", "no declaration"},
 	} {
-		_, err := planDelete(g, tr.root, langRules, c.address, "", noneBuilt)
+		_, err := planDelete(g, tr.root, langRules, nil, c.address, "", noneBuilt)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("delete %s: %v, want %q", c.address, err, c.want)
 		}
 	}
-	d, err := planDelete(g, tr.root, langRules, "Sq.grow", "", noneBuilt)
+	d, err := planDelete(g, tr.root, langRules, nil, "Sq.grow", "", noneBuilt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestPlanDelete(t *testing.T) {
 			f.Decls[i].Partial = f.Decls[i].Name == "grow"
 		}
 	}
-	if _, err := planDelete(tr.graph(), tr.root, langRules, "Sq.grow", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "its compiler left no trace of") {
+	if _, err := planDelete(tr.graph(), tr.root, langRules, nil, "Sq.grow", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "its compiler left no trace of") {
 		t.Errorf("delete of a declaration whose uses may be missing: %v", err)
 	}
 }
@@ -453,7 +453,7 @@ func TestPlanDeleteGo(t *testing.T) {
 		{Symbol: pkg + "Emb#", Kind: graph.KindType, Name: "Emb", Span: span(src, 12, "Emb", 0)},
 	}
 	f.Refs = []graph.Ref{{From: pkg + "Emb#", To: pkg + "Base#Say().", Rel: "promotes", Span: span(src, 12, "Emb", 0)}}
-	d, err := planDelete(tr.graph(), tr.root, langRules, "Base.Say", "", noneBuilt)
+	d, err := planDelete(tr.graph(), tr.root, langRules, nil, "Base.Say", "", noneBuilt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -561,7 +561,7 @@ func TestPlanOverloadsAndSelfUses(t *testing.T) {
 	}
 	tr := &tree{t: t, root: t.TempDir()}
 	frag(tr, pickSrc, "pick")
-	p, err := planRename(tr.graph(), tr.root, langRules, "pick", "choose", noneBuilt, callform.MCP)
+	p, err := planRename(tr.graph(), tr.root, langRules, nil, "pick", "choose", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

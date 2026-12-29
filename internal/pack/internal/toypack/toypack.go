@@ -57,6 +57,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -168,6 +169,8 @@ type memberCfg struct {
 	// sees of EnvShown ("NAME=value", or "NAME unset") to its output.
 	EnvKeyed []string `json:"envKeyed"`
 	EnvShown []string `json:"envShown"`
+	// EnvSet are further variables of that action's exec (Exec.Env).
+	EnvSet map[string]string `json:"envSet"`
 	// Logins are the registries the compile declares (Action.Logins); its worker asks jkd for
 	// them (worker/logins) and writes "<realm> <scheme> <username> <secret>" per login, or
 	// "error <message>", to the file LoginsOut names, which is no output.
@@ -838,6 +841,8 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 		for _, n := range c.EnvKeyed {
 			in = append(in, protocol.Input{Role: "env", Env: n})
 		}
+		env := map[string]string{"JK_TOY_ROLE": "env", "JK_TOY_SHOW": strings.Join(c.EnvShown, ","), "JK_TOY_OUT": "${output:seen}"}
+		maps.Copy(env, c.EnvSet)
 		acts = append(acts, protocol.Action{
 			ID: member + ":" + pack + ":env", Member: member, Kind: pack + ":env",
 			Toolchain: c.EnvToolchain, Tools: c.EnvTools,
@@ -846,7 +851,7 @@ func plan(pack, exe, member string, c memberCfg, up []protocol.UpstreamOutput) [
 			Key:     protocol.KeyMaterial{Version: "toy-1"},
 			Run: protocol.Run{Exec: &protocol.Exec{
 				Argv: []string{exe},
-				Env:  map[string]string{"JK_TOY_ROLE": "env", "JK_TOY_SHOW": strings.Join(c.EnvShown, ","), "JK_TOY_OUT": "${output:seen}"},
+				Env:  env,
 			}},
 		})
 	}

@@ -56,6 +56,7 @@ func wantFor(verb string, req *protocol.BuildRequest) want {
 	case "build", "":
 		w.tests = req == nil || !req.SkipTests
 	}
+	w.tests = w.tests && !packsdk.Skips(req, KindTest)
 	if !w.tests || req == nil || req.Tests == nil {
 		return w
 	}

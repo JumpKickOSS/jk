@@ -2170,6 +2170,8 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 				return stateDir
 			case "output":
 				return outs[g[2]].Path
+			case "env":
+				return p.env[g[2]]
 			case "input":
 				return strings.Join(p.inputPaths(g[2]), string(os.PathListSeparator))
 			}
@@ -2189,14 +2191,15 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 		env[k] = sub(v)
 	}
 	for k, v := range p.env {
-		env[k] = v
+		if !strings.Contains(e.Env[k], "${env:"+k+"}") { // the pack placed it itself
+			env[k] = v
+		}
 	}
 	if p.fresh && pa.Tests != nil {
 		for k, v := range pa.Tests.FreshEnv {
 			env[k] = sub(v)
 		}
 	}
-	vals := launchVals{memoryBytes: mem, platform: x.m.cfg.Platform}
 	dir := pa.Dir
 	if e.Cwd != "" {
 		dir = filepath.Join(pa.Dir, filepath.FromSlash(e.Cwd))
@@ -2239,7 +2242,7 @@ func (x *Executor) runExecOnce(ctx context.Context, pa *PlannedAction, p *prepar
 	p.tail = tailReports(pa, outs, ev.worker)
 	var ended func()
 	exit, err := proc.Run(ctx, proc.Spec{
-		Argv: argv, Env: vals.environ(applyActivation(withoutNames(x.processEnv(pa), p.envIn), p.activate), env), Dir: dir, Label: pa.ID, MemoryBytes: mem,
+		Argv: argv, Env: overlaid(applyActivation(withoutNames(x.processEnv(pa), p.envIn), p.activate), env, mem), Dir: dir, Label: pa.ID, MemoryBytes: mem,
 		Stdout: stdout, Stderr: stderr, Secrets: x.opts.Secrets,
 		OnStart: func(pid int) {
 			g.Watch(pid)

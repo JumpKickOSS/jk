@@ -58,7 +58,7 @@ func TestDeleteRefusesWhatABuildPasses(t *testing.T) {
 		{"alone", ""},
 		{"T", ""}, // with its fields: nothing names it
 	} {
-		_, err := planDelete(g, tr.root, langRules, tc.address, "", noneBuilt)
+		_, err := planDelete(g, tr.root, langRules, nil, tc.address, "", noneBuilt)
 		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("delete %s: %v, want %q", tc.address, err, tc.want)
 		}
@@ -83,7 +83,7 @@ func TestRenameTypeTakesItsEmbeddedFields(t *testing.T) {
 		graph.Ref{From: id("E#"), To: id("Base#"), Rel: graph.RelTypeRef, Span: span(src, 2, "Base", 0)},
 		graph.Ref{From: id("f()."), To: id("E#Base."), Rel: graph.RelRead, Span: span(src, 3, "Base", 0)})
 	g := tr.graph()
-	p, err := planRename(g, tr.root, langRules, "Base", "Core", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Base", "Core", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestRenameTypeTakesItsEmbeddedFields(t *testing.T) {
 	if len(p.Renames) != 2 || p.Renames[1].New != id("E#Core.") || len(lines) != 3 {
 		t.Errorf("renames %+v, edits at lines %v", p.Renames, lines)
 	}
-	if _, err := planRename(g, tr.root, langRules, "E.Base", "Core", noneBuilt, callform.MCP); err == nil || !strings.Contains(err.Error(), "is an embedded field, named after its type") {
+	if _, err := planRename(g, tr.root, langRules, nil, "E.Base", "Core", noneBuilt, callform.MCP); err == nil || !strings.Contains(err.Error(), "is an embedded field, named after its type") {
 		t.Errorf("an embedded field by itself: %v", err)
 	}
 }
@@ -109,7 +109,7 @@ func TestRenameLeavesANamesakeThatImplementsIt(t *testing.T) {
 		graph.Decl{Symbol: impl, Kind: graph.KindType, Name: "File", Span: span(src, 2, "File", 0)})
 	f.Refs = append(f.Refs, graph.Ref{From: impl, To: face, Rel: graph.RelImplements, Span: span(src, 2, "File", 0)},
 		graph.Ref{To: face, Rel: graph.RelTypeRef, Span: span(src, 3, "File", 0)})
-	p, err := planRename(tr.graph(), tr.root, langRules, "p.File", "Doc", noneBuilt, callform.MCP)
+	p, err := planRename(tr.graph(), tr.root, langRules, nil, "p.File", "Doc", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}

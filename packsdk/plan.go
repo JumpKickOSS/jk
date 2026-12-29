@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +25,15 @@ import (
 
 // Value is the key item name with the value v.
 func Value(name, v string) protocol.KeyItem { return protocol.KeyItem{Name: name, Value: &v} }
+
+// Skips reports whether the request drops the steps of kind (BuildRequest.SkipKinds: a kind, or a
+// pattern of kinds). A pack whose one step both builds and tests runs it without the tests.
+func Skips(req *protocol.BuildRequest, kind string) bool {
+	return req != nil && slices.ContainsFunc(req.SkipKinds, func(pat string) bool {
+		ok, _ := path.Match(pat, kind)
+		return ok || pat == kind
+	})
+}
 
 // Absent is what FileDigest says of a file that is not there.
 const Absent = "absent"

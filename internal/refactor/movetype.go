@@ -68,6 +68,11 @@ func (e *call) moveType(ctx context.Context, r tools.RefactorRequest, v graphsvc
 	if err != nil {
 		return "", err
 	}
+	ms, err := readManifests(root, own.Members, v.Refactor)
+	if err != nil {
+		return "", err
+	}
+	ms.edits(v.Graph, own.Rules, respelledTypes(v.Graph, own.Rules, n.File, res.Spellings), edits)
 	var moves []Move
 	for _, m := range res.Moves {
 		from, to := inside(m.From), inside(m.To)

@@ -37,7 +37,7 @@ final class PackageActions {
         List<Object> jarOuts = new ArrayList<>();
         String ext = packaging == null ? "jar" : packaging.extension();
         jarOuts.add(J.obj("name", "jar", "path", m.name() + "-" + m.version() + "." + ext, "kind", "file"));
-        Map<String, Object> plain = plainJar(a, new ArrayList<>(jarIns), jarOuts);
+        Map<String, Object> plain = plainJar(a, new ArrayList<>(jarIns), jarOuts, packaging == null);
         if (packaging == null) {
             out.add(plain);
             return;
@@ -46,17 +46,20 @@ final class PackageActions {
         out.add(LibraryJar.beside(m, plain));
     }
 
-    /** jk's own jar of the member's classes. */
-    private static Map<String, Object> plainJar(MemberActions a, List<Object> jarIns, List<Object> jarOuts)
+    /** jk's own jar of the member's classes; {@code own} when it is what the member packages. */
+    private static Map<String, Object> plainJar(MemberActions a, List<Object> jarIns, List<Object> jarOuts, boolean own)
             throws IOException {
         Members.Member m = a.m;
         // A plugin's jar names the worker host every plugin runs under as its entry point, as jk's
         // packaging writes it (PluginModule.mainClass): its author declares none, and jk 0.60.0's jar
         // of the same sources is then byte for byte this one.
-        String main = PluginModule.isWorker(m.dir()) ? PluginModule.WORKER_MAIN : Planner.mainClass(m);
+        boolean worker = PluginModule.isWorker(m.dir());
+        String main = worker ? PluginModule.WORKER_MAIN : Planner.mainClass(m);
         // [java.manifest]: the thin jar carries the attributes as jk's packaging wrote them
         // (the project's manifest on every jar).
         Map<String, Object> attrs = new LinkedHashMap<>(new TreeMap<>(a.b.manifest()));
+        Map<String, Object> spec = jarSpec(a, main, attrs);
+        if (own && !worker) MainClass.look(a, main, spec, jarIns);
         return J.obj(
                 "id",
                 a.prefix + "java:jar",
@@ -77,7 +80,7 @@ final class PackageActions {
                 "key",
                 jarKey(a, main, attrs),
                 "run",
-                worker(jarSpec(a, main, attrs)));
+                worker(spec));
     }
 
     /** The worker's jar op: the main class, the attributes, and {@code [java.jar] exclude} when set. */

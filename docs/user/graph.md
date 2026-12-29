@@ -241,6 +241,11 @@ names it.
 In a module whose path ends in a version (`example.com/lib/v2`, `gopkg.in/yaml.v3`) a declaration is named by its
 package, as the code that uses it writes it (`lib.Foo`), by every command; `v2.Foo` and the whole path name it too.
 A `delete` takes with a Go declaration the imports only it used.
+A string under `[java]` of a `jk.toml` that names a Java, Kotlin, Groovy or Scala class (`[java.application] main`, an attribute, a processor in the
+arguments of `javac`, a plugin's setting, `[java.test]`'s class names) is a use of it: a rename or a move edits it, in the class's own member, in the
+workspace's root and in a member that has no class of that name itself, and a `delete` is refused. `main = "app.MainKt"` follows `Main.kt`
+to its new name. `main` moved to another class takes the key with it, and is not renamed while a key starts a program with it. A
+pattern (`app.Main*`) and a name in another table stay.
 When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
 by hand: …" in place of "Nothing is left".
 A rename of a TypeScript or JavaScript export reaches what tests put in its module's place: the object that a factory of `vi.mock`, `vi.doMock`,
@@ -253,7 +258,8 @@ package's `tsconfig*.json` (`dist/index.js` of `src/index.ts`). An entry with a 
 a bundler seems to build from the file, are listed under "Names the file or its own place, not edited"; a path to it in a `tsconfig.json`, a
 bundler's or a test runner's configuration is listed as `c1, c2, …`. The answer then ends with "Not done: …".
 What a file names by its own place is edited like an import, in the file moved and in those that name it:
-`new URL("./job.ts", import.meta.url)`, `import.meta.resolve`, `require.resolve`, the module of a `vi.mock` or a `jest.mock`. Listed
+`new URL("./job.ts", import.meta.url)`, also where it names `job.ts` as `./job.js`, `import.meta.resolve`, `require.resolve`, the module of a `vi.mock` or a `jest.mock`.
+The package's files that no `tsconfig.json` includes (tests in `test/` beside `"include": ["src"]`, a script, a tool's configuration) are edited too. Listed
 and not edited: an `import.meta.glob` or a `require.context` that takes other files than before, `__dirname`,
 `import.meta.dirname` and `import.meta.url` in a file whose directory changed, and an alias in a component that no `tsconfig` has.
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept when the change does not compile;

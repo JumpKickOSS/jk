@@ -23,6 +23,7 @@ import (
 	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/treekey"
+	"jumpkick.build/jk/packsdk"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -99,22 +100,16 @@ func (p *Pack) plan(ctx context.Context, in protocol.PlanParams) (protocol.PlanR
 	}
 	out.UnmatchedTests = sel.unmatched(in.Request)
 	if in.Request != nil && len(in.Request.SkipKinds) > 0 {
-		out.Actions = skipKinds(out.Actions, in.Request.SkipKinds)
+		out.Actions = skipKinds(out.Actions, in.Request)
 	}
 	return out, nil
 }
 
-func skipKinds(acts []protocol.Action, patterns []string) []protocol.Action {
+func skipKinds(acts []protocol.Action, req *protocol.BuildRequest) []protocol.Action {
 	var out []protocol.Action
 	dropped := map[string]bool{}
 	for _, a := range acts {
-		skip := false
-		for _, pat := range patterns {
-			if ok, _ := path.Match(pat, a.Kind); ok || pat == a.Kind {
-				skip = true
-			}
-		}
-		if skip {
+		if packsdk.Skips(req, a.Kind) {
 			dropped[a.ID] = true
 			continue
 		}
@@ -489,15 +484,7 @@ func (pc *planCtx) actions(verb string) []protocol.Action {
 
 // skips reports whether the request drops actions of kind (SkipKinds patterns).
 func (pc *planCtx) skips(kind string) bool {
-	if pc.request == nil {
-		return false
-	}
-	for _, pat := range pc.request.SkipKinds {
-		if ok, _ := path.Match(pat, kind); ok || pat == kind {
-			return true
-		}
-	}
-	return false
+	return packsdk.Skips(pc.request, kind)
 }
 
 // buildWritesMains reports whether go build -o <dir>/ can write the module's executables: there

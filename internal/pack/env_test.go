@@ -36,6 +36,32 @@ func TestExecRunsInTheJobsEnvironment(t *testing.T) {
 	}
 }
 
+// An exec's own value may hold the job's of a variable it takes as an input (${env:<name>}): the pack
+// says which comes first. One that does not name it so gives way to the job's.
+func TestExecEnvHoldsTheJobsValue(t *testing.T) {
+	w := newWS(t, []string{"toy"})
+	m := w.member("m", "toy", `{"envKeyed":["OPTS","PLAIN","NONE"],"envShown":["OPTS","PLAIN","NONE"],`+
+		`"envSet":{"OPTS":"-Dours=1 ${env:OPTS}","PLAIN":"ours","NONE":"-Dours=1 ${env:NONE}"}}`, nil)
+	job := map[string]string{"OPTS": "-Xmx1g ${memoryMiB} ${env:PLAIN}", "PLAIN": "theirs"}
+	base := []string{"PATH=/usr/bin:/bin"}
+	for k, v := range envOf(w) {
+		if strings.HasPrefix(k, "JK_TOY_") || k == "GORACE" {
+			base = append(base, k+"="+v)
+		}
+	}
+	for k, v := range job {
+		base = append(base, k+"="+v)
+	}
+	r, err := w.m.Run(context.Background(), w.s, "job", w.plan(m), RunOptions{Sink: w, Env: base,
+		LookupEnv: func(n string) (string, bool) { v, ok := job[n]; return v, ok }}, nil, 0)
+	if err != nil || !r.Success {
+		t.Fatalf("run: %v %+v", err, r)
+	}
+	if got, want := w.out("m", "env.txt"), "OPTS=-Dours=1 -Xmx1g ${memoryMiB} ${env:PLAIN}\nPLAIN=theirs\nNONE=-Dours=1 \n"; got != want {
+		t.Fatalf("the action saw\n%s\nwant\n%s", got, want)
+	}
+}
+
 func envOf(w *ws) map[string]string {
 	out := map[string]string{}
 	for _, kv := range w.m.baseEnv() {

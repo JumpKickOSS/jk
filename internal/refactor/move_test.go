@@ -74,7 +74,7 @@ func moveTree(t *testing.T) (*tree, *graph.Graph) {
 // field it reads, importing the old type.
 func TestPlanMoveStatic(t *testing.T) {
 	tr, g := moveTree(t)
-	p, err := planMove(g, tr.root, moveRules, "Util.twice", "Dest", noneBuilt)
+	p, err := planMove(g, tr.root, moveRules, nil, "Util.twice", "Dest", noneBuilt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestPlanMoveSaysImpliedPublic(t *testing.T) {
 			f.Decls = []graph.Decl{
 				{Symbol: sDest, Kind: graph.KindType, Name: "Dest", Span: span(destSrc, 3, "Dest", 0), Extent: graph.Span{Start: graph.Pos{Line: 3, Col: 1}, End: graph.Pos{Line: 5, Col: 2}}},
 			}
-			p, err := planMove(tr.graph(), tr.root, map[string]*protocol.RefactorRules{"lang": &rules}, "Shape.one", "Dest", noneBuilt)
+			p, err := planMove(tr.graph(), tr.root, map[string]*protocol.RefactorRules{"lang": &rules}, nil, "Shape.one", "Dest", noneBuilt)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +144,7 @@ func TestPlanMoveKeepsCRLF(t *testing.T) {
 	}{
 		{name: "move", tree: moveTree,
 			plan: func(g *graph.Graph, root string) (*movePlan, error) {
-				return planMove(g, root, moveRules, "Util.twice", "Dest", noneBuilt)
+				return planMove(g, root, moveRules, nil, "Util.twice", "Dest", noneBuilt)
 			},
 			want: map[string]string{
 				"p/Util.x":   "package p\n\nimport q.Dest\n\nclass Util {\n  public static int k = 2;\n  static int use() { return Dest.twice(1); }\n  int inst() { return 0; }\n}\n",
@@ -194,11 +194,11 @@ func TestPlanMoveRefusals(t *testing.T) {
 		{"Util.twice", "Nowhere", "no type in this workspace is Nowhere"},
 		{"Util.twice", "Util", "already declared in"},
 	} {
-		if _, err := planMove(g, tr.root, moveRules, c.address, c.to, noneBuilt); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := planMove(g, tr.root, moveRules, nil, c.address, c.to, noneBuilt); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s → %s: %v, want %q", c.address, c.to, err, c.want)
 		}
 	}
-	if _, err := planMove(g, tr.root, langRules, "Util.twice", "Dest", noneBuilt); err == nil || !strings.Contains(err.Error(), "RefactorRules.moves") {
+	if _, err := planMove(g, tr.root, langRules, nil, "Util.twice", "Dest", noneBuilt); err == nil || !strings.Contains(err.Error(), "RefactorRules.moves") {
 		t.Errorf("no move rules: %v", err)
 	}
 }

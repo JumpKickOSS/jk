@@ -288,6 +288,7 @@ func TestPlan(t *testing.T) {
 	}{
 		{"build plans install, build, test", vite, "build", nil, []string{"install", "build", "test"}, nil, ""},
 		{"skip tests", vite, "build", &protocol.BuildRequest{SkipTests: true}, []string{"install", "build"}, nil, ""},
+		{"a check build", vite, "build", &protocol.BuildRequest{SkipKinds: []string{"node:t*"}}, []string{"install", "build"}, nil, ""},
 		{"compile", vite, "compile", nil, []string{"install", "build"}, nil, ""},
 		{"all suites run the default tier", vite, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{AllSuites: true}}, []string{"install", "build", "test"}, []string{"allSuites"}, ""},
 		{"a named suite is not the Node tests'", vite, "test", &protocol.BuildRequest{Tests: &protocol.TestSelection{Suites: []string{"e2e"}}}, []string{"install", "build"}, nil, ""},

@@ -947,7 +947,41 @@
         "fileMoves": {"$ref": "#/$defs/RefactorFileMoves", "description": "What moving one of the language's source files means (a rename of a file: address); absent, jkd moves none of its files."},
         "typeMoves": {"type": "boolean", "description": "A rename of a type to a qualified name in another namespace moves the type there, and the pack's exact tier answers the change (extract with moveType); absent, jkd refuses such a rename."},
         "proves": {"type": "boolean", "description": "The pack's exact tier proves a refactoring's change of one member's files once written (extract with prove): a change it proves is kept with no build of the member and no tests, one it refutes is restored, and one it cannot tell is proven by the member's build."},
-        "projects": {"type": "array", "items": {"type": "string"}, "description": "Names of files that make their directory, below a member's, a project of its own, which the member's build does not cover: a refactoring that reaches such a project is proven there by the exact facts alone, and says where it is not."}
+        "projects": {"type": "array", "items": {"type": "string"}, "description": "Names of files that make their directory, below a member's, a project of its own, which the member's build does not cover: a refactoring that reaches such a project is proven there by the exact facts alone, and says where it is not."},
+        "manifest": {"$ref": "#/$defs/RefactorManifest", "description": "Where a manifest (jk.toml) names the language's types: a rename, a move or a delete of one takes such a place for a use. Absent: nowhere."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorManifest": {
+      "description": "Where the strings of a manifest name a language's types, and how. A key is dotted, with * for any one part; an array's elements have the array's key.",
+      "type": "object",
+      "required": ["tables", "names"],
+      "properties": {
+        "tables": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "The tables in whose strings, however deep, a type's qualified name is that type."},
+        "entry": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "The keys whose whole string is the name of a type run by its entry function (entry of the rules): a name without a namespace is one there, and the key follows that function to another type."},
+        "simple": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "The keys whose strings name a type by its name alone too, after the last \":\" when they hold one."},
+        "names": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/RefactorTypeName"}, "description": "The ways a qualified name is written."},
+        "fileTypes": {"type": "array", "items": {"$ref": "#/$defs/RefactorFileType"}, "description": "The types that hold what a source file declares outside any type."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorTypeName": {
+      "description": "A way to write a type's qualified name.",
+      "type": "object",
+      "required": ["namespace", "nested"],
+      "properties": {
+        "namespace": {"type": "string", "minLength": 1, "description": "Separates the parts of the namespace and the type."},
+        "nested": {"type": "string", "minLength": 1, "description": "Separates a type and one declared in it."}
+      },
+      "additionalProperties": false
+    },
+    "RefactorFileType": {
+      "description": "The type that holds the declarations outside any type of a file. The file may give it another name, which a move of the file then keeps.",
+      "type": "object",
+      "required": ["suffix", "name"],
+      "properties": {
+        "suffix": {"type": "string", "minLength": 1, "description": "How the file's name ends."},
+        "name": {"type": "string", "minLength": 1, "description": "The type's name, {Name} the file's name without the suffix, its first letter upper-cased and each character no name may have an underscore."}
       },
       "additionalProperties": false
     },

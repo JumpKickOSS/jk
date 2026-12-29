@@ -311,7 +311,8 @@ func companionName(tmpl, name string) string {
 // planRename computes the rename of address to to from g's exact facts and the files under root.
 // built reports whether the member holding a file has exact facts (a build compiles it), so a
 // file there without them is one the rename cannot see into.
-func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
+// ms are the workspace's manifests, which may name what it renames (nil: none is read).
+func planRename(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, ms *manifests, address, to string, built func(p string) bool, form callform.Form) (*Plan, error) {
 	address = normAddress(address)
 	to = strings.TrimSpace(to)
 	nodes, err := chooser{g: g, nobody: "Nothing was edited"}.one(address, "declaration")
@@ -442,6 +443,12 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	if err := p.clashes(g); err != nil {
 		return nil, err
 	}
+	for _, rn := range p.Renames {
+		n, _ := g.Node(rn.Old)
+		if us := ms.runs(g, r, n); len(us) > 0 {
+			return nil, refuse("Nothing was edited: a program starts with %s by its name, and could not with another:\n  %s\nTry: name another type there first.", n.Label(), us[0].place())
+		}
+	}
 
 	if err := p.sites(g, fs, nodes[0], built); err != nil {
 		return nil, err
@@ -468,6 +475,12 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			p.Moves = append(p.Moves, Move{From: n.File, To: dst})
 		}
 	}
+	// The manifests that name the type, or the one that holds what a moved file declares outside any.
+	types := fileTypes(g, r, p.Moves)
+	if isTypeKind(kind) {
+		types = append(types, renamedType(nodes[0], to)...)
+	}
+	ms.edits(g, r, types, p.Edits)
 	// After the moves: a path naming a file the rename moves is a mention (mentions).
 	p.mentions(g, fs, root, rules)
 	return p, nil

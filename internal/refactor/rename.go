@@ -43,7 +43,11 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 	if strings.TrimSpace(r.Also) != "" && pend != nil && pend.Address == normAddress(r.Address) && pend.To == r.To {
 		return e.applyAlso(ctx, r, v, pend)
 	}
-	p, err := planRename(v.Graph, root, v.Refactor, r.Address, r.To, builtMembers(v), callform.Of(ctx))
+	ms, err := readManifests(root, v.Members, v.Refactor)
+	if err != nil {
+		return "", err
+	}
+	p, err := planRename(v.Graph, root, v.Refactor, ms, r.Address, r.To, builtMembers(v), callform.Of(ctx))
 	var tm *typeMoveAsked
 	if errors.As(err, &tm) {
 		return e.moveType(ctx, r, v, tm.node, start)
