@@ -44,8 +44,7 @@ final class SiblingGraph {
     List<Planner.SiblingOutput> siblings(Members.Member m, Set<Scope> scopes, boolean jars, boolean packaged) {
         List<Planner.SiblingOutput> out = new ArrayList<>();
         for (Members.Member s : members.closure(m.id(), scopes)) {
-            if (jars && packaged)
-                out.add(new Planner.SiblingOutput(Planner.prefix(s) + Planner.KIND_JAR, "jar", false));
+            if (jars && packaged) out.add(new Planner.SiblingOutput(LibraryJar.action(s), "jar", false));
             // A test run reads the classes the sibling runs from (ClassesTransform); a compile, its own.
             else if (jars) out.add(new Planner.SiblingOutput(ClassesTransform.classesAction(s), "classes", false));
             else out.add(new Planner.SiblingOutput(Planner.prefix(s) + "java:compile", "classes", true));
@@ -99,7 +98,7 @@ final class SiblingGraph {
                     k.version()));
         }
         for (Members.Member s : members.closure(m.id(), shape)) {
-            deps.add(J.obj("role", "dependency", "action", Planner.prefix(s) + "java:jar", "output", "jar"));
+            deps.add(J.obj("role", "dependency", "action", LibraryJar.action(s), "output", "jar"));
         }
         return deps;
     }

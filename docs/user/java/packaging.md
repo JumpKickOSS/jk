@@ -142,6 +142,13 @@ The library of the language that a module's main classes are written in (`kotlin
 locked version, as the Kotlin Gradle plugin writes it. One that `jk.toml` declares stays in its own table's
 scope (`TestJavaConsumersOfLanguageLibraries`).
 
+What `jk install` and `jk publish` send out for a Spring Boot, Grails or Quarkus application, or an
+IntelliJ plugin, is the program under the plain coordinate. It is no library: its classes are under
+`BOOT-INF/`, or not in the jar at all. Both verbs say so, as a warning when the POM of a library member
+of the workspace names it. Inside the workspace the members that depend on such a member get a plain
+jar of its classes and resources (`target/library/`), in whatever they run or ship
+(`TestJavaSpringBootMemberIsALibraryToOthers`, `TestJavaQuarkusMemberIsALibraryToOthers`).
+
 A repository may be a bucket: `s3://<bucket>/<path>` (S3, or a store that speaks it, by `endpoint`) or
 `gs://<bucket>/<path>`. The request is signed with `access-key`, `secret-key` and, on S3,
 `session-token` and `region`, from `[repositories.<name>]` of `~/.jk/config.toml` or the project's

@@ -101,7 +101,7 @@ final class Bundles {
         int n = 0;
         // The siblings' jar actions as the plan reads them (in a jk workspace, by its own closure).
         Map<String, Members.Member> byJar = new LinkedHashMap<>();
-        for (Members.Member s : members.all().values()) byJar.put(Planner.prefix(s) + "java:jar", s);
+        for (Members.Member s : members.all().values()) byJar.put(LibraryJar.action(s), s);
         for (Object o : c.runtimeDeps()) {
             if (!(o instanceof Map<?, ?> d) || !(d.get("action") instanceof String action)) continue;
             Members.Member s = byJar.get(action);
@@ -415,7 +415,7 @@ final class Bundles {
             for (Resolutions.Pkg k : r.warLib()) packages.add(k.id() + "@" + k.version());
             Set<String> jars = new HashSet<>();
             for (Members.Member s : members.closure(m.id(), unshipped.warLib())) {
-                jars.add(Planner.prefix(s) + "java:jar");
+                jars.add(LibraryJar.action(s));
             }
             return new Held(packages, jars);
         }

@@ -72,6 +72,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **The POM of a Kotlin, Groovy or Scala library names the language's library.** `jk install` and `jk publish` left out
   what jk itself puts on the class path, so programs that Maven, Gradle or jk built on the library ended in
   `NoClassDefFoundError`. Install or publish such a library again.
+- **A member can depend on a Spring Boot, Grails or Quarkus application.** It got the application's packaged jar, whose
+  classes no class path sees: it compiled, and then failed as it ran. It gets a plain jar of the classes, under `jk run`
+  and `jk dev`, in the tests, and in every jar, war, image and native executable. `jk install` and `jk publish` still
+  send out the program, and now say that it is no library.
 - **A program that ends in an error says what is declared provided and so not on its class path.**
 - **`jk import` writes a war that holds what the original held.** A library that the POM declares for the tests is
   no longer shipped because another one brings it (Mockito in a war), a Gradle war leaves out all that
