@@ -213,11 +213,13 @@ public final class PomXml {
         if (platforms.isEmpty() && managed.isEmpty()) return;
         openDependencyManagement(sb, platforms, version);
         for (Dependency d : managed) {
+            // An entry that only excludes, of a library the lock does not hold, has no version to say.
+            String at = version.apply(d);
             appendManagedEntry(
                     sb,
                     d.group(),
                     d.name(),
-                    version.apply(d),
+                    Dependency.PLATFORM_MANAGED_VERSION.equals(at) ? null : at,
                     d.isTestsKind() ? "test-jar" : "jar",
                     d.isTestsKind() ? "tests" : d.classifier(),
                     d.exclusions());
@@ -229,14 +231,16 @@ public final class PomXml {
             StringBuilder sb,
             String group,
             String artifact,
-            String version,
+            @Nullable String version,
             String type,
             @Nullable String classifier,
             List<String> exclusions) {
         sb.append("      <dependency>\n");
         sb.append("        <groupId>").append(escape(group)).append("</groupId>\n");
         sb.append("        <artifactId>").append(escape(artifact)).append("</artifactId>\n");
-        sb.append("        <version>").append(escape(version)).append("</version>\n");
+        if (version != null) {
+            sb.append("        <version>").append(escape(version)).append("</version>\n");
+        }
         if (!"jar".equalsIgnoreCase(type)) {
             sb.append("        <type>").append(escape(type)).append("</type>\n");
         }

@@ -887,12 +887,23 @@ final class GradleModelImporter {
     private void ruled(
             GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed, ImportReport.Builder local) {
         List<Dependency> managed = new ArrayList<>(deps.getOrDefault(Scope.MANAGED, List.of()));
-        Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toSet());
+        Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toCollection(HashSet::new));
         for (String[] given : GradleVersions.ruled(p, written, platformed, local)) {
             String artifact = given[0].substring(given[0].indexOf(':') + 1);
+            written.add(given[0]);
             managed.add(
                     Dependency.of(shortNames.of(given[0]).orElse(artifact), given[0], VersionSelector.parse(given[1])));
         }
+        p.managedExclusions().forEach((module, patterns) -> {
+            List<String> excluded = membersToo(patterns);
+            if (written.contains(module)) {
+                managed.replaceAll(d -> d.module().equals(module) ? d.withExclusions(excluded) : d);
+                return;
+            }
+            String artifact = module.substring(module.indexOf(':') + 1);
+            managed.add(Dependency.platformManaged(shortNames.of(module).orElse(artifact), module)
+                    .withExclusions(excluded));
+        });
         if (!managed.isEmpty()) deps.put(Scope.MANAGED, managed);
     }
 
@@ -1351,9 +1362,13 @@ final class GradleModelImporter {
 
     /** What {@code d} leaves out of what comes through it, a project of the build under the name jk gives it. */
     private List<String> exclusions(GradleModel.Dependency d) {
-        if (d.intransitive()) return List.of("*:*");
+        return d.intransitive() ? List.of("*:*") : membersToo(d.excludes());
+    }
+
+    /** {@code patterns}, and each that names a project of the build under the name jk gives that as well. */
+    private List<String> membersToo(List<String> patterns) {
         Set<String> out = new LinkedHashSet<>();
-        for (String pattern : d.excludes()) {
+        for (String pattern : patterns) {
             out.add(pattern);
             for (GradleModel.Project q : model.projects()) {
                 String name = namesByPath.get(q.path());

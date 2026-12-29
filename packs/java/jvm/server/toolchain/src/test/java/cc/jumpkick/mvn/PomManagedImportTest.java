@@ -74,8 +74,15 @@ class PomManagedImportTest {
                 .extracting(
                         Dependency::library,
                         Dependency::module,
-                        d -> d.version().raw())
-                .containsExactly(tuple("commons-io", "commons-io:commons-io", "2.16.1"));
+                        d -> d.version().raw(),
+                        Dependency::exclusions)
+                .containsExactly(
+                        tuple("commons-io", "commons-io:commons-io", "2.16.1", List.of()),
+                        tuple(
+                                "snakeyaml",
+                                "org.yaml:snakeyaml",
+                                "=" + Dependency.PLATFORM_MANAGED_VERSION,
+                                List.of("org.foo:bar")));
 
         List<String> messages = TestImporters.messages(result);
         assertThat(messages)
@@ -83,8 +90,8 @@ class PomManagedImportTest {
                         .isEqualTo("dependencyManagement in this POM: 1 unused pin moved to [java.managed-dependencies]"
                                 + " (commons-io:commons-io)"))
                 .anySatisfy(m -> assertThat(m)
-                        .isEqualTo("dependencyManagement in this POM: exclusions on 1 versionless entry apply only"
-                                + " where declared (org.yaml:snakeyaml)"))
+                        .isEqualTo("dependencyManagement in this POM: exclusions on 1 module moved to"
+                                + " [java.managed-dependencies] (org.yaml:snakeyaml)"))
                 .noneMatch(m -> m.contains("declared dependencies only"));
 
         String rendered = JkBuildRenderer.render(build);
@@ -92,7 +99,7 @@ class PomManagedImportTest {
         assertThat(JkBuildParser.parse(rendered).dependencies().of(Scope.MANAGED))
                 .as("the rendering reads back")
                 .extracting(Dependency::module)
-                .containsExactly("commons-io:commons-io");
+                .containsExactly("commons-io:commons-io", "org.yaml:snakeyaml");
     }
 
     @Test
@@ -324,5 +331,32 @@ class PomManagedImportTest {
         Path file = root.resolve(rel);
         Files.createDirectories(requireNonNull(file.getParent()));
         Files.writeString(file, xml);
+    }
+
+    @Test
+    void a_declaration_with_exclusions_of_its_own_beside_managed_ones_is_a_row(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>com.ex</groupId>
+                  <artifactId>app</artifactId>
+                  <version>0.1.0</version>
+                  <dependencyManagement><dependencies><dependency>
+                    <groupId>org.foo</groupId><artifactId>lib</artifactId><version>1</version>
+                    <exclusions>
+                      <exclusion><groupId>org.foo</groupId><artifactId>managed</artifactId></exclusion>
+                    </exclusions>
+                  </dependency></dependencies></dependencyManagement>
+                  <dependencies><dependency>
+                    <groupId>org.foo</groupId><artifactId>lib</artifactId>
+                    <exclusions>
+                      <exclusion><groupId>org.foo</groupId><artifactId>own</artifactId></exclusion>
+                    </exclusions>
+                  </dependency></dependencies>
+                </project>
+                """);
+
+        assertThat(TestImporters.messages(result))
+                .anyMatch(m -> m.startsWith("org.foo:lib excludes org.foo:managed by its managed entry too"));
     }
 }

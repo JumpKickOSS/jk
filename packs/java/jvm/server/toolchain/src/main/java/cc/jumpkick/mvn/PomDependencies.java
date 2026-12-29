@@ -171,6 +171,23 @@ public final class PomDependencies {
         return rows;
     }
 
+    /** A row where {@code managed} leaves out of a declaration with exclusions of its own what Maven, which takes those alone, has. */
+    private static void sayMore(Dependency managed, Map<Scope, List<Dependency>> byScope, ImportReport.Builder report) {
+        for (List<Dependency> declared : byScope.values()) {
+            for (Dependency d : declared) {
+                if (!d.module().equals(managed.module()) || d.exclusions().isEmpty()) continue;
+                List<String> more = managed.exclusions().stream()
+                        .filter(x ->
+                                !d.exclusions().contains(x) && !d.exclusions().contains("*:*"))
+                        .toList();
+                if (more.isEmpty()) continue;
+                report.warning(d.module() + " excludes " + String.join(", ", more) + " by its managed entry too, where"
+                        + " Maven takes the declaration's own exclusions alone: declare what the module needs of it");
+                return;
+            }
+        }
+    }
+
     /**
      * BOM imports become {@code [platform]} entries with their versions resolved; a published parent
      * whose chain manages versions is carried as one {@code [platform]} entry of its own, so the
@@ -207,22 +224,25 @@ public final class PomDependencies {
         Set<String> seen = new HashSet<>();
         for (EffectiveModel.InlinePin pin : mgmt.inline()) {
             Pom.Dep dep = pin.dep();
-            if (dep.version() == null || dep.version().isBlank()) {
-                rows.versionless(pin.owner(), dep.module());
-                continue;
-            }
-            if (PluginFacts.usable(dep.version()) == null) {
+            // One without a version leaves it to who asks for the library, and excludes all the same.
+            String version = dep.version() == null || dep.version().isBlank()
+                    ? null
+                    : dep.version().trim();
+            if (version == null && dep.exclusions().isEmpty()) continue;
+            if (version != null && PluginFacts.usable(version) == null) {
                 rows.unresolved(pin.owner(), dep.module());
                 continue;
             }
             if (DependencyMapping.unmappedType(dep) != null || !seen.add(dep.module())) continue;
             Dependency row = ExclusionMapping.apply(
-                    Dependency.of(
-                            DependencyMapping.handle(dep),
-                            dep.module(),
-                            VersionSelector.parse(dep.version().trim())),
+                    version == null
+                            ? Dependency.platformManaged(DependencyMapping.handle(dep), dep.module())
+                            : Dependency.of(
+                                    DependencyMapping.handle(dep), dep.module(), VersionSelector.parse(version)),
                     dep,
                     report);
+            if (version == null && row.exclusions().isEmpty()) continue;
+            sayMore(row, byScope, report);
             if (pin.reactorParent() && hoisted != null) {
                 // Reported once, by the workspace import, when the root's table is written.
                 if (hoisted.stream().noneMatch(h -> h.module().equals(row.module()))) hoisted.add(row);

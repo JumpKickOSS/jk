@@ -112,9 +112,9 @@ class GradleClassPathNetworkTest {
                 .containsEntry("org.apache.logging.log4j:log4j-api", "2.25.2")
                 .containsEntry("commons-codec:commons-codec", "1.15");
         assertThat(r.root().dependencies().of(Scope.MANAGED))
-                .as("written once, by the comparison with the BOM")
-                .isEmpty();
-        assertThat(excluded(r.root(), Scope.MAIN))
+                .as("the versions are written by the comparison with the BOM")
+                .allMatch(Dependency::isPlatformManaged);
+        assertThat(excluded(r.root(), Scope.MANAGED))
                 .containsEntry("httpclient", List.of("commons-logging:commons-logging"));
     }
 

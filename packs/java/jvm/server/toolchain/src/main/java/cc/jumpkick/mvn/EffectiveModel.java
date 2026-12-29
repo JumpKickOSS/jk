@@ -525,6 +525,18 @@ final class EffectiveModel {
         return table;
     }
 
+    /** The entries of {@link #managedTable} that exclude something, by {@code group:artifact}, the first per module. */
+    Map<String, Pom.Dep> managedExclusions() {
+        Map<String, Pom.Dep> out = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
+        for (Dependency d : managed(model)) {
+            String module = d.getGroupId() + ":" + d.getArtifactId();
+            if (isImport(d) || !seen.add(module) || d.getExclusions().isEmpty()) continue;
+            out.put(module, toDep(d));
+        }
+        return out;
+    }
+
     private List<Dependency> ownManaged() {
         return managed(raw);
     }

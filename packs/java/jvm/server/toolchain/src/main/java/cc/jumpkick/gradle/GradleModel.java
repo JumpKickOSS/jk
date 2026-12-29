@@ -93,6 +93,8 @@ record GradleModel(
             List<SourceSet> sourceSets,
             List<Configuration> configurations,
             Map<String, String> managedVersions,
+            /** {@code group:artifact} → what {@code dependencyManagement { }} leaves out below it, whatever brings it. */
+            Map<String, List<String>> managedExclusions,
             @Nullable String springBootBom,
             List<String> importedBoms,
             List<Task> tasks,
@@ -747,6 +749,7 @@ record GradleModel(
                 sourceSets,
                 configurations,
                 Jsonl.strMap(p, MANAGED_VERSIONS),
+                lists(Jsonl.nested(p, "managedExclusions")),
                 Jsonl.str(p, SPRING_BOOT_BOM),
                 Jsonl.strArray(p, IMPORTED_BOMS),
                 tasks,

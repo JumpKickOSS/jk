@@ -17,8 +17,10 @@ import cc.jumpkick.resolver.LanguageRuntimeInject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -342,6 +344,52 @@ class ImportPinsTest {
         assertThat(Files.readString(app))
                 .as("app's own other is one step away, and brings it in Maven too")
                 .doesNotContain("exclude");
+    }
+
+    /** eladmin: the workspace leaves a library out below another, and a module's pin is too low. */
+    @Test
+    void a_managed_entry_that_only_excludes_is_no_pin_to_raise() throws Exception {
+        String entry = "leaf = { group = \"org.demo\", exclude = [\"org.demo:other\"] }\n";
+        Path root = manifest(".", "[workspace]\nmembers = [\"app\"]\n\n[java.managed-dependencies]\n" + entry)
+                .getParent();
+        Path app = manifest(
+                "app", "[java.dependencies]\nleaf = \"org.demo:leaf:1.0\"\nmiddle = \"org.demo:middle:1.0\"\n");
+
+        assertThat(raise(root)).singleElement().asString().contains("org.demo:leaf 1.0 raised to ");
+        assertThat(Files.readString(app)).doesNotContain("org.demo:leaf:1.0");
+        assertThat(Files.readString(root.resolve("jk.toml"))).contains(entry);
+    }
+
+    /** The one gives the version, the other what the library is without: a member has both. */
+    @Test
+    void a_member_s_managed_exclusions_leave_the_workspace_s_version() throws Exception {
+        publish("brings", "1.0", "org.demo:leaf:1.0");
+        publish("brings", "1.1", "org.demo:leaf:1.0");
+        publish("top", "1.0", "org.demo:brings:1.1");
+        Path root = manifest(
+                        ".",
+                        "[workspace]\nmembers = [\"app\"]\n\n[java.managed-dependencies]\nbrings = \"org.demo:brings:1.0\"\n")
+                .getParent();
+        manifest(
+                "app",
+                "[java.dependencies]\ntop = \"org.demo:top:1.0\"\n\n[java.managed-dependencies]\n"
+                        + "brings = { group = \"org.demo\", exclude = [\"org.demo:leaf\"] }\n");
+        Map<String, Lockfile> locks = new HashMap<>();
+        RepoGroup.clearProcessFetchCache();
+        RepoGroup repos = RepoGroup.of(new MavenRepo(
+                "fx",
+                dir.resolve("repo").toUri(),
+                new Http(),
+                new Cas(dir.resolve("cas")),
+                RepoCredential.ANONYMOUS,
+                false));
+
+        over(repos, locks::put).raise(root, List.of(), Map.of(), ImportProgress.NONE);
+
+        assertThat(Objects.requireNonNull(locks.get("app")).artifacts())
+                .extracting(a -> a.moduleArtifact() + " " + a.version())
+                .contains("top 1.0", "brings 1.0")
+                .noneMatch(a -> a.startsWith("leaf"));
     }
 
     /** From 4.12 on the lock adds the engine by itself; below it none runs the tests. */

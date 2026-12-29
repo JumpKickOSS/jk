@@ -118,15 +118,20 @@ public final class ManifestDeps {
 
     /**
      * A {@code [java.managed-dependencies]} entry pins the version a transitive edge onto its module
-     * resolves to, so it must carry one: a versionless coordinate, a git, path or workspace source
-     * has nothing to pin.
+     * resolves to, or leaves something out below it, or both: one that does neither, a git, path or
+     * workspace source has nothing to say.
      */
     private static void requireManagedVersions(@Nullable List<Dependency> managed) {
         if (managed == null) return;
         for (Dependency d : managed) {
-            if (d.isPlatformManaged() || d.isGit() || d.isPath() || d.isWorkspace() || d.isFile()) {
-                throw new JkBuildParseException(Scope.MANAGED.tomlTable() + "." + d.library()
-                        + " must be `group:artifact:version`; a git, path or workspace source cannot be pinned");
+            if (d.isPlatformManaged() && d.exclusions().isEmpty()
+                    || d.isGit()
+                    || d.isPath()
+                    || d.isWorkspace()
+                    || d.isFile()) {
+                throw new JkBuildParseException(
+                        Scope.MANAGED.tomlTable() + "." + d.library()
+                                + " must be `group:artifact:version`, or a table with `exclude`; a git, path or workspace source cannot be pinned");
             }
         }
     }

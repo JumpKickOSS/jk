@@ -193,6 +193,27 @@ class PomExporterTest {
     }
 
     @Test
+    void a_managed_entry_that_only_excludes_exports_without_a_version() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.managed-dependencies]
+                commons-io = { group = "commons-io", exclude = ["org.example:noise"] }
+                """);
+
+        String xml = PomExporter.export(b).xml();
+
+        assertThat(xml).containsSubsequence("<dependencyManagement>", "<exclusion>", "<groupId>org.example</groupId>");
+        assertThat(xml.substring(xml.indexOf("<dependencyManagement>"), xml.indexOf("</dependencyManagement>")))
+                .doesNotContain("<version>");
+    }
+
+    @Test
     void fixtures_are_not_a_published_artifact() {
         JkBuild producer = parse("""
                 name  = "helpers"

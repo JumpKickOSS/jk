@@ -76,6 +76,20 @@ from 4.0 it ships in none of them, as with Boot's own Maven plugin. A dependency
 `optional = true` is the compiler's and the tests' alone, whatever the framework (Gradle's `compileOnly`:
 Lombok). `TestJavaSpringBootServesWithWhatIsProvided` starts each and asks it over HTTP.
 
+<a id="managed-dependencies"></a>**What holds wherever a library comes from** is written in `[java.managed-dependencies]`, in the program and in
+the tests: its version, what it is to come without, or both. Without a version, the library has the one it would
+have anyway.
+
+```toml
+[java.managed-dependencies]
+commons-io = "commons-io:commons-io:2.20.0"
+spring-boot-starter = { group = "org.springframework.boot", exclude = ["org.springframework.boot:spring-boot-starter-logging"] }
+```
+
+The workspace root's table holds for every member. `jk import` writes the exclusions of a POM's `<dependencyManagement>`, its
+parents' too, and those of Gradle's `dependencyManagement { }` there; those of `configurations.all { exclude }` go on each
+dependency that brings the library.
+
 **Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
 is out of the graph wherever that package comes in through another one, beside what the POM that asks for
 it excludes, as in Maven. Where your own table declares the package, its `exclude` list takes the place of

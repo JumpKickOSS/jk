@@ -2,8 +2,10 @@
 package cc.jumpkick.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.JkBuildRenderer;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -225,6 +227,69 @@ class GradleNothingDroppedTest {
         assertThat(rows(r))
                 .containsExactly(
                         "source set jmh: src/jmh is a test suite, compiled with the tests; jk test -s jmh runs it");
+    }
+
+    /** Named as the folder is, not as the source set. */
+    @Test
+    void a_source_set_with_capitals_is_the_suite_its_folder_names(@TempDir Path root) throws Exception {
+        write(root, "src/integrationTest/java/a/AIT.java");
+        String sets = MAIN_AND_TEST
+                + ",{\"name\":\"it\",\"java\":[\"src/integrationTest/java\"],\"resources\":[],\"kotlin\":[]}";
+
+        GradleBuildImport.Result r =
+                read(root, "\"java\"", sets, declares("itImplementation", "org.example:it-data:1.0"), "");
+
+        assertThat(coordinates(r.root(), Scope.TEST)).containsExactly("org.example:it-data:1.0");
+        assertThat(rows(r))
+                .containsExactly("source set it: src/integrationTest is a test suite, compiled with the tests;"
+                        + " jk test -s integrationTest runs it");
+    }
+
+    @Test
+    void a_folder_the_tests_read_too_is_no_suite(@TempDir Path root) throws Exception {
+        write(root, "src/integrationTest/java/a/AIT.java");
+        String sets = "{\"name\":\"main\",\"java\":[\"src/main/java\"],\"resources\":[],\"kotlin\":[]},"
+                + "{\"name\":\"test\",\"java\":[\"src/test/java\",\"src/integrationTest/java\"],\"resources\":[],\"kotlin\":[]},"
+                + "{\"name\":\"integrationTest\",\"java\":[\"src/integrationTest/java\"],\"resources\":[],\"kotlin\":[]}";
+
+        GradleBuildImport.Result r = read(root, "\"java\"", sets, "", "");
+
+        assertThat(r.root().build().testExtraSrc()).containsExactly("src/integrationTest/java");
+        assertThat(rows(r))
+                .contains("source set integrationTest has no jk equivalent; what source set test reads of it is"
+                        + " compiled there")
+                .noneMatch(m -> m.contains("jk test -s"));
+    }
+
+    @Test
+    void the_folders_of_fixtures_and_of_tests_on_a_device_are_no_suites(@TempDir Path root) throws Exception {
+        write(root, "src/androidTest/java/a/ATest.java");
+        write(root, "src/testFixtures/java/a/Fixture.java");
+        String sets = MAIN_AND_TEST
+                + ",{\"name\":\"androidTest\",\"java\":[\"src/androidTest/java\"],\"resources\":[],\"kotlin\":[]}"
+                + ",{\"name\":\"testFixtures\",\"java\":[\"src/testFixtures/java\"],\"resources\":[],\"kotlin\":[]}";
+
+        GradleBuildImport.Result r = read(root, "\"java\"", sets, "", "");
+
+        assertThat(rows(r))
+                .contains("source set androidTest has no jk equivalent; sources not imported")
+                .noneMatch(m -> m.contains("test suite"));
+    }
+
+    @Test
+    void an_exclusion_of_the_dependency_management_plugin_holds_whatever_brings_its_library(@TempDir Path root) {
+        GradleBuildImport.Result r = read(
+                root,
+                "\"java\"",
+                MAIN_AND_TEST,
+                declares("implementation", "org.example:lib:1.0"),
+                ",\"managedExclusions\":{\"org.example:brought\":[\"org.example:noise\"]}");
+
+        assertThat(r.root().dependencies().of(Scope.MANAGED))
+                .extracting(d -> d.module(), d -> d.isPlatformManaged(), d -> d.exclusions())
+                .containsExactly(tuple("org.example:brought", true, List.of("org.example:noise")));
+        assertThat(JkBuildRenderer.render(r.root()))
+                .contains("brought = { group = \"org.example\", exclude = [\"org.example:noise\"] }");
     }
 
     @Test

@@ -10,14 +10,12 @@ import java.util.Map;
 
 /**
  * The report rows for a POM's inline {@code dependencyManagement}: per owning POM, the pins written
- * to {@code [java.managed-dependencies]}, the entries written with {@code exclude}, the ones with
- * exclusions and no version, and the ones whose version is still a property.
+ * to {@code [java.managed-dependencies]}, the entries written with {@code exclude}, and the ones whose version is still a property.
  */
 final class ManagedRows {
 
     private final Map<String, List<String>> pinned = new LinkedHashMap<>();
     private final Map<String, List<String>> excluding = new LinkedHashMap<>();
-    private final Map<String, List<String>> versionless = new LinkedHashMap<>();
     private final Map<String, List<String>> unresolved = new LinkedHashMap<>();
 
     /** A row written for {@code owner}'s entry: counted as a pin, or as an exclusion when it carries one. */
@@ -25,10 +23,6 @@ final class ManagedRows {
         (row.exclusions().isEmpty() ? pinned : excluding)
                 .computeIfAbsent(owner, k -> new ArrayList<>())
                 .add(row.module());
-    }
-
-    void versionless(String owner, String module) {
-        versionless.computeIfAbsent(owner, k -> new ArrayList<>()).add(module);
     }
 
     void unresolved(String owner, String module) {
@@ -40,8 +34,6 @@ final class ManagedRows {
                 + count(modules, "unused pin") + " moved to [java.managed-dependencies] (" + sample(modules) + ")"));
         excluding.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": exclusions on "
                 + count(modules, "module") + " moved to [java.managed-dependencies] (" + sample(modules) + ")"));
-        versionless.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": exclusions on "
-                + count(modules, "versionless entry") + " apply only where declared (" + sample(modules) + ")"));
         unresolved.forEach((owner, modules) -> report.warning("dependencyManagement in " + owner + ": "
                 + count(modules, "pin") + " with unresolved versions dropped (" + sample(modules) + ")"));
     }
@@ -63,8 +55,7 @@ final class ManagedRows {
 
     static String count(List<String> modules, String noun) {
         int n = modules.size();
-        String plural = noun.endsWith("entry") ? noun.substring(0, noun.length() - 1) + "ies" : noun + "s";
-        return n + " " + (n == 1 ? noun : plural);
+        return n + " " + noun + (n == 1 ? "" : "s");
     }
 
     static String sample(List<String> modules) {

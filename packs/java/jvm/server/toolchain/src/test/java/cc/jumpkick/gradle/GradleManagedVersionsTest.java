@@ -41,6 +41,7 @@ class GradleManagedVersionsTest {
                   {"path":":","projectName":"app","dir":"","group":"g","version":"1",
                    "plugins":["java","io.spring.dependency-management"],"importedBoms":["org.ex:bom:1"],
                    "managedVersions":{"org.ex:tomcat":"11","org.ex:extra":"3","org.ex:same":"10","org.ex:raised":"9","org.ex:written":"11"},
+                   "managedExclusions":{"org.ex:extra":["org.ex:noise"]},
                    "resolved":["org.ex:tomcat@11","org.ex:extra@3","org.ex:same@10","org.ex:raised@12","org.ex:written@11"],
                    "configurations":[{"name":"implementation","dependencies":[
                        {"kind":"module","group":"org.ex","artifact":"tomcat"},
@@ -63,7 +64,8 @@ class GradleManagedVersionsTest {
 
         assertThat(outcome.exit()).as(String.valueOf(outcome.error())).isZero();
         assertThat(Files.readString(root.resolve("jk.toml")))
-                .contains("[java.managed-dependencies]\nextra = \"org.ex:extra:3\"\ntomcat = \"org.ex:tomcat:11\"\n")
+                .contains(
+                        "[java.managed-dependencies]\nextra = { group = \"org.ex\", version = \"3\", exclude = [\"org.ex:noise\"] }\ntomcat = \"org.ex:tomcat:11\"\n")
                 .contains("tomcat = \"org.ex:tomcat\"")
                 .doesNotContain("same")
                 .doesNotContain("raised");

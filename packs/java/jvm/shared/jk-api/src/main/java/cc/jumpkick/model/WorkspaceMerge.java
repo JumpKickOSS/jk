@@ -172,7 +172,10 @@ public final class WorkspaceMerge {
 
     /** Add a BOM or managed entry to a member's table unless an earlier entry already manages that module. */
     private static void addPlatform(List<Dependency> platform, Dependency bom) {
-        if (platform.stream().noneMatch(e -> e.module().equals(bom.module()))) platform.add(bom);
+        // A managed entry without a version only excludes: another's version is no answer to it, nor it to that.
+        if (platform.stream()
+                .noneMatch(e -> e.module().equals(bom.module()) && e.isPlatformManaged() == bom.isPlatformManaged()))
+            platform.add(bom);
     }
 
     /**

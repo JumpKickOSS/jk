@@ -1835,14 +1835,12 @@ def ownManagement(dm) {
     return privateField(dm, 'dependencyManagementContainer').globalDependencyManagement
 }
 
-// The `exclude`s of `dependencyManagement { dependencies { } }`: on the declared dependency each is of, a
-// row for a library that others bring. One configuration's own block is a row too.
+// The `exclude`s of `dependencyManagement { dependencies { } }`, by the library each is of, whatever
+// brings that. One configuration's own block is a row.
 def managedExclusions(Project p, Map m, dm) {
     privateField(privateField(ownManagement(dm), 'explicitExclusions'), 'exclusionsByDependency').each { module, exclusions ->
         def patterns = exclusions.collect { it.groupId + ':' + it.artifactId }.sort()
-        def on = m.configurations.collectMany { c -> c.dependencies.findAll { it.kind == 'module' && it.group + ':' + it.artifact == module } }
-        on.each { it.excludes = ((it.excludes ?: []) + patterns).unique() }
-        if (patterns && !on) notCarried(p, "exclude ${patterns.join(', ')} of $module in dependencyManagement { }")
+        if (patterns) m.managedExclusions = (m.managedExclusions ?: [:]) + [(module.toString()): patterns]
     }
     // The plugin has one for each configuration it was asked about, most of them empty.
     privateField(privateField(dm, 'dependencyManagementContainer'), 'configurationDependencyManagement').each { configuration, own ->

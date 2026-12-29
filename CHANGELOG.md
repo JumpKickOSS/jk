@@ -65,8 +65,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   `jaxb2-maven-plugin` names is `[java.jaxb] src`, which takes a file now.
 - **Kotlin and Groovy see the Java of `extra-src`.** It was compiled after them: "Unresolved reference". KSP reads it too,
   and other processors run over the Java that a KSP processor writes.
-- **Tests whose JUnit 4 comes only through another library run after a Maven import** (commons-collections: 4,194 of them).
-  The import writes `junit:junit` to `[java.test-dependencies]` and says so.
+- **`jk import` keeps the exclusions that a build manages.** Those of a `<dependencyManagement>` entry without a version, and
+  of Gradle's `dependencyManagement { }`, were a line of the report, so a Spring Boot application on Log4j had Logback beside
+  it. They are in `[java.managed-dependencies]` now, where an entry may say `exclude` alone, and hold in the tests too. A
+  version that the build sets over its BOM's keeps the BOM's exclusions. Import again, or add the entry.
+- **An import raises a JUnit 4 older than 4.12 that a library or a BOM holds**, where the tests use it: without that nothing
+  runs them. An import whose lock is refused says so, with the reason.
 - **The advice for an old Lombok works.** jk compiles with its own JDK's javac whatever `[java] jdk` names, so the row asks for
   Lombok 1.18.40 or later. A Lombok that a BOM holds too old has the row as well.
 - **`jk import` keeps source and test folders outside the module.** A `<sourceDirectory>`,
