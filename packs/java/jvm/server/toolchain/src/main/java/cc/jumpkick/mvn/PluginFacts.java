@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.JkBuildRenderer;
+import cc.jumpkick.compat.ProjectFolders;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.host.JdkCompilerAccess;
@@ -553,7 +554,10 @@ final class PluginFacts {
                         .noneMatch(e -> e.getGoals().contains("compile"));
     }
 
-    /** The module-relative main source directory: {@code <build><sourceDirectory>}, else {@code src/main/java}. */
+    /**
+     * The module-relative main source directory: {@code <build><sourceDirectory>}, {@code ../src} for one
+     * beside the module, absolute beyond the project; else {@code src/main/java}.
+     */
     static String mainSourceDirectory(Model model) {
         Build build = model.getBuild();
         String declared = build == null ? null : usable(build.getSourceDirectory());
@@ -563,13 +567,13 @@ final class PluginFacts {
         if (dir != null && path.isAbsolute() && path.startsWith(dir.toPath())) {
             return dir.toPath().relativize(path).toString().replace('\\', '/');
         }
-        return declared.replace('\\', '/');
+        return SourceTreePlugins.moduleRelative(declared, dir == null ? null : dir.toPath());
     }
 
     /**
-     * The module-relative {@code <build><testSourceDirectory>} when it is a directory under the
-     * module that neither of jk's layouts takes for tests ({@code src/test/java}, {@code test/src});
-     * null otherwise.
+     * The module-relative {@code <build><testSourceDirectory>} when it is a directory of the project
+     * ({@code ../test} for one beside the module) that neither of jk's layouts takes for tests ({@code
+     * src/test/java}, {@code test/src}); null otherwise.
      */
     static @Nullable String testSourceDirectory(Model model) {
         Build build = model.getBuild();
@@ -578,7 +582,8 @@ final class PluginFacts {
         if (declared == null || dir == null) return null;
         Path path = Path.of(declared);
         Path abs = path.isAbsolute() ? path : dir.toPath().resolve(path);
-        if (!abs.normalize().startsWith(dir.toPath().normalize()) || !Files.isDirectory(abs)) return null;
+        if (!Files.isDirectory(abs)) return null;
+        if (!abs.normalize().startsWith(dir.toPath().normalize())) return ProjectFolders.outside(dir.toPath(), abs);
         String rel =
                 dir.toPath().normalize().relativize(abs.normalize()).toString().replace('\\', '/');
         return rel.isEmpty() || rel.equals("src/test/java") || rel.equals("test/src") ? null : rel;

@@ -14,6 +14,12 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.
+- **`jk import` keeps source and test folders outside the module.** A `<sourceDirectory>`,
+  `<testSourceDirectory>` or Gradle `srcDirs` such as `../src` (kryo) was dropped, the tests without a word. It is now
+  `extra-src`, and Gradle's other source and resource folders inside the project are written too. What `jk.toml`
+  cannot name is an error in the report, which says what is left out: resources and a web application outside the
+  module, Kotlin, Groovy or Scala in a folder of its own, a folder outside the project. Import again if your build names
+  such folders, or if its report said "outside JumpKick's layout".
 - **`jk import` of a Gradle build keeps what the build leaves out.** `exclude` on a configuration, or on all of them, and
   `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
   application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that

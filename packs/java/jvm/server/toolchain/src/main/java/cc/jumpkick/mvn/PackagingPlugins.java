@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedQuarkus;
+import cc.jumpkick.compat.ProjectFolders;
 import cc.jumpkick.compat.RelocationRules;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.model.BuildBlock;
@@ -11,7 +12,6 @@ import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PluginConfig;
 import cc.jumpkick.model.ToolchainSpec;
 import java.io.File;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -83,7 +83,7 @@ final class PackagingPlugins {
                 .orElse(ImageTable.EMPTY);
         // Packaging decides: a parent's <build><plugins> declaration of the war plugin is inherited
         // by every jar module and binds nothing there.
-        BuildBlock.War war = "war".equals(model.getPackaging()) ? mapWar(em) : null;
+        BuildBlock.War war = "war".equals(model.getPackaging()) ? mapWar(em, report) : null;
         return new Packaging(
                 fatJar,
                 Collections.unmodifiableMap(new LinkedHashMap<>(relocate)),
@@ -98,7 +98,7 @@ final class PackagingPlugins {
      * {@code [java.war]} for a {@code war}-packaged module: {@code <warName>} or a {@code <finalName>}
      * other than Maven's default as its name, {@code <warSourceDirectory>} as its webapp.
      */
-    static BuildBlock.War mapWar(EffectiveModel em) {
+    static BuildBlock.War mapWar(EffectiveModel em, ImportReport.Builder report) {
         Model model = em.model();
         String name = null;
         String webapp = null;
@@ -107,27 +107,21 @@ final class PackagingPlugins {
             String warName = PluginFacts.child(config, "warName");
             if (warName != null) name = warName;
             String source = PluginFacts.child(config, "warSourceDirectory");
-            if (source != null) webapp = moduleRelative(source, model.getProjectDirectory());
+            if (source != null) {
+                File dir = model.getProjectDirectory();
+                webapp = SourceTreePlugins.moduleRelative(source, dir == null ? null : dir.toPath());
+            }
+        }
+        if (webapp != null && (ProjectFolders.leaves(webapp) || webapp.contains(".."))) {
+            report.error("<warSourceDirectory> " + webapp + ": left out, the war is without it: [java.war] webapp"
+                    + " takes a folder inside the module; move or copy it into " + BuildBlock.War.DEFAULT_WEBAPP);
+            webapp = null;
         }
         String finalName = model.getBuild() == null ? null : model.getBuild().getFinalName();
         if (name == null && finalName != null && !finalName.equals(model.getArtifactId() + "-" + model.getVersion())) {
             name = finalName;
         }
         return new BuildBlock.War(name, webapp == null ? BuildBlock.War.DEFAULT_WEBAPP : webapp);
-    }
-
-    /** {@code path} relative to {@code moduleDir}, with a leading {@code ${basedir}} or an absolute prefix dropped. */
-    private static String moduleRelative(String path, java.io.@Nullable File projectDir) {
-        String p = path.replace('\\', '/');
-        for (String prefix : List.of("${basedir}/", "${project.basedir}/")) {
-            if (p.startsWith(prefix)) return p.substring(prefix.length());
-        }
-        Path asPath = Path.of(p).normalize();
-        if (projectDir == null || !asPath.isAbsolute()) return p;
-        Path moduleDir = projectDir.toPath().toAbsolutePath().normalize();
-        return asPath.startsWith(moduleDir)
-                ? moduleDir.relativize(asPath).toString().replace('\\', '/')
-                : p;
     }
 
     /** Every {@code <relocation>} of the module's shade plugin, in declaration order; empty without the plugin. */

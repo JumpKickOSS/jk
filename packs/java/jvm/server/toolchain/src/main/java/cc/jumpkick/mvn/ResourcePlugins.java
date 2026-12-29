@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ProjectFolders;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.ResourceFilter;
@@ -166,11 +167,16 @@ final class ResourcePlugins {
             List<String> filtered,
             ImportReport.Builder report) {
         Set<String> unsupported = new LinkedHashSet<>();
+        Set<String> said = new LinkedHashSet<>();
         for (Resource resource : resources) {
             String raw = resource.getDirectory();
             String dir =
                     raw == null || raw.isBlank() ? layoutDir : SourceTreePlugins.moduleRelative(raw.trim(), baseDir);
-            if (dir.startsWith("/") || dir.contains("..") || !Files.isDirectory(baseDir.resolve(dir))) continue;
+            if (!Files.isDirectory(baseDir.resolve(dir))) continue;
+            if (ProjectFolders.leaves(dir) || dir.contains("..")) {
+                if (!said.contains(dir) && ProjectFolders.holdsFiles(baseDir.resolve(dir))) said.add(dir);
+                continue;
+            }
             if (dir.isEmpty()) {
                 // The module directory itself: as a root it would put the sources and the POM on the
                 // classpath. Maven copies only what its includes name.
@@ -189,6 +195,11 @@ final class ResourcePlugins {
             } else if (!dir.equals(layoutDir) && !dirs.contains(dir)) {
                 dirs.add(dir);
             }
+        }
+        if (!said.isEmpty()) {
+            report.error(element + " " + String.join(", ", said) + ": left out, the "
+                    + (layoutDir.equals(MAIN_RESOURCES) ? "jar is" : "tests are") + " without them: [java.resources]"
+                    + " takes folders inside the module; move or copy them into " + layoutDir);
         }
         if (!unsupported.isEmpty()) {
             report.warning(element + " " + String.join(", ", unsupported)

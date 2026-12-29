@@ -9,6 +9,7 @@ import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.compat.PortablePaths;
+import cc.jumpkick.compat.ProjectFolders;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.FixtureRoots;
@@ -532,7 +533,7 @@ final class GradleModelImporter {
         String mainClass = p.mainClass() != null ? p.mainClass() : manifest.remove("Main-Class");
         manifest.remove("Main-Class");
         BuildBlock build = carried.into(BuildBlock.EMPTY.withFixtures(fixturesRoot(p, applied, local)));
-        if (applied.contains("war")) build = build.withWar(warOf(p, name));
+        if (applied.contains("war")) build = build.withWar(warOf(p, name, local));
         if (p.bootBuildInfo() || applied.contains(GradleImporter.GIT_PROPERTIES_PLUGIN)) {
             build = build.withBuildInfo(BuildBlock.BuildInfo.DEFAULT);
             if (p.bootBuildInfo()) BuildInfoPlugins.reportBoot(report);
@@ -595,6 +596,11 @@ final class GradleModelImporter {
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
         jkBuild = GradleTests.apply(p, buildRoot.resolve(p.dir()), jkBuild, paths, set -> suiteRoot(p, set), local);
         jkBuild = GradleContents.apply(p, buildRoot.resolve(p.dir()), jkBuild, local);
+        // The sources of a root with modules are not imported, and its layout would be theirs too.
+        if (!p.path().equals(":") || model.projects().size() == 1) {
+            jkBuild = new GradleSourceFolders(p, buildRoot.resolve(p.dir()), dir -> writtenByMapped(p, dir), local)
+                    .apply(jkBuild);
+        }
         jkBuild =
                 GradleKotlin.apply(p, applied, quarkus != null, jkBuild, set -> compiledAsTests(p, set), paths, local);
         jkBuild = GradleModuleSettings.jarExcludes(p, jkBuild);
@@ -609,12 +615,18 @@ final class GradleModelImporter {
     }
 
     /** {@code [java.war]}: the {@code war} task's file name where it is not jk's own, and its web application. */
-    private static BuildBlock.War warOf(GradleModel.Project p, String name) {
+    private static BuildBlock.War warOf(GradleModel.Project p, String name, ImportReport.Builder report) {
         GradleModel.War war = p.war();
         String file = war == null || war.name() == null ? null : war.name().replaceFirst("\\.war$", "");
         String version = versionOf(p.version());
         if (version == null ? p.name().equals(file) : (name + "-" + version).equals(file)) file = null;
-        return new BuildBlock.War(file, war == null || war.webapp() == null ? "" : war.webapp());
+        String webapp = war == null || war.webapp() == null ? "" : war.webapp();
+        if (!webapp.isEmpty() && ProjectFolders.leaves(webapp)) {
+            report.error("war: its web application " + webapp + " is left out: [java.war] webapp takes a folder inside"
+                    + " the module; move or copy it into " + BuildBlock.War.DEFAULT_WEBAPP);
+            webapp = BuildBlock.War.DEFAULT_WEBAPP;
+        }
+        return new BuildBlock.War(file, webapp);
     }
 
     /**
@@ -1264,7 +1276,6 @@ final class GradleModelImporter {
     }
 
     private void reportSourceSets(GradleModel.Project p, ImportReport.Builder local) {
-        GradleGenerators generators = new GradleGenerators(p, dir -> writtenByMapped(p, dir));
         for (GradleModel.SourceSet s : p.sourceSets()) {
             if (s.name().equals("testFixtures")) {
                 Path dir = buildRoot.resolve(p.dir());
@@ -1287,32 +1298,6 @@ final class GradleModelImporter {
                                         + " is a test suite, compiled with the tests;" + " jk test -s " + suite
                                         + " runs it");
                 continue;
-            }
-            List<String> odd = new ArrayList<>();
-            String prefix = "src/" + s.name() + "/";
-            // The Avro plugin's own output, which [java.avro] generates in its place.
-            GradleModel.Avro avro = p.avro();
-            String avroOut = avro == null || avro.buildDir() == null
-                    ? null
-                    : avro.buildDir() + "/generated-" + s.name() + "-avro-java";
-            Set<String> generated = generators.report(s, local);
-            for (String dir : s.java()) {
-                if (dir.equals(prefix + "java") || dir.equals(avroOut) || generated.contains(dir)) continue;
-                if (!writtenByMapped(p, dir)) odd.add(dir);
-            }
-            for (String dir : s.kotlin())
-                if (!dir.equals(prefix + "kotlin") && !dir.equals(prefix + "java")) odd.add(dir);
-            for (LanguageCompiler language : List.of(LanguageCompiler.GROOVY, LanguageCompiler.SCALA)) {
-                for (String dir : s.rootsOf(language))
-                    if (!dir.equals(prefix + language.key())
-                            && !odd.contains(dir)
-                            && !s.java().contains(dir)) odd.add(dir);
-            }
-            for (String dir : s.resources()) if (!dir.equals(prefix + "resources")) odd.add(dir);
-            if (!odd.isEmpty()) {
-                local.warning("source set " + s.name() + " reads "
-                        + String.join(", ", odd.stream().map(p::withWriters).toList())
-                        + ", outside JumpKick's layout; move them or generate them");
             }
         }
     }
