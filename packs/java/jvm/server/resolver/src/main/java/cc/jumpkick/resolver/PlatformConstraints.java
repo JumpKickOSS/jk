@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -303,18 +304,22 @@ public final class PlatformConstraints {
      * BOM for the coordinate in every table, as it does when a workspace merge sets one member's
      * {@code managed} row beside another member's pin. A root of {@code lent}, whose version a sibling
      * wrote, is no user root of this project: where the project's own table manages the module it
-     * takes that version, as a consumer's dependencyManagement governs what a library brings.
+     * takes that version, as a consumer's dependencyManagement governs what a library brings. Where
+     * siblings alone speak, it has the highest version that one of them, or a BOM of theirs, says.
      */
-    LockRoots.Roots apply(LockRoots.Roots declared, Set<String> injectedRuntimes, Set<String> lent) {
+    LockRoots.Roots apply(LockRoots.Roots declared, Set<String> injectedRuntimes, Map<String, List<String>> lent) {
         LockRoots.Roots roots = new LockRoots.Roots(
                 governed(declared.main(), injectedRuntimes, lent),
                 governed(declared.test(), injectedRuntimes, lent),
                 declared.processor(),
                 declared.fileDeps());
         Map<String, String> pinned = exactPins(roots);
-        stripBomForExactRoots(roots.main(), versions, provenance, injectedRuntimes, managedByManifest);
-        stripBomForExactRoots(roots.test(), versions, provenance, injectedRuntimes, managedByManifest);
-        stripBomForExactRoots(roots.processor(), versions, provenance, injectedRuntimes, managedByManifest);
+        Set<String> kept = new HashSet<>(injectedRuntimes);
+        for (String module : managedBySibling) if (lent.containsKey(module)) kept.add(module);
+        stripBomForExactRoots(roots.main(), versions, provenance, kept, managedByManifest);
+        // A version of the tests that is the table's own takes nothing from it: main's graph has no other word.
+        stripBomForExactRoots(roots.test(), versions, provenance, kept, versions.keySet());
+        stripBomForExactRoots(roots.processor(), versions, provenance, kept, managedByManifest);
         overrides.keySet().retainAll(versions.keySet());
         return new LockRoots.Roots(
                 materializePlatformManaged(roots.main(), pinned),
@@ -323,20 +328,26 @@ public final class PlatformConstraints {
                 roots.fileDeps());
     }
 
-    /** {@code roots}, each of {@code lent} that the project's own table manages under that table's version and exclusions. */
-    private List<Dependency> governed(List<Dependency> roots, Set<String> injectedRuntimes, Set<String> lent) {
+    /**
+     * {@code roots}, each of {@code lent} under the version and exclusions of the project's own table
+     * where that manages it, else at the highest version of its siblings'.
+     */
+    private List<Dependency> governed(
+            List<Dependency> roots, Set<String> injectedRuntimes, Map<String, List<String>> lent) {
         List<Dependency> out = new ArrayList<>(roots.size());
         for (Dependency d : roots) {
             String version = versions.get(d.module());
-            boolean mine = version != null
-                    && lent.contains(d.module())
-                    && !managedBySibling.contains(d.module())
-                    && !injectedRuntimes.contains(d.module())
-                    && !d.isWorkspace()
-                    && !d.isGit()
-                    && !d.isPath();
-            if (!mine) {
+            List<String> asked = lent.get(d.module());
+            if (asked == null || injectedRuntimes.contains(d.module()) || d.isWorkspace() || d.isGit() || d.isPath()) {
                 out.add(d);
+                continue;
+            }
+            if (version == null || managedBySibling.contains(d.module())) {
+                boolean versioned = d.version() instanceof VersionSelector.Exact || d.isPlatformManaged();
+                String highest = Stream.concat(asked.stream(), Stream.ofNullable(version))
+                        .max(Versions::compare)
+                        .orElse(null);
+                out.add(versioned && highest != null ? d.withVersion(VersionSelector.parse("=" + highest)) : d);
                 continue;
             }
             Set<String> excluded = new LinkedHashSet<>(d.exclusions());
@@ -580,6 +591,11 @@ public final class PlatformConstraints {
                 constraintProvenance.put(mod, provenance);
             }
         }
+    }
+
+    /** The modules that only a sibling's table manages: the version is a floor there. */
+    Set<String> managedBySibling() {
+        return managedBySibling;
     }
 
     private static void stripBomForExactRoots(

@@ -70,7 +70,16 @@ class LockSiblingWordsTest {
                 Arguments.of("the root's BOM", main(leaf("1.0")), main(LIB), platform(bom("2")), "2.0"),
                 Arguments.of("a sibling with a BOM", with(VERSIONLESS, bom("2")), with(LIB, bom("1")), NONE, "1.0"),
                 Arguments.of("a sibling's BOM alone", with(VERSIONLESS, bom("2")), main(LIB), NONE, "2.0"),
-                Arguments.of("a version beside a sibling's BOM", with(leaf("1.0"), bom("2")), main(LIB), NONE, "1.0"),
+                Arguments.of("a version beside a sibling's BOM", with(leaf("1.0"), bom("2")), main(LIB), NONE, "2.0"),
+                Arguments.of(
+                        "the consumer's own managed entry over its BOM",
+                        main(leaf("1.0")),
+                        Map.of(
+                                Scope.MAIN, List.of(LIB),
+                                Scope.PLATFORM, List.of(bom("2")),
+                                Scope.MANAGED, List.of(leaf("3.0"))),
+                        NONE,
+                        "3.0"),
                 Arguments.of(
                         "a sibling's managed entry",
                         Map.of(Scope.MAIN, List.of(VERSIONLESS), Scope.MANAGED, List.of(leaf("3.0"))),
@@ -116,6 +125,18 @@ class LockSiblingWordsTest {
 
         assertThat(leafOf(dir, NONE, with(LIB, bom("2")), siblings, new ArrayList<>()))
                 .isEqualTo("2.0");
+    }
+
+    /** The highest of what the members ask for, as of what libraries ask for: no order of theirs decides. */
+    @Test
+    void of_two_siblings_the_higher_version_is_used(@TempDir Path dir) throws Exception {
+        for (List<String> order : List.of(List.of("1.0", "3.0"), List.of("3.0", "1.0"))) {
+            Map<String, Map<Scope, List<Dependency>>> siblings =
+                    Map.of("lib", main(leaf(order.get(0))), "other", main(leaf(order.get(1))));
+            Map<Scope, List<Dependency>> app = Map.of(Scope.MAIN, List.of(LIB, Dependency.workspace("other")));
+
+            assertThat(leafOf(dir, NONE, app, siblings, new ArrayList<>())).isEqualTo("3.0");
+        }
     }
 
     @Test

@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A package has one version on all of them: the member's own where it declares the package, in
  * whatever table, else what its managed table (or the root's) says, as of any package others bring,
- * else that of the nearest entry. What is left out below it is the member's own to
+ * else the highest that an entry asks for ({@link #lent}). What is left out below it is the member's own to
  * say where it declares the package, else what every path to it excludes. A lock solves the tables
  * but {@code test} as one graph, so there a package is what the paths of all of them make it.
  */
@@ -53,7 +54,7 @@ final class SiblingPackages {
     private final Map<Scope, List<Dependency>> tables;
     private final Map<String, Map<Scope, Dependency>> own = new LinkedHashMap<>();
     private final Set<String> carried = new LinkedHashSet<>();
-    private final Set<String> lent = new LinkedHashSet<>();
+    private final Map<String, List<String>> lent = new LinkedHashMap<>();
     private final Set<String> members = new LinkedHashSet<>();
 
     /**
@@ -79,9 +80,13 @@ final class SiblingPackages {
         Reached<String> testDev = MemberPaths.reach(self, EnumSet.of(Scope.TEST_DEV), workspace);
 
         Map<String, Dependency> nearest = new LinkedHashMap<>();
+        Map<String, List<String>> versions = new HashMap<>();
         for (Reached<String> path : List.of(main, shipped, compile, launch, tests)) {
             members.addAll(path.members());
-            path.packages().forEach((key, held) -> nearest.putIfAbsent(key, held.declared()));
+            path.packages().forEach((key, held) -> {
+                nearest.putIfAbsent(key, held.declared());
+                versions.merge(key, held.versions(), MemberPaths::union);
+            });
         }
         nearest.forEach((key, found) -> {
             Set<Scope> in = EnumSet.noneOf(Scope.class);
@@ -95,6 +100,8 @@ final class SiblingPackages {
             place(key, testCompile, TEST_COMPILE, Scope.TEST, in, added);
             place(key, tests, TESTS, Scope.TEST, in, added);
             add(key, found, added, List.of(compile, launch), tests);
+            if (!own.containsKey(key))
+                lent.merge(found.module(), versions.getOrDefault(key, List.of()), MemberPaths::union);
         });
         // Its tests jar, or its jar under a classifier, is the member's word on the module too.
         own.values().forEach(declared -> declared.values().forEach(d -> lent.remove(d.module())));
@@ -108,8 +115,8 @@ final class SiblingPackages {
         return carried;
     }
 
-    /** The {@code group:artifact}s whose version a sibling alone writes: no table of the member's names one. */
-    Set<String> lent() {
+    /** The {@code group:artifact}s that no table of the member's names, each with every version a sibling writes. */
+    Map<String, List<String>> lent() {
         return lent;
     }
 
@@ -146,7 +153,6 @@ final class SiblingPackages {
                     .add(entry.withExclusions(scope == Scope.TEST ? testExcluded : excluded));
         }
         if (!mainOwn && !added.isEmpty()) carried.add(entry.module());
-        if (governs == null) lent.add(entry.module());
     }
 
     /** The member's own entry of a package, the one the lock's main graph is rooted at first, or null. */

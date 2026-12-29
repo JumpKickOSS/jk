@@ -42,14 +42,27 @@ public final class WorkspaceMerge {
      * A member as {@link #applyToModule} folds it, and the {@code group:artifact}s its main graph
      * carries only because a sibling it depends on declares them, whatever its tests declare. Such a
      * version is no pin of the member's: in its graph it is an ordinary transitive version, as a Maven
-     * dependency's own pin is to its consumers. {@code lent} are the ones whose word is a sibling's
-     * alone, a package's version, a BOM or a managed entry: what the member's own table or the root's
-     * manages comes before each of them.
+     * dependency's own pin is to its consumers. {@code lent} is what the siblings alone say: what the
+     * member's own table or the root's manages comes before it.
      */
-    public record Applied(JkBuild manifest, Set<String> carried, Set<String> lent) {
+    public record Applied(JkBuild manifest, Set<String> carried, Lent lent) {
         public Applied {
             carried = Set.copyOf(carried);
-            lent = Set.copyOf(lent);
+        }
+    }
+
+    /**
+     * What a member has on its siblings' word alone: the {@code packages} none of its own tables
+     * names, each with every version a sibling writes, and the BOMs and managed entries, {@code
+     * tables}. All are floors, as what a library asks for is: the highest is used.
+     */
+    public record Lent(Map<String, List<String>> packages, Set<String> tables) {
+
+        public static final Lent NONE = new Lent(Map.of(), Set.of());
+
+        public Lent {
+            packages = Map.copyOf(packages);
+            tables = Set.copyOf(tables);
         }
     }
 
@@ -60,7 +73,7 @@ public final class WorkspaceMerge {
         boolean catalog =
                 root.workspace() != null && !root.workspace().dependencies().isEmpty();
         if (allModules.isEmpty() && !catalog)
-            return new Applied(Variants.unionDependencies(module), Set.of(), Set.of());
+            return new Applied(Variants.unionDependencies(module), Set.of(), Lent.NONE);
 
         // Lock scopes see the UNION of every variant value's dependency overlays — one lockfile
         // covers every variant (Variants.unionDependencies; the build folds only the selected
@@ -109,7 +122,7 @@ public final class WorkspaceMerge {
         // The packages of every sibling on one of its class paths, in the table that puts them there.
         // A sibling a processor table names is on none: it runs in the compiler, with its own lock's.
         SiblingPackages siblings = new SiblingPackages(self, workspace, managed, resolvedByScope);
-        Set<String> lent = new HashSet<>(siblings.lent());
+        Set<String> tables = new HashSet<>();
         int ownBoms = platform.size();
         int ownManaged = managed.size();
         for (String member : siblings.members()) {
@@ -118,8 +131,8 @@ public final class WorkspaceMerge {
             addTable(platform, sibling.dependencies().of(Scope.PLATFORM), siblingByArtifact, wsDeps, internal);
             addTable(managed, sibling.dependencies().of(Scope.MANAGED), siblingByArtifact, wsDeps, internal);
         }
-        for (Dependency d : platform.subList(ownBoms, platform.size())) lent.add(d.module());
-        for (Dependency d : managed.subList(ownManaged, managed.size())) lent.add(d.module());
+        for (Dependency d : platform.subList(ownBoms, platform.size())) tables.add(d.module());
+        for (Dependency d : managed.subList(ownManaged, managed.size())) tables.add(d.module());
         if (platform.isEmpty()) {
             resolvedByScope.remove(Scope.PLATFORM);
         } else {
@@ -131,7 +144,8 @@ public final class WorkspaceMerge {
             resolvedByScope.put(Scope.MANAGED, managed);
         }
 
-        return new Applied(module.withDependencyScopes(resolvedByScope), siblings.carried(), lent);
+        return new Applied(
+                module.withDependencyScopes(resolvedByScope), siblings.carried(), new Lent(siblings.lent(), tables));
     }
 
     /**

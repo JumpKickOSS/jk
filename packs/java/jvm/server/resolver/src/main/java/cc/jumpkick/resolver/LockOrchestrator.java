@@ -12,6 +12,7 @@ import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.UnmappedPolicy;
+import cc.jumpkick.model.WorkspaceMerge;
 import cc.jumpkick.repo.EffectivePomBuilder;
 import cc.jumpkick.repo.GradleModuleMetadata;
 import cc.jumpkick.repo.Pom;
@@ -88,8 +89,8 @@ public final class LockOrchestrator {
     /** The {@code group:artifact}s a standalone solve holds only through a sibling; see {@link #withCarriedFloors}. */
     private Set<String> carriedFloors = Set.of();
 
-    /** The {@code group:artifact}s whose word is a sibling's alone; see {@link #withSiblingWords}. */
-    private Set<String> lent = Set.of();
+    /** What only a sibling says; see {@link #withSiblingWords}. */
+    private WorkspaceMerge.Lent lent = WorkspaceMerge.Lent.NONE;
 
     /** The conditional dependencies the active plugins declare; see {@link #withConditionalDependencies}. */
     private List<ConditionalDependencies.Rule> conditionalRules = List.of();
@@ -263,12 +264,12 @@ public final class LockOrchestrator {
     }
 
     /**
-     * The packages, BOMs and managed entries only a sibling writes ({@link
-     * cc.jumpkick.model.WorkspaceMerge.Applied#lent}): the member's own platform table comes before
-     * each, as a consumer's dependencyManagement comes before what a library it uses declares.
+     * The packages, BOMs and managed entries only a sibling writes: the member's own platform table
+     * comes before each, as a consumer's dependencyManagement comes before what a library it uses
+     * declares, and beside one another and the libraries the highest version is used.
      */
-    public LockOrchestrator withSiblingWords(Set<String> lent) {
-        this.lent = Set.copyOf(lent);
+    public LockOrchestrator withSiblingWords(WorkspaceMerge.Lent lent) {
+        this.lent = lent;
         return this;
     }
 
@@ -689,7 +690,7 @@ public final class LockOrchestrator {
             PlatformConstraints.BomTables bomTables)
             throws IOException, InterruptedException {
         PlatformConstraints constraints =
-                PlatformConstraints.collect(sharedPlatform(project), repos, pomBuilder, bomTables, lent);
+                PlatformConstraints.collect(sharedPlatform(project), repos, pomBuilder, bomTables, lent.tables());
         adoptVersionlessRoots(project, constraints, pomBuilder, bomTables);
         Solve union = solveManifest(
                 projectDir,
@@ -802,7 +803,7 @@ public final class LockOrchestrator {
         for (LinkedHashMap<String, Dependency> graph : List.of(declared.main(), declared.test())) {
             runtimes.addAll(LanguageRuntimeInject.followPlatform(graph, bomConstraints, carriedFloors::contains));
         }
-        LockRoots.Roots roots = constraints.apply(declared.split(), runtimes, lent);
+        LockRoots.Roots roots = constraints.apply(declared.split(), runtimes, lent.packages());
         for (String line : constraints.renderedOverrides()) observer.onOverride(line);
         // The framework a suite declares is the framework it runs on: an injected engine's own edge
         // onto it takes the declared pin, as a transitive takes a direct dependency's in Maven. A
@@ -826,6 +827,7 @@ public final class LockOrchestrator {
         if (sharedSource != null) {
             sharedSource.setManagedExclusions(constraints.managedExclusions());
             sharedSource.setBomExclusions(constraints.bomExclusions());
+            sharedSource.setFloorManaged(constraints.managedBySibling());
             sharedSource.setWorkspaceModules(workspaceModules);
             sharedSource.setFloorVersions(floors);
             sharedSource.setPinOrigins(constraints.pinOrigins());

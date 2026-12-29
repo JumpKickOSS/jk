@@ -75,6 +75,9 @@ public final class MavenPackageSource implements PackageSource {
     /** Versions the lock a floating pass replaces held, keyed like {@link #lockedVersionPrefs}; see {@link #floorVersion}. */
     private volatile Map<String, String> floorVersions = Map.of();
 
+    /** See {@link #setFloorManaged}. */
+    private Set<String> floorManaged = Set.of();
+
     /** Per managed {@code group:artifact}, the BOM or {@code [java.managed-dependencies]} entry its pin came from. */
     private volatile PinOrigins pinOrigins = PinOrigins.NONE;
 
@@ -405,6 +408,15 @@ public final class MavenPackageSource implements PackageSource {
         this.lockedVersionPrefs = Map.copyOf(Objects.requireNonNull(prefs, "prefs"));
     }
 
+    /** The {@code group:artifact}s whose platform pin is a floor whatever the policy: a workspace sibling's word. */
+    void setFloorManaged(Set<String> modules) {
+        this.floorManaged = Set.copyOf(modules);
+    }
+
+    private PlatformPolicy policyOn(String ga) {
+        return floorManaged.contains(ga) ? PlatformPolicy.FLOOR : platformPolicy;
+    }
+
     /** The prior lock's versions a floating pass must not go below, by package key and by {@code group:artifact}. */
     public void setFloorVersions(Map<String, String> floors) {
         this.floorVersions = Map.copyOf(Objects.requireNonNull(floors, "floors"));
@@ -426,7 +438,7 @@ public final class MavenPackageSource implements PackageSource {
         if (pinOrigins.byModule().isEmpty()) return null;
         String ga = PackageId.parse(pkg).ga();
         return pinOrigins.of(
-                ga, firstNonBlank(bomConstraints.get(ga), bomConstraints.get(pkg)), platformPolicy, constraint);
+                ga, firstNonBlank(bomConstraints.get(ga), bomConstraints.get(pkg)), policyOn(ga), constraint);
     }
 
     /**
@@ -1298,7 +1310,7 @@ public final class MavenPackageSource implements PackageSource {
         if (VersionSelectors.looksLikeMavenRange(trimmed)) {
             VersionSet range = VersionSelectors.constraintFromPomVersion(trimmed);
             if (bomPin != null) {
-                if (platformPolicy == PlatformPolicy.FLOOR) {
+                if (policyOn(ga) == PlatformPolicy.FLOOR) {
                     // The pin lifts the range; it does not replace it. A pin inside or below the
                     // range leaves the range's own ceiling in force. A pin above that ceiling
                     // lifts past it, as it does for a bare edge: FLOOR never clamps.
@@ -1312,7 +1324,7 @@ public final class MavenPackageSource implements PackageSource {
 
         // Platform map entry.
         if (bomPin != null) {
-            if (platformPolicy == PlatformPolicy.FLOOR) {
+            if (policyOn(ga) == PlatformPolicy.FLOOR) {
                 // Opt-in soft platform: pin is a floor; preferBom still front-loads the pin.
                 return VersionSet.atLeast(floorOf(bomPin, trimmed), true);
             }
