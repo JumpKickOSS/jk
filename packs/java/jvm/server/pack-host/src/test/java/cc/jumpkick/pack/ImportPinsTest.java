@@ -116,6 +116,18 @@ class ImportPinsTest {
                 "name = \"" + name + "\"\nversion = \"1\"\n\n[java]\nversion = 25\ngroup = \"x\"\n\n" + tables);
     }
 
+    /** A front end's files are on a class path by a dependency on it, and no repository is asked for it. */
+    @Test
+    void a_dependency_on_a_front_end_is_none_a_solve_looks_for() throws Exception {
+        manifest(".", "[workspace]\nmembers = [\"app\", \"ui\"]\n");
+        manifest("app", "[java.dependencies]\nui.workspace = true\nmiddle = \"org.demo:middle:1.0\"\n");
+        Files.writeString(
+                Files.createDirectories(dir.resolve("p/ui")).resolve("jk.toml"),
+                "name     = \"ui\"\nversion  = \"1\"\npack     = \"node\"\n\n[node]\nversion = \"=22.12.0\"\n");
+
+        assertThat(raise(dir.resolve("p"))).isEmpty();
+    }
+
     /** HikariCP pins commons-compress 1.27.1 and a library three steps down asks for 1.28.0. */
     @ParameterizedTest
     @CsvSource({

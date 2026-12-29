@@ -4,6 +4,7 @@ package cc.jumpkick.compat;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.ImageTable;
+import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.PluginDeclaration;
@@ -19,6 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The build tool {@code jk export} writes for, and the rules both exports share: what a dependency
@@ -34,8 +36,7 @@ public enum ExportTarget {
             "LATEST, which Maven 3 deprecates",
             "LATEST, which Maven 3 deprecates",
             "LATEST",
-            "LATEST",
-            "kapt"),
+            "LATEST"),
     GRADLE(
             "Gradle",
             "includeBuild a local checkout",
@@ -45,8 +46,7 @@ public enum ExportTarget {
             "latest.integration",
             "latest.release",
             // Gradle's own name for the same intent: newest, pre-releases included.
-            "latest.integration",
-            "kapt or KSP");
+            "latest.integration");
 
     private final String tool;
     private final String gitFix;
@@ -56,7 +56,6 @@ public enum ExportTarget {
     private final String snapshotSaid;
     private final String latest;
     private final String snapshot;
-    private final String kotlinProcessors;
 
     ExportTarget(
             String tool,
@@ -66,8 +65,7 @@ public enum ExportTarget {
             String latestSaid,
             String snapshotSaid,
             String latest,
-            String snapshot,
-            String kotlinProcessors) {
+            String snapshot) {
         this.tool = tool;
         this.gitFix = gitFix;
         this.pathFix = pathFix;
@@ -76,7 +74,6 @@ public enum ExportTarget {
         this.snapshotSaid = snapshotSaid;
         this.latest = latest;
         this.snapshot = snapshot;
-        this.kotlinProcessors = kotlinProcessors;
     }
 
     /**
@@ -149,8 +146,9 @@ public enum ExportTarget {
      * open a package of the JDK, which javac refuses beside {@code --release}.
      */
     public static boolean sourceTarget(JkBuild jk) {
-        return jk.build().javac().sourceTarget()
-                || jk.build().javac().args().stream()
+        JavacConfig javac = jk.build().javac();
+        return javac.sourceTarget()
+                || Stream.concat(javac.args().stream(), javac.forTests().args().stream())
                         .anyMatch(a -> a.startsWith("--add-exports") || a.startsWith("--add-reads"));
     }
 
@@ -174,7 +172,7 @@ public enum ExportTarget {
      * Warn about every {@code jk.toml} concern the exported build leaves out, by its table or key, so
      * nobody takes a build that lacks it for the whole project.
      */
-    public void warnDropped(JkBuild jk, ImportReport.Builder report) {
+    public void warnDropped(JkBuild jk, ExportProcessors processors, ImportReport.Builder report) {
         for (RepositorySpec r : jk.repositories()) {
             if (r.blocked() || r.url().getRawUserInfo() == null) continue;
             report.warning("repository " + r.name() + " is written without the login in its URL; "
@@ -202,11 +200,15 @@ public enum ExportTarget {
         for (Scope s : new Scope[] {Scope.DEV, Scope.TEST_DEV}) {
             if (!jk.dependencies().of(s).isEmpty()) report.warning("[" + s.tomlTable() + "] dropped");
         }
-        if (jk.project().kotlin() != null
-                && !(jk.dependencies().of(Scope.PROCESSOR).isEmpty()
-                        && jk.dependencies().of(Scope.TEST_PROCESSOR).isEmpty())) {
-            report.warning(
-                    "[java.processor-dependencies] run on the Java sources alone; Kotlin's need " + kotlinProcessors);
+        if (this == MAVEN) {
+            // Each on its own line: what it generates is missing, and the sources that use it do not compile.
+            Stream.of(Scope.PROCESSOR, Scope.TEST_PROCESSOR)
+                    .flatMap(s -> jk.dependencies().of(s).stream())
+                    .filter(d -> processors.ksp(jk, d))
+                    .map(Dependency::module)
+                    .distinct()
+                    .forEach(module -> report.warning(
+                            module + ": KSP runs it, which has no Maven plugin; what it generates dropped"));
         }
         BuildBlock.War war = jk.build().war();
         if (war != null && (war.name() != null || !BuildBlock.War.DEFAULT_WEBAPP.equals(war.webapp()))) {
@@ -231,7 +233,14 @@ public enum ExportTarget {
                 && !image.mainClass().equals(app == null ? null : app.main())) {
             report.warning("[java.native] main dropped");
         }
-        for (String said : unwritten(jk)) report.warning(said + " dropped");
+        boolean ksp = this == GRADLE
+                && processors.ksp(
+                        jk,
+                        Stream.concat(
+                                        jk.dependencies().of(Scope.PROCESSOR).stream(),
+                                        ExportProcessors.testPath(jk).stream())
+                                .toList());
+        for (String said : unwritten(jk, ksp)) report.warning(said + " dropped");
     }
 
     /** What {@code r} says that neither export writes; a credential's place is the tool's own settings. */
@@ -244,8 +253,8 @@ public enum ExportTarget {
         return out;
     }
 
-    /** The tables and keys of {@code jk} neither export writes, each as {@code jk.toml} spells it. */
-    private static List<String> unwritten(JkBuild jk) {
+    /** The tables and keys of {@code jk} the export does not write, each as {@code jk.toml} spells it; {@code ksp}: it runs KSP. */
+    private static List<String> unwritten(JkBuild jk, boolean ksp) {
         BuildBlock b = jk.build();
         BuildBlock none = BuildBlock.EMPTY;
         List<String> out = new ArrayList<>();
@@ -256,11 +265,15 @@ public enum ExportTarget {
             boolean nullness = b.nullness() != null && plugin.equals(NullnessConfig.PLUGIN);
             out.add((nullness ? "[java.nullness]" : "[java.javac.plugins." + plugin + "]") + ": its checks are");
         }
-        when.accept(b.javac().test() != null, "[java.javac.test]");
+        for (String plugin : b.javac().forTests().plugins().keySet()) {
+            if (!jk.javac().plugins().containsKey(plugin)) {
+                out.add("[java.javac.test.plugins." + plugin + "]: its checks are");
+            }
+        }
         when.accept(b.kotlinc().test() != null, "[java.kotlinc.test]");
         for (String id : ExportKotlin.of(jk).unknown()) out.add("[[java.kotlin-plugins]] " + id);
-        when.accept(!b.kspOptions().isEmpty(), "[java.build] ksp-options");
-        when.accept(b.kspVersion() != null, "[java.build] ksp-version");
+        when.accept(!ksp && !b.kspOptions().isEmpty(), "[java.build] ksp-options");
+        when.accept(!ksp && b.kspVersion() != null, "[java.build] ksp-version");
         when.accept(!b.extraSrc().isEmpty(), "[java.build] extra-src");
         when.accept(!b.generatedSrc().isEmpty(), "[java.build] generated-src");
         when.accept(b.debug() != none.debug(), "[java.build] debug");

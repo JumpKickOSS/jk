@@ -12,6 +12,7 @@ import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PomMetadata;
 import cc.jumpkick.model.Scope;
+import cc.jumpkick.model.SuiteSettings;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.mvn.NullnessImport;
@@ -233,20 +234,37 @@ final class GradleModuleSettings {
     /**
      * The {@code test} task's JVM arguments, system properties and {@code forkEvery} as {@code
      * [java.test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
-     * reuseForks = false} maps). Gradle has evaluated them, so a path in the checkout is absolute: it
-     * is written from the module's directory, and a value with any other path of this machine is a
-     * row, as is an option that loads what Gradle's build wrote. The JaCoCo agent is jk's own to add.
+     * reuseForks = false} maps).
      */
     static JkBuild testJvm(GradleModel.Project p, JkBuild build, PortablePaths paths, ImportReport.Builder report) {
         GradleModel.TestTask test = p.test();
         if (test == null) return build;
+        SuiteSettings run = jvmOf("the test task's", "[java.test]", test, p.buildDir(), paths, report);
+        if (run.isEmpty() && test.forkEvery() == 0) return build;
+        TestJvm jvm = new TestJvm(run.jvmArgs(), run.systemProperties()).withClassesPerJvm(test.forkEvery());
+        return build.withBuild(build.build().withTestJvm(jvm));
+    }
+
+    /**
+     * The JVM arguments and system properties of {@code test}, {@code whose} in the rows, for the
+     * manifest's {@code table}. Gradle has evaluated them, so a path in the checkout is absolute: it is
+     * written from the module's directory, and a value with any other path of this machine is a row,
+     * as is an option that loads what Gradle's build wrote. The JaCoCo agent is jk's own to add.
+     */
+    static SuiteSettings jvmOf(
+            String whose,
+            String table,
+            GradleModel.TestTask test,
+            String buildDir,
+            PortablePaths paths,
+            ImportReport.Builder report) {
         Map<String, String> properties = new TreeMap<>();
         new TreeMap<>(test.systemProperties()).forEach((name, value) -> {
             String portable = paths.portable(value);
             if (portable != null) properties.put(name, portable);
             else
-                report.warning("the test task's system property " + name + " names a path on this machine and is not"
-                        + " imported; set it in [java.test] system-properties if the tests need it");
+                report.warning(whose + " system property " + name + " names a path on this machine and is not"
+                        + " imported; set it in " + table + " system-properties if the tests need it");
         });
         List<String> args = new ArrayList<>();
         List<String> machine = new ArrayList<>();
@@ -257,23 +275,21 @@ final class GradleModuleSettings {
                 String portable = paths.portable(arg);
                 // What an argument provider names outside the checkout is a file Gradle fetched or made.
                 if (portable == null || given == test.machineJvmArgs() && portable.equals(arg)) machine.add(arg);
-                else if (loadsGradleOutput(portable, p.buildDir())) output.add(portable);
+                else if (loadsGradleOutput(portable, buildDir)) output.add(portable);
                 else args.add(portable);
             }
         }
         if (!machine.isEmpty()) {
-            report.warning("the test task's JVM arguments " + String.join(" ", machine)
-                    + " name a path on this machine and are not imported; add what the tests need to"
-                    + " [java.test] jvm-args");
+            report.warning(whose + " JVM arguments " + String.join(" ", machine)
+                    + " name a path on this machine and are not imported; add what the tests need to " + table
+                    + " jvm-args");
         }
         if (!output.isEmpty()) {
-            report.warning("the test task's JVM arguments " + String.join(" ", output)
+            report.warning(whose + " JVM arguments " + String.join(" ", output)
                     + " load what Gradle's build wrote and are not imported; jk puts the module's own classes on the"
                     + " test JVM");
         }
-        if (args.isEmpty() && properties.isEmpty() && test.forkEvery() == 0) return build;
-        TestJvm jvm = new TestJvm(args, properties).withClassesPerJvm(test.forkEvery());
-        return build.withBuild(build.build().withTestJvm(jvm));
+        return new SuiteSettings(Map.of(), args, properties, null);
     }
 
     /**

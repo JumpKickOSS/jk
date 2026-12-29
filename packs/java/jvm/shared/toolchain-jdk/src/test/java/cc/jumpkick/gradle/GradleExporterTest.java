@@ -3,11 +3,14 @@ package cc.jumpkick.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cc.jumpkick.compat.ExportProcessors.Found;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.model.JkBuild;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -904,5 +907,138 @@ class GradleExporterTest {
 
         assertThat(files.get("core")).contains("`java-library`").contains("api(\"commons-io:commons-io:2.16.1\")");
         assertThat(files.get("app")).contains("implementation(project(\":core\"))");
+    }
+
+    private static final Found ON_BOTH = new Found(true, true, false, Set.of(), "2.3.16");
+
+    private static final String SEARCH = "annotationProcessorPath = jarsOf(configurations.compileClasspath.get())";
+    private static final String TEST_SEARCH =
+            "jarsOf(configurations.testCompileClasspath.get()) + sourceSets.main.get().output";
+
+    private static String build(String manifest, Found found) {
+        return Objects.requireNonNull(
+                GradleExporter.export(parse(manifest), Map.of(), Map.of(), Map.of(), Map.of("", found))
+                        .buildFiles()
+                        .get(""));
+    }
+
+    /** jk runs what the class path registers where no table declares a processor; Gradle never looks there. */
+    @Test
+    void a_compile_that_declares_no_processor_runs_those_of_its_class_path() {
+        String app = """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+
+                """;
+        assertThat(build(app, ON_BOTH)).contains(SEARCH, TEST_SEARCH);
+        assertThat(build(app, new Found(false, true, false, Set.of(), "")))
+                .contains(TEST_SEARCH)
+                .doesNotContain(SEARCH);
+        assertThat(build(app, Found.NOTHING)).doesNotContain("annotationProcessorPath", "jarsOf");
+
+        String declared = app + "[java.processor-dependencies]\nlombok = \"1.18.48\"\n";
+        assertThat(build(declared, ON_BOTH)).doesNotContain("annotationProcessorPath");
+        String apart = declared + "\n[java.test-processor-dependencies]\ninherit = false\n";
+        assertThat(build(apart, ON_BOTH)).contains(TEST_SEARCH).doesNotContain(SEARCH);
+        String testsOnly = app + "[java.test-processor-dependencies]\nlombok = \"1.18.48\"\n";
+        assertThat(build(testsOnly, ON_BOTH)).contains(SEARCH).doesNotContain(TEST_SEARCH);
+
+        String off = app + "[java.javac]\nargs = [\"-proc:none\"]\n";
+        assertThat(build(off, ON_BOTH)).contains("\"-proc:none\"").doesNotContain("annotationProcessorPath");
+        String named = app + "[java.javac]\nargs = [\"-processor\", \"a.B\"]\n";
+        assertThat(build(named, Found.NOTHING)).contains(SEARCH, TEST_SEARCH);
+    }
+
+    @Test
+    void the_tests_own_compiler_arguments_reach_their_compile_alone() {
+        String kts = build("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+                groovy = "5.0.0"
+
+                [java.javac]
+                args = ["-parameters"]
+
+                [java.javac.test]
+                args = ["-proc:none"]
+                """, ON_BOTH);
+        assertThat(kts)
+                .contains(
+                        "tasks.named<JavaCompile>(\"compileJava\") {\n    options.compilerArgs.addAll(listOf(\"-parameters\"))",
+                        "tasks.named<JavaCompile>(\"compileTestJava\") {\n    options.compilerArgs.addAll(listOf(\"-proc:none\"))",
+                        "tasks.named<GroovyCompile>(\"compileTestGroovy\")",
+                        SEARCH)
+                .doesNotContain(TEST_SEARCH, "withType<JavaCompile>");
+    }
+
+    /** KSP runs its own processors of a path ahead of the Kotlin compile, and javac the others. */
+    @Test
+    void ksp_processors_go_to_ksp() {
+        String manifest = """
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 21
+                %s
+                [java.processor-dependencies]
+                moshi = "com.squareup.moshi:moshi-kotlin-codegen:1.15.2"
+                lombok = "1.18.48"
+
+                [java.managed-dependencies]
+                commons-io = "commons-io:commons-io:2.16.1"
+
+                [java.build]
+                ksp-options = ["a.b=c=d"]
+                """;
+        Found found = new Found(true, true, false, Set.of("com.squareup.moshi:moshi-kotlin-codegen"), "2.3.16");
+        String moshi = "(\"com.squareup.moshi:moshi-kotlin-codegen:1.15.2\")";
+        assertThat(build(manifest.formatted("kotlin = \"2.4.20\"\n"), found))
+                .contains(
+                        "    id(\"com.google.devtools.ksp\") version \"2.3.16\"\n",
+                        "    ksp" + moshi,
+                        "    kspTest" + moshi,
+                        "    ksp(\"org.projectlombok:lombok:1.18.48\")",
+                        "    annotationProcessor(\"org.projectlombok:lombok:1.18.48\")",
+                        "\"testAnnotationProcessor\", \"ksp\", \"kspTest\"",
+                        "    arg(\"a.b\", \"c=d\")")
+                .doesNotContain("nnotationProcessor" + moshi);
+        assertThat(build(manifest.formatted(""), found))
+                .contains("    annotationProcessor" + moshi)
+                .doesNotContain("ksp");
+    }
+
+    @Test
+    void a_workspace_loads_ksp_once_in_its_root() {
+        String member = """
+                name  = "%s"
+                version = "1.0.0"
+
+                [java]
+                group = "com.acme"
+                version = 21
+                kotlin = "2.4.20"
+                %s
+                """;
+        String processor =
+                "\n[java.processor-dependencies]\nmoshi = \"com.squareup.moshi:moshi-kotlin-codegen:1.15.2\"\n";
+        JkBuild root = parse(member.formatted("root", "\n[workspace]\nmembers = [\"a\", \"b\"]\n"));
+        Map<String, JkBuild> modules =
+                Map.of("a", parse(member.formatted("a", processor)), "b", parse(member.formatted("b", "")));
+        Found ksp = new Found(true, true, false, Set.of("com.squareup.moshi:moshi-kotlin-codegen"), "2.3.16");
+        Map<String, String> files = GradleExporter.export(root, modules, Map.of(), Map.of(), Map.of("a", ksp))
+                .buildFiles();
+        assertThat(files.get("")).contains("id(\"com.google.devtools.ksp\") version \"2.3.16\" apply false");
+        assertThat(files.get("a")).contains("    id(\"com.google.devtools.ksp\")\n");
+        assertThat(files.get("b")).doesNotContain("ksp");
     }
 }

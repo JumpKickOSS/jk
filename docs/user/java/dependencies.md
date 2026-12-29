@@ -90,6 +90,10 @@ The workspace root's table holds for every member. `jk import` writes the exclus
 parents' too, and those of Gradle's `dependencyManagement { }` there; those of `configurations.all { exclude }` go on each
 dependency that brings the library.
 
+**A library whose jar only its Gradle module file names.** Where a library has no `name-version.jar` but a `.module` file
+that names another (`name-version-plain.jar`), jk takes that one, and the lock's row has it as `path`. If the file names
+several, the first is taken and `jk lock` says which. `jk export maven` writes it with its classifier.
+
 **Exclusions of a BOM.** What a `[java.platform-dependencies]` BOM excludes under a package it manages
 is out of the graph wherever that package comes in through another one, beside what the POM that asks for
 it excludes, as in Maven. Where your own table declares the package, its `exclude` list takes the place of

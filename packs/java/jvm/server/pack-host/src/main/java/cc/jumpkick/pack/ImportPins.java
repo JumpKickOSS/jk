@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -53,6 +54,8 @@ final class ImportPins implements ProjectImport.PinRaise {
     /** Whether a manifest holds the Java pack's table; a front end's holds the node pack's. */
     private static final Pattern JAVA_TABLE = Pattern.compile("(?m)^\\[java[.\\]]");
 
+    private static final Pattern NAME = Pattern.compile("(?m)^name\\s*=\\s*\"([^\"]+)\"");
+
     /** A managed table that lost its last row. */
     private static final Pattern EMPTY_TABLE =
             Pattern.compile("(?m)^\\[java\\.managed-dependencies]\\n(?:\\s*\\n)*(?=\\[|\\z)");
@@ -71,6 +74,9 @@ final class ImportPins implements ProjectImport.PinRaise {
 
     private final Members members = new Members(() -> "");
     private final Solves solves;
+
+    /** The names of the front ends the import wrote, by their members. */
+    private final Map<String, String> frontEnds = new LinkedHashMap<>();
 
     ImportPins(Function<Members, Solves> solves) {
         this.solves = solves.apply(members);
@@ -296,7 +302,7 @@ final class ImportPins implements ProjectImport.PinRaise {
     }
 
     /** The Java members of the project at {@code lockDir} by id, a lone project's {@code .} included. */
-    private static Map<String, Path> memberDirs(Path lockDir) throws IOException {
+    private Map<String, Path> memberDirs(Path lockDir) throws IOException {
         Path root = lockDir.toAbsolutePath().normalize();
         List<String> ids = new ArrayList<>(List.of("."));
         ids.addAll(WorkspaceModules.expand(root, WorkspaceScan.membersListed(root.resolve(ManifestNames.MANIFEST))));
@@ -304,8 +310,11 @@ final class ImportPins implements ProjectImport.PinRaise {
         for (String id : ids) {
             Path dir = root.resolve(id).normalize();
             Path manifest = dir.resolve(ManifestNames.MANIFEST);
-            if (Files.isRegularFile(manifest)
-                    && JAVA_TABLE.matcher(Files.readString(manifest)).find()) out.put(id, dir);
+            if (!Files.isRegularFile(manifest)) continue;
+            String text = Files.readString(manifest);
+            Matcher name = NAME.matcher(text);
+            if (JAVA_TABLE.matcher(text).find()) out.put(id, dir);
+            else if (name.find()) frontEnds.put(id, name.group(1));
         }
         return out;
     }
@@ -318,6 +327,9 @@ final class ImportPins implements ProjectImport.PinRaise {
                     .name();
             workspace.add(J.obj("member", e.getKey(), "name", name, "packs", List.of("java")));
         }
+        // A module's dependency on one is on its files, which no solve looks for.
+        frontEnds.forEach((id, name) ->
+                workspace.add(J.obj("member", id, "name", name, "packs", List.of(Members.FRONT_END_PACK))));
         dirs.forEach((id, dir) -> members.read(J.obj("member", id, "dir", dir.toString(), "workspace", workspace)));
     }
 

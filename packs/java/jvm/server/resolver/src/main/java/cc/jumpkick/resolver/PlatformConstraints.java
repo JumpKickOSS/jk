@@ -438,7 +438,7 @@ public final class PlatformConstraints {
     private static EffectivePom load(Dependency platformDep, Coordinate bomCoord, EffectivePomBuilder pomBuilder)
             throws IOException, InterruptedException {
         try {
-            return pomBuilder.build(bomCoord);
+            return pomBuilder.bom(bomCoord);
         } catch (MavenRepo.ArtifactNotFoundException e) {
             String table = platformDep.impliedBy();
             if (table == null || e instanceof MavenRepo.NotAskedException) throw e;

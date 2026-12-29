@@ -23,8 +23,9 @@ record RowFile(String classifier, String ext, String name) {
         } catch (RuntimeException e) {
             // a row name jk's model does not parse: a plain jar
         }
-        String name =
-                row.moduleArtifact() + "-" + row.version() + (classifier.isEmpty() ? "" : "-" + classifier) + "." + ext;
+        String named = row.classifierOfFile();
+        String files = named == null ? classifier : named;
+        String name = row.moduleArtifact() + "-" + row.version() + (files.isEmpty() ? "" : "-" + files) + "." + ext;
         return new RowFile(classifier, ext, name);
     }
 

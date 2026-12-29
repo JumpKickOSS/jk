@@ -101,8 +101,9 @@ public final class BomExporter {
         if (type != null && !type.isBlank() && !"jar".equals(type)) {
             sb.append("        <type>").append(xml(type)).append("</type>\n");
         }
-        if (id.classifier() != null && !id.classifier().isBlank()) {
-            sb.append("        <classifier>").append(xml(id.classifier())).append("</classifier>\n");
+        String classifier = a.classifierOfFile() == null ? id.classifier() : a.classifierOfFile();
+        if (classifier != null && !classifier.isBlank()) {
+            sb.append("        <classifier>").append(xml(classifier)).append("</classifier>\n");
         }
         sb.append("      </dependency>\n");
     }

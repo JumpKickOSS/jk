@@ -135,6 +135,39 @@ public final class KmpRedirects {
         return facts(module, version).constraints();
     }
 
+    /**
+     * The jars that {@code module}:{@code version}'s Gradle metadata gives a class path, by file
+     * name: asked for a module that has no default jar, whose POM says no more. Empty without
+     * metadata, or offline where this machine does not hold it ({@link #facts} has said so).
+     */
+    public List<String> jarsOf(String module, String version) throws IOException, InterruptedException {
+        if (repos == null) return List.of();
+        Optional<MavenRepo.Fetched> file = moduleFile(PackageId.parse(module).withVersion(version));
+        if (file.isEmpty()) return List.of();
+        try {
+            GradleModuleMetadata gmm = GradleModuleMetadata.whole(file.get().cachePath());
+            levels.accumulateAndGet(gmm.levelsLike(javaLevel), GradleModuleMetadata.Levels::and);
+            return gmm.runtimeJars(jvmEnvironment, javaLevel);
+        } catch (IOException | RuntimeException unparsed) {
+            Log.debug("module file of " + module + ":" + version + " unparsed; facts() has warned", unparsed);
+            return List.of();
+        }
+    }
+
+    /** The {@code .module} of {@code coord}, from the repository that served its POM when that announces one. */
+    private Optional<MavenRepo.Fetched> moduleFile(Coordinate coord) throws IOException, InterruptedException {
+        var pom = Objects.requireNonNull(repos, "NONE has no module files").tryFetchPom(coord);
+        if (pom.isEmpty() || !GradleMarkerAnswers.marked(pom.get())) return Optional.empty();
+        try {
+            return Optional.of(pom.get()
+                    .repo()
+                    .fetchModuleMetadata(
+                            new Coordinate(coord.group(), coord.artifact(), coord.version(), null, "module")));
+        } catch (MavenRepo.ArtifactNotFoundException absent) {
+            return Optional.empty();
+        }
+    }
+
     /** The test-fixtures jars this module's runtime variant depends on; see {@link GradleModuleMetadata#testFixtureDependencies}. */
     public List<GradleModuleMetadata.FixtureDependency> fixturesFor(String module, String version)
             throws IOException, InterruptedException {

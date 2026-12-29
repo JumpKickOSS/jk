@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.compat.LeftOut;
 import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
@@ -92,7 +93,14 @@ final class MavenMediation {
             m.siblings()
                     .values()
                     .forEach(of -> of.forEach(s -> siblings.put(s.declared().library(), s.id())));
-            return new Module(m, JkBuildParser.parse(m.dir().resolve(ManifestNames.MANIFEST)), siblings);
+            JkBuild build = JkBuildParser.parse(m.dir().resolve(ManifestNames.MANIFEST));
+            if (!m.assetSiblings().isEmpty()) {
+                // A front end is on no class path to compare: the member's model has none.
+                Set<String> held = new HashSet<>();
+                m.build().dependencies().byScope().values().forEach(of -> of.forEach(d -> held.add(d.library())));
+                build = LeftOut.dependencies(build, d -> !held.contains(d.library()), new ArrayList<>());
+            }
+            return new Module(m, build, siblings);
         }
 
         String name() {

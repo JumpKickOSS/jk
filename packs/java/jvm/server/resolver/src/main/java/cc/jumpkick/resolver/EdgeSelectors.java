@@ -91,7 +91,7 @@ public final class EdgeSelectors {
         Map<String, List<String>> out = new LinkedHashMap<>();
         try {
             for (Pom.Dep d :
-                    poms.build(PackageId.parse(module).withVersion(version)).managedDependencies()) {
+                    poms.bom(PackageId.parse(module).withVersion(version)).managedDependencies()) {
                 if (d.exclusions().isEmpty()) continue;
                 out.putIfAbsent(
                         d.module(),

@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -321,6 +323,7 @@ public record Lockfile(
             @Nullable String checksum,
             /**
              * The row's real file name when it is not the default jar: an AAR's ({@code a-1.0.aar}),
+             * the jar its Gradle module file names in place of it ({@code a-1.0-plain.jar}),
              * or — for a row that pins no checksum because no jar exists for it — the POM or Gradle
              * module file the row stands for ({@code a-1.0.pom}, {@code a-1.0.module}). See {@link
              * #pomOnly}.
@@ -651,8 +654,33 @@ public record Lockfile(
             if (!PackageId.isMavenPackageKey(name)) {
                 return Coordinate.of(moduleGroup(), moduleArtifact(), version);
             }
-            return PackageId.parse(name).withVersion(version);
+            Coordinate named = PackageId.parse(name).withVersion(version);
+            String classifier = classifierOfFile();
+            return classifier == null
+                    ? named
+                    : new Coordinate(named.group(), named.artifact(), version, classifier, named.type());
         }
+
+        /**
+         * The classifier that {@link #path} has and the row's name has not: of the jar a module file
+         * names where a module has no default one. Null for every other row.
+         */
+        public @Nullable String classifierOfFile() {
+            if (path == null || !path.endsWith(".jar") || !PackageId.isMavenPackageKey(name)) return null;
+            String named = PackageId.parse(name).classifier();
+            if (named != null && !named.isEmpty()) return null;
+            String file = path.substring(0, path.length() - ".jar".length());
+            String head = moduleArtifact() + "-" + version;
+            if (!file.startsWith(head)) {
+                // A snapshot's build, under the time it was deployed at.
+                Matcher build = SNAPSHOT_BUILD.matcher(file);
+                if (!build.find()) return null;
+                head = file.substring(0, build.end());
+            }
+            return file.startsWith(head + "-") ? file.substring(head.length() + 1) : null;
+        }
+
+        private static final Pattern SNAPSHOT_BUILD = Pattern.compile("-\\d{8}\\.\\d{6}-\\d+(?=-|$)");
 
         /**
          * True when this row has no file by design and is never a classpath entry: a coordinate of

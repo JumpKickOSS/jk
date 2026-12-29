@@ -3,6 +3,8 @@ package cc.jumpkick.mvn;
 
 import static cc.jumpkick.compat.ExportTarget.MAVEN;
 
+import cc.jumpkick.compat.ExportProcessors;
+import cc.jumpkick.compat.ExportProcessors.Found;
 import cc.jumpkick.compat.ExportTarget;
 import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
@@ -53,7 +55,12 @@ public final class PomExporter {
      * otherwise selectors collapse with a warning. {@code SIMPLE} emits flat source dirs.
      */
     public static Result export(JkBuild jkBuild, Layout layout, Map<String, String> locked) {
-        return export(jkBuild, layout, locked, Set.of());
+        return export(jkBuild, layout, locked, Found.NOTHING);
+    }
+
+    /** As above, with what the class paths of {@code jkBuild} register as annotation processors. */
+    public static Result export(JkBuild jkBuild, Layout layout, Map<String, String> locked, Found found) {
+        return export(jkBuild, layout, locked, Set.of(), found);
     }
 
     /**
@@ -62,14 +69,26 @@ public final class PomExporter {
      */
     public static Result export(
             JkBuild root, JkBuild member, Collection<JkBuild> members, Layout layout, Map<String, String> locked) {
+        return export(root, member, members, layout, locked, Found.NOTHING);
+    }
+
+    /** As above, with what the class paths of {@code member} register as annotation processors. */
+    public static Result export(
+            JkBuild root,
+            JkBuild member,
+            Collection<JkBuild> members,
+            Layout layout,
+            Map<String, String> locked,
+            Found found) {
         Set<String> siblings = new HashSet<>();
         for (JkBuild m : members)
             siblings.add(m.project().group() + ":" + m.project().name());
-        return export(WorkspaceMerge.resolveSiblingCoordinates(root, member, members), layout, locked, siblings);
+        return export(WorkspaceMerge.resolveSiblingCoordinates(root, member, members), layout, locked, siblings, found);
     }
 
     /** {@code siblings} holds the {@code group:artifact} of every workspace member. */
-    private static Result export(JkBuild jkBuild, Layout layout, Map<String, String> locked, Set<String> siblings) {
+    private static Result export(
+            JkBuild jkBuild, Layout layout, Map<String, String> locked, Set<String> siblings, Found found) {
         if (locked == null) locked = Map.of();
         if (layout == null) layout = Layout.TRADITIONAL;
         ImportReport.Builder report = ImportReport.builder();
@@ -77,8 +96,10 @@ public final class PomExporter {
         PomXml.appendPreamble(sb);
 
         Project p = jkBuild.project();
+        ExportProcessors processors = ExportProcessors.of(jkBuild, found);
+        PomCompiler compiler = new PomCompiler(jkBuild, processors, locked, report);
         appendCoords(sb, p, packaging(jkBuild));
-        appendProperties(sb, jkBuild);
+        appendProperties(sb, jkBuild, compiler);
         appendModules(sb, jkBuild);
         appendRepositories(sb, jkBuild.repositories());
         appendDependencyManagement(
@@ -88,8 +109,9 @@ public final class PomExporter {
                 locked,
                 report);
         appendDependencies(sb, p, jkBuild.dependencies(), siblings, locked, report);
-        appendBuild(sb, jkBuild, layout, locked, report);
-        MAVEN.warnDropped(jkBuild, report);
+        appendBuild(sb, jkBuild, layout, compiler, report);
+        compiler.appendProfile(sb);
+        MAVEN.warnDropped(jkBuild, processors, report);
         if (!jkBuild.applicationJvmArgs().isEmpty()) report.warning("[java.application] jvm-args dropped");
 
         sb.append("</project>\n");
@@ -112,17 +134,18 @@ public final class PomExporter {
         }
     }
 
-    private static void appendProperties(StringBuilder sb, JkBuild jkBuild) {
+    private static void appendProperties(StringBuilder sb, JkBuild jkBuild, PomCompiler compiler) {
         Project p = jkBuild.project();
         sb.append('\n');
         sb.append("  <properties>\n");
         sb.append("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n");
         appendLevel(sb, "    ", "maven.compiler.", ExportTarget.sourceTarget(jkBuild), p.javaRelease());
+        compiler.appendProperty(sb);
         sb.append("  </properties>\n");
     }
 
     /** The Java level as the compiler's {@code release}, or as its {@code source} and {@code target}. */
-    private static void appendLevel(StringBuilder sb, String indent, String prefix, boolean sourceTarget, int release) {
+    static void appendLevel(StringBuilder sb, String indent, String prefix, boolean sourceTarget, int release) {
         String form = sourceTarget
                 ? "%1$s<%2$ssource>%3$s</%2$ssource>\n%1$s<%2$starget>%3$s</%2$starget>\n"
                 : "%1$s<%2$srelease>%3$s</%2$srelease>\n";
@@ -199,8 +222,12 @@ public final class PomExporter {
 
         sb.append('\n');
         sb.append("  <dependencies>\n");
+        Set<String> provided = keys(deps, Scope.PROVIDED);
+        // Maven reads the last entry of a library, whatever its scope: one is written, whose scope covers the rest.
+        Set<String> written = new HashSet<>();
         for (Scope s : order) {
             for (Dependency d : deps.of(s)) {
+                if (!written.add(key(d))) continue;
                 if (MAVEN.dropped(d, report)) continue;
                 if (siblings.contains(d.module())) MAVEN.warnTests(d, report);
                 String version = siblings.contains(d.module())
@@ -208,10 +235,21 @@ public final class PomExporter {
                                 && e.version().equals(p.version())
                         ? "${project.version}"
                         : MAVEN.version(d, locked, report);
-                PomXml.appendDependency(sb, d, version, PomXml.mavenScope(s));
+                Scope covering = s == Scope.RUNTIME && provided.contains(key(d)) ? Scope.MAIN : s;
+                PomXml.appendDependency(sb, d, version, PomXml.mavenScope(covering));
             }
         }
         sb.append("  </dependencies>\n");
+    }
+
+    private static Set<String> keys(JkBuild.Dependencies deps, Scope scope) {
+        Set<String> keys = new HashSet<>();
+        for (Dependency d : deps.of(scope)) keys.add(key(d));
+        return keys;
+    }
+
+    private static String key(Dependency d) {
+        return d.packageKey() + (d.isTestsKind() ? " tests" : "") + (d.isFixtures() ? " fixtures" : "");
     }
 
     // Plugin coordinates baked into exported POMs — bump as upstreams release.
@@ -221,13 +259,10 @@ public final class PomExporter {
     private static final String WAR_PLUGIN = "3.5.1"; // org.apache.maven.plugins:maven-war-plugin
     private static final String JAR_PLUGIN = "3.5.1"; // org.apache.maven.plugins:maven-jar-plugin
     private static final String SUREFIRE_PLUGIN = "3.5.6"; // org.apache.maven.plugins:maven-surefire-plugin
-    private static final String COMPILER_PLUGIN = "3.16.0"; // org.apache.maven.plugins:maven-compiler-plugin
 
     private static void appendBuild(
-            StringBuilder sb, JkBuild jkBuild, Layout layout, Map<String, String> locked, ImportReport.Builder report) {
+            StringBuilder sb, JkBuild jkBuild, Layout layout, PomCompiler javac, ImportReport.Builder report) {
         Project p = jkBuild.project();
-        List<Dependency> processors = jkBuild.dependencies().of(Scope.PROCESSOR);
-        List<Dependency> testProcessors = jkBuild.dependencies().of(Scope.TEST_PROCESSOR);
         // Every module pins the compiler plugin: the one an older Maven binds by default predates
         // <release> and would compile without --release. A workspace root is pom packaging and
         // compiles nothing.
@@ -254,16 +289,7 @@ public final class PomExporter {
             sb.append("    <plugins>\n");
             if (compiler) PomLanguages.append(sb, jkBuild, simple, report);
             if (compiler) {
-                appendCompilerPlugin(
-                        sb,
-                        processors,
-                        testProcessors,
-                        jkBuild.dependencies().testProcessorsInherit(),
-                        ExportTarget.sourceTarget(jkBuild),
-                        p.javaRelease(),
-                        jkBuild.build().javac().args(),
-                        locked,
-                        report);
+                javac.appendPlugin(sb);
                 appendSurefirePlugin(sb, ExportTests.of(jkBuild, report));
             }
             if (toolchain) appendToolchainsPlugin(sb, p);
@@ -323,91 +349,6 @@ public final class PomExporter {
     static void element(StringBuilder sb, String indent, String name, String text) {
         sb.append(indent).append('<').append(name).append('>').append(PomXml.escape(text));
         sb.append("</").append(name).append(">\n");
-    }
-
-    /**
-     * The compiler plugin at a pinned version that reads {@code <release>}, with
-     * {@code [java.processor-dependencies]} as the plugin's own {@code <annotationProcessorPaths>}, which
-     * reach both compiles; {@code [java.test-processor-dependencies]} as a {@code testCompile} execution
-     * whose paths replace the plugin's with the shared list plus its own, so compile-test alone
-     * runs them. Under {@code inherit = false} the execution's paths are the test table alone, an
-     * empty list when the table names none, which leaves testCompile discovering processors on its
-     * classpath as jk's compile-test then does.
-     */
-    private static void appendCompilerPlugin(
-            StringBuilder sb,
-            List<Dependency> processors,
-            List<Dependency> testProcessors,
-            boolean inherit,
-            boolean sourceTarget,
-            int release,
-            List<String> args,
-            Map<String, String> locked,
-            ImportReport.Builder report) {
-        sb.append("      <plugin>\n");
-        sb.append("        <groupId>org.apache.maven.plugins</groupId>\n");
-        sb.append("        <artifactId>maven-compiler-plugin</artifactId>\n");
-        sb.append("        <version>").append(COMPILER_PLUGIN).append("</version>\n");
-        sb.append("        <configuration>\n");
-        appendLevel(sb, "          ", "", sourceTarget, release);
-        if (!args.isEmpty()) {
-            sb.append("          <compilerArgs>\n");
-            for (String arg : args) element(sb, "            ", "arg", arg);
-            sb.append("          </compilerArgs>\n");
-        }
-        if (!processors.isEmpty()) appendProcessorPaths(sb, processors, "          ", false, locked, report);
-        if (!processors.isEmpty() || !testProcessors.isEmpty()) {
-            // What a processor brings is at the managed version too, as on the class path.
-            element(sb, "          ", "annotationProcessorPathsUseDepMgmt", "true");
-        }
-        sb.append("        </configuration>\n");
-        if (!testProcessors.isEmpty() || (!inherit && !processors.isEmpty())) {
-            List<Dependency> all = new ArrayList<>(inherit ? processors : List.of());
-            all.addAll(testProcessors);
-            sb.append("        <executions>\n");
-            sb.append("          <execution>\n");
-            sb.append("            <id>default-testCompile</id>\n");
-            sb.append("            <goals><goal>testCompile</goal></goals>\n");
-            sb.append("            <configuration>\n");
-            appendProcessorPaths(sb, all, "              ", true, locked, report);
-            sb.append("            </configuration>\n");
-            sb.append("          </execution>\n");
-            sb.append("        </executions>\n");
-        }
-        sb.append("      </plugin>\n");
-    }
-
-    /** One {@code <path>} per processor; {@code override} makes the list replace the plugin's own. */
-    private static void appendProcessorPaths(
-            StringBuilder sb,
-            List<Dependency> processors,
-            String indent,
-            boolean override,
-            Map<String, String> locked,
-            ImportReport.Builder report) {
-        sb.append(indent)
-                .append(
-                        override
-                                ? "<annotationProcessorPaths combine.self=\"override\">"
-                                : "<annotationProcessorPaths>")
-                .append('\n');
-        for (Dependency d : processors) {
-            sb.append(indent).append("  <path>\n");
-            sb.append(indent)
-                    .append("    <groupId>")
-                    .append(PomXml.escape(d.group()))
-                    .append("</groupId>\n");
-            sb.append(indent)
-                    .append("    <artifactId>")
-                    .append(PomXml.escape(d.name()))
-                    .append("</artifactId>\n");
-            sb.append(indent)
-                    .append("    <version>")
-                    .append(PomXml.escape(MAVEN.version(d, locked, report)))
-                    .append("</version>\n");
-            sb.append(indent).append("  </path>\n");
-        }
-        sb.append(indent).append("</annotationProcessorPaths>\n");
     }
 
     /**

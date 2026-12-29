@@ -2,10 +2,9 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.LeftOut;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
-import cc.jumpkick.model.Feature;
-import cc.jumpkick.model.Features;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
@@ -182,7 +181,7 @@ final class SiblingEdges {
         }
         for (List<Dependency> deps : byScope.values()) for (Dependency d : deps) dropped.remove(d.library());
         JkBuild rewritten = module.withDependencyScopes(byScope);
-        return dropped.isEmpty() ? rewritten : rewritten.withFeatures(withoutHandles(module.features(), dropped));
+        return dropped.isEmpty() ? rewritten : rewritten.withFeatures(LeftOut.handles(module.features(), dropped));
     }
 
     /**
@@ -225,18 +224,6 @@ final class SiblingEdges {
     private static boolean holds(Map<Scope, List<Dependency>> rows, Scope scope, String module) {
         return rows.getOrDefault(scope, List.of()).stream()
                 .anyMatch(d -> d.module().equals(module));
-    }
-
-    /** {@code features} with no list naming a dropped dependency's handle, which nothing declares now. */
-    static Features withoutHandles(Features features, Set<String> dropped) {
-        Map<String, Feature> byName = new LinkedHashMap<>();
-        for (var e : features.byName().entrySet()) {
-            Feature f = e.getValue();
-            List<String> deps =
-                    f.deps().stream().filter(n -> !dropped.contains(n)).toList();
-            byName.put(e.getKey(), new Feature(f.name(), deps, f.features()));
-        }
-        return new Features(byName, features.defaults());
     }
 
     /** True when {@code module} is a POM of the reactor: a member, an aggregator or a reactor BOM. */

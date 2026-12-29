@@ -118,8 +118,8 @@ public final class PomDependencies {
      */
     static void processorPaths(
             PluginFacts.ProcessorPaths paths, Map<Scope, List<Dependency>> byScope, ImportReport.Builder report) {
-        mapProcessorPaths(paths.shared(), Scope.PROCESSOR, byScope, report);
-        mapProcessorPaths(paths.test(), Scope.TEST_PROCESSOR, byScope, report);
+        mapProcessorPaths(paths.shared(), Scope.PROCESSOR, byScope);
+        mapProcessorPaths(paths.test(), Scope.TEST_PROCESSOR, byScope);
         String named = paths.test().stream().map(Pom.Dep::module).collect(Collectors.joining(", "));
         if (paths.testOwn() && named.isEmpty()) {
             report.warning("<annotationProcessorPaths>: testCompile has none, so Maven runs the processors on the"
@@ -134,12 +134,8 @@ public final class PomDependencies {
         }
     }
 
-    private static void mapProcessorPaths(
-            List<Pom.Dep> paths, Scope scope, Map<Scope, List<Dependency>> byScope, ImportReport.Builder report) {
+    private static void mapProcessorPaths(List<Pom.Dep> paths, Scope scope, Map<Scope, List<Dependency>> byScope) {
         for (Pom.Dep path : paths) {
-            if (PluginFacts.usable(path.version()) == null) {
-                report.warning("<annotationProcessorPaths> " + path.module() + ": no version; written =unresolved");
-            }
             byScope.computeIfAbsent(scope, s -> new ArrayList<>()).add(DependencyMapping.toDependency(path));
         }
     }
@@ -283,7 +279,7 @@ public final class PomDependencies {
     /**
      * The managed tables of the BOMs inactive profiles import, read through the import's
      * repositories once each; a BOM no repository serves is a row, and the profile's dependencies
-     * it would have versioned stay {@code unresolved}.
+     * it would have versioned are left out.
      */
     static ProfileMapping.BomTables profileBoms(RepoModelResolver resolver, ImportReport.Builder report) {
         Map<String, Optional<List<Pom.Dep>>> read = new HashMap<>();
@@ -291,11 +287,11 @@ public final class PomDependencies {
         return (groupId, artifactId, version) -> read.computeIfAbsent(
                         groupId + ":" + artifactId + ":" + version, gav -> {
                             try {
-                                return Optional.of(builder.build(Coordinate.of(groupId, artifactId, version))
+                                return Optional.of(builder.bom(Coordinate.of(groupId, artifactId, version))
                                         .managedDependencies());
                             } catch (IOException | RuntimeException e) {
                                 report.warning("profile BOM " + gav + " unreadable (" + e.getMessage()
-                                        + "); its versions written =unresolved");
+                                        + "); a dependency it alone gives a version is left out");
                                 return Optional.empty();
                             } catch (InterruptedException e) {
                                 Thread.currentThread().interrupt();

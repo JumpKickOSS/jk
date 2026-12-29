@@ -48,6 +48,28 @@ class PomProcessorPathsImportTest {
     private static final String B = path("proc-b");
     private static final String ENFORCER = path("enforcer");
 
+    /** A parent's paths take their versions from a module's management, and a pom module compiles nothing. */
+    @Test
+    void a_path_without_a_version_is_left_out(@TempDir Path tempDir) throws Exception {
+        String lombok = "<path><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId></path>";
+        String poms = HEAD + "<configuration><annotationProcessorPaths>" + lombok + A
+                + "</annotationProcessorPaths></configuration>" + TAIL;
+
+        PomImporter.Result pom =
+                importXml(tempDir.resolve("pom"), poms.replace("<build>", "<packaging>pom</packaging><build>"));
+        assertThat(modules(pom.jkBuild().dependencies().of(Scope.PROCESSOR))).containsExactly("com.ex:proc-a");
+        assertThat(messages(pom)).noneMatch(m -> m.contains("ombok"));
+
+        PomImporter.Result jar = importXml(tempDir.resolve("jar"), poms);
+        assertThat(modules(jar.jkBuild().dependencies().of(Scope.PROCESSOR))).containsExactly("com.ex:proc-a");
+        assertThat(messages(jar))
+                .filteredOn(m -> m.contains("ombok"))
+                .containsExactly("org.projectlombok:lombok: no version in the POM, its parents or its BOMs; left out."
+                        + " Add it to jk.toml with its version");
+        assertThat(jar.report().issues()).anyMatch(i -> i.severity() == ImportReport.Severity.ERROR);
+        JkBuildParser.parse(JkBuildRenderer.render(jar.jkBuild()));
+    }
+
     @Test
     void a_default_compile_execution_that_adds_a_processor_leaves_the_tests_the_plugins_path(@TempDir Path tempDir)
             throws Exception {

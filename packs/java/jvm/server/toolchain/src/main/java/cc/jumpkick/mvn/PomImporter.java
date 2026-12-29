@@ -209,7 +209,7 @@ public final class PomImporter {
         return watched(() -> {
             Judged single = singleModel(file, xml, options(file));
             Imported imported = importModel(single.model(), remote, settings, null, null, null);
-            return withJdkLine(imported, single.jdk(), single.model()).platformManaged();
+            return withJdkLine(imported, single.jdk(), single.model()).complete();
         });
     }
 
@@ -246,7 +246,7 @@ public final class PomImporter {
                             null,
                             null,
                             null)
-                    .platformManaged());
+                    .complete());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -318,6 +318,14 @@ public final class PomImporter {
         Result platformManaged(Set<String> supplied) {
             return new Result(PlatformManaged.apply(jkBuild, supplied), report, overrides, declared);
         }
+
+        /** {@link #platformManaged()} for a POM imported on its own, less what nothing gives a version. */
+        Result complete() {
+            ImportReport.Builder rows = ImportReport.builder();
+            for (ImportReport.Issue issue : report.issues()) rows.add(issue);
+            Result managed = platformManaged();
+            return new Result(Versionless.leaveOut(managed.jkBuild(), rows::error), rows.build(), overrides, declared);
+        }
     }
 
     /**
@@ -356,6 +364,8 @@ public final class PomImporter {
         // The [java.helidon] table contributes Helidon's processors and its BOM.
         if (helidon != null) processorPaths = helidon.processors(processorPaths);
         processorPaths = LanguagePlugins.kapt(em.model(), processorPaths, report);
+        // Maven compiles nothing in a pom module, so asks no version of the paths its parent gives it.
+        if ("pom".equals(em.model().getPackaging())) processorPaths = processorPaths.versioned();
         Set<String> platformSupplied = new HashSet<>();
         Set<String> bomSupplied = new HashSet<>();
         Set<String> reactorSupplied = new HashSet<>();
@@ -380,8 +390,8 @@ public final class PomImporter {
                         rows,
                         report)));
         PomDependencies.processorPaths(processorPaths, byScope, report);
-        ImportedJUnit.tooOld(byScope, Map.of(), report);
-        ImportedLombok.tooOld(byScope, Map.of(), report);
+        ImportedJUnit.tooOld(Versionless.others(byScope), Map.of(), report);
+        ImportedLombok.tooOld(Versionless.others(byScope), Map.of(), report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(
@@ -644,7 +654,7 @@ public final class PomImporter {
                 ? "effective model not built"
                 : "parent " + parent.getGroupId() + ":" + parent.getArtifactId() + ":" + parent.getVersion()
                         + " not resolved";
-        report.error(subject + " (" + em.failure() + "); nothing inherited, managed versions written =unresolved");
+        report.error(subject + " (" + em.failure() + "); nothing inherited, and what it gives a version is left out");
     }
 
     /**
@@ -670,7 +680,7 @@ public final class PomImporter {
                             importModel(judged.model(), remote, settings, null, null, null),
                             judged.jdk(),
                             judged.model())
-                    .platformManaged();
+                    .complete();
             return new WorkspaceImportResult(
                     single.jkBuild(),
                     Map.of(),
@@ -775,18 +785,19 @@ public final class PomImporter {
         Set<String> importedBoms = new HashSet<>();
         Map<String, JkBuild> rewritten = new LinkedHashMap<>();
         for (var e : members.entrySet()) {
+            String path = e.getKey();
+            JkBuild edges = SiblingEdges.rewrite(
+                    e.getValue(),
+                    siblingByGa,
+                    sharedNames,
+                    bomByGa,
+                    found.unbuilt(),
+                    importedBoms,
+                    reactorManaged,
+                    path,
+                    moduleRows);
             rewritten.put(
-                    e.getKey(),
-                    SiblingEdges.rewrite(
-                            e.getValue(),
-                            siblingByGa,
-                            sharedNames,
-                            bomByGa,
-                            found.unbuilt(),
-                            importedBoms,
-                            reactorManaged,
-                            e.getKey(),
-                            moduleRows));
+                    path, Versionless.leaveOut(edges, row -> moduleRows.add(path, ImportReport.Severity.ERROR, row)));
         }
         rootJkBuild = SiblingEdges.hoistManaged(rootJkBuild, rewritten);
         moduleRows.flush(report);

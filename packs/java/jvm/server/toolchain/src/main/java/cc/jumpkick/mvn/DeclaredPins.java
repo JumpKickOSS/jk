@@ -132,14 +132,14 @@ public final class DeclaredPins {
 
     /**
      * The version to check, or {@code null}: a workspace, git, path, file or platform-managed edge
-     * is not a repository lookup, a floating selector is the lock's to settle, a snapshot is asked
-     * of snapshot repositories under rules of its own, and an unresolved literal has its own row.
+     * is not a repository lookup, a floating selector is the lock's to settle, and a snapshot is asked
+     * of snapshot repositories under rules of its own.
      */
     static @Nullable String exactRemoteVersion(Dependency d) {
         if (d.isWorkspace() || d.isGit() || d.isPath() || d.isFile() || d.isPlatformManaged()) return null;
         if (!(d.version() instanceof VersionSelector.Exact exact)) return null;
         String version = exact.version();
-        if (version.isBlank() || DependencyMapping.UNRESOLVED.equals(version) || version.endsWith("-SNAPSHOT")) {
+        if (version.isBlank() || version.endsWith("-SNAPSHOT")) {
             return null;
         }
         return version;

@@ -650,4 +650,40 @@ class PomProtobufImportTest {
         assertThat(result.jkBuild().pluginConfig("protobuf")).isEmpty();
         assertThat(messages(result)).anySatisfy(m -> assertThat(m).contains("the module has no .proto files"));
     }
+
+    /** brave's shape: the gRPC stubs are the tests' alone, by {@code test-compile-custom}. */
+    @Test
+    void test_compile_custom_s_protoc_plugin_is_written(@TempDir Path tempDir) throws Exception {
+        String plugin = PLUGIN.formatted("")
+                .replace("<goal>compile</goal>", "<goal>test-compile</goal>")
+                .replace("<goal>compile-custom</goal>", "<goal>test-compile-custom</goal>");
+        String pom = MODULE.formatted(plugin)
+                .replaceAll(
+                        "(?s)<parent>.*?</parent>",
+                        "<groupId>g</groupId><version>1</version><properties>"
+                                + "<grpc-java.version>1.81.0</grpc-java.version>"
+                                + "<protobuf-java.version>3.25.5</protobuf-java.version></properties>")
+                .replace(
+                        "<artifactId>protobuf-java</artifactId>",
+                        "<artifactId>protobuf-java</artifactId><version>3.25.5</version>");
+        for (boolean main : List.of(false, true)) {
+            Path project = tempDir.resolve("p" + main);
+            Files.createDirectories(project.resolve("src/test/proto"));
+            Files.writeString(project.resolve("src/test/proto/t.proto"), "syntax = \"proto3\";");
+            if (main) {
+                Files.createDirectories(project.resolve("src/main/proto"));
+                Files.writeString(project.resolve("src/main/proto/m.proto"), "syntax = \"proto3\";");
+            }
+            Path file = Files.writeString(project.resolve("pom.xml"), pom);
+            PomImporter.Result result =
+                    TestImporters.offline(tempDir.resolve("i" + main)).importFrom(file);
+
+            PluginConfig table = result.jkBuild().pluginConfig("protobuf").orElseThrow();
+            assertThat(table.values().get(PluginConfig.ENTRIES))
+                    .isEqualTo(Map.of("grpc-java", Map.of("plugin", "io.grpc:protoc-gen-grpc-java:1.81.0")));
+            assertThat(messages(result).stream().filter(m -> m.contains("test-compile-custom")))
+                    .hasSize(main ? 1 : 0)
+                    .allMatch(m -> m.contains("runs it on the test ones alone"));
+        }
+    }
 }

@@ -42,6 +42,9 @@ public final class EffectivePomBuilder {
     private final Executor expansions;
     private final Map<String, Built> cache = new ConcurrentHashMap<>();
 
+    /** The libraries read as BOMs, with the management they inherit. */
+    private final Map<String, Built> boms = new ConcurrentHashMap<>();
+
     /**
      * The memoised sources this builder's group is known to serve, by identity: a parent or BOM
      * shared by many models (a platform BOM under every starter) is asked of the group once per
@@ -53,9 +56,10 @@ public final class EffectivePomBuilder {
      * A model and whether it rests on a non-unique snapshot other than its own POM: a parent or an
      * imported BOM, at any depth, that a re-install or a deploy replaces in place. The memo's key
      * names only the POM's own file, so such a model is never kept past the builder that made it.
+     * {@code partial}: the model is without the management its POM inherits, which {@link #bom} reads.
      */
     private record Built(
-            EffectivePom pom, boolean moving, @Nullable Source source) {}
+            EffectivePom pom, boolean moving, @Nullable Source source, boolean partial) {}
 
     /**
      * A POM file a model was built from: the coordinate asked for, the file a group served for it
@@ -153,6 +157,39 @@ public final class EffectivePomBuilder {
         return buildInternal(coord, new HashSet<>(), 0).pom();
     }
 
+    /**
+     * The effective POM of a BOM, whose managed dependencies are all that count: those its POM writes
+     * and those it inherits. Maven imports either from a POM of any packaging, and {@link #build}
+     * leaves out what a library's inherits.
+     */
+    public EffectivePom bom(Coordinate coord) throws IOException, InterruptedException {
+        return bomInternal(coord, new HashSet<>(), 0).pom();
+    }
+
+    /** {@link #bom}: a library's model is built again with what it inherits, and is this builder's alone. */
+    private Built bomInternal(Coordinate coord, Set<String> visiting, int depth)
+            throws IOException, InterruptedException {
+        Built built = buildInternal(coord, visiting, depth);
+        if (!built.partial()) return built;
+        String gav = coord.toGav();
+        Built whole = boms.get(gav);
+        if (whole != null) return whole;
+        RepoGroup.RepoFetched hit = repos.tryFetchPom(coord)
+                .orElseThrow(() ->
+                        new MavenRepo.ArtifactNotFoundException("POM not found in any declared repo: " + coord, coord));
+        if (!visiting.add(gav)) {
+            throw new PomParseException("cycle in POM chain at " + gav + " (already visiting: " + visiting + ")");
+        }
+        try {
+            Source self = new Source(coord, processKey(hit), List.of());
+            whole = merge(StorePoms.parse(hit.fetched().cachePath()), self, visiting, depth, true);
+        } finally {
+            visiting.remove(gav);
+        }
+        boms.put(gav, whole);
+        return whole;
+    }
+
     /** The POM file a group served and its digest: what an effective model is built from. */
     static String processKey(RepoGroup.RepoFetched hit) {
         return hit.fetched().cachePath().toAbsolutePath().normalize() + "|"
@@ -240,7 +277,7 @@ public final class EffectivePomBuilder {
             @Nullable CompletableFuture<Built> flight)
             throws IOException, InterruptedException {
         Pom raw = StorePoms.parse(hit.fetched().cachePath());
-        Built effective = merge(raw, new Source(coord, processKey, List.of()), visiting, depth);
+        Built effective = merge(raw, new Source(coord, processKey, List.of()), visiting, depth, false);
         cache.put(coord.toGav(), effective);
         if (!effective.moving() && PROCESS_CACHE.get(processKey) == null) {
             PROCESS_CACHE.put(processKey, effective);
@@ -315,7 +352,7 @@ public final class EffectivePomBuilder {
         Coordinate coord =
                 valued(Coordinate.of(p.groupId(), p.artifactId(), p.version()), "names the parent", child.artifactId());
         Built built = buildInternal(coord, visiting, depth + 1);
-        return new Built(built.pom(), built.moving() || MovingSnapshots.moving(coord), built.source());
+        return new Built(built.pom(), built.moving() || MovingSnapshots.moving(coord), built.source(), built.partial());
     }
 
     /**
@@ -339,9 +376,10 @@ public final class EffectivePomBuilder {
 
     /**
      * {@code child}'s effective model. {@code self} names the file it was read from, its inputs
-     * left for this merge to fill; null for a POM in hand, whose model is never memoised.
+     * left for this merge to fill; null for a POM in hand, whose model is never memoised. {@code bom}
+     * keeps the management of any packaging.
      */
-    private Built merge(Pom child, @Nullable Source self, Set<String> visiting, int depth)
+    private Built merge(Pom child, @Nullable Source self, Set<String> visiting, int depth, boolean bom)
             throws IOException, InterruptedException {
         List<Source> inputs = new ArrayList<>();
 
@@ -405,14 +443,14 @@ public final class EffectivePomBuilder {
             bomCoordsOrdered.add(bomCoordinate(dep, names, groupId + ":" + child.artifactId() + ":" + version));
         Map<String, Built> bomsByGav = buildBomImportsParallel(bomCoordsOrdered, visiting, depth + 1);
         for (Coordinate bomCoord : bomCoordsOrdered) {
-            Built bom = bomsByGav.get(bomCoord.toGav());
-            if (bom == null) {
+            Built imported = bomsByGav.get(bomCoord.toGav());
+            if (imported == null) {
                 // Left out for want of a thread, or because its expansion waits on this one.
-                bom = buildInternal(bomCoord, visiting, depth + 1);
+                imported = bomInternal(bomCoord, visiting, depth + 1);
             }
-            moving |= bom.moving() || MovingSnapshots.moving(bomCoord);
-            if (bom.source() != null) inputs.add(bom.source());
-            importedManaged.addAll(bom.pom().managedDependencies());
+            moving |= imported.moving() || MovingSnapshots.moving(bomCoord);
+            if (imported.source() != null) inputs.add(imported.source());
+            importedManaged.addAll(imported.pom().managedDependencies());
         }
         for (Pom.Dep dep : child.managedDependencies()) {
             if (!isBomImport(dep)) declaredManaged.add(dep);
@@ -466,10 +504,12 @@ public final class EffectivePomBuilder {
         // managed list (~2k entries for quarkus-bom parents) on every GAV dominated engine heap.
         // A POM of another packaging that writes management of its own keeps it: Maven imports a BOM
         // whatever its packaging, and the AWS SDK's bom-internal, which versions the HTTP client and
-        // Netty for the SDK's clients, leaves the packaging out.
+        // Netty for the SDK's clients, leaves the packaging out. What a library only inherits it keeps
+        // when it is read as a BOM.
         // A table equal to the parent's is the parent's: an intermediate that manages nothing of
         // its own shares its parent's list and key set rather than holding a second copy of each.
-        boolean manages = "pom".equalsIgnoreCase(child.packaging())
+        boolean manages = bom
+                || "pom".equalsIgnoreCase(child.packaging())
                 || !child.inheritableManaged().isEmpty();
         List<Pom.Dep> retainedManaged = !manages
                 ? List.of()
@@ -527,7 +567,8 @@ public final class EffectivePomBuilder {
                         manages ? List.copyOf(imports) : List.of(),
                         unread),
                 moving,
-                self == null ? null : new Source(self.coord(), self.file(), List.copyOf(inputs)));
+                self == null ? null : new Source(self.coord(), self.file(), List.copyOf(inputs)),
+                !manages && !mergedManaged.isEmpty());
     }
 
     /** {@code moved} with its fields valued from the chain's properties. */
@@ -630,7 +671,7 @@ public final class EffectivePomBuilder {
         if (unique.isEmpty()) return Map.of();
         if (unique.size() == 1) {
             Coordinate only = unique.values().iterator().next();
-            return Map.of(only.toGav(), buildInternal(only, visiting, depth));
+            return Map.of(only.toGav(), bomInternal(only, visiting, depth));
         }
         Map<String, CompletableFuture<Built>> futures = new LinkedHashMap<>();
         List<Interruptible> walks = new ArrayList<>();
@@ -704,7 +745,7 @@ public final class EffectivePomBuilder {
                     () -> {
                         try {
                             walk.begin();
-                            return buildInternal(bom, visiting, depth);
+                            return bomInternal(bom, visiting, depth);
                         } catch (IOException | InterruptedException ex) {
                             throw new CompletionException(ex);
                         } finally {

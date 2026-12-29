@@ -379,8 +379,8 @@ public final class ClasspathResolver {
                 + " not on disk after sync; run jk sync -F";
     }
 
-    /** {@link #resolved}-backed {@code locate}; see that field for why this is worth caching. */
-    private @Nullable Path locate(Lockfile.Artifact pkg) {
+    /** The jar of {@code pkg} on this machine, null without one; {@link #resolved} says why this is worth caching. */
+    public @Nullable Path locate(Lockfile.Artifact pkg) {
         String key = pkg.source() + '|' + pkg.name() + '|' + pkg.version() + '|' + pkg.checksumHex();
         Path hit = resolved.get(key);
         if (hit != null) return hit;

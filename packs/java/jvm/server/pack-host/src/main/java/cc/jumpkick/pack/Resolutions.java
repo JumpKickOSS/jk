@@ -28,7 +28,6 @@ import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.m2.MavenSettings;
-import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.PackageId;
@@ -1491,9 +1490,7 @@ final class Resolutions {
                     } else if (RepoTransports.objectStore(URI.create(at.base()))) {
                         // Its requests are signed here, not by jkd: fetched now, for jkd to take from this machine.
                         try {
-                            Path got = from.fetched(
-                                    new Coordinate(g, n, a.version(), classifier.isEmpty() ? null : classifier, ext),
-                                    hex);
+                            Path got = from.fetched(a.coordinate(), hex);
                             url = got.toUri().toString();
                             size = Files.size(got);
                         } catch (IOException e) {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.runtime.base.GenerateOps;
 import cc.jumpkick.wire.protocol.GeneratedFiles;
@@ -53,8 +55,7 @@ final class Exports {
         for (Map.Entry<String, Object> e : J.map(p, "options").entrySet()) {
             if (e.getValue() instanceof String s) params.put(e.getKey(), s);
         }
-        GeneratedFiles g = GenerateOps.generate(
-                dir, kind, params, d -> locks.get(d.toAbsolutePath().normalize()));
+        GeneratedFiles g = GenerateOps.generate(dir, kind, params, new Held(locks));
         if (g.error() != null && !g.error().isBlank()) throw new Rpc.Failure(Rpc.INVALID_PARAMS, g.error());
         List<Object> files = new ArrayList<>();
         for (int i = 0; i < g.paths().size(); i++) {
@@ -82,6 +83,24 @@ final class Exports {
                 files,
                 "diagnostics",
                 diags);
+    }
+
+    /** The members' locks, and the jars of their rows in the store and the Maven repository. */
+    private record Held(Map<Path, Lockfile> locks, ClasspathResolver jars) implements GenerateOps.Locks {
+
+        Held(Map<Path, Lockfile> locks) {
+            this(locks, new ClasspathResolver(JkStores.storeCas()));
+        }
+
+        @Override
+        public @Nullable Lockfile of(Path dir) {
+            return locks.get(dir.toAbsolutePath().normalize());
+        }
+
+        @Override
+        public @Nullable Path jar(Lockfile.Artifact row) {
+            return jars.locate(row);
+        }
     }
 
     /** The directory whose manifest is exported. */

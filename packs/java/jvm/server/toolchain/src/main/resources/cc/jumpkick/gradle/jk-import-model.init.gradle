@@ -376,7 +376,7 @@ def resolvedVersions(Project p, Map m) {
                     if ((reason.forced || byRule && reason.selectedByRule) && !component.dependents.every { namesPlatform(it.requested) }) ruled << at
                 } else if (ofAnotherBuild(id)) included << (component.moduleVersion.group + ':' + component.moduleVersion.name)
             }
-            supplied.addAll(platformVersions(result.root))
+            supplied.addAll(platformVersions(p, result.root))
             result.allDependencies.each { d ->
                 def stood = stoodInFor(d)
                 if (stood != null) substituted << stood
@@ -423,8 +423,10 @@ def asksForStdlib(d) {
 }
 
 // What the platforms `root` declares, and those they import, give a version: `group:artifact@version`. A
-// platform a library's own metadata brings is not among them: jk reads no such edge; those of `shared` neither.
-def platformVersions(root, Collection shared = []) {
+// platform a library's own metadata brings is not among them: jk reads no such edge; those of `shared` neither,
+// nor a project of the build that is none (consistent-versions asks the root for its versions so), which
+// becomes no table of a jk.toml.
+def platformVersions(Project p, root, Collection shared = []) {
     def out = [] as Set
     def platforms = [] as LinkedHashSet
     shared.each { platforms << it }
@@ -433,6 +435,7 @@ def platformVersions(root, Collection shared = []) {
         def edges = next.collectMany { it.dependencies.findAll { d -> answers(d, 'getSelected') } }
         next = edges.findAll { namesPlatform(it.requested) }.collect { it.selected }.findAll { platforms.add(it) }
     }
+    platforms.removeAll { it.id instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier && !ofAnotherBuild(it.id) && !p.rootProject.findProject(it.id.projectPath)?.plugins?.hasPlugin('java-platform') }
     (platforms - shared).each { platform ->
         platform.dependencies.each { d ->
             if (d.requested instanceof ModuleComponentSelector && d.requested.version && !namesPlatform(d.requested)) {
@@ -506,7 +509,7 @@ def testPlatforms(Project p, Set declared) {
     if (!own) return
     def root = test.incoming.resolutionResult.root
     def runs = main.incoming.resolutionResult.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.collectEntries { [it.id.group + ':' + it.id.module, it.id.version] }
-    def other = platformVersions(root, platforms(test) - own).collect { it.split('@') as List }
+    def other = platformVersions(p, root, platforms(test) - own).collect { it.split('@') as List }
             // A version the build itself writes is used before a platform's.
             .findAll { module, version -> runs[module] && runs[module] != version && !declared.contains(module) }
     if (other) notCarried(p, "that only the tests take the platform ${own.collect { it.id }.join(', ')}: [java.platform-dependencies] holds for the module too, where it gives " +
@@ -1212,15 +1215,16 @@ def ownJdk(Project p, Task test) {
     return null
 }
 
-// The test task: its system properties and JVM arguments, which classes and tests it runs, and where.
+// A test task: its system properties and JVM arguments, which classes and tests it runs, and where.
 def testTask(Project p, Task test) {
+    def whose = (test.name == 'test' ? "the test task's" : "test task $test.name's").toString()
     def r = [systemProperties: [:], jvmArgs: (test.jvmArgs ?: []).collect { it.toString() }]
     test.systemProperties.each { k, v ->
-        def value = read(p, "the test task's system property $k".toString()) { plain(v) }
+        def value = read(p, "$whose system property $k".toString()) { plain(v) }
         if (isA(value, 'org.gradle.api.file.FileSystemLocation')) value = value.asFile
         if (value instanceof File) value = value.path
         if (value instanceof CharSequence || value instanceof Number || value instanceof Boolean || value instanceof Enum) r.systemProperties[k.toString()] = value.toString()
-        else notCarried(p, "the test task's system property " + k + (value == null ? ', which has no value' : ', which is no plain value'))
+        else notCarried(p, whose + " system property " + k + (value == null ? ', which has no value' : ', which is no plain value'))
     }
     // Gradle takes an -Xmx and an -Xms out of jvmArgs.
     if (test.minHeapSize) r.jvmArgs << '-Xms' + test.minHeapSize
@@ -1229,7 +1233,7 @@ def testTask(Project p, Task test) {
     // Gradle passes them as it does jvmArgs. One naming an absolute path (a Gradle cache's
     // jar, an agent) is this machine's, not the build's: listed apart, never written. An
     // -Xbootclasspath/a: with nothing to append (errorprone's javac on JDK 16+) is none.
-    if (answers(test, 'getJvmArgumentProviders')) read(p, "the test task's JVM argument providers") {
+    if (answers(test, 'getJvmArgumentProviders')) read(p, "$whose JVM argument providers".toString()) {
         def machine = []
         test.jvmArgumentProviders.each { prov ->
             prov.asArguments().each { a ->
@@ -1244,13 +1248,13 @@ def testTask(Project p, Task test) {
     // The task's class-file include and exclude patterns (mockito's **/*Test.class).
     if (!test.includes.isEmpty()) r.includes = test.includes.collect { it.toString() }
     if (!test.excludes.isEmpty()) r.excludes = test.excludes.collect { it.toString() }
-    read(p, 'which tests the test task selects') { r.putAll(testSelection(p, test)) }
-    read(p, "the test task's environment") { r.putAll(testEnvironment(test)) }
+    read(p, "which tests $test.name selects".toString()) { r.putAll(testSelection(p, test)) }
+    read(p, "$whose environment".toString()) { r.putAll(testEnvironment(test)) }
     if (test.ignoreFailures) r.ignoreFailures = true
     def jdk = ownJdk(p, test)
     if (jdk) r.jdk = jdk
     // The task's filter { includeTestsMatching … }, over class and method names.
-    read(p, "the test task's filter") {
+    read(p, "$whose filter".toString()) {
         def filters = test.filter.includePatterns.collect { it.toString() }
         // Gradle 5.0 brought excludeTestsMatching.
         if (answers(test.filter, 'getExcludePatterns')) filters += test.filter.excludePatterns.collect { '!' + it }
@@ -1259,7 +1263,7 @@ def testTask(Project p, Task test) {
     // The tests read the project's own jar: the test source set's runtime classpath holds no
     // main output (java-test-fixtures sets it to the test output and testRuntimeClasspath),
     // and testRuntimeClasspath resolves this project's main variant, which is its jar.
-    read(p, "whether the tests run on the project's jar") {
+    if (test.name == 'test') read(p, "whether the tests run on the project's jar") {
         def ss = sourceSetsOf(p)
         def testSs = ss?.findByName('test')
         def mainSs = ss?.findByName('main')
@@ -1279,9 +1283,9 @@ def testTask(Project p, Task test) {
     // forkEvery: a long before Gradle 9, a Property<Long> since; 0 is no limit.
     def every = plain(test.forkEvery)
     if (every instanceof Number && every.longValue() > 0) r.forkEvery = every.longValue()
-    if (!test.enabled) notCarried(p, "the test task's enabled = false; jk test runs its tests")
-    if (test.workingDir != p.projectDir) notCarried(p, "the test task's workingDir ${relPath(p, test.workingDir)}; jk runs tests in the project's directory")
-    if (!test.enableAssertions) notCarried(p, "the test task's enableAssertions = false")
+    if (!test.enabled) notCarried(p, whose + " enabled = false; jk test runs its tests")
+    if (test.workingDir != p.projectDir) notCarried(p, "$whose workingDir ${relPath(p, test.workingDir)}; jk runs tests in the project's directory".toString())
+    if (!test.enableAssertions) notCarried(p, whose + " enableAssertions = false")
     return r
 }
 
@@ -1334,7 +1338,7 @@ def testEnvironment(test) {
     return r
 }
 
-// The Test tasks beside `test` over a source set's classes: their name, the source set, their tags.
+// The Test tasks beside `test` over a source set's classes: their name, the source set, and what testTask reads.
 def otherTestTasks(Project p) {
     def sets = sourceSetsOf(p)
     if (sets == null) return []
@@ -1346,8 +1350,8 @@ def otherTestTasks(Project p) {
         def set = sets.find { s -> !s.output.classesDirs.files.disjoint(dirs) }
         if (set == null && p.plugins.hasPlugin('org.jetbrains.kotlin.multiplatform')) return null
         def r = [name: t.name, sourceSet: set?.name ?: dirs.collect { relPath(p, it) }.join(', ')]
-        read(p, "which tests $t.name selects".toString()) { r.putAll(testSelection(p, t)) }
-        def jdk = ownJdk(p, t)
+        r.putAll(testTask(p, t))
+        def jdk = r.remove('jdk')
         if (jdk) notCarried(p, "test task $t.name's own JDK $jdk")
         return r
     }.findAll { it != null }

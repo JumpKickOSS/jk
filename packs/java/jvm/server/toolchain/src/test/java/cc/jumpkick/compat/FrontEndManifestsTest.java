@@ -197,4 +197,20 @@ class FrontEndManifestsTest {
                     .isNull();
         }
     }
+
+    /** With a [java] table too the member is a JVM module, and what depends on it asks for its classes. */
+    @Test
+    void a_front_ends_manifest_is_the_node_packs_alone() {
+        JkBuild build = JkBuildParser.parse(
+                "name = \"web\"\nversion = \"1.0\"\n\n[java]\ngroup = \"g\"\nversion = 25\nnode = \"24\"\n\n"
+                        + "[java.dependencies]\nlib = \"g:lib:1\"\n");
+        assertThat(JkBuildRenderer.renderFrontEnd(build))
+                .isEqualTo("name     = \"web\"\nversion  = \"1.0\"\npack     = \"node\"\n\n[node]\nversion = \"24\"\n");
+        ImportReport.Builder rows = ImportReport.builder();
+        WrittenManifests.frontEndLibraries(build, "web/jk.toml", rows);
+        assertThat(rows.build().issues())
+                .extracting(ImportReport.Issue::message)
+                .containsExactly("web/jk.toml: a front end, which jk builds with npm: its dependencies g:lib are not"
+                        + " written; declare them in the module that needs them");
+    }
 }

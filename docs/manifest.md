@@ -436,7 +436,7 @@ it (`[java]`, `[java.dependencies]`, `[workspace] members`; a front end of the t
 the Gradle build (`JkBuildRenderer` in `server/toolchain`): the identity at the top level, the JVM
 settings under `[java]`, the split tables in their two halves. A module the import finds to be a
 front end (a node build, a `package.json` and no JVM sources) is written for the node pack (`pack =
-"node"`, `[node]`); a JVM root that builds a front end beside its sources (`[java.node] dir`) gets
+"node"`, `[node]`, no `[java]` table); a JVM root that builds a front end beside its sources (`[java.node] dir`) gets
 that front end as a member of its own (its `jk.toml` with `pack = "node"`, and the root's
 `[workspace] members = [".", "<dir>"]`). A template made as a member of a workspace drops what the
 member inherits from the root (`version`, `[java] group` and `version`, the root's suites and

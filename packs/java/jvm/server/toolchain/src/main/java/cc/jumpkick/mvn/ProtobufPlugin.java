@@ -68,6 +68,7 @@ final class ProtobufPlugin {
     private static final Set<String> GOALS = Set.of("compile", "compile-custom", "generate");
 
     private static final String CUSTOM_GOAL = "compile-custom";
+    private static final String TEST_CUSTOM_GOAL = "test-compile-custom";
 
     /** The test-codegen goals: xolstice's {@code test-compile} and {@code test-compile-custom}, ascopes' {@code generate-test}. */
     private static final Set<String> TEST_GOALS = Set.of("test-compile", "test-compile-custom", "generate-test");
@@ -123,7 +124,8 @@ final class ProtobufPlugin {
         if (!testSrcs.isEmpty() && !testExcludes.isEmpty()) values.put("test-exclude", testExcludes);
         ReplacerPlugin.Mapped replacer = ReplacerPlugin.map(model, mainOutputRoots(plugin, baseDir), baseDir, report);
         if (!replacer.replace().isEmpty()) values.put("replace", replacer.replace());
-        Map<String, Map<String, Object>> plugins = new LinkedHashMap<>(protocPlugins(plugin, configs, report));
+        Map<String, Map<String, Object>> plugins =
+                new LinkedHashMap<>(protocPlugins(plugin, configs, !protos.isEmpty(), !testSrcs.isEmpty(), report));
         plugins.putAll(binaryMavenPlugins(configs, report));
         if (!plugins.isEmpty()) values.put(PluginConfig.ENTRIES, plugins);
         reportOtherGoals(plugin, report);
@@ -188,26 +190,30 @@ final class ProtobufPlugin {
     }
 
     /**
-     * The protoc plugin {@code compile-custom} runs, as the {@code [java.protobuf.<pluginId>]} entry:
+     * The protoc plugin {@code compile-custom} or {@code test-compile-custom} runs, as the {@code [java.protobuf.<pluginId>]} entry:
      * {@code <pluginArtifact>} is {@code group:artifact:version:exe:classifier}, whose first three
      * segments are {@code plugin} (the host classifier is the build's, not the POM's). A
-     * configured plugin no {@code compile-custom} execution runs is inert under Maven too, so it
-     * writes nothing; one the import cannot name is a row that says what to write.
+     * configured plugin neither goal runs over protos is inert under Maven too, so it writes nothing; one the import cannot name is a row that says what to write.
      */
     private static Map<String, Map<String, Object>> protocPlugins(
-            Plugin plugin, List<Xpp3Dom> configs, ImportReport.Builder report) {
-        boolean custom = plugin.getExecutions().stream()
-                .anyMatch(execution -> execution.getGoals().contains(CUSTOM_GOAL));
-        if (!custom) return Map.of();
+            Plugin plugin, List<Xpp3Dom> configs, boolean main, boolean test, ImportReport.Builder report) {
+        boolean forMain = main && runs(plugin, CUSTOM_GOAL);
+        boolean forTest = test && runs(plugin, TEST_CUSTOM_GOAL);
+        if (!forMain && !forTest) return Map.of();
         String pluginId = value(configs, "pluginId");
         String artifact = value(configs, "pluginArtifact");
         String coordinate = artifact == null ? null : gav(artifact);
+        String goal = forMain ? CUSTOM_GOAL : TEST_CUSTOM_GOAL;
         if (pluginId == null || coordinate == null) {
             String table = "[java.protobuf." + (pluginId == null ? "<id>" : pluginId) + "]";
-            report.error(ARTIFACT + " " + CUSTOM_GOAL + ": protoc plugin "
+            report.error(ARTIFACT + " " + goal + ": protoc plugin "
                     + (pluginId == null ? "has no <pluginId>" : pluginId + " has no resolvable <pluginArtifact>")
                     + "; add " + table + " plugin = \"group:artifact:version\"");
             return Map.of();
+        }
+        if (main && test && forMain != forTest) {
+            report.warning(ARTIFACT + " " + goal + ": [java.protobuf." + pluginId + "] runs on the main protos and the"
+                    + " test protos alike; the POM runs it on the " + (forMain ? "main" : "test") + " ones alone");
         }
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("plugin", coordinate);
@@ -216,6 +222,11 @@ final class ProtobufPlugin {
         Map<String, Map<String, Object>> plugins = new LinkedHashMap<>();
         plugins.put(pluginId, entry);
         return plugins;
+    }
+
+    private static boolean runs(Plugin plugin, String goal) {
+        return plugin.getExecutions().stream()
+                .anyMatch(execution -> execution.getGoals().contains(goal));
     }
 
     /**

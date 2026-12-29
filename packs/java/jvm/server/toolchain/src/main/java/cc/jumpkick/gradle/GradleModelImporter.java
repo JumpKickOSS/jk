@@ -665,15 +665,17 @@ final class GradleModelImporter {
         if (java.size() > 1) {
             local.warning("testFixtures: imported " + root + " only");
         }
-        if (fixtures != null && !fixtures.kotlin().stream().allMatch(java::contains)) {
-            local.warning("testFixtures: Kotlin sources not imported");
-        }
         if (fixtures != null) {
-            for (LanguageCompiler language : List.of(LanguageCompiler.GROOVY, LanguageCompiler.SCALA)) {
-                for (String dir : fixtures.rootsOf(language)) {
-                    if (holdsFiles(buildRoot.resolve(p.dir()).resolve(dir)))
-                        local.warning("testFixtures: sources of " + dir + " not imported");
-                }
+            // jk reads the other languages' folders beside a root named java (FixtureRoots).
+            List<String> read = Objects.requireNonNull(FixtureRoots.of(BuildBlock.EMPTY.withFixtures(root), false))
+                    .languages();
+            List<String> others = new ArrayList<>(fixtures.kotlin());
+            others.addAll(fixtures.rootsOf(LanguageCompiler.GROOVY));
+            others.addAll(fixtures.rootsOf(LanguageCompiler.SCALA));
+            for (String dir : others) {
+                if (read.contains(dir) || java.contains(dir)) continue;
+                if (holdsFiles(buildRoot.resolve(p.dir()).resolve(dir)))
+                    local.warning("testFixtures: sources of " + dir + " not imported");
             }
         }
         return root;
