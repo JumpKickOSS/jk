@@ -55,6 +55,15 @@ func Counted(g *graph.Graph, n graph.Node) []graph.Node {
 // calls it from outside the code. They matter where nothing uses n: a use found already says that
 // it is not free to go.
 func Unseen(g *graph.Graph, n graph.Node) []string {
+	out := UnseenByName(g, n)
+	if by, named, at := conventional(g, n); by != "" && !named {
+		out = append(out, by+" uses it, from where its file is ("+at+")")
+	}
+	return out
+}
+
+// UnseenByName is [Unseen] without the uses that hold under another name of n.
+func UnseenByName(g *graph.Graph, n graph.Node) []string {
 	if n.Type != graph.SymbolNode || !n.Declared() {
 		return nil
 	}
@@ -89,6 +98,9 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 		case graph.MayLink:
 			out = append(out, "a directive gives it to the linker or to another language ("+at+")")
 		}
+	}
+	if by, named, at := conventional(g, n); named {
+		out = append(out, by+" uses it by its name, from where its file is ("+at+")")
 	}
 	if sets := Sets(g, n); len(sets) > 0 {
 		out = append(out, "it sets "+DeclaredLabels(g, sets)+", by which its value is read")
@@ -169,6 +181,42 @@ func namespaces(s graph.Symbol) int {
 // whatever the code says: no use is missing for it.
 func entered(g *graph.Graph, n graph.Node) bool {
 	return slices.ContainsFunc(g.Incoming(n.ID, graph.RelMayUse), func(e graph.Edge) bool { return e.Context == graph.MayEnter })
+}
+
+// ByName is the framework or the tool that uses n by its name, from where its file is
+// ([graph.MayName]), "" for none: under another name it would not find it.
+func ByName(g *graph.Graph, n graph.Node) string {
+	by, named, _ := conventional(g, n)
+	if !named {
+		return ""
+	}
+	return by
+}
+
+// CalledBy is the framework or the tool that uses n, by its name or by its file's place, "" for none.
+func CalledBy(g *graph.Graph, n graph.Node) string {
+	by, _, _ := conventional(g, n)
+	return by
+}
+
+// conventional is who uses n from where its file is, whether by its name, and where that is said.
+func conventional(g *graph.Graph, n graph.Node) (by string, named bool, at string) {
+	for _, e := range g.Incoming(n.ID, graph.RelMayUse) {
+		if by, ok := strings.CutPrefix(e.Context, graph.MayName); ok {
+			return by, true, fmt.Sprintf("%s:%d", e.File, e.Span.Line())
+		}
+		if by, ok := strings.CutPrefix(e.Context, graph.MayPlace); ok {
+			return by, false, fmt.Sprintf("%s:%d", e.File, e.Span.Line())
+		}
+	}
+	// The members of a value it uses it reads by their names.
+	if n.Kind == graph.KindProperty || n.Kind == graph.KindMethod {
+		if p, ok := g.Node(n.Parent); ok && (p.Kind == graph.KindConstant || p.Kind == graph.KindVariable) {
+			by, _, at := conventional(g, p)
+			return by, by != "", at
+		}
+	}
+	return "", false, ""
 }
 
 func typeKind(k graph.DeclKind) bool {

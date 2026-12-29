@@ -98,20 +98,7 @@ func (p *Pack) runsTests(root string, m *member) bool {
 	if m.cfg.Test != "" || !m.root {
 		return m.cfg.Test != "" || text != ""
 	}
-	for seen := map[string]bool{script: true}; ; {
-		// The scripts it runs of its own, in whatever way it names them.
-		more := ""
-		for _, w := range strings.Fields(quotedText().ReplaceAllString(text, " ")) {
-			if s, ok := m.pj.Scripts[w]; ok && !seen[w] {
-				seen[w] = true
-				more += " && " + s
-			}
-		}
-		if more == "" {
-			break
-		}
-		text += more
-	}
+	text = m.scriptText(script)
 	if text == "" || len(detectRunners(m, text)) > 0 || !packageScripts().MatchString(text) {
 		return text != ""
 	}
@@ -356,6 +343,10 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	if !ok || placeholder(text) {
 		return nil, nil, nil, nil
 	}
+	if c := m.waitsForEdits(script); c != "" {
+		return nil, []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "node:plan", Location: &protocol.Location{File: filepath.Join(m.dir, filePackageJSON)},
+			Message: fmt.Sprintf("%s: its test script (%s) would never end: %q runs the tests again on every edit. Take the option out, or name a script that ends: [node] test in jk.toml", m.label, text, c)}}, nil, nil
+	}
 	for _, c := range w.containers {
 		if len(m.selectedFiles(pc.root, []string{c})) > 0 {
 			pc.matched[c] = true
@@ -363,7 +354,8 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	}
 	runners := detectRunners(m, text)
 	runner := selectingRunner(runners)
-	env = m.testEnv(env, pc.env)
+	place, why := p.placement(text, runners)
+	env = m.testEnv(env, pc.env, place)
 	var diags []protocol.Diagnostic
 	applied := slices.Clone(w.applied)
 	a := &protocol.Action{
@@ -373,7 +365,6 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: append([]protocol.KeyItem{
 			packsdk.Value("script", script), packsdk.Value("command", text), packsdk.Value("manager", pm.identity)}, pc.scriptKeys...)},
 	}
-	place, why := p.placement(text, runners)
 	if why != "" {
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityNotice, Code: codeNoReport, Message: m.label + ": " + why})
 	}
@@ -450,10 +441,10 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	if len(selected) > 0 {
 		a.Key.Material = append(a.Key.Material, packsdk.Value("selection", strings.Join(selected, "\n")))
 	}
-	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, place.args(runner, extra))...)
+	argv := append(slices.Clone(pm.argv), m.manager.runArgs(script, place.args(runner, text, extra))...)
 	if exec != nil {
 		bin := singleCommand(text)[0]
-		argv = append(slices.Clone(pm.argv), m.manager.execArgs(bin, append(exec, place.args(runner, nil)...))...)
+		argv = append(slices.Clone(pm.argv), m.manager.execArgs(bin, append(exec, place.args(runner, text+" --run", nil)...))...)
 	}
 	a.Run = protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: env, Chatter: scriptChatter}}
 	if place == placeNone {
@@ -463,7 +454,7 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	own := pc.env[nodeOptions]
 	if place == placeInside {
 		dir, digest := p.testRunFiles()
-		maps.Copy(env, placeEnv(dir, own, runners, extra, m.reportsNodeTests(), m.watches(pc.env)))
+		maps.Copy(env, placeEnv(dir, own, runners, extra, m.reportsNodeTests(), m.watchers(pc.env)))
 		a.Key.Material = append(a.Key.Material, packsdk.Value("placed", digest))
 	}
 	format := ReportTests + pend.mark()
@@ -482,14 +473,94 @@ func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs 
 	return a, diags, applied, pend
 }
 
-// watchingTest are the tools whose test command watches for ever outside CI, terminal or not, as long as
-// CI is unset (react-scripts test and what wraps it). Vitest and Jest watch at a terminal alone, which no
-// step of jk's has.
+// A test script ends after one run (testrun/place.cjs tells each runner so). watchingTest are the tools
+// whose test command cannot be told but by CI, without which they add a --watch of their own
+// (react-scripts test and what wraps it).
 var watchingTest = []string{"react-scripts", "react-app-rewired", "craco", "razzle"}
 
 // watches reports whether the member's tests are a watchingTest tool's, in a job that is no CI's.
 func (m *member) watches(jobEnv map[string]string) bool {
 	return jobEnv[ciEnv] == "" && slices.ContainsFunc(watchingTest, m.names)
+}
+
+// watchers says of the tools that start a runner themselves what place.cjs has them do: jk runs a
+// watchingTest tool in CI's way only to have it end, so it writes a new test's snapshots all the same;
+// and Angular's builder for Karma (ng: false) takes no reporter of jk's, and watches unless told.
+func (m *member) watchers(jobEnv map[string]string) map[string]any {
+	out := map[string]any{}
+	if m.watches(jobEnv) {
+		out["react-scripts"] = []string{"--ci=false"}
+	}
+	if b, err := os.ReadFile(filepath.Join(m.dir, "angular.json")); err == nil && bytes.Contains(b, []byte(`:karma"`)) {
+		out["ng"] = false
+	}
+	return out
+}
+
+// scriptText is a script's text and that of each other script of the member it runs, in whatever way it
+// names them.
+func (m *member) scriptText(script string) string {
+	all := m.pj.Scripts[script]
+	for seen, text := map[string]bool{script: true}, all; text != ""; all += text {
+		more := ""
+		for _, w := range strings.Fields(quotedText().ReplaceAllString(text, " ")) {
+			if s, ok := m.pj.Scripts[w]; ok && !seen[w] {
+				seen[w] = true
+				more += " && " + s
+			}
+		}
+		text = more
+	}
+	return all
+}
+
+// beyondReach reports whether the script starts Vitest where place.cjs does not go with it: it sets
+// Node's options itself, or runs it on Bun.
+func beyondReach(text string) bool {
+	return scriptRuns(text, "vitest") && !endsItself().MatchString(text) && (setsNodeOptions().MatchString(text) || strings.Contains(text, "--bun"))
+}
+
+var (
+	// forEver finds a run that nothing outside it can end: Bun's own test runner and a plain node take no
+	// word against the --watch before it.
+	forEver = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(bun\s(.*\s)?(--watch|--hot)|node\s+(-\S+\s+)*--watch(-path\S*)?)(\s|$)`)
+	})
+	runsScript = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^(?:npm|pnpm|yarn|bun)\s+(?:run\s+|run-script\s+)?([^\s-]\S*)`)
+	})
+)
+
+// waitsForEdits is the command of the member's test script that waits for the next edit for ever, "" for
+// none: one that the script itself waits for, or a script it runs. What runs beside another (&, a pipe, a
+// tool that starts a server for the tests) is that one's to end.
+func (m *member) waitsForEdits(script string) string {
+	seen := map[string]bool{}
+	var in func(script string) string
+	in = func(script string) string {
+		seen[script] = true
+		text := strings.NewReplacer("&&", ";", "||", ";", "\n", ";").Replace(quotedText().ReplaceAllString(m.pj.Scripts[script], "Q"))
+		for _, c := range strings.Split(text, ";") {
+			words := strings.Fields(c)
+			for len(words) > 0 && (assignment().MatchString(words[0]) || slices.Contains([]string{"cross-env", "npx"}, words[0])) {
+				words = words[1:]
+			}
+			c = strings.Join(words, " ")
+			if strings.ContainsAny(c, "&|") {
+				continue
+			}
+			if forEver().MatchString(c) && !nodeTests().MatchString(c) { // node --test ends: place.cjs
+				return c
+			}
+			if r := runsScript().FindStringSubmatch(c); r != nil && !seen[r[1]] && m.pj.Scripts[r[1]] != "" {
+				if c := in(r[1]); c != "" {
+					return c
+				}
+			}
+		}
+		return ""
+	}
+	return in(script)
 }
 
 // names reports whether a script of the member's names the tool.
@@ -499,13 +570,14 @@ func (m *member) names(tool string) bool {
 
 // testEnv is the environment of the member's test script, env being its other scripts' and jobEnv the
 // job's: CI is there only when it is in the job's, as when the person runs the script, so a runner
-// writes the snapshots a new test has. jk sets it for a tool that would watch without it, and place.cjs
-// has that tool write them. Playwright's report of a failure is not served, which would never end.
-func (m *member) testEnv(env, jobEnv map[string]string) map[string]string {
+// writes the snapshots a new test has. jk sets it for what would watch without it and cannot be told
+// otherwise: a watchingTest tool, which place.cjs has write them, and a Vitest beyondReach. Playwright's
+// report of a failure is not served, which would never end.
+func (m *member) testEnv(env, jobEnv map[string]string, place placement) map[string]string {
 	out := make(map[string]string, len(env))
 	maps.Copy(out, env)
 	delete(out, ciEnv)
-	if m.watches(jobEnv) {
+	if m.watches(jobEnv) || place != placeAfter && jobEnv[ciEnv] == "" && beyondReach(m.scriptText(m.testScript())) {
 		out[ciEnv] = "true"
 	}
 	if m.names("playwright") {
@@ -1029,12 +1101,20 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 	if err != nil {
 		return res, packsdk.Errorf(packsdk.CodeRequestFailed, "%v", err)
 	}
-	for _, name := range cut {
-		// Said of a failed run too: its script may go on after a runner that ended so.
-		c := []string{label, name}
-		res.Cases = append(res.Cases, protocol.TestResult{Test: protocol.TestID{Container: c, Case: "(the run)"}, Outcome: protocol.TestAborted,
-			Message: name + " ended before its tests did and wrote no report: something they ran exits the process (process.exit)", Selector: &protocol.TestSelector{}})
-		res.Containers = append(res.Containers, protocol.TestContainerResult{Container: c, Tests: 1, Failed: 1})
+	for _, c := range cut {
+		// Of a run that failed, only where the project's code is known to have ended it: a runner that ends
+		// itself (it cannot start) has said why, and what it wrote is shown.
+		if in.Failed && c.by == "" {
+			continue
+		}
+		name, by := c.runner, "process.exit"
+		if c.by != "" {
+			by += " in " + filepath.ToSlash(c.by)
+		}
+		at := []string{label, name}
+		res.Cases = append(res.Cases, protocol.TestResult{Test: protocol.TestID{Container: at, Case: "(the run)"}, Outcome: protocol.TestAborted,
+			Message: name + " ended before its tests did and wrote no report: something they ran exits the process (" + by + ")", Selector: &protocol.TestSelector{}})
+		res.Containers = append(res.Containers, protocol.TestContainerResult{Container: at, Tests: 1, Failed: 1})
 	}
 	if mark == markSelection || related {
 		// A file none of whose tests was selected ran none, as it should.

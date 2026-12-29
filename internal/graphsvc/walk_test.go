@@ -2,9 +2,11 @@ package graphsvc
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
@@ -78,5 +80,18 @@ func TestEmbeddedCode(t *testing.T) {
 	}
 	if got := st.embedding().Names("lang", []string{"x"}); len(got) != 3 {
 		t.Errorf("names %v", got)
+	}
+}
+
+// A project below the top of its git checkout leaves out what the ignore files above it name.
+func TestWalkReadsTheIgnoreFilesAbove(t *testing.T) {
+	top := t.TempDir()
+	for p, body := range map[string]string{".git/HEAD": "", ".gitignore": "dist/\n", "web/.gitignore": "*.gen.ts\n",
+		"web/src/a.ts": "a", "web/src/b.gen.ts": "b", "web/dist/a.js": "a", "web/pkg/dist/c.js": "c"} {
+		writeFile(t, top, p, body)
+	}
+	all, _, _, err := walk(filepath.Join(top, "web"), walkOpts{})
+	if got, want := slices.Sorted(maps.Keys(all)), []string{".gitignore", "src/a.ts"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("walked %q (%v), want %q", got, err, want)
 	}
 }

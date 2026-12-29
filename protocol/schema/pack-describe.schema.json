@@ -921,6 +921,10 @@
           "type": "boolean",
           "description": "Every use of a declaration a rename must edit or could change the meaning of spells its name (a call, a reference, an override, an import): a rename compiles only the members whose files spell the old or the new name."
         },
+        "hyphenated": {
+          "type": "boolean",
+          "description": "A use may spell a name in lower case, each capital after the first letter as a hyphen and its small letter (a markup's sub-title for subTitle): a rename writes the new name there in the same form."
+        },
         "signatures": {
           "type": "boolean",
           "description": "jkd changes the parameters of the language's functions and methods (the signature refactoring): its syntactic tier reads their parameter and argument lists."

@@ -37,6 +37,8 @@ func TestUnseenUses(t *testing.T) {
 		{"its memory read", graph.KindField, []graph.Ref{may(a, graph.MayLayout)}, "the memory of a value of its type"},
 		{"a mark on it", graph.KindField, []graph.Ref{may(a+"x.", graph.MayTag)}, "its declaration has a mark"},
 		{"a function given to the linker", graph.KindMethod, []graph.Ref{may(a+"x.", graph.MayLink)}, "a directive gives it"},
+		{"one a framework uses by its name", graph.KindMethod, []graph.Ref{{To: a + "x.", Rel: graph.RelMayUse, Span: at(2), Context: graph.MayName + "next"}}, "next uses it by its name, from where its file is (o/all.x:2)"},
+		{"one a framework uses by its place", graph.KindMethod, []graph.Ref{{To: a + "x.", Rel: graph.RelMayUse, Span: at(2), Context: graph.MayPlace + "next"}}, "next uses it, from where its file is (o/all.x:2)"},
 		{"what its type satisfies by it", graph.KindField, []graph.Ref{{From: a + "x.", To: i, Rel: graph.RelSatisfies, Span: at(3)}}, "through it its type satisfies o.I,"},
 		{"an interface that asks for more", graph.KindProperty, []graph.Ref{usedI}, ""},
 		{"some of an interface's members asked for", graph.KindProperty, []graph.Ref{usedI, may(i, graph.MayPart)}, "another type asks for"},
@@ -95,5 +97,24 @@ func TestUsagesThroughATypeInABody(t *testing.T) {
 		if r := Usages(build(t, f), "A.x"); r.Complete != complete {
 			t.Errorf("%s: complete %v\n%s", sig, r.Complete, r.Text(0))
 		}
+	}
+}
+
+// A package answers to the path an import writes, which its declaration does not hold.
+func TestAModuleByItsPath(t *testing.T) {
+	const lib, app = "lang gomod ex.com/shop . `ex.com/shop/lib/v2`/", "lang gomod ex.com/shop . `ex.com/shop/app`/"
+	f := frag("o/all.x", graph.Exact, "code")
+	f.Decls = []graph.Decl{{Symbol: lib, Kind: graph.KindModule, Subkind: "package", Name: "lib", Span: graph.SpanOn(1, 1, 4)},
+		{Symbol: app, Kind: graph.KindModule, Subkind: "package", Name: "main", Span: graph.SpanOn(9, 1, 5)}}
+	f.Refs = []graph.Ref{{From: app, To: lib, Rel: graph.RelImport, Span: graph.SpanOn(10, 1, 5)}}
+	g := build(t, f)
+	for q, want := range map[string]string{"ex.com/shop/lib/v2": lib, "ex.com/shop/app": app, "ex.com/shop/lib": "", "shop/app": ""} {
+		nodes, _ := Resolve(g, q)
+		if got := len(nodes) == 1 && nodes[0].ID == want; got != (want != "") {
+			t.Errorf("Resolve(%q) = %v, want %q", q, nodes, want)
+		}
+	}
+	if r := Usages(g, "ex.com/shop/lib/v2"); len(r.Sites) != 1 {
+		t.Errorf("usages by the path: %s", r.Text(0))
 	}
 }

@@ -96,6 +96,9 @@ type ignoreRule struct {
 	segs    Glob
 	dirOnly bool
 	neg     bool
+	// above is the path to the root from the rule's directory, by its names, where that is a directory
+	// above the root (Above); nil for the others.
+	above []string
 }
 
 func parseGitignore(text string) gitignore {
@@ -164,10 +167,16 @@ func (g gitignore) match(rel string, dir bool) bool {
 
 // decide is the last rule matching rel: matched, and whether it negates.
 func (g gitignore) decide(rel string, dir bool) (matched, neg bool) {
-	parts := strings.Split(rel, "/")
+	own := strings.Split(rel, "/")
+	parts := own
+	var above []string // what parts begins with
 	for _, r := range g {
 		if r.dirOnly && !dir {
 			continue
+		}
+		if len(r.above) != len(above) {
+			above = r.above
+			parts = append(slices.Clone(above), own...)
 		}
 		if r.segs.Match(parts) {
 			matched, neg = true, r.neg
@@ -176,22 +185,57 @@ func (g gitignore) decide(rel string, dir bool) (matched, neg bool) {
 	return matched, neg
 }
 
+// checkout is the top of the git checkout the directory root is in, root itself in none.
+func checkout(root string) string {
+	for top := root; ; {
+		if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
+			return top
+		}
+		up := filepath.Dir(top)
+		if up == top {
+			return root
+		}
+		top = up
+	}
+}
+
+// Above are the rules that the ignore files above root, up to the top of its git checkout, have for
+// what is below it: git applies them to a project in a directory of a repository too. None where they
+// leave out the root itself, as a scratch directory's do: who works in it asks about its files.
+func Above(root string) Ignores {
+	out := Ignores{}
+	top := checkout(root)
+	if top == root {
+		return out
+	}
+	ign, rel := IgnoresAt(root, filepath.Dir(root))
+	base, err := filepath.Rel(top, root)
+	if err != nil {
+		return out
+	}
+	base = filepath.ToSlash(base)
+	if ign.Match(base, true) || ign.Holds(base) {
+		return out
+	}
+	names := strings.Split(base, "/")
+	add := func(dir string, above []string) {
+		for _, r := range ign[dir] {
+			r.above = above
+			out["."] = append(out["."], r)
+		}
+	}
+	add(".", names)
+	for i := 1; rel != "." && i < len(names); i++ {
+		add(strings.Join(names[:i], "/"), names[i:])
+	}
+	return out
+}
+
 // IgnoresAt reads the ignore files that decide about what is in the directory dir: those from the
 // top of the git checkout the project at root is in (from root in none) down to it. rel is dir's
 // path under the directory the rules are relative to; dir is root or below it.
 func IgnoresAt(root, dir string) (ign Ignores, rel string) {
-	top := root
-	for {
-		if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
-			break
-		}
-		up := filepath.Dir(top)
-		if up == top {
-			top = root
-			break
-		}
-		top = up
-	}
+	top := checkout(root)
 	if r, err := filepath.Rel(top, dir); err == nil {
 		rel = filepath.ToSlash(r)
 	} else {

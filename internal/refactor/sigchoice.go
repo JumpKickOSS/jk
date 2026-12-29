@@ -109,7 +109,11 @@ func (p *sigPlan) siteOf(path string, src []byte, c syntactic.Call, line int) si
 	if r != nil {
 		s.entry = slices.ContainsFunc(r.Entry, func(pat string) bool { return globMatch(pat, n.Name) })
 	}
+	by := query.CalledBy(p.g, n)
 	switch annotated := frameworkAnnotations(p.g, n, r); {
+	case by != "":
+		s.entry = true
+		s.fixed = by + " calls it"
 	case s.entry:
 		s.fixed = "called by name"
 	case len(annotated) > 0:

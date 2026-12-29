@@ -567,8 +567,9 @@ func TestAngularVitestReports(t *testing.T) {
 	}
 	write(t, dir, map[string]string{"angular.json": `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:karma"}}}}}`})
 	res = readAndPlan(t, dir, "", "test", nil, nil)
-	if test := res.Actions[len(res.Actions)-1]; test.Run.Exec.Env["JK_NODE_RUNNERS"] != "{}" {
-		t.Fatalf("Karma's builder is given Vitest's reporter: %v", test.Run.Exec.Argv)
+	// Not to watch, and no reporter.
+	if test := res.Actions[len(res.Actions)-1]; test.Run.Exec.Env["JK_NODE_RUNNERS"] != `{"ng":false}` {
+		t.Fatalf("Karma's builder is given %s", test.Run.Exec.Env["JK_NODE_RUNNERS"])
 	}
 }
 

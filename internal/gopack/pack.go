@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os"
@@ -711,9 +712,26 @@ func (p *Pack) collect(ctx context.Context, in protocol.CollectParams) (protocol
 		out.Diagnostics = excludedNames(dir, tags, out.Diagnostics)
 		for i, d := range out.Diagnostics {
 			out.Diagnostics[i].Message = goMessage(d.Message, offline)
+			if d.Severity == protocol.SeverityWarning && d.Location != nil && !inProject(in.Root, dir, d.Location.File) {
+				out.Diagnostics[i].Severity = protocol.SeverityInfo // of a library's C code: nothing to act on
+			}
 		}
 	}
 	return out, nil
+}
+
+// inProject reports whether file, as a compiler run in dir names it, is one of the project at root: a
+// library's is named from its own directory, or by its place outside.
+func inProject(root, dir, file string) bool {
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(dir, file)
+	}
+	rel, err := filepath.Rel(root, file)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	_, err = os.Stat(file)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // testedKey names a member of a workspace in Pack.planTested.

@@ -864,9 +864,17 @@ blocks: `<template>`, `<script>`, `<script setup>`, styles and custom blocks.
   says how many and why in one `info` note, and a "Cannot find module" for an import of a
   component that is there (relative, or through `paths`) is dropped as no error of the project:
   its own checker, vue-tsc, resolves it.
-- *Not read*: names a template does not spell (`<repo-card>` for `RepoCard`, a `:prop` shorthand),
-  which a rename leaves as it leaves a renamed import; the props a `defineProps<{…}>()` type
-  literal declares (their type is the tooling's).
+- *What a template uses* (`packs/node/tshost/components.cjs`, JK-J1KSG). The generated code differs with
+  each line of vue-tsc, so the facts do not depend on where it writes a name: what it does not carry is read from
+  Vue's own tree of the template (`<repo-card>` for `RepoCard`, `:sub-title` and `v-model:x` for a prop, `@done` for an
+  event, `#extra` for a slot, a `:label` with no value). A component's props, events and slots are declared as
+  `default.label.`, `default.emits.done.` and `default.slots.extra().`, whatever form declares them. A rename keeps the
+  hyphenated spelling (`RefactorRules.hyphenated`). Read alike with vue-tsc 2.0.24 to 3.4
+  (`TestTSHostVueVersions`: the last of each line, once, after edits and in new programs); with a version before that
+  the components keep syntactic facts and the pass says so. A template in another file or language, and a name of
+  the script that a template writes and no reading placed, is a gap: the answer is not complete.
+- *One component, generated more than once*. The tooling (to 2.2) generates other code for a component it has
+  generated twice, and Volar hands on the file it made first, so the map is kept with the file it was made for.
 
 Measured on Woodpecker CI's web UI (Vue 3.5, TypeScript 6.0.3, vue-tsc 3.4.0; 70 TypeScript files
 and 107 components; one host, `hostbench`-style driver, three runs, load 22–40 from other work):
@@ -884,7 +892,8 @@ A pass after a component's edit reads that component again (the others are kept)
 fixture (`TestTSHostVueFacts`). Tests: `sfc_test.go` (blocks, languages, CRLF, positions),
 `TestTSHostVueFacts` and `TestTSHostVueWithoutTooling` (6.0.3 and 7.0.2), `TestNodeVueComponents`
 (usages, the pass's problems, rename and its proof through jk), on the Node seed's `fixtures/vue`
-(TypeScript 6.0.3, vue 3.5.47, vue-tsc 3.4.0; the tests skip without it).
+(TypeScript 6.0.3, vue 3.5.47, vue-tsc 3.4.0) and `fixtures/vue20` to `vue33`, the last vue-tsc of each older line; the
+tests skip without them, and fail in CI.
 
 1. **Node toolchain and host skeleton** (JK-7NRBK): `toolchain:node` in the store (discover, pin,
    download, verify); a Node pack host speaking `pack/1` over stdio (`pack/describe`, hello,

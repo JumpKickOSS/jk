@@ -31,8 +31,9 @@ func TestTestScriptPlacement(t *testing.T) {
 		{"npm run build && jest | tee out.txt", placeInside, "", false},
 		{"node --test && tsc -p tsconfig.test.json", placeInside, "", false},
 		{"node --test && vitest run", placeInside, "", false},
+		{"NODE_OPTIONS=--no-warnings vitest", placeAfter, "-- --reporter=default --reporter=junit --outputFile.junit=${output:report}/run.xml --run", false},
 		{"NODE_OPTIONS=--no-warnings vitest run", placeAfter, "-- --reporter=default --reporter=junit --outputFile.junit=${output:report}/run.xml", false},
-		{"cross-env NODE_OPTIONS='--a --b' jest --ci", placeAfter, "-- --json --outputFile=${output:report}/run.json", false},
+		{"cross-env NODE_OPTIONS='--a --b' jest --ci", placeAfter, "-- --json --outputFile=${output:report}/run.json --watch=false --watchAll=false", false},
 		{"NODE_OPTIONS=--no-warnings vitest run && tsc", placeNone, "", true},
 		{"NODE_OPTIONS=--no-warnings node --test", placeNone, "", true},
 		{"node --test --test-reporter=dot", placeNone, "", true},
@@ -143,7 +144,8 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		"node_modules/vitest/package.json": `{"name":"vitest"}`, "node_modules/vitest/vitest.mjs": show,
 		"node_modules/jest/package.json": `{"name":"jest"}`, "node_modules/jest/bin/jest.js": show,
 		"node_modules/@angular/cli/package.json": `{"name":"@angular/cli"}`, "node_modules/@angular/cli/bin/ng.js": show,
-		"node_modules/mocha/package.json": `{"name":"mocha"}`, "node_modules/mocha/bin/mocha.js": show,
+		"node_modules/old/node_modules/mocha/package.json": `{"name":"mocha","version":"5.2.0"}`, "node_modules/old/node_modules/mocha/bin/mocha.js": show,
+		"node_modules/mocha/package.json": `{"name":"mocha","version":"11.0.0"}`, "node_modules/mocha/bin/mocha.js": show,
 		"node_modules/eslint/package.json": `{"name":"eslint"}`, "node_modules/eslint/bin/eslint.js": show,
 		"node_modules/react-scripts/package.json": `{"name":"react-scripts"}`, "node_modules/react-scripts/bin/react-scripts.js": show,
 		"package.json": `{"name":"app"}`,
@@ -158,7 +160,11 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		{true, []string{"build"}, []string{"build"}},
 		{false, []string{"test"}, []string{"test"}},
 	} {
-		env := placeEnv(files, "", nil, nil, false, c.snapshots)
+		given := []string{}
+		if c.snapshots {
+			given = []string{"--ci=false"}
+		}
+		env := placeEnv(files, "", nil, nil, false, map[string]any{"react-scripts": given})
 		env["JK_NODE_TESTS"] = filepath.Join(t.TempDir(), "reports")
 		var got struct{ Argv, Env []string }
 		if err := json.Unmarshal([]byte(node(t, dir, env, append([]string{"node_modules/react-scripts/bin/react-scripts.js"}, c.args...)...)), &got); err != nil {
@@ -173,21 +179,26 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 		runners []string
 		args    []string
 		want    []string // "REPORT" for a file of the report directory
+		tools   map[string]any
 	}{
-		{"vitest", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "run"}, []string{"run", "--reporter=default", "--reporter=junit", "--outputFile.junit=REPORT.xml", "-t", "adds"}},
-		{"vitest with a reporter of its own", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "--reporter=dot"}, []string{"--reporter=dot", "--reporter=junit", "--outputFile.junit=REPORT.xml", "-t", "adds"}},
-		{"vitest that writes a file already", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "--outputFile=x.xml"}, []string{"--outputFile=x.xml", "-t", "adds"}},
-		{"vitest's benchmarks", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "bench"}, nil},
-		{"jest, before its --", []string{runnerJest}, []string{"node_modules/jest/bin/jest.js", "--ci", "--", "src"}, []string{"--ci", "--json", "--outputFile=REPORT.json", "-t", "adds", "--", "src"}},
-		{"what jest is asked for in place of a run", []string{runnerJest}, []string{"node_modules/jest/bin/jest.js", "--clearCache"}, nil},
-		{"ng test", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, []string{"test", "--reporters=default", "--reporters=junit", "--output-file=REPORT.xml"}},
-		{"ng test, not Vitest's builder", nil, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, nil},
-		{"ng build", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "build"}, nil},
-		{"mocha, which takes no reporter from jk", []string{runnerMocha}, []string{"node_modules/mocha/bin/mocha.js", "test"}, []string{"test"}},
-		{"another tool of the script", []string{runnerVitest}, []string{"node_modules/eslint/bin/eslint.js", "src"}, nil},
+		{"vitest", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "run"}, []string{"run", "--reporter=default", "--reporter=junit", "--outputFile.junit=REPORT.xml", "-t", "adds"}, nil},
+		{"vitest with a reporter of its own", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "--reporter=dot"}, []string{"--reporter=dot", "--run", "--reporter=junit", "--outputFile.junit=REPORT.xml", "-t", "adds"}, nil},
+		{"vitest that writes a file already", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "--outputFile=x.xml"}, []string{"--outputFile=x.xml", "--run", "-t", "adds"}, nil},
+		{"vitest's list of tests", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "list"}, nil, nil},
+		{"vitest that watches", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "watch", "-w", "--outputFile=x", "--watch=true"}, []string{"watch", "--outputFile=x", "--run", "-t", "adds"}, nil},
+		{"vitest told to run and to watch", []string{runnerVitest}, []string{"node_modules/vitest/vitest.mjs", "run", "--watch", "--outputFile=x"}, []string{"run", "--outputFile=x", "-t", "adds"}, nil},
+		{"jest, before its --", []string{runnerJest}, []string{"node_modules/jest/bin/jest.js", "--ci", "--", "src"}, []string{"--ci", "--watch=false", "--watchAll=false", "--json", "--outputFile=REPORT.json", "-t", "adds", "--", "src"}, nil},
+		{"what jest is asked for in place of a run", []string{runnerJest}, []string{"node_modules/jest/bin/jest.js", "--clearCache"}, nil, nil},
+		{"ng test", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, []string{"test", "--reporters=default", "--reporters=junit", "--output-file=REPORT.xml"}, nil},
+		{"ng test, not Vitest's builder", nil, []string{"node_modules/@angular/cli/bin/ng.js", "test"}, nil, nil},
+		{"ng test, Karma's builder", nil, []string{"node_modules/@angular/cli/bin/ng.js", "test", "a"}, []string{"test", "a", "--watch=false"}, map[string]any{"ng": false}},
+		{"ng build", []string{runnerAngular}, []string{"node_modules/@angular/cli/bin/ng.js", "build"}, nil, nil},
+		{"mocha, which takes no reporter from jk", []string{runnerMocha}, []string{"node_modules/mocha/bin/mocha.js", "test"}, []string{"test", "--no-watch"}, nil},
+		{"an old mocha", []string{runnerMocha}, []string{"node_modules/old/node_modules/mocha/bin/mocha.js", "test"}, []string{"test"}, nil},
+		{"another tool of the script", []string{runnerVitest}, []string{"node_modules/eslint/bin/eslint.js", "src"}, nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			env := placeEnv(files, "--no-warnings", c.runners, []string{"-t", "adds"}, false, false)
+			env := placeEnv(files, "--no-warnings", c.runners, []string{"-t", "adds"}, false, c.tools)
 			env["JK_NODE_TESTS"] = filepath.Join(t.TempDir(), "reports")
 			var got struct {
 				Argv, Env []string
@@ -201,8 +212,12 @@ func TestPlacedInTheRunnersProcess(t *testing.T) {
 					got.Argv[i] = flag + "=REPORT" + filepath.Ext(at)
 				}
 			}
-			if c.want == nil {
-				if !slices.Equal(got.Argv, c.args[1:]) || len(got.Env) != 3 || got.Options != env["NODE_OPTIONS"] {
+			if c.want == nil || c.tools != nil {
+				want := c.args[1:]
+				if c.want != nil {
+					want = c.want
+				}
+				if !slices.Equal(got.Argv, want) || len(got.Env) != 3 || got.Options != env["NODE_OPTIONS"] {
 					t.Errorf("a process that is no runner was changed: %+v", got)
 				}
 				return
@@ -241,7 +256,7 @@ func TestPlacedInNodeTest(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			reports := t.TempDir()
-			env := placeEnv(files, "", []string{runnerNode}, c.extra, true, false)
+			env := placeEnv(files, "", []string{runnerNode}, c.extra, true, nil)
 			env["JK_NODE_TESTS"] = reports
 			node(t, dir, env, "--test")
 			found, _, _, err := reportFiles([]string{reports})
@@ -289,7 +304,7 @@ test("later", {todo: true}, () => { throw new Error("not yet"); });
 test("never", {skip: "off"}, () => {});
 `})
 	reports := t.TempDir()
-	env := placeEnv(files, "", []string{runnerNode}, nil, true, false)
+	env := placeEnv(files, "", []string{runnerNode}, nil, true, nil)
 	env["JK_NODE_TESTS"] = reports
 	if out, err := runNode(t, dir, env, "--test"); err == nil {
 		t.Fatalf("a run with failed tests passed:\n%s", out)
@@ -448,10 +463,12 @@ func TestARunnerThatEndsBeforeItsTestsIsNoPass(t *testing.T) {
 		name  string
 		files map[string]string
 		cut   string
+		by    string // in the message
 	}{
-		{"jest ended with one", map[string]string{"1-1.owed": "jest", "1-1.json": `{"testResults":[]}`, "2-2.run": "vitest", "2-2.xml": report}, ""},
-		{"jest ended with none, vitest passed", map[string]string{"1-1.owed": "jest", "2-2.run": "vitest", "2-2.xml": report}, "jest"},
-		{"node ended with none", map[string]string{"1-1.owed": "node"}, "node"},
+		{"jest ended with one", map[string]string{"1-1.owed": "jest", "1-1.json": `{"testResults":[]}`, "2-2.run": "vitest", "2-2.xml": report}, "", ""},
+		{"jest ended with none, vitest passed", map[string]string{"1-1.owed": "jest", "2-2.run": "vitest", "2-2.xml": report}, "jest", "(process.exit)"},
+		{"node ended with none", map[string]string{"1-1.owed": "node"}, "node", "(process.exit)"},
+		{"jest ended by a test", map[string]string{"1-1.owed": "jest\ntest/a.test.ts"}, "jest", "(process.exit in test/a.test.ts)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			reports := t.TempDir()
@@ -464,12 +481,25 @@ func TestARunnerThatEndsBeforeItsTestsIsNoPass(t *testing.T) {
 			for _, tc := range res.Cases {
 				if tc.Outcome == protocol.TestAborted {
 					cut += tc.Test.Container[len(tc.Test.Container)-1]
+					if !strings.HasSuffix(tc.Message, c.by) {
+						t.Errorf("message %q, want %q", tc.Message, c.by)
+					}
 				}
 			}
 			if cut != c.cut || len(res.Diagnostics) != 0 {
 				t.Errorf("cut %q, want %q; %+v", cut, c.cut, res.Diagnostics)
 			}
 		})
+	}
+
+	// A runner that failed and ended itself could not start: what it wrote says why, not jk.
+	for body, want := range map[string]int{"jest": 0, "jest\ntest/a.test.ts": 1} {
+		reports := t.TempDir()
+		write(t, reports, map[string]string{"1-1.owed": body})
+		res, err := p.collect(context.Background(), protocol.CollectParams{Root: dir, Action: ta.ID, Member: ".", Format: ta.Reports[0].Format, Reports: []string{reports}, Failed: true})
+		if err != nil || len(res.Cases) != want || len(res.Diagnostics) != 0 {
+			t.Errorf("a failed run with %q: %+v (%v), want %d cases", body, res, err, want)
+		}
 	}
 
 	files, _ := p.testRunFiles()
@@ -484,7 +514,7 @@ func TestARunnerThatEndsBeforeItsTestsIsNoPass(t *testing.T) {
 	write(t, proj, map[string]string{"package.json": `{"name":"app"}`, "test/helper.js": "module.exports = 1;\n",
 		"test/a.test.js": "const {test} = require('node:test');\ntest('adds', () => process.exit(0));\ntest('red', () => { throw 1 });\n"})
 	reports := t.TempDir()
-	env := placeEnv(files, "", []string{runnerNode}, nil, true, false)
+	env := placeEnv(files, "", []string{runnerNode}, nil, true, nil)
 	env["JK_NODE_TESTS"] = reports
 	node(t, proj, env, "--test")
 	found, _, _, err := reportFiles([]string{reports})
@@ -529,6 +559,92 @@ func TestCollectNamesTheSilentRunner(t *testing.T) {
 			}
 			if !strings.Contains(said, c.said) || (said == "") != (c.said == "") {
 				t.Errorf("said %q, want %q", said, c.said)
+			}
+		})
+	}
+}
+
+// What ends a runner's process is named only when the project's code did, not when the runner ends itself.
+func TestWhoEndedTheRunner(t *testing.T) {
+	p := cached(t)
+	if err := p.writeTestRun(); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := p.testRunFiles()
+	dir := t.TempDir()
+	write(t, dir, map[string]string{
+		"package.json": `{"name":"app"}`, "node_modules/jest/package.json": `{"name":"jest"}`,
+		"node_modules/jest/bin/jest.js": `const own = process.exit; process.exit = (c) => own(c); if (process.argv[2] === "self") process.exit(1); require(process.cwd() + "/test/a b.js");`,
+		"test/a b.js":                   "const stop = () => process.exit(3);\nstop();\n",
+	})
+	for arg, want := range map[string]cutRun{"self": {"jest", ""}, "code": {"jest", filepath.Join("test", "a b.js")}} {
+		env := placeEnv(files, "", []string{runnerJest}, nil, false, nil)
+		env["JK_NODE_TESTS"] = filepath.Join(t.TempDir(), "reports")
+		if _, err := runNode(t, dir, env, "node_modules/jest/bin/jest.js", arg); err == nil {
+			t.Error("the exit status is lost")
+		}
+		if _, _, cut, err := reportFiles([]string{env["JK_NODE_TESTS"]}); err != nil || !slices.Equal(cut, []cutRun{want}) {
+			t.Errorf("%s: cut %+v (%v), want %+v", arg, cut, err, want)
+		}
+	}
+}
+
+// node --test --watch ends, with its report.
+func TestNodeTestEndsThoughToldToWatch(t *testing.T) {
+	p := cached(t)
+	if err := p.writeTestRun(); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := p.testRunFiles()
+	dir, reports := t.TempDir(), t.TempDir()
+	write(t, dir, map[string]string{"package.json": `{"name":"app"}`, "a.test.js": "require('node:test').test('adds', () => {});\n"})
+	env := placeEnv(files, "", []string{runnerNode}, nil, true, nil)
+	env["JK_NODE_TESTS"] = reports
+	node(t, dir, env, "--watch", "--test", "a.test.js")
+	if found, _, cut, err := reportFiles([]string{reports}); err != nil || len(found) != 1 || len(cut) != 0 {
+		t.Errorf("reports %v, cut %v (%v)", found, cut, err)
+	}
+}
+
+// A script that nothing outside it can end is refused with the remedy, not run; what another command of
+// the script ends is not. Vitest where jk cannot tell it to end has CI, as nothing else ends it.
+func TestAScriptThatWatchesForEver(t *testing.T) {
+	for _, c := range []struct {
+		test, other string
+		refused     string
+		ci          bool
+	}{
+		{"bun test --watch", "", "bun test --watch", false},
+		{"tsc && bun --watch test", "", "bun --watch test", false},
+		{"npm run other", "bun test --watch", "bun test --watch", false},
+		{"node --watch test.js", "", "node --watch test.js", false},
+		{"node --test --watch", "", "", false},
+		{"bun test", "", "", false},
+		{"start-server-and-test other http://localhost:1 cypress", "node --watch server.js", "", false},
+		{"node --watch server.js & jest", "", "", false},
+		{"NODE_OPTIONS=--a vitest && tsc", "", "", true},
+		{"npm run other", "NODE_OPTIONS=--a vitest", "", true},
+		{"NODE_OPTIONS=--a vitest run && tsc", "", "", false},
+		{"NODE_OPTIONS=--a vitest", "", "", false}, // --run follows it
+		{"vitest", "", "", false},
+	} {
+		t.Run(c.test, func(t *testing.T) {
+			dir := t.TempDir()
+			b, _ := json.Marshal(map[string]any{"scripts": map[string]string{"test": c.test, "other": c.other}})
+			write(t, dir, map[string]string{"package.json": string(b), "package-lock.json": "{}"})
+			res := planTests(t, cached(t), dir, nil)
+			said := ""
+			for _, d := range res.Diagnostics {
+				if d.Severity == protocol.SeverityError {
+					said += d.Message
+				}
+			}
+			ta := action(res, ".:node:test")
+			if (said != "") != (c.refused != "") || !strings.Contains(said, c.refused) || (ta == nil) != (c.refused != "") {
+				t.Fatalf("said %q, want %q; action %v", said, c.refused, ta)
+			}
+			if ta != nil && (ta.Run.Exec.Env["CI"] == "true") != c.ci {
+				t.Errorf("CI %q", ta.Run.Exec.Env["CI"])
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -36,7 +37,10 @@ const (
 // a rule. All of it goes through an [os.Root], which refuses to leave the directory whatever is
 // swapped in meanwhile. (Whoever can swap a file inside the project can as well copy a hidden one:
 // that race is not defended against.)
-type Tree struct{ root *os.Root }
+type Tree struct {
+	root  *os.Root
+	above Ignores // the rules from above the root, which no path adds to
+}
 
 // Open opens the tree at dir. Close it after use.
 func Open(dir string) (*Tree, error) {
@@ -44,7 +48,7 @@ func Open(dir string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Tree{r}, nil
+	return &Tree{r, Above(dir)}, nil
 }
 
 // Close releases the directory; a file [Tree.Raw] opened stays open.
@@ -262,7 +266,7 @@ func (t *Tree) resolve(rel string, asked bool) (*place, error) {
 		return nil, &Error{Reason: ReasonPath, Path: rel}
 	}
 	missing := &Error{Reason: ReasonNotFound, Path: rel}
-	at := &place{path: ".", ign: Ignores{}, loaded: map[string]bool{}}
+	at := &place{path: ".", ign: maps.Clone(t.above), loaded: map[string]bool{}}
 	links := 0
 	var names []string
 	if rel != "." {

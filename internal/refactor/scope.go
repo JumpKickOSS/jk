@@ -100,6 +100,9 @@ func scopeFor(v graphsvc.View, address, to string) buildScope {
 		}
 		for _, name := range []string{n.Name, strings.TrimSpace(to)} {
 			add(name)
+			if r.Hyphenated {
+				add(hyphenated(name))
+			}
 			for _, c := range r.Companions {
 				if c.Of == string(n.Kind) && name != "" {
 					add(companionName(c.Name, name))

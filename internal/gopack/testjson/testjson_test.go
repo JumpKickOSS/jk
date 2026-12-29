@@ -274,6 +274,10 @@ func TestParseCompilerOutput(t *testing.T) {
 		{"continuation", "x.go:1:2: cannot use\n\thave int\n\twant string\n", []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: "cannot use\nhave int\nwant string", Location: &protocol.Location{File: "x.go", Line: 1, Col: 2}}}},
 		{"windows drive", `C:\w\x.go:4:1: bad`, []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: "bad", Location: &protocol.Location{File: `C:\w\x.go`, Line: 4, Col: 1}}}},
 		{"vet prefix", "vet: a.go:1:1: undefined: x", []protocol.Diagnostic{{Severity: protocol.SeverityError, Message: "undefined: x", Location: &protocol.Location{File: "a.go", Line: 1, Col: 1}}}},
+		{"a C compiler", "# p\n./a.go: In function 'f':\n./a.go:4:40: warning: discards 'const'\n    4 | return s;\n      |        ^\nb.c:5:8: error: 'n' undeclared\nb.c:5:8: note: reported once\nb.c:1:1: fatal error: x.h: No such file\n", []protocol.Diagnostic{
+			{Severity: protocol.SeverityWarning, Message: "discards 'const'\n4 | return s;\n|        ^", Location: &protocol.Location{File: "./a.go", Line: 4, Col: 40}},
+			{Severity: protocol.SeverityError, Message: "'n' undeclared\nreported once", Location: &protocol.Location{File: "b.c", Line: 5, Col: 8}},
+			{Severity: protocol.SeverityError, Message: "x.h: No such file", Location: &protocol.Location{File: "b.c", Line: 1, Col: 1}}}},
 		{"noise", "go: downloading x\n", nil},
 	}
 	for _, tt := range tests {
@@ -283,7 +287,7 @@ func TestParseCompilerOutput(t *testing.T) {
 				t.Fatalf("got %+v", got)
 			}
 			for i := range got {
-				if got[i].Message != tt.want[i].Message || *got[i].Location != *tt.want[i].Location {
+				if got[i].Severity != tt.want[i].Severity || got[i].Message != tt.want[i].Message || *got[i].Location != *tt.want[i].Location {
 					t.Errorf("got %+v %+v, want %+v %+v", got[i], got[i].Location, tt.want[i], tt.want[i].Location)
 				}
 			}

@@ -170,7 +170,10 @@ variable.
 
 The tests of a Node package are its `test` script. A package without one whose `test:unit` script runs
 Vitest, Jest, Mocha, `node --test` or `ng test` (create-vue writes `"test:unit": "vitest"`) has that run instead, since
-it can be nothing else; jk's runs have no terminal, so a bare `vitest` runs once and ends. For any
+it can be nothing else. The tests run once and end, whatever the script says: jk tells Vitest, Jest,
+Mocha, `node --test` and `ng test` not to watch, and does not set `CI`, so new snapshots are written as when you run the
+script. `bun --watch` and a plain `node --watch` take no such word, and `jk test` refuses them. While tests run and
+write nothing, plain output says every minute which run is still going; jk never ends it. For any
 other name, say it in the package's `jk.toml`, or in the workspace root's for every package that has the script:
 
 ```toml

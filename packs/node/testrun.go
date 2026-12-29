@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -58,7 +59,11 @@ const (
 var (
 	setsNodeOptions = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(^|[\s"'])NODE_OPTIONS=`) })
 	quotedText      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`'[^']*'|"[^"]*"`) })
-	assignment      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z_]\w*=`) })
+	// endsItself finds the words that have Vitest end after one run.
+	endsItself = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(^|\s)(--run(=true)?|vitest(\.mjs)?\s+(run|list|init))(\s|$)`)
+	})
+	assignment = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z_]\w*=`) })
 )
 
 // shellWords are the words of a script that is one command, a quoted text standing as "Q"; nil for
@@ -121,13 +126,16 @@ func (p *Pack) placement(text string, runners []string) (placement, string) {
 }
 
 // args are the runner's arguments that follow the script, none unless they are placed there.
-func (at placement) args(runner string, extra []string) []string {
+func (at placement) args(runner, text string, extra []string) []string {
 	if at != placeAfter {
 		return nil
 	}
+	// And what ends the runner, as place.cjs gives it: Vitest takes --run beside run, not twice.
 	reporter := []string{"--reporter=default", "--reporter=junit", "--outputFile.junit=${output:report}/run.xml"}
 	if runner == runnerJest {
-		reporter = []string{"--json", "--outputFile=${output:report}/run.json"}
+		reporter = []string{"--json", "--outputFile=${output:report}/run.json", "--watch=false", "--watchAll=false"}
+	} else if !endsItself().MatchString(text) {
+		reporter = append(reporter, "--run")
 	}
 	return append(reporter, extra...)
 }
@@ -170,9 +178,8 @@ func (m *member) reportsNodeTests() bool {
 
 // placeEnv is what a script whose runners are reached inside it has in its environment: own are the
 // job's NODE_OPTIONS, which jk's go after, extra what its only selecting runner is given, and
-// nodeTests whether node --test needs its reporter. snapshots: jk runs a tool in CI's way
-// only to keep it from watching (member.watches), so it writes a new test's snapshots all the same.
-func placeEnv(dir, own string, runners, extra []string, nodeTests, snapshots bool) map[string]string {
+// nodeTests whether node --test needs its reporter, tools what is said of others (member.watchers).
+func placeEnv(dir, own string, runners, extra []string, nodeTests bool, tools map[string]any) map[string]string {
 	options := "--require " + optionWord(filepath.Join(dir, "place.cjs"))
 	if nodeTests {
 		// The reporter writes its own file: node --test opens a destination before it is known whose it is.
@@ -183,12 +190,10 @@ func placeEnv(dir, own string, runners, extra []string, nodeTests, snapshots boo
 		options += " --test-reporter=spec --test-reporter-destination=stdout --test-reporter=" +
 			optionWord((&url.URL{Scheme: "file", Path: at}).String()) + " --test-reporter-destination=stdout"
 	}
-	given := map[string][]string{}
+	given := map[string]any{}
+	maps.Copy(given, tools)
 	if slices.Contains(runners, runnerAngular) {
-		given["ng"] = []string{} // Angular's other builder of tests, Karma's, takes none of jk's options
-	}
-	if snapshots {
-		given["react-scripts"] = []string{"--ci=false"}
+		given["ng"] = []string{}
 	}
 	if r := selectingRunner(runners); r != "" && len(extra) > 0 {
 		given[strings.TrimSuffix(r, " --test")] = extra
@@ -207,10 +212,14 @@ func optionWord(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
+// cutRun is a runner that owed a report and wrote none, and the project's file that ended its process, ""
+// when none is known to have.
+type cutRun struct{ runner, by string }
+
 // reportFiles are the report files in the directories given, in the order their runs ended, and the
 // runners that started and left none, each once: what they ran is unknown (silent, place.cjs's .run
 // files), or they ended before their tests did (cut, its .owed files).
-func reportFiles(dirs []string) (reports, silent, cut []string, _ error) {
+func reportFiles(dirs []string) (reports, silent []string, cut []cutRun, _ error) {
 	for _, d := range dirs {
 		es, err := os.ReadDir(d)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -241,12 +250,12 @@ func reportFiles(dirs []string) (reports, silent, cut []string, _ error) {
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			to := &silent
-			if x == ".owed" {
-				to = &cut
-			}
-			if name := string(b); !slices.Contains(*to, name) {
-				*to = append(*to, name)
+			name, by, _ := strings.Cut(string(b), "\n")
+			switch c := (cutRun{name, by}); {
+			case x == ".run" && !slices.Contains(silent, name):
+				silent = append(silent, name)
+			case x == ".owed" && !slices.Contains(cut, c):
+				cut = append(cut, c)
 			}
 		}
 	}

@@ -1386,6 +1386,9 @@ func resolveTarget(g *graph.Graph, pc *planCache, root, address string, seen map
 			return nil, refuse("Nothing was edited: jkd does not change the parameters of %s's language yet; change it by hand.", address)
 		}
 	}
+	if by := query.CalledBy(g, primary); by != "" {
+		return nil, refuse("Nothing was edited: %s uses %s from where its file is (%s:%d), and jkd does not see with which arguments; change its parameters by hand.", by, address, primary.File, primary.Span.Start.Line)
+	}
 	if seen[primary.ID] {
 		return nil, nil
 	}

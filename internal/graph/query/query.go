@@ -1195,6 +1195,17 @@ func resolve(g *graph.Graph, q string) (nodes, closest []graph.Node) {
 			}
 		}
 	}
+	if len(nodes) == 0 && !hasSig && strings.Contains(q, "/") {
+		// A module by its whole path, as an import writes it: its declaration has the name alone.
+		for n := range g.Nodes {
+			if n.Kind != graph.KindModule || !n.Declared() || isLocal(n.ID) {
+				continue
+			}
+			if s, err := graph.ParseSymbol(n.ID); err == nil && s.Qualified() == q {
+				nodes = append(nodes, n)
+			}
+		}
+	}
 	if calls := func(n graph.Node) bool {
 		return n.Kind == graph.KindMethod || n.Kind == graph.KindFunction || n.Kind == graph.KindConstructor
 	}; strings.HasSuffix(q, "()") && slices.ContainsFunc(nodes, calls) {

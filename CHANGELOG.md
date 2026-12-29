@@ -7,6 +7,26 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **A `test` script that would watch ends after one run.** With `"test": "vitest"` and Vitest 0.34 to 3.0, `jk test` hung without a
+  word. Vitest, Jest, Mocha, `node --test` and `ng test` are told not to watch, whatever the script or its configuration says, and
+  the tests still see no `CI` that you did not set. `bun --watch` and a plain `node --watch` cannot be told, and are refused. Plain
+  output says every minute that tests which write nothing are still running.
+- **A test runner that cannot start is shown in its own words.** A missing `jest-environment-jsdom`, a setup file that is not there and
+  "No tests found" were reported as "something they ran exits the process". That is said now only where a file of yours calls
+  `process.exit`, with the file's name.
+- **Vue templates are read whole, with every vue-tsc from 2.0.24 to 3.4.** With an older one, and after some edits with
+  a newer one, `usages` missed uses in templates and called itself complete, and a rename or delete went by that. Props, events, slots
+  and `v-model` are declarations with uses now, in script setup and in the options API; a rename edits `sub-title` for
+  `subTitle` and `:label` with no value. Where a template cannot be read (`lang="pug"`, `src=`), the answer is not complete.
+- **What a framework calls by convention is not unused.** `GET` of a route file, `load`, `metadata`, a page's default export
+  (Next, SvelteKit, Nuxt, React Router and Remix, Astro) and a tool's configuration (`vite.config.ts`): `usages` said
+  "Nothing uses it" and a delete went through. The answer names the framework now, a delete and a change of parameters are refused,
+  and so is a rename of what goes by its name.
+- **`.gitignore` files above a project count**, up to the top of the Git checkout: a web app below it had its built `dist/`
+  read as source.
+- **A C compiler's warning in a Go build is no error.** `go-sqlite3` gave "error: warning: …" in a build that passed.
+- **`jk code rename --help` offers no rename of a package**, which there is not. A Go import path names its package for
+  `jk code usages`, and `rename` of one gives the call that moves its files.
 - **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
   `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
   the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or

@@ -9,6 +9,7 @@ import (
 
 	"jumpkick.build/jk/internal/callform"
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/protocol"
 )
 
 // A workspace of one exact file in a grammar with puns: a type's two properties, a const read
@@ -321,5 +322,70 @@ func TestRenameALiteralsOwnShorthandProperty(t *testing.T) {
 				t.Errorf("after the rename:\n%s\nwant\n%s", got, want)
 			}
 		})
+	}
+}
+
+// A use may spell the name in lower case with hyphens where the rules know that form: it takes the new
+// name so, and one that gives the value of the same name (:sub-title) is written apart where the
+// value keeps its own.
+func TestRenameKeepsAHyphenatedSpelling(t *testing.T) {
+	const src = "<script setup lang=\"ts\">\nimport Item from './Item.vue';\nconst subTitle = 's';\n</script>\n<template>\n  <Item sub-title=\"a\" />\n  <Item :sub-title />\n</template>\n"
+	const decl = "interface Props { subTitle: string }\n"
+	const prop, local = "lang . . . p/Props#subTitle.", "lang . . . p/subTitle."
+	rules := *langRules["lang"]
+	rules.Hyphenated = true
+	for _, c := range []struct {
+		name, address, to string
+		rules             *protocol.RefactorRules
+		want              [2]string // the two uses after
+	}{
+		{"the property", "Props.subTitle", "headLine", &rules, [2]string{`<Item head-line="a" />`, `<Item :head-line="subTitle" />`}},
+		{"the value", "p.subTitle", "headLine", &rules, [2]string{`<Item sub-title="a" />`, `<Item :sub-title="headLine" />`}},
+		{"a language without that form", "Props.subTitle", "headLine", langRules["lang"], [2]string{`<Item sub-title="a" />`, `<Item :sub-title />`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tr := &tree{t: t, root: t.TempDir()}
+			d := tr.file("src/props.ts", decl, graph.Exact)
+			d.Decls = []graph.Decl{
+				{Symbol: "lang . . . p/Props#", Kind: graph.KindInterface, Name: "Props", Span: span(decl, 1, "Props", 0)},
+				{Symbol: prop, Parent: "lang . . . p/Props#", Kind: graph.KindProperty, Name: "subTitle", Span: span(decl, 1, "subTitle", 0)},
+			}
+			f := tr.file("src/App.vue", src, graph.Exact)
+			f.Decls = []graph.Decl{{Symbol: local, Kind: graph.KindConstant, Name: "subTitle", Span: span(src, 3, "subTitle", 0)}}
+			f.Refs = []graph.Ref{
+				{To: prop, Rel: graph.RelWrite, Span: span(src, 6, "sub-title", 0)},
+				{To: prop, Rel: graph.RelWrite, Span: span(src, 7, "sub-title", 0)},
+				{To: local, Rel: graph.RelRead, Span: span(src, 7, "sub-title", 0)},
+			}
+			p, err := planRename(tr.graph(), tr.root, map[string]*protocol.RefactorRules{"lang": c.rules}, c.address, c.to, noneBuilt, callform.MCP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(renamedText(t, p, "src/App.vue", src), "\n")
+			if got := [2]string{strings.TrimSpace(lines[5]), strings.TrimSpace(lines[6])}; got != c.want {
+				t.Errorf("after: %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSpelled(t *testing.T) {
+	rules := &protocol.RefactorRules{Hyphenated: true}
+	for _, c := range []struct {
+		rules           *protocol.RefactorRules
+		text, old, name string
+		want            string // "" for a text that is no spelling of old
+	}{
+		{rules, "subTitle", "subTitle", "headLine", "headLine"},
+		{rules, "sub-title", "subTitle", "headLine", "head-line"},
+		{rules, "my-card", "MyCard", "BigCard", "big-card"},
+		{rules, "label", "label", "aB", "aB"},
+		{rules, "sub-titles", "subTitle", "headLine", ""},
+		{nil, "sub-title", "subTitle", "headLine", ""},
+		{&protocol.RefactorRules{}, "sub-title", "subTitle", "headLine", ""},
+	} {
+		if got, ok := spelled(c.rules, c.text, c.old, c.name); got != c.want || ok != (c.want != "") {
+			t.Errorf("spelled(%q, %q, %q): %q %v, want %q", c.text, c.old, c.name, got, ok, c.want)
+		}
 	}
 }

@@ -25,6 +25,8 @@ const crypto = require('node:crypto');
 
 const { Contextual, propertyName } = require('./contextual.cjs');
 const { StandIns, standsIn } = require('./mocks.cjs');
+const { Component, isDefault, member } = require('./components.cjs');
+const { Conventions } = require('./conventions.cjs');
 
 const EXTRACTOR = 'ts-exact';
 const CODE_FILE = /\.((d\.)?[cm]?[jt]sx?|vue)$/;
@@ -98,6 +100,8 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
   out.seeded = first ? seed(cache, k, first, req, held, root, options) : 0;
   const entries = cacheFor(ts, program, checker, cache, k, now, dts, first);
   const ids = new Ids(ts, checker, root, version, program, sources);
+  ids.maps = maps;
+  ids.conventions = new Conventions(root);
   for (const rel of req.files) {
     if (cancelled()) return null;
     if (!CODE_FILE.test(rel)) continue;
@@ -148,6 +152,10 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
     const frag = f.fragment(digest(bytes), version);
     if (js && !checked) {
       frag.files[0].gaps = [{ line: 1, text: firstLine(vm ? vm.src : sf.text), why: 'plain JavaScript the compiler does not check (no checkJs, no // @ts-check): property accesses are inferred, not bound' }];
+    }
+    if (vm) {
+      const gaps = (frag.files[0].gaps || []).concat(f.component.gaps(new Set(f.decls.map((d) => d.name))));
+      if (gaps.length > 0) frag.files[0].gaps = gaps;
     }
     // Kept as its text: a reused fragment is not written again, and the text holds a tenth of
     // the memory its objects do.
@@ -602,6 +610,8 @@ class Ids {
     this.mods = new Map(); // file name -> {pkg, module}
     this.pkgs = new Map(); // directory -> package fields of the package.json there, or null
     this.sources = sources;
+    this.conventions = undefined; // what a framework uses by its name (conventions.cjs), set by facts
+    this.maps = undefined; // a Vue project's components (vue.cjs), set by facts
     this.own = false; // whether a built declaration is named as the file it is in, not as its source
     this.built = new Set(); // the ids of declarations a build wrote, as their sources' when they could be traced
   }
@@ -724,6 +734,11 @@ class Ids {
         // By its place when it is a pattern: ({ kind }: { kind: string }).
         descs.push([ts.isIdentifier(n.name) ? n.name.text : String(f.parameters.indexOf(n)), PARAM]);
         if (ts.isFunctionDeclaration(f) || ts.isMethodDeclaration(f) || ts.isMethodSignature(f) || ts.isConstructorDeclaration(f)) {
+          const part = this.maps && this.maps.of(f.getSourceFile()) && member(ts, f);
+          if (part) {
+            const m = this.moduleOf(f.getSourceFile());
+            return symbolText(m.pkg, m.module, [...memberDescs(part), ...descs.reverse()]);
+          }
           const d = descriptorOf(ts, f);
           if (!d) return null;
           descs.push(d);
@@ -775,6 +790,11 @@ class Ids {
   lineOf(sf, decl) {
     return sf.getLineAndCharacterOfPosition((decl.name || decl).getStart(sf)).line;
   }
+}
+
+// memberDescs are the descriptors of what a component declares in place (components.cjs, member).
+function memberDescs([container, name, suffix]) {
+  return [['default', TERM], ...(container ? [[container, TERM]] : []), [name, suffix]];
 }
 
 // isTypeAround is whether n is a type whose properties are those of a type written in it: a
@@ -844,6 +864,7 @@ class FileFacts {
     this.decls = []; // symbol ids as text: fragment() indexes them
     this.maps = maps;
     this.vm = maps ? maps.of(sf) : null; // a component's map, null for a file of code
+    this.component = maps ? new Component(this) : null;
 
     this.refs = [];
     this.locals = new Map(); // a local's declaration -> "local <n>"
@@ -896,12 +917,13 @@ class FileFacts {
       if (ts.isParameter(n) && inTypeOf(n, decl)) { // its id names the parameter and its function
         const f = n.parent;
         if (!mapped(n.name) || (f.name && !mapped(f.name))) return false;
+        if (member(ts, f)) return true;
         n = f;
         continue;
       }
       if (ts.isFunctionLike(n) || ts.isBlock(n)) return true; // a local: its containers name it not
       if ((ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isClassLike(n) || ts.isEnumDeclaration(n) ||
-          ts.isModuleDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && !mapped(n.name)) return false;
+          ts.isModuleDeclaration(n) || ts.isVariableDeclaration(n)) && n.name && !ts.isObjectBindingPattern(n.name) && !ts.isArrayBindingPattern(n.name) && !mapped(n.name)) return false;
     }
     return true;
   }
@@ -913,7 +935,10 @@ class FileFacts {
     if (this.idCache.has(s)) return this.idCache.get(s);
     let id = null;
     const decl = s.valueDeclaration || (s.declarations && s.declarations[0]);
-    if (decl && !this.written(decl)) {
+    const part = decl && this.partId(decl, s);
+    if (part) {
+      id = part;
+    } else if (decl && !this.written(decl)) {
       const ts = this.ts;
       // The component a module's default export is, whose generated code exports it: the
       // component's own declaration (walk).
@@ -936,6 +961,17 @@ class FileFacts {
     return id;
   }
 
+  // partId is the id of decl, a declaration of s, where a component declares it in place or its
+  // generated code hands a name on (components.cjs); null for any other.
+  partId(decl, s) {
+    const vm = this.maps && decl.name && this.maps.of(decl.getSourceFile());
+    if (!vm) return null;
+    const own = vm.range(decl.name.getStart(vm.sf), decl.name.getEnd()) && member(this.ts, decl);
+    if (own) return this.memberId(decl.getSourceFile(), own);
+    const to = this.component.standsFor(decl);
+    return to && to !== s ? this.idOf(to) : null;
+  }
+
   // idsOf is the ids a reference to s names: one, or for a property of a union or an
   // intersection, each declaration's.
   idsOf(s) {
@@ -944,7 +980,7 @@ class FileFacts {
     if (!s.valueDeclaration && s.declarations && s.declarations.length > 1 && s.flags & ts.SymbolFlags.Transient) {
       const out = new Set();
       for (const d of s.declarations) {
-        const id = this.written(d) && this.ids.globalOf(d, s) || null;
+        const id = this.partId(d, s) || (this.written(d) && this.ids.globalOf(d, s));
         if (id) out.add(id);
       }
       return [...out];
@@ -974,6 +1010,8 @@ class FileFacts {
     if (this.vm) {
       const m = this.vm.range(a, b);
       if (!m) return; // a component's generated code
+      this.component.hit.add(m[0]);
+      this.component.used.add(m[0]);
       sp = this.vm.span(m[0], m[1]);
       // A component's template names values: the type query its generated code wraps one in is
       // no use as a type.
@@ -997,6 +1035,27 @@ class FileFacts {
     }
     if (this.mocks) this.standIn();
     this.visit(this.sf);
+    if (this.vm) this.component.uses();
+    this.framework();
+  }
+
+  // framework records what a framework or a tool uses of the file by the file's place: an export by its
+  // name (GET of a route's file), or the default one, whatever it is called.
+  framework() {
+    const c = this.ids.conventions.of(this.ids.sources.links.place(this.sf.fileName));
+    const m = c && this.checker.getSymbolAtLocation(this.sf);
+    if (!m) return;
+    for (const e of this.checker.getExportsOfModule(m)) {
+      const each = c.names.has('+');
+      if (!c.names.has(e.name) && !each && !c.names.has('*')) continue;
+      const s = this.resolve(e);
+      const d = s && s.declarations && s.declarations[0];
+      if (!d || d.getSourceFile() !== this.sf) continue;
+      const how = (each || c.names.has(e.name)) && e.name !== 'default' && s.name === e.name ? 'name:' : 'place:';
+      const head = this.vm && this.vm.head;
+      const at = head ? this.vm.span(head[0], head[1]) : span(this.sf, d.getStart(this.sf), d.getStart(this.sf));
+      for (const id of this.idsOf(s)) this.refs.push({ to: id, rel: 'may-use', file: 0, span: at, ctx: how + c.by });
+    }
   }
 
   // standIn finds what the file puts in a module's place (mocks.cjs): an export of a file in __mocks__
@@ -1051,6 +1110,12 @@ class FileFacts {
     return symbolText(m.pkg, m.module, [['default', TERM]]);
   }
 
+  // memberId is the id of what the component in sf declares in place (components.cjs, member).
+  memberId(sf, part) {
+    const m = this.ids.moduleOf(sf);
+    return symbolText(m.pkg, m.module, memberDescs(part));
+  }
+
   visit(n) {
     const ts = this.ts;
     let pushed = false;
@@ -1074,6 +1139,7 @@ class FileFacts {
     }
     if (ts.isClassLike(n) || ts.isInterfaceDeclaration(n)) this.overrides(n);
     this.unseen(n);
+    if (this.vm && ts.isCallExpression(n)) this.component.call(n);
     if (n.jsDoc) this.docTypes(n.jsDoc);
     ts.forEachChild(n, this.visitor);
     if (pushed) this.from.pop();
@@ -1110,6 +1176,10 @@ class FileFacts {
     if (!own && !ts.isConstructorDeclaration(n)) return null;
     let id = this.idOf(s);
     if (!id) return null;
+    if (this.vm && nameNode && isDefault(ts, n) && !id.startsWith('local ')) { // withDefaults(…, { wide: false }) sets the prop
+      this.key(id, 'write', nameNode);
+      return null;
+    }
     // A declaration of a merged symbol (overloads, an interface and a namespace) declares the one
     // symbol: its id is the symbol's.
     const d = { sym: id, kind: '', name: own ? own[0] : 'constructor', file: 0 };
@@ -1123,7 +1193,11 @@ class FileFacts {
     d.extent = this.extent(n, d.span);
     if (d.span === null || !d.extent) return null; // a component's generated code
     // A parameter property is its class's member, though its constructor is around it.
-    const parent = this.from[this.from.length - (isParameterProperty(ts, n) ? 2 : 1)];
+    let parent = this.from[this.from.length - (isParameterProperty(ts, n) ? 2 : 1)];
+    if (this.vm) {
+      this.component.hit.add(this.vm.range(nameStart, nameEnd)[0]);
+      if (member(ts, n)) parent = this.componentId(this.sf);
+    }
     if (parent && !id.startsWith('local ')) d.parent = parent;
     if (!id.startsWith('local ')) {
       const vis = this.visibility(n, s);
@@ -1474,7 +1548,8 @@ class FileFacts {
     if (!p) return;
     // In a component, a name its generated code adds is no use of anything (and asks the checker
     // nothing).
-    if (this.vm && !this.vm.range(n.getStart(this.sf), n.getEnd())) return;
+    const at = this.vm && this.vm.range(n.getStart(this.sf), n.getEnd());
+    if (this.vm && !at) return;
     if (ts.isShorthandPropertyAssignment(p) && p.name === n) {
       // { x }: the property it names (declName: the contextual type's, which it sets) and the
       // value it reads, each exact: a rename of either writes the two apart (x: y), the grammar's
@@ -1514,6 +1589,7 @@ class FileFacts {
       const has = s ? this.idsOf(this.resolve(s)) : [];
       for (const e of this.stand.named(n)) for (const id of this.idsOf(this.resolve(e))) if (!has.includes(id)) this.ref(id, 'write', n);
     }
+    if (at) this.component.saw(at[0], n, s);
     if (!s) return;
     let grade;
     const property = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isQualifiedName(p) && p.right === n);

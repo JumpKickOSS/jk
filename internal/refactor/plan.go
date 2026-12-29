@@ -323,7 +323,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	name := nodes[0].Name
 	switch kind {
 	case graph.KindModule:
-		return nil, refuse("Nothing was edited: renaming a package is not in jkd yet (its directories, package lines and imports move together); rename %s by hand.", address)
+		return nil, refuse("Nothing was edited: renaming a package is not in jkd yet (its directories, package lines and imports move together); move its files one by one: %s", form.Rename("file:"+nodes[0].File, "<new path or package>"))
 	case graph.KindConstructor:
 		return nil, refuse("Nothing was edited: a constructor is named after its type; rename the type.")
 	}
@@ -360,6 +360,12 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 			}
 			return nil, refuse("Nothing was edited: %s (%s:%d) sets %s by its name, %s.",
 				address, nodes[0].File, nodes[0].Span.Start.Line, query.DeclaredLabels(g, sets), then)
+		}
+	}
+
+	for _, n := range nodes {
+		if by := query.ByName(g, n); by != "" {
+			return nil, refuse("Nothing was edited: %s uses %s by its name, from where its file is (%s:%d), and would not find it under another; if that is meant, rename it by hand.", by, n.Label(), n.File, n.Span.Start.Line)
 		}
 	}
 
@@ -629,7 +635,11 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			}
 			done[k] = true
 			text, ok := fs.text(path, s)
-			if !ok || text != oldText {
+			if !ok {
+				return nil
+			}
+			newText, ok := spelled(p.rules, text, oldText, rn.To)
+			if !ok {
 				return nil
 			}
 			if !exactFile(g, path) {
@@ -644,13 +654,13 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				p.decls++
 			}
 			if isPun {
-				pe := &punEdit{path: path, span: s, old: oldText, pun: u}
+				pe := &punEdit{path: path, span: s, old: oldText, text: text, pun: u, rules: p.rules}
 				pe.add(rn.Old, prop, rn.To)
 				puns[k] = pe
 				punOrder = append(punOrder, pe)
 				return nil
 			}
-			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: oldText, New: rn.To})
+			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: text, New: newText})
 			return nil
 		}
 		for _, d := range declSpans(g, n) {
@@ -679,7 +689,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		if at := query.InAssembly(g, n); at != "" {
 			return refuse("Nothing was edited: an assembly file of its package names %s (%s), which jk does not edit and no build of a library checks; rename it by hand there and here.", n.Label(), at)
 		}
-		for _, u := range query.Unseen(g, n) {
+		for _, u := range query.UnseenByName(g, n) {
 			if !slices.Contains(p.unseen, u) {
 				p.unseen = append(p.unseen, u)
 			}
@@ -742,7 +752,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 	}
 	for _, pe := range punOrder {
 		text, valueAt := pe.apart()
-		p.Edits[pe.path] = append(p.Edits[pe.path], Edit{Path: pe.path, Span: pe.span, Old: pe.old, New: text})
+		p.Edits[pe.path] = append(p.Edits[pe.path], Edit{Path: pe.path, Span: pe.span, Old: pe.text, New: text})
 		for _, old := range pe.vals {
 			if p.nameAt[old] == nil {
 				p.nameAt[old] = map[site]int{}

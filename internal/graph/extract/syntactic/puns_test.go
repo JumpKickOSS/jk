@@ -34,6 +34,13 @@ func TestReadPuns(t *testing.T) {
 		{"a component's script", "C.vue",
 			"<template><p>{{ origin }}</p></template>\n<script setup lang=\"ts\">\nconst origin = 1\nconst o = { origin }\n</script>\n",
 			[]at{{"origin", 0, false, false, true}, {"origin", 2, true, false, true}}},
+		{"a component's template: its objects, a slot's pattern, a binding with no value", "C.vue",
+			"<script setup lang=\"ts\">\nconst hue = 1\n</script>\n<template>\n<p :style=\"{ hue }\" :hue v-bind:hue.prop :x=\"hue\" hue @click=\"f({ hue }); hue++\">{{ g({ hue, a: { b: 1 } }) }} {{ hue }}</p>\n" +
+				"<C #default=\"{ hue }\"><i v-for=\"({ hue }, i) of [{ hue }]\" /></C>\n</template>\n",
+			[]at{{"hue", 1, true, false, true}, {"hue", 2, true, false, true}, {"hue", 3, true, false, true}, {"hue", 4, false, false, true},
+				{"hue", 5, false, false, true}, {"hue", 6, true, false, true}, {"hue", 7, false, false, true}, {"hue", 8, true, false, true}, {"hue", 9, false, false, true},
+				{"hue", 10, true, false, true}, {"hue", 11, true, false, true}, {"hue", 12, true, false, true}}},
+		{"a component with a template alone", "C.vue", "<template><C :hue /></template>\n", []at{{"hue", 0, true, false, true}}},
 		{"a syntax error around the name: unknown", "a.ts",
 			"const origin = 1\nexport const o = { origin @@ }\n",
 			[]at{{"origin", 1, false, false, false}}},
@@ -69,6 +76,9 @@ func TestReadPuns(t *testing.T) {
 
 // TestPunApart writes a pun's two names apart, and keeps one name one.
 func TestPunApart(t *testing.T) {
+	if text, at := (Pun{kind: boundPun}).Apart("label", "title"); text != `label="title"` || at != 7 {
+		t.Errorf("a binding with no value apart: %q, %d", text, at)
+	}
 	u := Pun{kind: punKinds["shorthand_property_identifier"]}
 	for _, tc := range []struct {
 		prop, value, text string
