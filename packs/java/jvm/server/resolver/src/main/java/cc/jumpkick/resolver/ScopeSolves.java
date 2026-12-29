@@ -32,7 +32,9 @@ import org.jspecify.annotations.Nullable;
  * row its graph decides is one the test classpath never reads. One {@link
  * MavenPackageSource} serves all three so version and dependency caches survive the scope split,
  * while its per-graph exclusion state is reset between them: main's clean paths must not bleed into
- * the test and processor solves.
+ * the test and processor solves. The tests' class path is main's plus what the tests add, so a package
+ * of main's leaves out for the tests what it leaves out for main, whatever a test dependency reaches
+ * it by, unless the tests' own table declares it.
  */
 final class ScopeSolves {
 
@@ -124,6 +126,9 @@ final class ScopeSolves {
 
     /** The versions the test graph's JUnit artifacts are held at: one release's ({@link JUnitTrain}). */
     private final Map<String, String> junit = new HashMap<>();
+
+    /** What main's graph left out under each of its packages, which the tests' graph holds to; empty for the others. */
+    private Map<String, Map<String, Set<String>>> mainExclusions = Map.of();
 
     /** One sentence per test-scope exact pin that gave way to main's version. */
     private final List<String> overrides = new ArrayList<>();
@@ -243,6 +248,9 @@ final class ScopeSolves {
                 prefs.putIfAbsent(e.getKey(), e.getValue().version());
             }
             solved.put(graph, resolution);
+            mainExclusions = graph == LockRoots.GraphGroup.MAIN && sharedSource != null
+                    ? sharedSource.exclusionViews(resolution)
+                    : Map.of();
             junit.clear();
         }
         // ORDER names every group, so each has a resolution by now
@@ -494,9 +502,10 @@ final class ScopeSolves {
         }
         governing.putAll(junit);
         sharedSource.setGoverningVersions(governing);
-        // exclusion state is per-graph; main's clean paths must not bleed into
-        // the test/processor solves.
+        // Exclusion state is per graph: main's clean paths must not bleed into the test and processor
+        // solves. What main's graph settled on for its own packages is the tests' class path too.
         sharedSource.resetSolveScopedState();
+        sharedSource.holdExclusions(mainExclusions);
         return new PubGrubResolver(sharedSource, pomBuilder, kmp)
                 .withPinFloors(floors)
                 .withOrigins(origins.all())

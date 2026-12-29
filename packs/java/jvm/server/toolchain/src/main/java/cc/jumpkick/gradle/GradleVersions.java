@@ -156,6 +156,7 @@ final class GradleVersions {
                     + String.join(", ", out.stream().map(r -> r[0] + " " + r[1]).toList())
                     + ": written to [java.managed-dependencies]");
         }
+        out.addAll(besidePlatforms(p, declared, managed, out, report));
         // Beside a BOM these are among what is compared with it (ManagedVersions).
         List<String[]> overridden = p.overriddenVersions().entrySet().stream()
                 .filter(e -> !platformed && !declared.contains(e.getKey()) && !managed.contains(e.getKey()))
@@ -189,6 +190,34 @@ final class GradleVersions {
             report.warning("Gradle holds " + module + " at " + got + ", where a library asks for "
                     + String.join(" and ", new TreeSet<>(asked)) + ": written to [java.managed-dependencies]");
         });
+        return out;
+    }
+
+    /**
+     * The libraries the project does not declare that run at another version than the highest its own
+     * platforms give, which is jk's: an {@code enforcedPlatform} holds the version of its whole family
+     * below another platform's, and a library or a project of the build asks for more than a platform gives.
+     */
+    private static List<String[]> besidePlatforms(
+            GradleModel.Project p,
+            Set<String> declared,
+            Set<String> managed,
+            List<String[]> written,
+            ImportReport.Builder report) {
+        Map<String, String> apart = new TreeMap<>();
+        p.supplied().forEach((module, given) -> {
+            String runs = p.running().getOrDefault(module, p.resolved().get(module));
+            if (runs == null || declared.contains(module) || managed.contains(module)) return;
+            if (written.stream().anyMatch(o -> o[0].equals(module))) return;
+            if (!runs.equals(given.stream().max(Versions::compare).orElse(runs))) apart.put(module, runs);
+        });
+        if (apart.isEmpty()) return List.of();
+        List<String[]> out = new ArrayList<>();
+        apart.forEach((module, version) -> out.add(new String[] {module, version}));
+        report.warning("Gradle takes "
+                + String.join(", ", out.stream().map(r -> r[0] + " " + r[1]).toList())
+                + ", which is not the version of the build's platforms jk would take (the highest): written to"
+                + " [java.managed-dependencies]");
         return out;
     }
 

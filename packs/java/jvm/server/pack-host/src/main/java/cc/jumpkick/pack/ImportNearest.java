@@ -79,7 +79,7 @@ final class ImportNearest {
                     (alone ? excluded : kept).add(module);
                 }
                 if (!excluded.isEmpty()) {
-                    exclude(file, scope, d, excluded);
+                    exclude(m, scope, d, excluded);
                     out.add(
                             m.name() + ": " + d.library() + " excludes " + String.join(", ", excluded)
                                     + ", which the POM declares for the tests: Maven then ships none of it, whatever brings it");
@@ -119,8 +119,15 @@ final class ImportNearest {
         return out;
     }
 
-    private static void exclude(Path file, Scope scope, Dependency d, List<String> modules) throws IOException {
-        Set<String> exclusions = new LinkedHashSet<>(d.exclusions());
+    /** Adds {@code modules} to what {@code d} of {@code m}'s table of {@code scope} excludes. */
+    static void exclude(Members.Member m, Scope scope, Dependency d, List<String> modules) throws IOException {
+        Path file = m.dir().resolve(ManifestNames.MANIFEST);
+        // As it is written: a member's edge is read as the coordinate the member would publish.
+        Dependency written = JkBuildParser.parseLocal(file).dependencies().of(scope).stream()
+                .filter(e -> e.library().equals(d.library()))
+                .findFirst()
+                .orElse(d);
+        Set<String> exclusions = new LinkedHashSet<>(written.exclusions());
         exclusions.addAll(modules);
         Files.writeString(
                 file,
@@ -128,7 +135,7 @@ final class ImportNearest {
                         Files.readString(file),
                         scope.tomlTable(),
                         d.library(),
-                        JkBuildRenderer.entry(d.withExclusions(List.copyOf(exclusions)))));
+                        JkBuildRenderer.entry(written.withExclusions(List.copyOf(exclusions)))));
     }
 
     /**

@@ -451,6 +451,7 @@ final class GradleModelImporter {
         leftOut(p, deps, platformed);
         compileOnly(p, deps);
         ruled(p, deps, platformed, local);
+        testsReach(p, deps, platformed, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
@@ -916,6 +917,33 @@ final class GradleModelImporter {
             List<Dependency> provided = deps.computeIfAbsent(Scope.PROVIDED, s -> new ArrayList<>());
             if (provided.stream().noneMatch(e -> e.packageKey().equals(d.packageKey()))) provided.add(d);
         }
+    }
+
+    /**
+     * Declares for the tests what an exclusion of the program's leaves out and a test dependency brings
+     * again. Gradle then runs the tests with it; jk's and Maven's tests run with what the program has.
+     */
+    private void testsReach(
+            GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed, ImportReport.Builder local) {
+        List<String> written = new ArrayList<>();
+        p.testsReach().forEach((module, version) -> {
+            String shortName = shortNames.of(module).orElse(module.substring(module.indexOf(':') + 1));
+            boolean managed = p.supplied().getOrDefault(module, Set.of()).equals(Set.of(version))
+                    || platformed && version.equals(p.managedVersions().get(module));
+            Dependency d = managed
+                    ? Dependency.platformManaged(shortName, module)
+                    : Dependency.of(shortName, module, VersionSelector.parse(version));
+            List<Dependency> tests = deps.computeIfAbsent(Scope.TEST, s -> new ArrayList<>());
+            if (tests.stream().anyMatch(e -> e.packageKey().equals(d.packageKey()))) return;
+            tests.add(d);
+            written.add(module + " " + version);
+        });
+        if (written.isEmpty()) return;
+        local.warning(
+                "a test dependency brings again what [java.dependencies] excludes, and Gradle's tests run with it: "
+                        + String.join(", ", written)
+                        + " went to [java.test-dependencies]. Delete it there for tests that run with what the program has, as"
+                        + " with Maven");
     }
 
     /**

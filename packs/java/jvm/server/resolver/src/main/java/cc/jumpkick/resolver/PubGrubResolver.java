@@ -223,10 +223,10 @@ public final class PubGrubResolver implements Resolver {
             }
         }
 
-        // Exclusions are a SOLVE-time concern, not a lock-edge concern. MavenPackageSource applies
-        // them while listing candidates, so an excluded-everywhere package never reaches
-        // `decisions`. Once a package IS in the resolution, every POM edge pointing at it is real
-        // and the closure needs it: `decisions.containsKey` is the whole rule.
+        // An excluded-everywhere package never reaches `decisions`. One that another path brings does,
+        // and the edge that every path to its parent excludes is still none: with it a class path that
+        // has the parent and not the other path (main beside provided) would have the package.
+        Map<String, List<String>> excludedUnder = new HashMap<>();
         Map<String, Set<String>> dependsOn = new HashMap<>();
         // Edge ref → the selector the POM wrote for it, so the lock can show what was asked for
         // beside what was picked. KMP and relocation edges are the resolver's own, not a POM's.
@@ -235,6 +235,10 @@ public final class PubGrubResolver implements Resolver {
         for (Map.Entry<String, String> e : decisions.entrySet()) {
             Set<String> deps = new LinkedHashSet<>();
             Map<String, String> declared = new LinkedHashMap<>();
+            List<String> excluded =
+                    source instanceof MavenPackageSource mps ? mps.prunedEdges(e.getKey(), e.getValue()) : List.of();
+            excludedUnder.put(e.getKey(), excluded);
+            Set<String> pruned = MemberPartitions.prunedOf(excluded);
             if (pomBuilder != null && !builtByWorkspace(e.getKey())) {
                 // Mirror MavenPackageSource's KMP rewrite: the dep edges must show the
                 // GMM-selected platform artifact, not the POM's platform fallback. A rewritten
@@ -274,7 +278,7 @@ public final class PubGrubResolver implements Resolver {
                     continue;
                 }
                 for (Pom.Dep d : pom.dependencies()) {
-                    if (d.optional()) continue;
+                    if (d.optional() || pruned.contains(d.module())) continue;
                     if (kmpDropped.contains(d.module())) continue;
                     String scope = d.scope();
                     if (scope != null && !scope.isEmpty() && !scope.equals("compile") && !scope.equals("runtime"))
@@ -315,8 +319,6 @@ public final class PubGrubResolver implements Resolver {
 
         Map<String, Resolution.ResolvedModule> out = new TreeMap<>();
         for (Map.Entry<String, String> e : decisions.entrySet()) {
-            List<String> excluded =
-                    source instanceof MavenPackageSource mps ? mps.prunedEdges(e.getKey(), e.getValue()) : List.of();
             out.put(
                     e.getKey(),
                     new Resolution.ResolvedModule(
@@ -324,7 +326,7 @@ public final class PubGrubResolver implements Resolver {
                             e.getValue(),
                             new ArrayList<>(dependsOn.getOrDefault(e.getKey(), Set.of())),
                             declaredOn.getOrDefault(e.getKey(), Map.of()),
-                            excluded,
+                            excludedUnder.getOrDefault(e.getKey(), List.of()),
                             valueless.getOrDefault(e.getKey(), List.of())));
         }
         return new Resolution(out);

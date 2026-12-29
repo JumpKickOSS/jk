@@ -16,8 +16,10 @@ import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.resolver.LanguageRuntimeInject;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -32,6 +34,9 @@ class ImportPinsTest {
     Path dir;
 
     private int solves;
+
+    /** What each member's POM declares, in its order. */
+    private Map<String, List<String>> declared = Map.of();
 
     @BeforeEach
     void repository() throws Exception {
@@ -69,31 +74,36 @@ class ImportPinsTest {
                 new Cas(dir.resolve("cas")),
                 RepoCredential.ANONYMOUS,
                 false));
-        return new ImportPins(members -> {
-                    Resolutions resolutions = new Resolutions(members);
-                    return new ImportPins.Solves() {
-                        @Override
-                        public Lockfile solve(Members.Member m, boolean floors) throws Exception {
-                            solves++;
-                            WorkspaceMerge.Applied applied = resolutions.applied(m);
-                            return MemberSolve.orchestrator(
-                                            repos,
-                                            m,
-                                            applied,
-                                            resolutions.siblingModules(m),
-                                            MemberSolve.settings(applied.manifest(), m.dir()),
-                                            LanguageRuntimeInject.ToolVersions.NONE)
-                                    .withPinsAsFloors(floors)
-                                    .lock(applied.manifest());
-                        }
+        return over(repos, (member, lock) -> solves++).raise(root, List.of(overrides), declared, ImportProgress.NONE);
+    }
 
-                        @Override
-                        public RepoGroup repositories(Members.Member m) {
-                            return repos;
-                        }
-                    };
-                })
-                .raise(root, List.of(overrides), ImportProgress.NONE);
+    /** The import's pins, each member solved from {@code repos} and told to {@code solved}. */
+    static ImportPins over(RepoGroup repos, BiConsumer<String, Lockfile> solved) {
+        return new ImportPins(members -> {
+            Resolutions resolutions = new Resolutions(members);
+            return new ImportPins.Solves() {
+                @Override
+                public Lockfile solve(Members.Member m, boolean floors) throws Exception {
+                    WorkspaceMerge.Applied applied = resolutions.applied(m);
+                    Lockfile lock = MemberSolve.orchestrator(
+                                    repos,
+                                    m,
+                                    applied,
+                                    resolutions.siblingModules(m),
+                                    MemberSolve.settings(applied.manifest(), m.dir()),
+                                    LanguageRuntimeInject.ToolVersions.NONE)
+                            .withPinsAsFloors(floors)
+                            .lock(applied.manifest());
+                    solved.accept(m.id(), lock);
+                    return lock;
+                }
+
+                @Override
+                public RepoGroup repositories(Members.Member m) {
+                    return repos;
+                }
+            };
+        });
     }
 
     private Path manifest(String at, String tables) throws Exception {
@@ -263,6 +273,107 @@ class ImportPinsTest {
         Files.copy(
                 at.resolve(artifact + "-" + version + ".jar"),
                 at.resolve(artifact + "-" + version + "-" + classifier + ".jar"));
+    }
+
+    /**
+     * Boot's starters: web excludes the logging starter, and log4j2, validation or the tests' starter
+     * brings the base starter again. Maven takes the base starter from what is declared first, so
+     * what web excludes is out in every order that has web first, and in where another is first.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "'web,other', dependencies, true, false",
+        "'other,web', dependencies, false, false",
+        "'web,other', test-dependencies, false, false",
+        "'other,web', test-dependencies, false, true",
+    })
+    void what_the_pom_excludes_is_excluded_from_all_that_brings_it_where_maven_has_none(
+            String order, String table, boolean written, boolean said) throws Exception {
+        publish("logging", "1.0");
+        publish("base", "1.0", "org.demo:logging:1.0");
+        publish("web", "1.0", "org.demo:base:1.0");
+        publish("other", "1.0", "org.demo:base:1.0");
+        String web = "web = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:logging\"] }\n";
+        String other = "other = \"org.demo:other:1.0\"\n";
+        Path toml = manifest(
+                ".",
+                table.equals("dependencies")
+                        ? "[java.dependencies]\n" + other + web
+                        : "[java.dependencies]\n" + web + "\n[java.test-dependencies]\n" + other);
+        declared = Map.of(
+                ".", Arrays.stream(order.split(",")).map(a -> "org.demo:" + a).toList());
+
+        List<String> lines = raise(toml.getParent());
+
+        if (written)
+            assertThat(lines)
+                    .containsExactly(
+                            "root: other excludes org.demo:logging, which the POM excludes from what Maven takes"
+                                    + " first: Maven then has none of it, whatever else brings it");
+        else if (said)
+            assertThat(lines).singleElement().asString().startsWith("root: Maven has org.demo:logging, which it meets");
+        else assertThat(lines).isEmpty();
+        assertThat(Files.readString(toml)
+                        .contains("other = { group = \"org.demo\", version = \"1.0\", exclude = ["
+                                + "\"org.demo:logging\"] }"))
+                .isEqualTo(written);
+        assertThat(raise(toml.getParent())).as("nothing is left to exclude").hasSize(said ? 1 : 0);
+    }
+
+    /** The same through a member: it is settled first, and what uses it needs no exclusion of its own. */
+    @Test
+    void what_a_member_excludes_is_settled_in_the_member() throws Exception {
+        publish("logging", "1.0");
+        publish("base", "1.0", "org.demo:logging:1.0");
+        publish("web", "1.0", "org.demo:base:1.0");
+        publish("other", "1.0", "org.demo:base:1.0");
+        Path root =
+                manifest(".", "[workspace]\nmembers = [\"app\", \"core\"]\n").getParent();
+        Path app = manifest("app", "[java.dependencies]\ncore.workspace = true\nother = \"org.demo:other:1.0\"\n");
+        Path core = manifest(
+                "core",
+                "[java.dependencies]\nother = \"org.demo:other:1.0\"\n"
+                        + "web = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:logging\"] }\n");
+        declared =
+                Map.of("core", List.of("org.demo:web", "org.demo:other"), "app", List.of("x:core", "org.demo:other"));
+
+        assertThat(raise(root)).singleElement().asString().startsWith("core: other excludes org.demo:logging");
+        assertThat(Files.readString(core)).contains("exclude = [\"org.demo:logging\"] }\nweb");
+        assertThat(Files.readString(app))
+                .as("app's own other is one step away, and brings it in Maven too")
+                .doesNotContain("exclude");
+    }
+
+    /** core's tests declare what core brings: in Maven app still has it from core, and runs with it. */
+    @Test
+    void what_a_member_that_others_use_declares_for_its_tests_is_not_excluded_in_it() throws Exception {
+        Path root =
+                manifest(".", "[workspace]\nmembers = [\"app\", \"core\"]\n").getParent();
+        manifest("app", "[java.dependencies]\ncore.workspace = true\n");
+        Path core = manifest(
+                "core",
+                "[java.dependencies]\nhalf = \"org.demo:half:1.0\"\n\n[java.test-dependencies]\nleaf = \"org.demo:leaf:1.5\"\n");
+
+        assertThat(raise(root)).isEmpty();
+        assertThat(Files.readString(core)).doesNotContain("exclude");
+    }
+
+    /** An exclusion on a member's edge leaves it the member's. */
+    @Test
+    void what_the_pom_declares_for_the_tests_is_excluded_from_a_member_that_brings_it() throws Exception {
+        Path root =
+                manifest(".", "[workspace]\nmembers = [\"app\", \"core\"]\n").getParent();
+        manifest("core", "[java.dependencies]\nleaf = \"org.demo:leaf:1.0\"\n");
+        Path app = manifest(
+                "app",
+                "[java.dependencies]\ncore.workspace = true\n\n[java.test-dependencies]\nleaf = \"org.demo:leaf:2.0\"\n");
+
+        assertThat(raise(root))
+                .singleElement()
+                .asString()
+                .startsWith("app: core excludes org.demo:leaf, which the POM");
+        assertThat(Files.readString(app)).contains("core = { workspace = true, exclude = [\"org.demo:leaf\"] }");
+        assertThat(raise(root)).as("nothing is left to exclude").isEmpty();
     }
 
     /** What no POM of the project pins: Maven has what the nearest asks for, jk the highest. */

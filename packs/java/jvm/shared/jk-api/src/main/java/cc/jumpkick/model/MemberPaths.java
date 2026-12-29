@@ -102,9 +102,10 @@ public final class MemberPaths {
 
     /**
      * A package on the class path, as the nearest entry declares it, of {@code by}. {@code
-     * exclusions} are what every path to it excludes, the entries' own included.
+     * exclusions} are what every path to it excludes, the entries' own included, and {@code versions}
+     * the ones the entries that bring it write as such.
      */
-    public record Held<M>(M by, Dependency declared, List<String> exclusions) {}
+    public record Held<M>(M by, Dependency declared, List<String> exclusions, List<String> versions) {}
 
     /** The members on a class path, nearest first, and its packages by {@link Dependency#packageKey}. */
     public record Reached<M>(Set<M> members, Map<String, Held<M>> packages) {}
@@ -193,8 +194,14 @@ public final class MemberPaths {
             String key = e.declared().packageKey();
             if (own.contains(key)) return;
             Held<M> held = packages.get(key);
-            if (held == null) packages.put(key, new Held<>(by, e.declared(), below));
-            else packages.put(key, new Held<>(held.by(), held.declared(), meet(held.exclusions(), below)));
+            List<String> version =
+                    e.declared().version() instanceof VersionSelector.Exact at ? List.of(at.version()) : List.of();
+            if (held == null) {
+                packages.put(key, new Held<>(by, e.declared(), below, version));
+                return;
+            }
+            List<String> exclusions = meet(held.exclusions(), below);
+            packages.put(key, new Held<>(held.by(), held.declared(), exclusions, union(held.versions(), version)));
         }
 
         private void enter(Visit<M> visit) {

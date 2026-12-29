@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  * grow past {@value #MAX_LENGTH} characters is refused: properties that each name the next several
  * times otherwise grow exponentially.
  */
-final class PomInterpolation {
+public final class PomInterpolation {
 
     static final Pattern PROPERTY_REF = Pattern.compile("\\$\\{([^}]+)\\}");
 
@@ -31,6 +31,13 @@ final class PomInterpolation {
     static @Nullable String interpolate(@Nullable String raw, Map<String, String> props) {
         if (raw == null || !raw.contains("${")) return raw;
         return new Run(raw, props).expand(raw);
+    }
+
+    /** The first {@code ${...}} still in {@code text}; null when there is none. */
+    public static @Nullable String unvalued(@Nullable String text) {
+        if (text == null || !text.contains("${")) return null;
+        Matcher m = PROPERTY_REF.matcher(text);
+        return m.find() ? m.group() : null;
     }
 
     /** One field's interpolation: the properties valued so far and the ones being valued. */

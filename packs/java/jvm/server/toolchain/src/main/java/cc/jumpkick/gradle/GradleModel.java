@@ -104,6 +104,10 @@ record GradleModel(
             @Nullable Avro avro,
             /** {@code group:artifact} → the highest version the project's classpaths resolve it to. */
             Map<String, String> resolved,
+            /** {@code group:artifact} → the version the program runs with, where another class path has another. */
+            Map<String, String> running,
+            /** What its tests have under a library of the program's, which excludes it there: {@code group:artifact} → version. */
+            Map<String, String> testsReach,
             /** The versions of kotlin-stdlib its libraries ask for, whichever it resolves to. */
             List<String> kotlinStdlibAsked,
             /** {@code group:artifact} → the versions its own platforms, and those they import, give it. */
@@ -737,6 +741,8 @@ record GradleModel(
                 xjc(Jsonl.nested(p, XJC)),
                 avro(Jsonl.nested(p, AVRO)),
                 resolved(Jsonl.strArray(p, RESOLVED)),
+                resolved(strings(p, "running")),
+                resolved(strings(p, "testsReach")),
                 strings(p, "kotlinStdlibAsked"),
                 supplied(strings(p, "supplied")),
                 resolved(strings(p, "ruledVersions")),

@@ -190,10 +190,9 @@ class PubGrubResolverTest {
     }
 
     /**
-     * {@code ea6dc765}: the hermetic version of the logback-core regression. An
-     * exclusion on one edge decides what gets *selected*; it must not erase a real POM edge
-     * pointing at a package that something else brought in anyway, or the closure ships without
-     * classes the runtime loads by reflection.
+     * {@code ea6dc765}: the hermetic version of the logback-core regression. An exclusion on one
+     * path leaves the package in where another brings it, by an edge of that path: the closure
+     * has the classes the runtime loads by reflection, and what excludes the package has no edge to it.
      */
     @Test
     void an_exclusion_on_one_edge_does_not_erase_the_same_edge_elsewhere(@TempDir Path tempDir) throws Exception {
@@ -228,9 +227,15 @@ class PubGrubResolverTest {
                 .resolve(List.of(new Dependency("com.foo:app", VersionSelector.parse("=1.0"))));
 
         assertThat(result.modules()).containsKey("com.foo:core:jar:");
-        assertThat(requireNonNull(result.modules().get("com.foo:classic:jar:")).deps())
-                .as("classic → core is a real POM edge; the app-level exclusion decided selection, not edges")
-                .anyMatch(d -> d.startsWith("com.foo:core:"));
+        assertThat(requireNonNull(result.modules().get("com.foo:other:jar:")).deps())
+                .containsExactly("com.foo:core:jar:@1.0");
+        assertThat(requireNonNull(result.modules().get("com.foo:classic:jar:")))
+                .as("every path to classic excludes core")
+                .satisfies(classic -> assertThat(classic.deps()).isEmpty())
+                .satisfies(classic -> assertThat(classic.excluded())
+                        .singleElement()
+                        .asString()
+                        .startsWith("com.foo:core"));
     }
 
     @Test

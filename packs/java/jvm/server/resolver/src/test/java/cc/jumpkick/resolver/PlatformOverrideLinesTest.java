@@ -14,7 +14,11 @@ class PlatformOverrideLinesTest {
 
     private static ManagementOverride meeting(String module, String asked) {
         return new ManagementOverride(
-                module, "2.0", "org.example:bom-a:1.0", false, List.of(new OtherSay("org.example:bom-b:1.0", asked)));
+                module,
+                "2.0",
+                "org.example:bom-a:1.0",
+                false,
+                List.of(new OtherSay("org.example:bom-b:1.0", asked, false)));
     }
 
     @Test

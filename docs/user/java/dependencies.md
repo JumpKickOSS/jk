@@ -28,11 +28,31 @@ those packages out of all that comes through `lib`, its own members' packages to
 workspace member (`com.example:core`) leaves that member out as well. An exclusion holds for the path it is
 on: what another dependency brings without excluding it stays.
 
+**Which exclusions leave a library out.** A library is out of the program when every dependency that brings it
+excludes it, as with Gradle. `spring-boot-starter-web` without `spring-boot-starter-logging`, beside a second
+starter that does not exclude it, still has Logback: exclude it there too. What the program's
+exclusions leave out is also out of the tests, though a test dependency brings it
+(`spring-boot-starter-test`); declare it in `[java.test-dependencies]` to have it there. Maven and Gradle do not
+agree with each other here, and an imported project gets what its own build gave, but for what is said below:
+
+| | Maven | Gradle | jk |
+|---|---|---|---|
+| One dependency excludes a library, another brings it | the one nearest the project decides, at the same depth the first declared | the library is there | the library is there |
+| The program excludes it, a test dependency brings it | not in the tests, unless the test dependency is nearer or first; then in the program too | in the tests | not in the tests |
+
+`jk import` of a POM writes the `exclude` on each dependency that would bring what Maven leaves out, and of a Gradle build
+it writes to `[java.test-dependencies]` what its tests have again. The report names each. Where Maven
+has a library because of the order of the declarations, the import does not add it, and says so. A version that
+only a test dependency asks for never moves the program's, and the tests run on the program's: Maven may ship the tests'
+version, and Gradle gives the tests their own.
+
 **What a workspace member passes on.** What depends on it gets its main and export tables, and to run, its
 runtime table. An `optional` entry, a member or a package, is its own and is not passed on. A version that
-comes from a member is a floor: the graph may raise it. A version your own module writes, in any table, is
-used instead of one that a member brings, and so is one from `[java.managed-dependencies]`, your own before
-the workspace root's.
+comes from a member is a floor, whether the member writes it on the dependency, in `[java.managed-dependencies]` or by
+a BOM: of what the members and the libraries ask for, the highest is used. What your own module says
+comes before all of them: a version in any of its tables, its `[java.managed-dependencies]`, then the
+workspace root's, then the BOMs of either. So a module with Spring Boot's BOM has Boot's versions of what its members bring,
+newer or older than the members wrote.
 
 **What is provided ships in nothing**, whatever else brings it: a package or member your module declares in
 `[java.provided-dependencies]` and in no other main table is out of the jar, war, `lib/` and image with what
@@ -57,6 +77,10 @@ is out of the graph wherever that package comes in through another one, beside w
 it excludes, as in Maven. Where your own table declares the package, its `exclude` list takes the place of
 the BOM's. The lock names the BOM on the row (`excluded-by`). Of two BOMs that manage a package, the one
 whose version is used excludes.
+
+**Two BOMs that manage the same package.** The higher version is used. There is no `enforcedPlatform`: to hold a family of
+libraries below another BOM's versions, write them in `[java.managed-dependencies]`. `jk import` does that for each
+library that Gradle runs at another version than the highest of the build's platforms.
 
 ## Another project's source
 

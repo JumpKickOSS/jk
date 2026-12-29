@@ -876,7 +876,7 @@ class ResolutionsTest {
         return MemberSolve.orchestrator(
                         repos,
                         m,
-                        new WorkspaceMerge.Applied(m.build(), Set.of()),
+                        new WorkspaceMerge.Applied(m.build(), Set.of(), WorkspaceMerge.Lent.NONE),
                         Map.of(),
                         MemberSolve.settings(m.build(), m.dir()),
                         tools)

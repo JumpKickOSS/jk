@@ -391,6 +391,7 @@ def resolvedVersions(Project p, Map m) {
         }
     }
     read(p, "which platforms only the tests take") { testPlatforms(p, declared) }
+    read(p, "what the tests run with beside the program") { besideTheProgram(p, m, resolved) }
     if (stdlib) m.kotlinStdlibAsked = stdlib.sort()
     if (included) m.fromIncluded = included.sort()
     if (supplied) m.supplied = supplied.sort()
@@ -507,6 +508,26 @@ def testPlatforms(Project p, Set declared) {
             .findAll { module, version -> runs[module] && runs[module] != version && !declared.contains(module) }
     if (other) notCarried(p, "that only the tests take the platform ${own.collect { it.id }.join(', ')}: [java.platform-dependencies] holds for the module too, where it gives " +
             other.collect { module, version -> "$module $version for ${runs[module]}" }.sort().join(', '))
+}
+
+// What the program and its tests run with, where the two are apart. `running`: the version the program
+// has of a library another class path has at another. `testsReach`: what an exclusion of the program's
+// leaves out under a library of its own and the tests have there, by a dependency that excludes nothing.
+def besideTheProgram(Project p, Map m, Collection resolved) {
+    def graphs = ['runtimeClasspath', 'testRuntimeClasspath'].collect { p.configurations.findByName(it) }
+    if (graphs.any { it == null || !it.canBeResolved }) return
+    def (runs, tests) = graphs.collect { it.incoming.resolutionResult.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.collectEntries { [it.id.group + ':' + it.id.module, it] } }
+    def several = resolved.groupBy { it.substring(0, it.lastIndexOf('@')) }.findAll { it.value.size() > 1 }.keySet()
+    def running = runs.findAll { several.contains(it.key) }.collect { it.key + '@' + it.value.id.version }
+    if (running) m.running = running.sort()
+    def reach = [] as Set
+    runs.each { module, component ->
+        tests[module]?.dependencies?.findAll { answers(it, 'getSelected') && !fromConstraint(it) }?.each { d ->
+            def id = d.selected.id
+            if (id instanceof ModuleComponentIdentifier && !runs.containsKey(id.group + ':' + id.module)) reach << id.group + ':' + id.module + '@' + id.version
+        }
+    }
+    if (reach) m.testsReach = reach.sort()
 }
 
 // The class paths a dependency can reach: each source set's two and its processors'.

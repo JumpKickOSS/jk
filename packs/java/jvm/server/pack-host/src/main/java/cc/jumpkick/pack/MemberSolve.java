@@ -179,6 +179,7 @@ final class MemberSolve {
                 .withProjectDir(m.dir())
                 .withJdkLevel(m.release())
                 .withCarriedFloors(applied.carried())
+                .withSiblingWords(applied.lent())
                 .withSiblingModules(siblings)
                 .withConditionalDependencies(s.conditional())
                 .withPlatformPolicy(s.platform())

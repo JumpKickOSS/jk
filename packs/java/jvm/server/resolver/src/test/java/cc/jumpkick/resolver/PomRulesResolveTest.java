@@ -224,6 +224,66 @@ class PomRulesResolveTest {
         assertThatThrownBy(() -> solve("only")).hasMessageContaining("the POM of g:bad:2 does not read as one");
     }
 
+    /**
+     * Maven stops at a version it finds no value for, which is the POM's fault: the lock says whose it
+     * is, unless an exclusion leaves the package out or the project gives the version itself.
+     */
+    @Test
+    void a_version_nothing_values_is_an_error_that_names_its_pom_and_its_property() throws Exception {
+        publish("q", "1", "");
+        publish("p", "1", "<dependencies>" + dep("q", "${q.version}") + "</dependencies>");
+        publish("g", "1", "<dependencies>" + dep("${q.name}", "1") + "</dependencies>");
+        publish(
+                "b",
+                "1",
+                "<dependencyManagement><dependencies>"
+                        + dep("bom", "${bom.version}")
+                                .replace("</dependency>", "<type>pom</type><scope>import</scope></dependency>")
+                        + "</dependencies></dependencyManagement>");
+
+        assertThatThrownBy(() -> solve("p"))
+                .hasMessageContaining("the POM of g:p:1 depends on g:q:${q.version}, and nothing gives ${q.version} a"
+                        + " value; exclude g:q, or declare it with a version");
+        assertThatThrownBy(() -> solve("g"))
+                .hasMessageContaining("the POM of g:g:1 depends on g:${q.name}:1, and nothing gives ${q.name} a value");
+        assertThatThrownBy(() -> solve("b"))
+                .hasMessageContaining("g:b:1 imports the BOM g:bom:${bom.version}, and nothing gives ${bom.version}");
+
+        Dependency p = new Dependency("g:p", VersionSelector.parse("=1"));
+        assertThat(resolver().resolve(List.of(p.withExclusions(List.of("g:q")))).modules())
+                .containsOnlyKeys(keys("p"));
+        assertThat(new PubGrubResolver(repos(), Map.of("g:q", "1"))
+                        .resolve(List.of(p))
+                        .modules())
+                .containsOnlyKeys(keys("p", "q"));
+        MavenPackageSource declared = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
+        declared.setExactRoots(Map.of("g:q", "1"));
+        assertThat(new PubGrubResolver(declared, null)
+                        .resolve(List.of(p, new Dependency("g:q", VersionSelector.parse("=1"))))
+                        .modules())
+                .containsOnlyKeys(keys("p", "q"));
+    }
+
+    /** A floor on a release whose POM is no use takes a later one, and the lock says so. */
+    @Test
+    void the_release_passed_over_for_a_version_nothing_values_is_named() throws Exception {
+        publish("mid", "1", "<dependencies>" + dep("q", "${q.version}") + "</dependencies>");
+        publish("mid", "2", "");
+        publish("p", "1", "<dependencies>" + dep("mid", "1") + "</dependencies>");
+        MavenPackageSource source = new MavenPackageSource(repos(), new EffectivePomBuilder(repos()));
+
+        Resolution solved = new PubGrubResolver(source, new EffectivePomBuilder(repos()))
+                .resolve(List.of(new Dependency("g:p", VersionSelector.parse("=1"))));
+
+        assertThat(solved.modules().get("g:mid:jar:"))
+                .extracting(m -> m.version())
+                .isEqualTo("2");
+        assertThat(source.leftOut())
+                .singleElement()
+                .asString()
+                .contains("the POM of g:mid:1 depends on g:q:${q.version}", "the lock takes g:mid 2 in its place");
+    }
+
     /** Maven: a child that imports its parent's BOM at another version has that version's table, and nothing of the parent's. */
     @Test
     void a_childs_import_of_a_bom_replaces_its_parents() throws Exception {

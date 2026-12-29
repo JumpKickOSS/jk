@@ -651,6 +651,59 @@ class GradleModelImporterTest {
     }
 
     /**
+     * An enforced platform beside Boot's holds its whole family in Gradle, and a project the module
+     * uses may raise a library past the module's platform. jk takes the highest a platform gives, so
+     * each library the two differ on is a managed entry; one that only the tests have newer is not.
+     */
+    @Test
+    void a_library_gradle_runs_at_another_version_than_the_highest_of_its_platforms_is_managed() {
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel("""
+                {"gradle":"9.5.1","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["java"],
+                   "resolved":["j:core@2.18","j:databind@2.18","x:raised@4","x:same@1","x:tests@6","x:tests@5"],
+                   "running":["x:tests@5"],
+                   "supplied":["j:core@2.18","j:core@2.19","j:databind@2.18","j:databind@2.19","x:raised@3","x:same@1",
+                     "x:tests@5","x:nowhere@1"],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"x","artifact":"boot","version":"1","category":"platform"},
+                     {"kind":"module","group":"j","artifact":"bom","version":"2.18","category":"enforced-platform"},
+                     {"kind":"module","group":"j","artifact":"databind","version":""}],"constraints":[]}],
+                   "tasks":[]}]}
+                """, Path.of("/work/m"), RefreshVersions.NONE);
+
+        assertThat(result.root().dependencies().of(Scope.MANAGED))
+                .extracting(d -> d.module() + ":" + d.version().raw())
+                .containsExactly("j:core:2.18", "x:raised:4");
+        assertThat(result.root().dependencies().of(Scope.MAIN))
+                .extracting(d -> d.module() + ":" + d.version().raw())
+                .containsExactly("j:databind:2.18");
+        assertThat(messages(result.report()))
+                .contains("Gradle takes j:core 2.18, x:raised 4, which is not the version of the build's platforms jk"
+                        + " would take (the highest): written to [java.managed-dependencies]");
+    }
+
+    /** Gradle's tests run with Logback again where starter-test brings the starter the program excludes it under. */
+    @Test
+    void what_a_test_dependency_brings_past_an_exclusion_of_the_program_is_the_tests() {
+        GradleBuildImport.Result result =
+                GradleModelImporter.importModel("""
+                {"gradle":"9.5.1","rootName":"m","projects":[
+                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["java"],
+                   "resolved":["b:logging@3"],"supplied":["b:logging@3"],"testsReach":["b:logging@3","b:other@2"],
+                   "configurations":[{"name":"implementation","dependencies":[
+                     {"kind":"module","group":"b","artifact":"boot","version":"3","category":"platform"}],"constraints":[]}],
+                   "tasks":[]}]}
+                """, Path.of("/work/m"), RefreshVersions.NONE);
+
+        assertThat(result.root().dependencies().of(Scope.TEST))
+                .extracting(Dependency::module, Dependency::isPlatformManaged)
+                .containsExactly(tuple("b:logging", true), tuple("b:other", false));
+        assertThat(messages(result.report()))
+                .anyMatch(m -> m.contains("b:logging 3, b:other 2 went to" + " [java.test-dependencies]"));
+    }
+
+    /**
      * Gradle's {@code compileOnly} takes nothing off the runtime class path, as jk's provided table
      * does: what another dependency brings there, a library or a project, is a plain dependency.
      */

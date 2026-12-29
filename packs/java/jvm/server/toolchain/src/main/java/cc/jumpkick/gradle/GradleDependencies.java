@@ -255,6 +255,9 @@ final class GradleDependencies {
         String inner = call.group("arg").trim();
         switch (call.group("fn")) {
             case "platform", "enforcedPlatform" -> {
+                if (call.group("fn").equals("enforcedPlatform"))
+                    report.warning(line + ": Gradle holds its versions over those of other platforms, where jk takes"
+                            + " the highest; write the ones that differ to [java.managed-dependencies]");
                 Matcher s = BARE_STRING.matcher(inner);
                 if (s.find())
                     addDependency(Scope.PLATFORM, Objects.requireNonNull(firstNonNull(s.group(1), s.group(2))));

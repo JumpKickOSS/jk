@@ -78,7 +78,8 @@ public final class ProjectImport {
             FrontendFiles frontend,
             List<UserConfigEditor.CredentialTable> machineCredentials,
             boolean pinsResolved,
-            List<ManagedOverride> overrides) {}
+            List<ManagedOverride> overrides,
+            Map<String, List<String>> declared) {}
 
     /** What the write stage left: the converted build, every file written (or a dry run would write), the report so far. */
     public record Written(Converted converted, List<Path> wrote, ImportReport report) {}
@@ -179,7 +180,8 @@ public final class ProjectImport {
                                 frontends.files(),
                                 result.machineCredentials(),
                                 false,
-                                result.overrides()),
+                                result.overrides(),
+                                result.declared()),
                         directoryOf(source)));
             }
             if (GradleBuildImport.isGradleSource(filename)) {
@@ -192,7 +194,8 @@ public final class ProjectImport {
                                 FrontendFiles.NONE,
                                 result.machineCredentials(),
                                 result.pinsResolved(),
-                                List.of()),
+                                List.of(),
+                                Map.of()),
                         directoryOf(source)));
             }
             return Staged.stopped(Outcome.failed(Exit.USAGE, "unrecognised source: " + source.getFileName()));
@@ -393,6 +396,7 @@ public final class ProjectImport {
                     w.report(),
                     raise,
                     w.converted().overrides(),
+                    w.converted().declared(),
                     out,
                     w.converted().modules().isEmpty(),
                     progress);
@@ -469,14 +473,21 @@ public final class ProjectImport {
 
     /**
      * Raises the written project's exact pins that {@code jk lock} would refuse, returning one line
-     * per raise, and takes out those of {@code overrides} that no class path meets; {@code progress} hears its solves. The pack host supplies it; the import alone cannot
-     * solve.
+     * per raise, and takes out those of {@code overrides} that no class path meets. {@code
+     * declared} is the {@code group:artifact} of what each member's POM declares, in its order, by the
+     * member's path; {@code progress} hears its solves. The pack host supplies it; the import alone
+     * cannot solve.
      */
     @FunctionalInterface
     public interface PinRaise {
-        List<String> raise(Path lockDir, List<ManagedOverride> overrides, ImportProgress progress) throws Exception;
+        List<String> raise(
+                Path lockDir,
+                List<ManagedOverride> overrides,
+                Map<String, List<String>> declared,
+                ImportProgress progress)
+                throws Exception;
 
-        PinRaise NONE = (lockDir, overrides, progress) -> List.of();
+        PinRaise NONE = (lockDir, overrides, declared, progress) -> List.of();
     }
 
     /**
@@ -510,17 +521,18 @@ public final class ProjectImport {
             ImportReport report,
             PinRaise raise,
             List<ManagedOverride> overrides,
+            Map<String, List<String>> declared,
             Path out,
             boolean single,
             ImportProgress progress)
             throws IOException {
         Path dir = Objects.requireNonNull(out.toAbsolutePath().getParent());
         if (!single || out.getFileName().toString().equals(ManifestPaths.MANIFEST))
-            return raised(report, raise, overrides, dir, progress);
+            return raised(report, raise, overrides, declared, dir, progress);
         Path scratch = HostTemp.directory("import");
         try {
             Path manifest = Files.copy(out, scratch.resolve(ManifestPaths.MANIFEST));
-            ImportReport checked = raised(report, raise, overrides, scratch, progress);
+            ImportReport checked = raised(report, raise, overrides, declared, scratch, progress);
             Files.copy(manifest, out, StandardCopyOption.REPLACE_EXISTING);
             return checked;
         } finally {
@@ -540,12 +552,13 @@ public final class ProjectImport {
             ImportReport report,
             PinRaise raise,
             List<ManagedOverride> overrides,
+            Map<String, List<String>> declared,
             Path lockDir,
             ImportProgress progress) {
         List<String> lines;
         Exception failed = null;
         try {
-            lines = raise.raise(lockDir, overrides, progress);
+            lines = raise.raise(lockDir, overrides, declared, progress);
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             lines = List.of();

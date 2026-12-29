@@ -312,7 +312,8 @@ public final class EffectivePomBuilder {
             throws IOException, InterruptedException {
         Pom.Parent p = child.parent();
         if (p == null) return null;
-        Coordinate coord = Coordinate.of(p.groupId(), p.artifactId(), p.version());
+        Coordinate coord =
+                valued(Coordinate.of(p.groupId(), p.artifactId(), p.version()), "names the parent", child.artifactId());
         Built built = buildInternal(coord, visiting, depth + 1);
         return new Built(built.pom(), built.moving() || MovingSnapshots.moving(coord), built.source());
     }
@@ -364,6 +365,9 @@ public final class EffectivePomBuilder {
         if (parent != null) props.putAll(parent.properties());
         props.putAll(child.properties());
         PomParser.putImplicitProperties(props, groupId, child.artifactId(), version, child.packaging(), child.parent());
+        // What values this POM's own fields: the properties, then the names without a prefix.
+        Map<String, String> names = new LinkedHashMap<>(props);
+        PomParser.putBareNames(names, groupId, child.artifactId(), version, child.packaging(), child.parent());
 
         // 3. Managed deps, with Maven's precedence: entries the chain declares itself (parent
         // first, then the child; later wins) beat anything an import supplies, and imports fill
@@ -397,7 +401,8 @@ public final class EffectivePomBuilder {
             for (Pom.Dep dep : parent.inheritedImports()) if (!own.contains(depKey(dep))) imports.add(dep);
         }
         List<Coordinate> bomCoordsOrdered = new ArrayList<>();
-        for (Pom.Dep dep : imports) bomCoordsOrdered.add(bomCoordinate(dep, props));
+        for (Pom.Dep dep : imports)
+            bomCoordsOrdered.add(bomCoordinate(dep, names, groupId + ":" + child.artifactId() + ":" + version));
         Map<String, Built> bomsByGav = buildBomImportsParallel(bomCoordsOrdered, visiting, depth + 1);
         for (Coordinate bomCoord : bomCoordsOrdered) {
             Built bom = bomsByGav.get(bomCoord.toGav());
@@ -427,7 +432,7 @@ public final class EffectivePomBuilder {
                 inheritedManaged.add(m);
             }
         }
-        mergedManaged = substituteAll(mergedManaged, props);
+        mergedManaged = substituteAll(mergedManaged, names);
 
         // 4. Effective deps — parent first, child overrides by module. Valued before they are
         // keyed: a coordinate spelled with a parent's property names its module only once valued,
@@ -435,9 +440,9 @@ public final class EffectivePomBuilder {
         List<Pom.Dep> mergedDeps = new ArrayList<>();
         if (parent != null) mergedDeps.addAll(parent.dependencies());
         mergedDeps.addAll(child.dependencies());
-        mergedDeps = dedupeByModule(substituteAll(mergedDeps, props));
+        mergedDeps = dedupeByModule(substituteAll(mergedDeps, names));
         Map<String, EffectivePom.PlatformClassifier> platformClassified =
-                platformClassified(child.dependencies(), parent, props);
+                platformClassified(child.dependencies(), parent, names);
 
         // 5. Apply dependencyManagement defaults. Maven fills in not just the
         // version but the scope / type / classifier / exclusions a dep leaves
@@ -514,9 +519,9 @@ public final class EffectivePomBuilder {
                         finalDeps,
                         retainedManaged,
                         retainedImportedKeys,
-                        relocation(child.relocation(), props),
+                        relocation(child.relocation(), names),
                         platformClassified,
-                        repositories(child, parent, props),
+                        repositories(child, parent, names),
                         retainedInherited,
                         !child.licenses().isEmpty() || parent == null ? child.licenses() : parent.licenses(),
                         manages ? List.copyOf(imports) : List.of(),
@@ -879,15 +884,29 @@ public final class EffectivePomBuilder {
      * The BOM a {@code <scope>import</scope>} entry names, every field valued from the chain's
      * properties before the coordinate is formed: a groupId spelled {@code ${ee.maven.groupId}}
      * whose value is itself {@code ${project.groupId}} is the group it chains to, never a
-     * repository path carrying the placeholder. Maven requires the version on an import.
+     * repository path carrying the placeholder. Maven requires the version on an import. {@code pom}
+     * is the POM that imports it.
      */
-    private static Coordinate bomCoordinate(Pom.Dep dep, Map<String, String> props) {
+    private static Coordinate bomCoordinate(Pom.Dep dep, Map<String, String> props, String pom) {
         String version = dep.version();
         if (version == null) {
             throw new PomParseException("BOM import " + dep.groupId() + ":" + dep.artifactId() + " has no version");
         }
-        return Coordinate.of(
-                substitute(dep.groupId(), props), substitute(dep.artifactId(), props), substitute(version, props));
+        return valued(
+                Coordinate.of(
+                        substitute(dep.groupId(), props),
+                        substitute(dep.artifactId(), props),
+                        substitute(version, props)),
+                "imports the BOM",
+                pom);
+    }
+
+    /** {@code coord}, which {@code pom} {@code names}; refused where a property in it has no value. */
+    private static Coordinate valued(Coordinate coord, String names, String pom) {
+        String gav = coord.toGav();
+        String property = PomInterpolation.unvalued(gav);
+        if (property == null) return coord;
+        throw new PomParseException(pom + " " + names + " " + gav + ", and nothing gives " + property + " a value");
     }
 
     private static String substitute(String raw, Map<String, String> ctx) {
