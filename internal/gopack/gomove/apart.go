@@ -3,6 +3,7 @@ package gomove
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -101,6 +102,9 @@ func (j *job) loadApart(ctx context.Context) error {
 		u.names = j.ownNames
 	}
 	j.alsoNamed(j.ownNames)
+	if err := j.passBroken(); err != nil {
+		return err
+	}
 	if j.external || strings.HasSuffix(j.whole, "_test.go") {
 		return nil // nothing imports a test file's package
 	}
@@ -190,6 +194,33 @@ func (j *job) loadApart(ctx context.Context) error {
 		}
 	}
 	slices.Sort(m.ignored)
+	return nil
+}
+
+// passBroken refuses the move where a package that does not compile imports the old or the new package,
+// as what it does with them cannot be read, and notes the others.
+func (j *job) passBroken() error {
+	m := j.m
+	var by []string
+	for _, b := range m.broken {
+		for _, fn := range b.files {
+			for _, in := range []string{j.pIn, j.qIn} {
+				uses, err := m.imports(fn, j.ownNames, in)
+				if err != nil {
+					return err
+				}
+				if uses {
+					return b.err
+				}
+			}
+		}
+		if d := orDefault(m.rel(b.dir), "."); !slices.Contains(by, d) {
+			by = append(by, d)
+		}
+	}
+	if len(by) > 0 {
+		j.notes = append(j.notes, fmt.Sprintf("Not read, as it does not compile: %s, which imports neither package.", strings.Join(by, ", ")))
+	}
 	return nil
 }
 

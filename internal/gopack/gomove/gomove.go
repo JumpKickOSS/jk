@@ -109,6 +109,25 @@ type module struct {
 	modDir       string
 	// mods are the workspace's main modules: path → directory.
 	mods map[string]string
+	// broken are the packages that do not compile, in no unit.
+	broken []broken
+}
+
+// broken is a package that does not compile: a move of what it declares or imports is refused (err).
+type broken struct {
+	path, name, dir string
+	files           []string
+	err             error
+}
+
+// brokenIn is the refusal for a package in dir that does not compile, nil for none.
+func (m *module) brokenIn(dir string) error {
+	for _, b := range m.broken {
+		if filepath.Clean(b.dir) == filepath.Clean(dir) {
+			return b.err
+		}
+	}
+	return nil
 }
 
 const loadMode = packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
@@ -202,7 +221,15 @@ func (ld Loader) load(ctx context.Context, file string) (*module, error) {
 	for _, p := range pkgs {
 		u, err := m.unit(p)
 		if err != nil {
-			return nil, err
+			b := broken{path: p.PkgPath, name: p.Name, files: p.GoFiles, err: err}
+			if b.dir = p.Dir; len(b.files) > 0 {
+				b.dir = filepath.Dir(b.files[0])
+			}
+			if b.dir == "" {
+				return nil, err // it names nothing: no telling what it uses
+			}
+			m.broken = append(m.broken, b)
+			continue
 		}
 		if u == nil {
 			continue

@@ -80,6 +80,9 @@ func MoveFile(ctx context.Context, ld Loader, from, to string) (*Change, error) 
 		return nil, err
 	}
 	fn := m.abs(from)
+	if err := m.brokenIn(filepath.Dir(fn)); err != nil {
+		return nil, err
+	}
 	u := m.primary[fn]
 	if u == nil {
 		if slices.Contains(m.ignored, fn) {
@@ -124,6 +127,9 @@ func MoveType(ctx context.Context, ld Loader, symbol, file, to string) (*Change,
 	}
 	m, err := ld.load(ctx, file)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.brokenIn(filepath.Dir(m.abs(file))); err != nil {
 		return nil, err
 	}
 	pu := m.plainUnit(pPath)
@@ -191,6 +197,11 @@ func (j *job) resolveSpec(spec string) error {
 			hits = append(hits, p)
 		}
 	}
+	for _, b := range m.broken {
+		if b.name == spec || path.Base(b.path) == spec {
+			return b.err
+		}
+	}
 	slices.Sort(hits)
 	switch len(hits) {
 	case 0:
@@ -224,6 +235,9 @@ func (j *job) resolveDir(dir string, file bool) error {
 		if filepath.Dir(d) == d {
 			break
 		}
+	}
+	if err := m.brokenIn(dir); err != nil {
+		return err
 	}
 	j.qDir = dir
 	j.qPath = m.importPathOf(dir)

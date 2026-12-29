@@ -220,6 +220,7 @@ func TestMove(t *testing.T) {
 		refusal []string
 		env     []string // beside testEnv
 		modules []string // the tree's nested modules, vetted too
+		half    string   // a directory that did not compile before, taken out before the rest is vetted
 	}{
 		{name: "a type with its file, to a new package", tree: shop, mv: typeMove("stock.Inventory"),
 			want: map[string][]string{
@@ -431,6 +432,25 @@ func (i *Inventory) All() []catalog.SKU {
 			"ext/go.mod": "module example.com/ext\n\ngo 1.22\n\nrequire example.com/shop v0.0.0\n\nreplace example.com/shop => ../\n",
 			"ext/ext.go": "package ext\n\nimport \"example.com/shop/inventory\"\n\nvar E int = inventory.New()\n",
 		}), mv: typeMove("stock.Inventory"), refusal: []string{"example.com/ext does not compile here"}},
+		{name: "a package that does not compile and does not use it", tree: with(shop, map[string]string{
+			"half/half.go": "package half\n\nfunc Half() int { return missing }\n",
+		}), mv: typeMove("stock.Inventory"), half: "half", notes: []string{"Not read, as it does not compile: half, which imports neither package."}},
+		{name: "a package that does not compile and imports the old one", tree: with(shop, map[string]string{
+			"half/half.go": "package half\n\nimport \"example.com/shop/inventory\"\n\nfunc Half() int { return missing + len(inventory.New().String()) }\n",
+		}), mv: typeMove("stock.Inventory"), refusal: []string{"example.com/shop/half does not compile here"}},
+		{name: "a package that does not compile and imports the new one", tree: with(shop, map[string]string{
+			"stock/s.go":   "package stock\n\nconst S = 1\n",
+			"half/half.go": "package half\n\nimport \"example.com/shop/stock\"\n\nfunc Half() int { return missing + stock.S }\n",
+		}), mv: typeMove("stock.Inventory"), refusal: []string{"example.com/shop/half does not compile here"}},
+		{name: "to a package that does not compile", tree: with(shop, map[string]string{
+			"stock/s.go": "package stock\n\nconst S = missing\n",
+		}), mv: typeMove("stock.Inventory"), refusal: []string{"example.com/shop/stock does not compile here"}},
+		{name: "from a package whose tests do not compile", tree: with(shop, map[string]string{
+			"inventory/half_test.go": "package inventory\n\nvar _ = missing\n",
+		}), mv: typeMove("stock.Inventory"), refusal: []string{"example.com/shop/inventory does not compile here"}},
+		{name: "a file from a package that does not compile", tree: with(shop, map[string]string{
+			"half/half.go": "package half\n\nconst S = missing\n",
+		}), mv: move{from: "half/half.go", to: "whole/half.go"}, refusal: []string{"example.com/shop/half does not compile here"}},
 		// A go.work: the modules it uses are built as one, one by a path the other's replace gives it;
 		// one it does not use is not.
 		{name: "a go.work with a replace to another path, and a module outside it", tree: map[string]string{
@@ -510,6 +530,11 @@ func (i *Inventory) All() []catalog.SKU {
 					if strings.Contains(s, n) {
 						t.Errorf("%s still holds %q:\n%s", p, n, s)
 					}
+				}
+			}
+			if c.half != "" {
+				if err := os.RemoveAll(filepath.Join(root, c.half)); err != nil {
+					t.Fatal(err)
 				}
 			}
 			for _, mod := range append([]string{"."}, c.modules...) {
