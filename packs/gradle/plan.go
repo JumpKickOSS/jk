@@ -170,9 +170,8 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		Inputs:    append([]protocol.Input{{Role: "source", Glob: "**", Exclude: exclude}}, envInputs(env)...),
 		Key: protocol.KeyMaterial{Version: keyVersion, Material: []protocol.KeyItem{
 			packsdk.Value("command", strings.Join(args, " ")), packsdk.Value("gradle", tool.Identity()), packsdk.Value("platform", plat.OS+"/"+plat.Arch)}},
-		// GRADLE_OPTS is for the client's JVM, which prints what the build's says; one of the caller's
-		// stands as it is.
-		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: map[string]string{"GRADLE_OPTS": jvmtool.UTF8Output}, Problems: problems}},
+		// GRADLE_OPTS is for the client's JVM, which prints what the build's says.
+		Run:  protocol.Run{Exec: &protocol.Exec{Argv: argv, Env: map[string]string{"GRADLE_OPTS": jvmtool.WithCallers(jvmtool.UTF8Output, "GRADLE_OPTS", env)}, Problems: problems}},
 		Cost: &protocol.Cost{Locks: []string{PackName + ":build:" + b.Root}},
 	}
 	// Settings outside the tree that change what Gradle builds or how: keyed by content.

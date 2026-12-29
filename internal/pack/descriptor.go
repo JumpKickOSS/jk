@@ -608,8 +608,17 @@ func (v launchVals) argv(in []string) []string {
 	return out
 }
 
-// environ is base plus env (expanded) plus the memory budget, later entries winning.
+// environ is overlaid with env expanded.
 func (v launchVals) environ(base []string, env map[string]string) []string {
+	expanded := make(map[string]string, len(env))
+	for k, s := range env {
+		expanded[k] = v.expand(s)
+	}
+	return overlaid(base, expanded, v.memoryBytes)
+}
+
+// overlaid is base plus env plus the memory budget, later entries winning.
+func overlaid(base []string, env map[string]string, memoryBytes int64) []string {
 	out := make([]string, 0, len(base)+len(env)+1)
 	drop := map[string]bool{protocol.MemoryBudgetEnv: true}
 	for k := range env {
@@ -622,9 +631,9 @@ func (v launchVals) environ(base []string, env map[string]string) []string {
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(env)) {
-		out = append(out, k+"="+v.expand(env[k]))
+		out = append(out, k+"="+env[k])
 	}
-	return append(out, protocol.MemoryBudgetEnv+"="+strconv.FormatInt(v.memoryBytes, 10))
+	return append(out, protocol.MemoryBudgetEnv+"="+strconv.FormatInt(memoryBytes, 10))
 }
 
 func mapValues(m map[string]string) []string {

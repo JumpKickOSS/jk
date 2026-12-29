@@ -14,6 +14,7 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pack/packtest"
+	"jumpkick.build/jk/packs/jvmtool"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -498,6 +499,14 @@ func TestMemberAction(t *testing.T) {
 	other := t.TempDir()
 	if moved := key(merge(env, map[string]string{"GRADLE_USER_HOME": other})); moved["user-gradle-properties"] != "absent" {
 		t.Errorf("GRADLE_USER_HOME is not where the person's Gradle home is read: %v", moved)
+	}
+
+	// A GRADLE_OPTS of the person's comes after jk's, which stand unless it says otherwise.
+	for v, want := range map[string]string{"": jvmtool.UTF8Output, "-Xmx1g": jvmtool.UTF8Output + " ${env:GRADLE_OPTS}"} {
+		a, _, _ := memberAction(&member{id: ".", dir: root, label: "greeter", build: b}, tok, plat, "test", nil, merge(env, map[string]string{"GRADLE_OPTS": v}))
+		if got := a.Run.Exec.Env["GRADLE_OPTS"]; got != want {
+			t.Errorf("with the person's GRADLE_OPTS %q: %q, want %q", v, got, want)
+		}
 	}
 
 	// The variables that change the build are inputs, set or not for the launcher's, and one is as

@@ -1853,7 +1853,9 @@ type WorkerRun struct {
 }
 
 // Exec runs an action as a plain process. argv and env take ${toolchain}, ${pack}, ${memoryBytes},
-// ${memoryMiB}, ${output:<name>}, ${input:<name>}, for an action that asks for state, ${state},
+// ${memoryMiB}, ${output:<name>}, ${input:<name>}, ${env:<name>} (the job's value of a variable the
+// action takes as an input, empty when it has none; a variable of env that places its own so holds
+// what env says, and otherwise the job's value wins), for an action that asks for state, ${state},
 // and for an action that runs tests, ${testTimes}: the path of a TestTimes file of what the
 // member's test containers took before, written for the run and removed after it, for the pack's
 // runner to bound a hung test with (Go: jk gotest).

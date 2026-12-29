@@ -179,6 +179,16 @@ func UserHome(env map[string]string, plat protocol.Platform) string {
 // JDK from 8 on takes.
 const UTF8Output = "-Dsun.stdout.encoding=UTF-8 -Dsun.stderr.encoding=UTF-8"
 
+// WithCallers is the value of the variable name with which a tool starts its JVM: jk's options, then
+// the caller's own where env has some, so that an option both give is the caller's. The value refers
+// to theirs (protocol.Exec) and does not hold it: it may be a secret, and is keyed as the step's input.
+func WithCallers(ours, name string, env map[string]string) string {
+	if strings.TrimSpace(env[name]) == "" {
+		return ours
+	}
+	return ours + " ${env:" + name + "}"
+}
+
 // MovedHome is UserHome when it is not the account's home, and "" when it is: a JVM takes user.home
 // from the account (the password database, the account's profile on Windows) and never from HOME,
 // so a tool under a private HOME would read and write the account's ~/.m2 unless it is told.

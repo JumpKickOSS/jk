@@ -22,6 +22,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   So are tests, scripts and configurations that no `tsconfig.json` includes. An `import.meta.glob` that no longer takes the file is listed.
 - **The build that checks an edit runs no tests in Node, Maven and Gradle projects**, as its answer says. It ran them all and said
   "Tests not run". Maven and Gradle still compile them.
+- **Your `MAVEN_OPTS` and `GRADLE_OPTS` add to jk's.** With one set, Maven's or Gradle's output was not in UTF-8 unless the
+  locale is, so a secret with an accent in it was not masked in what jk keeps. An option you give twice is yours.
 - **Types that only JSDoc names are used.** `jk code usages` of a type said "Nothing uses it" when only a JavaScript file's `@type`
   or `@param` named it, with TypeScript 5 and 6; a rename edits them.
 - **SQL: the columns in a partial index's `WHERE`, an index's expression, a `CHECK`, a default and a generated column** are listed

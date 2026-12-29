@@ -3,6 +3,7 @@ package mavenpack
 import (
 	"context"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/pack/packtest"
+	"jumpkick.build/jk/packs/jvmtool"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -325,6 +327,12 @@ func TestMemberAction(t *testing.T) {
 				t.Errorf("a reactor with nothing outside it is not cacheable")
 			}
 		})
+	}
+	// A MAVEN_OPTS of the person's comes after jk's, which stand unless it says otherwise.
+	mine := maps.Clone(env)
+	mine["MAVEN_OPTS"] = "-Xmx1g"
+	if a, _, _ := memberAction(&member{id: ".", dir: root, label: "reactor", reactor: r}, tok, plat, "test", nil, mine); a.Run.Exec.Env["MAVEN_OPTS"] != jvmtool.UTF8Output+" -Duser.home="+user+" ${env:MAVEN_OPTS}" {
+		t.Errorf("with a MAVEN_OPTS of the person's: %q", a.Run.Exec.Env["MAVEN_OPTS"])
 	}
 	// The person's settings may hold a login: marked so, when they are there.
 	write(t, user, map[string]string{".m2/settings.xml": "<settings/>"})

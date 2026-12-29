@@ -363,6 +363,10 @@ func (v *validator) one(a *protocol.Action, mine map[string]*protocol.Action, ou
 					if !names[m[2]] && !hasRole(a.Inputs, m[2]) {
 						v.bad(a.ID, "exec uses ${input:%s}, which names no input", m[2])
 					}
+				case "env":
+					if !slices.ContainsFunc(a.Inputs, func(in protocol.Input) bool { return in.Env != "" && in.Env == m[2] }) {
+						v.bad(a.ID, "exec uses ${env:%s}, which is no input of the action", m[2])
+					}
 				case "output":
 					if _, ok := outs[m[2]]; !ok {
 						v.bad(a.ID, "exec uses ${output:%s}, which names no output", m[2])
