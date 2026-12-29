@@ -19,13 +19,15 @@ under `## Unreleased`, which the commit that sets the version renames.
   Groovy and Scala are compiled too where it lies in the member.
 - **`src/integrationTest`, `src/functionalTest` and `src/smokeTest` are test suites.** Suite names may hold capitals and
   `_`; until now such a folder was passed over without a word, by `-A` too, and `[test.suites.smokeTest]` was
-  refused. Tests in a folder of `src` that nothing runs are a warning.
+  refused. Tests in a folder of `src` that nothing runs are a warning, and so is Gradle's `src/testFixtures` until
+  `[java.test] fixtures` names it. Android's `src/androidTest` is no suite: its tests need a device.
 - **Suites in Kotlin, Groovy and Scala run.** `jk test -s e2e` said "Tests passed" of `src/e2e/kotlin` and had compiled
   nothing. A run that names a suite of which no test ran now fails, as `-S` does. Run `jk lock` where such a
   suite is the module's only code in its language.
 - **JUnit 3 and 4 tests run wherever JUnit 4 comes from.** Beside Jupiter, the tests on a JUnit 4 that only a
-  library brings (guava-testlib in Commons Collections) were left out with a warning; Surefire runs them. Run
-  `jk lock` to have them.
+  library brings (guava-testlib in Commons Collections) were left out with a warning; Surefire 3.6 runs them. Run
+  `jk lock` to have them. A JUnit older than 4.12 that a library or a managed version holds (`json-simple` brings
+  4.10) gets no Vintage, which refuses it, and Jupiter's and TestNG's tests run as before.
 - **A member's folder may have a space in its name.** The build stopped at "want one word".
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay

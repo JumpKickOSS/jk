@@ -23,11 +23,12 @@ compiles anything and says what to write: `junit-jupiter = "5.8.2"` in `[java.te
 
 JUnit 4 and TestNG have no engine of their own, so `jk lock` adds it (Vintage, `testng-engine`) from what
 the test class path holds: a declared `junit:junit` or `testng`, kotlin-test's library for one
-(`kotlin-test-junit`, `kotlin-test-testng`), any `junit:junit` that a library brings, as Surefire does
-(guava-testlib's suites are JUnit 3's), and a TestNG that one brings where nothing brings Jupiter or
+(`kotlin-test-junit`, `kotlin-test-testng`), any `junit:junit` that a library brings, as Surefire
+3.6 does (guava-testlib's suites are JUnit 3's), and a TestNG that one brings where nothing brings Jupiter or
 another engine. JUnit 3 classes and Spock 1 run on Vintage too. Where only a library brings JUnit 4
 (Testcontainers does) and nothing else does, the module has Jupiter and Vintage both. A JUnit 4 older than
-4.12 that your main dependencies bring gets no engine, which would not run it.
+4.12 gets no engine where your main dependencies bring it (`json-simple` does) or a managed version holds it:
+Vintage refuses it. Your other tests run; JUnit 4 tests, if there are any, are named (`java:junit4-unrun`).
 
 `org.jetbrains.kotlin:kotlin-test` in the test dependencies gets the library of the module's framework
 (`kotlin-test-junit5`, `-junit` or `-testng`), as the Kotlin Gradle plugin adds it.
@@ -92,10 +93,13 @@ suite claims.
 
 The directories are `src/<suite>/java`, and `kotlin`, `groovy` and `scala` beside it, which compile as the default
 suite's do (`<suite>/src` in the simple layout). A suite's name is letters, digits, `-` and `_`, a letter first, as
-the directory is written: `src/integrationTest/java` is `jk test -s integrationTest`. `main`, `test`, `fixtures`
-and `guard` are taken, in any case, and two names that differ in case alone are an error, since macOS and Windows
+the directory is written: `src/integrationTest/java` is `jk test -s integrationTest`. `main`, `test`, `fixtures`,
+`testFixtures` and `guard` are taken, in any case, and two names that differ in case alone are an error, since macOS and Windows
 hold them for one folder. A folder that `jk.toml` names as sources (`extra-src`, `fixtures`, `[java.multi-release]`) is
 that and no suite. Tests in a folder of `src` that is neither are a warning (`java:not-compiled`), since nothing runs them.
+Gradle's `src/testFixtures` is compiled once `[java.test] fixtures = "src/testFixtures/java"` names it, and a
+warning says so until then. Android's instrumented tests (`src/androidTest`, `src/androidTestDebug`) need a device or
+an emulator: jk neither compiles nor runs them, and says so under `-v` and to agents.
 
 One suite is built in: `integration` claims every test tagged `integration`
 (`@Tag("integration")`, or TestNG's `groups = "integration"`), with no table for it.

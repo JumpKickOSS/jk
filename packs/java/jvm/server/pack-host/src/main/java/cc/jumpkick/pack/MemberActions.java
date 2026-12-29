@@ -933,8 +933,8 @@ final class MemberActions {
         java.addAll(javaSuites);
         java.addAll(b.build().testExtraSrc());
         sayUncompiled(Part.TESTS, java, suiteRoots, "src/test/", "[java.test] extra-src");
-        for (String said : UnrunTests.said(m, seams.picked())) {
-            diags.add(diagnostic("warning", "java:not-compiled", m.name() + ": " + said));
+        for (UnrunTests.Said said : UnrunTests.said(m, seams.picked())) {
+            diags.add(diagnostic(said.act() ? "warning" : "info", "java:not-compiled", m.name() + ": " + said.text()));
         }
     }
 

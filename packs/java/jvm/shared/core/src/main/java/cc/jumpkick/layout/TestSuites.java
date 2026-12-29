@@ -199,11 +199,29 @@ public final class TestSuites {
      * {@code src/test} where a file system ignores case.
      */
     public static boolean maySuite(String name) {
-        return isSuiteName(name) && !SOURCE_SETS.contains(name.toLowerCase(Locale.ROOT));
+        return isSuiteName(name) && !SOURCE_SETS.contains(name.toLowerCase(Locale.ROOT)) && !onDevice(name);
     }
 
-    /** The folders of {@code src} that are a source set of their own, and no suite. */
-    private static final Set<String> SOURCE_SETS = Set.of("main", DEFAULT, FIXTURES_DIR, GUARD);
+    /** Gradle's folder of a module's test fixtures, which {@code [java.test] fixtures} takes. */
+    public static final String GRADLE_FIXTURES = "testFixtures";
+
+    /** The folders of {@code src} that are a source set of their own, and no suite, in lower case. */
+    private static final Set<String> SOURCE_SETS =
+            Set.of("main", DEFAULT, FIXTURES_DIR, GUARD, GRADLE_FIXTURES.toLowerCase(Locale.ROOT));
+
+    private static final String ANDROID_TEST = "androidTest";
+
+    /**
+     * Whether {@code name} is a folder of an Android build's instrumented tests, {@code androidTest}
+     * or a variant's ({@code androidTestDebug}): they run in an app on a device, never in a JVM here.
+     */
+    public static boolean onDevice(String name) {
+        return name.startsWith(ANDROID_TEST)
+                && (name.length() == ANDROID_TEST.length() || isCapital(name.charAt(ANDROID_TEST.length())));
+    }
+
+    /** What a name keeps to beside {@link #NAME_RULE}. */
+    public static final String TAKEN_NAMES = "not main, test, guard, fixtures, testFixtures or androidTest";
 
     /** A sibling of {@code src} that starts with a capital ({@code Demo/}, {@code Beispiele/}) is no suite. */
     private static boolean maySimpleSuite(String name) {
