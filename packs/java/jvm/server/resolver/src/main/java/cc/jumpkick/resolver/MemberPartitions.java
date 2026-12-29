@@ -134,7 +134,9 @@ final class MemberPartitions {
         Map<String, UnionRow> unionRows = new HashMap<>();
         for (Lockfile.Artifact row : merged.artifacts()) {
             UnionRow union = unionRows.computeIfAbsent(
-                    row.packageKey() + "@" + row.version(), k -> new UnionRow(new HashSet<>(), new HashSet<>()));
+                    row.packageKey() + "@" + row.version(),
+                    k -> new UnionRow(new HashSet<>(), new HashSet<>(), new HashSet<>()));
+            union.pruned().addAll(prunedOf(row.excludedBy()));
             union.groups().addAll(readOn(row));
             union.depKeys().addAll(depKeys(row));
         }
@@ -168,7 +170,10 @@ final class MemberPartitions {
                 String key = row.packageKey() + "@" + row.version();
                 UnionRow union = unionRows.get(key);
                 Set<String> keys = depKeys(row);
-                if (union != null && union.groups().containsAll(groupsOf(row)) && keys.containsAll(union.depKeys())) {
+                if (union != null
+                        && union.groups().containsAll(groupsOf(row))
+                        && keys.containsAll(union.depKeys())
+                        && !regains(keys, union)) {
                     continue;
                 }
                 if (union != null) {
@@ -337,7 +342,7 @@ final class MemberPartitions {
             Reach reach = reach(manifest);
             carryProvenance(reach, own, merged, carried);
             Set<String> flagged = flagged(reach, own);
-            boolean prunes = prunes(reach, own);
+            boolean prunes = prunes(reach, own) || testsExcludeOtherwise(reach);
             boolean graphOnly = flagged.isEmpty() && !prunes;
             flagged.addAll(ownGraphDisagrees(reach, own));
             // jk adds Jupiter to a module with no test framework. The merged manifest folds every
@@ -454,8 +459,51 @@ final class MemberPartitions {
         }
     }
 
-    /** What the merged rows at one {@code name@version} carry: their scope groups and the packages they edge onto. */
-    private record UnionRow(Set<LockRoots.GraphGroup> groups, Set<String> depKeys) {}
+    /**
+     * What the merged rows at one {@code name@version} carry: their scope groups, the packages they
+     * edge onto and the {@code group:artifact}s an exclusion pruned from them.
+     */
+    private record UnionRow(Set<LockRoots.GraphGroup> groups, Set<String> depKeys, Set<String> pruned) {}
+
+    /** The {@code group:artifact}s of a row's {@code excluded-by} lines. */
+    static Set<String> prunedOf(List<String> excludedBy) {
+        Set<String> out = new HashSet<>();
+        for (String line : excludedBy) {
+            int from = line.indexOf(Lockfile.EXCLUSION_ORIGIN_SEPARATOR);
+            out.add(from < 0 ? line : line.substring(0, from));
+        }
+        return out;
+    }
+
+    /** Whether a member's row, edging onto {@code keys}, has an edge back that another member's exclusion pruned. */
+    private static boolean regains(Set<String> keys, UnionRow union) {
+        for (String key : keys) {
+            if (!union.depKeys().contains(key)
+                    && union.pruned().contains(PackageId.parse(key).ga())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether the merged answer to what an exclusion of main's prunes may not be this member's tests':
+     * main's exclusion of one member holds for the tests of all in the merged graph, though a member
+     * whose tests alone reach the package excludes nothing; and a package some member's tests declare
+     * has its edges back for all, though this one's main excludes them.
+     */
+    private boolean testsExcludeOtherwise(Reach reach) {
+        Set<String> mains = null;
+        for (String key : reach.closure()) {
+            Resolution.ResolvedModule main = union.solved().main().modules().get(key);
+            if (main == null || main.excluded().isEmpty()) continue;
+            Resolution.ResolvedModule test = union.solved().test().modules().get(key);
+            if (test != null && !main.deps().containsAll(test.deps())) return true;
+            if (mains == null) {
+                mains = closure(new ArrayList<>(reach.declared().main().values()));
+            }
+            if (!mains.contains(key)) return true;
+        }
+        return false;
+    }
 
     /** The package keys a row edges onto, whatever version each edge names. */
     private static Set<String> depKeys(Lockfile.Artifact row) {

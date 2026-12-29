@@ -371,8 +371,8 @@ final class LockfileAssembler {
     }
 
     /**
-     * Each row main's exclusions pruned with the edges the test graph keeps, where the tests reach the
-     * package on a path that excludes nothing. A row holds the first graph's module at its version;
+     * Each row main's exclusions pruned with the edges the test graph keeps, where the tests'
+     * own table declares the package, or one that leads to it. A row holds the first graph's module at its version;
      * what is added is test's alone, or main's by another path, so only a walk that has it follows
      * the edge.
      */
@@ -381,8 +381,7 @@ final class LockfileAssembler {
             String key = mod.module() + "@" + mod.version();
             Resolution.ResolvedModule row = modByKey.get(key);
             if (row == null || row.excluded().isEmpty() || row.deps().containsAll(mod.deps())) continue;
-            Set<String> pruned = new HashSet<>();
-            for (String line : row.excluded()) pruned.add(line.substring(0, line.indexOf(" <- ")));
+            Set<String> pruned = MemberPartitions.prunedOf(row.excluded());
             List<String> deps = new ArrayList<>(row.deps());
             for (String dep : mod.deps()) {
                 String pkg = dep.substring(0, dep.lastIndexOf('@'));

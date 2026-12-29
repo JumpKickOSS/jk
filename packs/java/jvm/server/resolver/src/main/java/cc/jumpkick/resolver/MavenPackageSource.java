@@ -456,6 +456,16 @@ public final class MavenPackageSource implements PackageSource {
         declaredVersions.clear();
     }
 
+    /** The view the solved graph settled on for each of its packages; see {@link ExclusionLedger#hold}. */
+    Map<String, Map<String, Set<String>>> exclusionViews(Resolution solved) {
+        return exclusions.views(solved.modules().keySet());
+    }
+
+    /** Hold main's packages to the views main's graph settled on, until the next reset. */
+    void holdExclusions(Map<String, Map<String, Set<String>>> views) {
+        exclusions.hold(views);
+    }
+
     /** The versions an earlier graph fixed on the classpath of the graph about to be solved. */
     public void setGoverningVersions(Map<String, String> gaToVersion) {
         governing.set(gaToVersion);

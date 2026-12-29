@@ -17,9 +17,10 @@ import org.jspecify.annotations.Nullable;
  * The exclusions each path registered for the packages it reaches, and the edges every expansion
  * kept or pruned.
  *
- * <p>Maven drops a dependency only when <em>every</em> path reaching it excludes that dependency,
- * so the set applied when a package expands is the <strong>intersection</strong> of the views the
- * paths to it registered, not their union. A registration is kept per origin — the {@code
+ * <p>A dependency is out only when <em>every</em> path reaching it excludes it, which is Gradle's
+ * rule, so the set applied when a package expands is the <strong>intersection</strong> of the views
+ * the paths to it registered, not their union. Maven reads the nearest path alone; the import of a
+ * Maven project writes what that leaves out. A registration is kept per origin — the {@code
  * parent@version} coordinate whose edge reached the package, or the manifest handle ({@code
  * jk.toml:<handle>}) that declares it — and only the live origins count: a manifest handle always,
  * a parent coordinate while the solve the ledger is read against decided that parent at that
@@ -50,11 +51,31 @@ final class ExclusionLedger {
      */
     private volatile @Nullable Map<String, String> decided;
 
+    /**
+     * Package → the view main's graph settled on for it, while the tests' graph is solved: the tests
+     * run on main's class path plus their own, so what main left out under a package of its own
+     * stays out there, and a package only the tests bring is no path past main's exclusion.
+     */
+    private volatile Map<String, Map<String, Set<String>>> held = Map.of();
+
     /** Forget every registration, expansion and decided round; the caches a solve does not own are elsewhere. */
     void reset() {
         registrations.clear();
         expansions.clear();
         decided = null;
+        held = Map.of();
+    }
+
+    /** Hold each of {@code views}' packages to its view, narrowed only by a path from a manifest or another such package. */
+    void hold(Map<String, Map<String, Set<String>>> views) {
+        held = Map.copyOf(views);
+    }
+
+    /** The converged view of each of {@code packages}. */
+    Map<String, Map<String, Set<String>>> views(Set<String> packages) {
+        Map<String, Map<String, Set<String>>> out = new LinkedHashMap<>();
+        for (String pkg : packages) out.put(pkg, viewFor(pkg));
+        return out;
     }
 
     /** Read every set against {@code decisions} from now on: a parent origin they decide elsewhere, or not at all, is dead. */
@@ -72,13 +93,18 @@ final class ExclusionLedger {
      * origins that declared it. Empty when no live origin reaches the package.
      */
     Map<String, Set<String>> viewFor(String pkg) {
+        Map<String, Set<String>> mains = held.get(pkg);
         Map<String, Map<String, Set<String>>> byOrigin = registrations.get(pkg);
-        if (byOrigin == null) return Map.of();
+        if (byOrigin == null) return mains == null ? Map.of() : mains;
         Map<String, String> round = decided;
         Set<String> patterns = null;
         List<Map<String, Set<String>>> live = new ArrayList<>();
+        if (mains != null) {
+            live.add(mains);
+            patterns = new LinkedHashSet<>(mains.keySet());
+        }
         for (Map.Entry<String, Map<String, Set<String>>> e : byOrigin.entrySet()) {
-            if (!isLive(e.getKey(), round)) continue;
+            if (!isLive(e.getKey(), round) || (mains != null && !fromHeld(e.getKey()))) continue;
             live.add(e.getValue());
             if (patterns == null) {
                 patterns = new LinkedHashSet<>(e.getValue().keySet());
@@ -105,6 +131,11 @@ final class ExclusionLedger {
         if (round == null || origin.startsWith(MANIFEST_ORIGIN)) return true;
         int at = origin.lastIndexOf('@');
         return origin.substring(at + 1).equals(round.get(origin.substring(0, at)));
+    }
+
+    /** Whether {@code origin} is a manifest's or a package main's graph holds: a path that narrows a held view. */
+    private boolean fromHeld(String origin) {
+        return origin.startsWith(MANIFEST_ORIGIN) || held.containsKey(origin.substring(0, origin.lastIndexOf('@')));
     }
 
     /**
