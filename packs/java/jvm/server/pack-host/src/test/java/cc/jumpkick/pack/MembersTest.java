@@ -103,7 +103,8 @@ class MembersTest {
         Files.createDirectories(dir.resolve("src/test/java/com/example"));
         members.read(p);
         assertThat(members.get(".").simpleLayout()).as("src/test/java appeared").isFalse();
-        assertThat(Planner.Layout.of(members.get(".")).testRoot()).isEqualTo("src/test/java");
+        assertThat(Planner.Layout.of(members.get(".")).testJava())
+                .containsExactly("src/test/java", "src/test/groovy", "src/test/scala");
     }
 
     @Test
@@ -448,6 +449,26 @@ class MembersTest {
         assertThat(J.strs(filters.get(0), "exclude"))
                 .containsExactly("**/ForceGuavaCompilation*", "**/DummyJavadocClass*", "gen/**");
         assertThat(J.strs(filters.get(0), "include")).isEmpty();
+    }
+
+    /** Java beside Kotlin is compiled by nothing, so the graph counts it as such; not where extra-src names it. */
+    @Test
+    void sourceFiltersKeepOutTheJavaBesideKotlin(@TempDir Path dir) throws Exception {
+        String head = "name = \"m\"\n[java]\nversion = 21\ngroup = \"g\"\n";
+        Files.createDirectories(dir.resolve("src/main/kotlin/p"));
+        for (String[] c : new String[][] {{"", "**"}, {"[java.build]\nextra-src = [\"src/main/kotlin\"]\n", null}}) {
+            Files.writeString(dir.resolve("jk.toml"), head + c[0]);
+            Map<String, Object> r =
+                    new Members(() -> "s").read(J.obj("member", ".", "dir", dir.toString(), "version", "1.0"));
+            List<List<String>> excludes = J.maps(r, "sourceFilters").stream()
+                    .filter(f -> "src/main/kotlin".equals(f.get("root")))
+                    .map(f -> J.strs(f, "exclude"))
+                    .toList();
+            assertThat(excludes).isEqualTo(c[1] == null ? List.of() : List.of(List.of(c[1])));
+            assertThat(J.maps(r, "sourceFilters"))
+                    .extracting(f -> f.get("root"))
+                    .doesNotContain("src/main/groovy", "src/main/scala", "src/main/java");
+        }
     }
 
     /** The test fixtures' root is one a build that compiles tests compiles; {@code fixtures = false} has none. */

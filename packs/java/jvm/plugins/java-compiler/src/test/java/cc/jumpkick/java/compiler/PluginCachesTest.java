@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * A pooled processor loader goes back to its pool holding nothing of the compile that used it: the
+ * A pooled plugin loader goes back to its pool holding nothing of the compile that used it: the
  * static caches of the classes it defined (here laid out as Error Prone's dataflow caches are, a
  * public cache interface over a class that is not public) are emptied when the compile releases the
  * loader, which stays warm.
@@ -21,7 +21,7 @@ class PluginCachesTest {
     @Test
     void a_released_loader_keeps_nothing_in_error_prones_dataflow_caches(@TempDir Path tmp) throws Exception {
         Path path = writeDataFlow(tmp.resolve("ep"));
-        ProcessorLoaders.ProcessorLoad load = load(path);
+        PluginLoaders.Lease load = load(path);
         ClassLoader loader = Objects.requireNonNull(load.loader());
         Class<?> dataFlow = Class.forName("com.google.errorprone.dataflow.DataFlow", true, loader);
         dataFlow.getMethod("fill", Object.class).invoke(null, new Object());
@@ -32,7 +32,7 @@ class PluginCachesTest {
         assertThat(dataFlow.getMethod("held").invoke(null))
                 .as("both caches emptied when the compile handed the loader back")
                 .isEqualTo(0);
-        ProcessorLoaders.ProcessorLoad next = load(path);
+        PluginLoaders.Lease next = load(path);
         assertThat(next.loader()).as("the loader itself stays warm").isSameAs(loader);
         next.release();
     }
@@ -41,10 +41,10 @@ class PluginCachesTest {
     @Test
     void a_cache_of_a_class_loaded_after_a_release_is_emptied_at_the_next(@TempDir Path tmp) throws Exception {
         Path path = writeDataFlow(tmp.resolve("ep"));
-        ProcessorLoaders.ProcessorLoad first = load(path);
+        PluginLoaders.Lease first = load(path);
         ClassLoader loader = Objects.requireNonNull(first.loader());
         first.release();
-        ProcessorLoaders.ProcessorLoad second = load(path);
+        PluginLoaders.Lease second = load(path);
         assertThat(second.loader()).isSameAs(loader);
         Class<?> dataFlow = Class.forName("com.google.errorprone.dataflow.DataFlow", true, loader);
         dataFlow.getMethod("fill", Object.class).invoke(null, new Object());
@@ -52,12 +52,12 @@ class PluginCachesTest {
         second.release();
 
         assertThat(dataFlow.getMethod("held").invoke(null)).isEqualTo(0);
-        ProcessorLoaders.retireIdle();
+        PluginLoaders.retireIdle();
     }
 
-    private static ProcessorLoaders.ProcessorLoad load(Path path) throws Exception {
+    private static PluginLoaders.Lease load(Path path) throws Exception {
         List<Path> p = List.of(path);
-        return ProcessorLoaders.processorsFor(p);
+        return PluginLoaders.leaseFor(p, List.of("-Xplugin:ErrorProne"));
     }
 
     /** A processor path whose DataFlow holds two static caches of what a compile left, as Error Prone's does. */

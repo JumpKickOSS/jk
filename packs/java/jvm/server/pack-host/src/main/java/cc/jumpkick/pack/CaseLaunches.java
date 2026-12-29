@@ -10,6 +10,7 @@ import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.orchestrator.TestClassMatch;
+import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.runtime.CoverageTools;
 import cc.jumpkick.runtime.PlannerTails;
 import cc.jumpkick.test.ForkSpec;
@@ -94,7 +95,7 @@ final class CaseLaunches {
         // Tests with a module descriptor of their own run on the module path (CaseRun, TestModules),
         // where a sibling is the module its jar is: they read the siblings' jars. Other tests read
         // the classes trees, ready before a jar is written.
-        boolean modular = TestModules.declared(m.dir().resolve(a.l.testRoot()));
+        boolean modular = a.l.modularTests(m);
         for (Planner.SiblingOutput s :
                 a.withCompiledTests(a.seams.graph().siblings(m, ClasspathResolver.TEST, true, modular))) {
             common.add(J.obj("role", "classpath", "action", s.action(), "output", s.output()));
@@ -212,6 +213,22 @@ final class CaseLaunches {
                 fork, moduleJvm, jvmArgs, wallsFile, jvms, fixedEnv, SuiteEnvReads.Policy.of(b), sources, basis);
     }
 
+    /** A lock's name before the port it stands for. */
+    static final String PORT_LOCK = "java:test-port:";
+
+    /**
+     * The locks a member's tests hold while they run: one for each fixed port its framework's tests
+     * bind on this machine (Quarkus's 8081), so that two such members take turns, as Maven's modules
+     * and Gradle's test tasks do, and each still finds the port its framework promises. A member that
+     * configures another port, or a free one, takes its turn too: that is written in the
+     * application's configuration, in any of its files, profiles and sources, which jk does not read.
+     */
+    static @Nullable List<Object> portLocks(JkBuild b, Path dir) {
+        List<Object> out = new ArrayList<>();
+        for (int port : PluginContributions.testPorts(b, dir)) out.add(PORT_LOCK + port);
+        return out.isEmpty() ? null : out;
+    }
+
     /** The role of the input that keys the names under the member's directory. */
     static final String ROLE_NAMES = "names";
 
@@ -296,7 +313,9 @@ final class CaseLaunches {
                         "childSize",
                         jvms.plan().heapBytes() > 0 ? jvms.sources() : null,
                         "childBasis",
-                        jvms.plan().heapBytes() > 0 ? jvms.basis() : null),
+                        jvms.plan().heapBytes() > 0 ? jvms.basis() : null,
+                        "locks",
+                        portLocks(a.b, m.dir())),
                 // The test JVMs start with the job's environment (the caller's), as far as the
                 // module's [env] policy lets them see it; what they read of it is keyed.
                 "jobEnv",

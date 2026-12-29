@@ -423,3 +423,31 @@ func TestAgentVerdictSaysSuitesLeft(t *testing.T) {
 		}
 	}
 }
+
+// A line of a settings file may hold a login, and the problem may be that it does: it is named and never
+// quoted, from the file or from a pack's snippet; a source file's line is quoted.
+func TestProblemsQuoteNoSettings(t *testing.T) {
+	ws := t.TempDir()
+	const line = `lib = { git = "https://user:TOKEN@example.invalid/lib.git" }`
+	for _, c := range []struct {
+		file    string
+		snippet bool
+		quoted  bool
+	}{{file: "jk.toml"}, {file: "jk.toml", snippet: true}, {file: "web/package.json"}, {file: "gradle.properties"}, {file: "application.yaml"}, {file: ".npmrc"}, {file: "a.go", quoted: true}} {
+		p := filepath.Join(ws, filepath.FromSlash(c.file))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("first\n"+line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		d := protocol.Diagnostic{Severity: protocol.SeverityError, Message: "lib: the URL carries a credential", Location: &protocol.Location{File: c.file, Line: 2}}
+		if c.snippet {
+			d.Snippet = &protocol.Snippet{Start: 2, Lines: []string{line}}
+		}
+		got := AgentProblems(&Record{Workspace: ws, Verb: "build", Status: "failed", Diagnostics: []DiagRecord{{Diagnostic: d}}}, nil, "", 0)
+		if !strings.Contains(got, c.file+":2") || strings.Contains(got, "TOKEN") != c.quoted {
+			t.Errorf("%s (a snippet: %v): %s", c.file, c.snippet, got)
+		}
+	}
+}

@@ -137,8 +137,8 @@ final class HostSettle {
     /**
      * worker/trim when memory is wanted (jkd's ledger is short of the room this JVM holds, the
      * processes an execution here is about to start would pass the budget, or the machine is under
-     * memory pressure): every idle processor loader closes, with its plugins' classes and compiled
-     * code and what they keep of their last compile ({@link ZincJavaCompiler#releaseIdleProcessors}:
+     * memory pressure): every idle plugin loader closes, with Error Prone's classes and compiled
+     * code and what they keep of their last compile ({@link ZincJavaCompiler#releaseIdlePlugins}:
      * a loader a compile holds is not idle, so this is safe beside running compiles), what
      * {@link #trim} drops when {@code idle} holds and no compile or other tool runs, then a
      * collection, counted as the settle's so a test run starting now does not collect again. An
@@ -147,13 +147,13 @@ final class HostSettle {
      * closed.
      */
     static int giveBack(BooleanSupplier idle) {
-        int closed = ZincJavaCompiler.releaseIdleProcessors();
+        int closed = ZincJavaCompiler.releaseIdlePlugins();
         synchronized (SETTLE) {
             if (compilesHere && idle.getAsBoolean() && TOOLS_RUNNING.get() == 0) ZincJavaCompiler.trimResident();
             System.gc();
             SETTLED.set(Clock.SYSTEM.nanos());
         }
-        Log.info("pack-host: memory is wanted: closed " + closed + " idle annotation processor loaders");
+        Log.info("pack-host: memory is wanted: closed " + closed + " idle plugin loaders");
         return closed;
     }
 

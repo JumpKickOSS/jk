@@ -856,7 +856,9 @@ final class Plugins {
                     "artifact",
                     s.name(),
                     "version",
-                    s.version()));
+                    s.version(),
+                    PluginFork.MEMBER,
+                    true));
         }
         for (Resolutions.Pkg k : pkgs) {
             String name = "e" + n++;

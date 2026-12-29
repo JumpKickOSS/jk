@@ -783,11 +783,18 @@ func appendRows(sb *strings.Builder, rows []agentRow) {
 	}
 }
 
+// holdsSettings reports whether file is of a format projects keep settings in (jk.toml, a package's
+// manifest). A line of one may hold a login: a token in a repository's URL, a variable's value, the very
+// thing its problem is about. The problem names the file and the line, and quotes neither it nor the lines around it.
+func holdsSettings(file string) bool {
+	return slices.Contains([]string{".toml", ".json", ".properties", ".yaml", ".yml", ".npmrc"}, strings.ToLower(filepath.Ext(file)))
+}
+
 // rows is the offending line, or the window around it when full or when the line alone occurs
 // more than once in its file (it would not be a unique Edit target). Rows come from the
 // diagnostic's snippet, else from the file on disk.
 func (v *agentView) rows(d protocol.Diagnostic, file string, line int, full bool) []agentRow {
-	if line <= 0 {
+	if line <= 0 || holdsSettings(file) {
 		return nil
 	}
 	disk := v.readSource(file)

@@ -137,12 +137,12 @@ public final class ZincJavaCompiler {
 
     /**
      * What an idle resident process drops: the stamps, the decoded producer analyses and the idle
-     * processor loaders past the latest of each path ({@link ProcessorLoaders#retireIdleButLatest}).
+     * plugin loaders past the latest of each path ({@link PluginLoaders#retireIdleButLatest}).
      */
     public static void trimResident() {
         forgetStamps();
         RESIDENT_PRODUCERS.clear();
-        ProcessorLoaders.retireIdleButLatest();
+        PluginLoaders.retireIdleButLatest();
     }
 
     /** What a resident process drops of a workspace it forgets: the hashes of the files under {@code root}. */
@@ -151,12 +151,12 @@ public final class ZincJavaCompiler {
     }
 
     /**
-     * What a resident process that has stayed idle a while longer drops: its idle annotation
-     * processors' class loaders ({@link ProcessorLoaders#retireIdle}), whose processors' static
-     * state can keep their last compiles' trees reachable. How many were closed.
+     * What a resident process that has stayed idle a while longer drops: the idle class
+     * loaders it keeps for Error Prone ({@link PluginLoaders#retireIdle}), whose static state can
+     * keep their last compiles' trees reachable. How many were closed.
      */
-    public static int releaseIdleProcessors() {
-        return ProcessorLoaders.retireIdle();
+    public static int releaseIdlePlugins() {
+        return PluginLoaders.retireIdle();
     }
 
     /**
@@ -508,7 +508,7 @@ public final class ZincJavaCompiler {
         Path sourceOutput = job.sourceOutput();
         List<Path> processorPath = job.processorPath();
         RecordingJavaCompiler javac = null;
-        ProcessorLoaders.ProcessorLoad processors = ProcessorLoaders.ProcessorLoad.none();
+        PluginLoaders.Lease plugins = PluginLoaders.Lease.none();
         CompilePhases phases = CompilePhases.open(job.phasesLog());
         CollectingReporter reporter = new CollectingReporter();
         try {
@@ -521,10 +521,10 @@ public final class ZincJavaCompiler {
             ApProvenance provenance = new ApProvenance();
             // The loader is kept on what it saw of the processor path alone: this module's resources
             // move the analysis digest above, but a loader is shared by every module on the path.
-            processors = ProcessorLoaders.processorsFor(processorPath);
-            phases.mark("processors");
+            plugins = PluginLoaders.leaseFor(processorPath, job.extraOptions());
+            phases.mark("plugins");
             ConstantDeps constants = new ConstantDeps();
-            javac = recordingJavac(converter, processors, provenance, constants, reporter, job.extraOptions());
+            javac = recordingJavac(converter, job, plugins, provenance, constants, reporter);
             Compilers compilers = ScalaBridge.compilersFor(javac, mixed);
 
             VirtualFile[] sourceFiles = ZincSetup.virtual(sources, converter);
@@ -614,7 +614,7 @@ public final class ZincJavaCompiler {
             // its source set, so their class files are unattributed products it never prunes.
             GeneratedProvenance.of(classOutput)
                     .reconcile(sourceOutput, classOutput, sources, javac.compiledSources(), provenance.generated);
-            zinced.markAggregating(provenance.aggregating() || (processors.any() && !FILER_PROVENANCE));
+            zinced.markAggregating(provenance.aggregating() || (provenance.processorsRan() && !FILER_PROVENANCE));
             phases.mark("reconcile");
             // The edges javac erased (inlined constants) go into the analysis before it is written:
             // Zinc's own Java analysis never saw them, and without them the next compile cannot
@@ -650,11 +650,11 @@ public final class ZincJavaCompiler {
             return new Result(false, diags, javac == null ? List.of() : javac.compiledSources());
         } catch (RuntimeException e) {
             // What threw may have left classes that never initialise: no later compile gets them.
-            processors.retire();
+            plugins.retire();
             String why = e instanceof ProcessorFailure failed ? failed.said : crashed(e);
             return new Result(false, List.of(new Diag("ERROR", null, 0, 0, why)), List.of());
         } finally {
-            processors.release();
+            plugins.release();
         }
     }
 
@@ -1003,26 +1003,23 @@ public final class ZincJavaCompiler {
      * because it compiles through a file manager held across compiles while Zinc's own
      * {@code JavaCompiler.local} opens one per compile and re-indexes the whole classpath with it.
      *
-     * <p>The processor loader is handed over only when there is actually something to install:
-     * {@code setProcessors} with an empty list would disable a processor-free module's ability to
-     * discover a processor from its own compile classpath.
-     *
      * <p>Forking stays the fallback for a runtime with no in-process compiler — a JRE rather than a
      * JDK — which is the one case {@link ProvenanceJavac} cannot serve.
      */
     private static RecordingJavaCompiler recordingJavac(
             FileConverter converter,
-            ProcessorLoaders.ProcessorLoad processors,
+            JavaCompileJob job,
+            PluginLoaders.Lease plugins,
             ApProvenance provenance,
             ConstantDeps constants,
-            CollectingReporter reporter,
-            @Nullable List<String> extra) {
+            CollectingReporter reporter) {
         // A forked javac cannot be listened to, so its compiles record no inlined-constant edges
         // and its diagnostics carry no keys — the same limit Zinc's own forked mode has.
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler() != null
                 ? new ProvenanceJavac(
-                        processors.any() ? processors.loader() : null,
-                        SharedProcessorPath.javacReadsPooledPath(extra) ? processors.loader() : null,
+                        job.processorPath(),
+                        SharedProcessorPath.javacReadsPath(job.extraOptions()),
+                        plugins.loader(),
                         provenance,
                         SOURCE_ENCODING,
                         constants,

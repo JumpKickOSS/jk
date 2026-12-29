@@ -51,7 +51,8 @@ class LintPluginPlanTest {
                 Map.of("checkstyle-sources", List.of("src/main/java", "src/test/java"), "pmd", List.of("r.xml")));
         assertThat(LintPlugin.sourceRoots(LintTool.CHECKSTYLE, config))
                 .containsExactly("src/main/java", "src/test/java");
-        assertThat(LintPlugin.sourceRoots(LintTool.PMD, config)).containsExactly("src/main/java");
+        assertThat(LintPlugin.sourceRoots(LintTool.PMD, config))
+                .containsExactly("src/main/java", "src/main/groovy", "src/main/scala");
         assertThat(LintPlugin.sourceRoots(
                         LintTool.PMD,
                         new PluginConfig("lint", Map.of("sources", List.of("a"), "pmd-sources", List.of("b")))))
@@ -162,7 +163,13 @@ class LintPluginPlanTest {
                 LintTool.CHECKSTYLE,
                 new PluginConfig("lint", Map.of("checkstyle", "https://example.com/build/checks.xml")));
 
-        assertThat(spec.declaredInputs()).containsExactly(In.projectFiles("src/main/java"), In.classes(), In.config());
+        assertThat(spec.declaredInputs())
+                .containsExactly(
+                        In.projectFiles("src/main/java"),
+                        In.projectFiles("src/main/groovy"),
+                        In.projectFiles("src/main/scala"),
+                        In.classes(),
+                        In.config());
     }
 
     /** PMD's rulesets: a file in the module is an input, a built-in category is not. */
@@ -176,6 +183,8 @@ class LintPluginPlanTest {
         assertThat(spec.declaredInputs())
                 .containsExactly(
                         In.projectFiles("src/main/java"),
+                        In.projectFiles("src/main/groovy"),
+                        In.projectFiles("src/main/scala"),
                         In.projectFiles("config"),
                         In.classes(),
                         In.compileClasspath(),
@@ -206,6 +215,8 @@ class LintPluginPlanTest {
         assertThat(spec.declaredInputs())
                 .containsExactly(
                         In.projectFiles("src/main/java"),
+                        In.projectFiles("src/main/groovy"),
+                        In.projectFiles("src/main/scala"),
                         In.projectFiles("config/spotbugs-exclude.xml"),
                         In.projectFiles("dev/global.xml"),
                         In.classes(),

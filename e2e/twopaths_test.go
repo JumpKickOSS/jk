@@ -17,12 +17,13 @@ type twoPathsCase struct {
 	name string
 	tree func(*testing.T) string
 	must []string // steps the project must have had, by the end of their names
+	own  []string // steps whose output holds the paths it was made at, by the end of their names: no other path's
 }
 
 // TestSameTreeAtTwoPaths: a step's key is what it is made of, never where the tree is. Each project
 // is built and tested at one path with a remote cache, then the same files at another path of the
 // same home, and at a third path by a second home that has only the remote cache: every step the
-// first made is cached. No record the remote cache was given names any of the paths.
+// first made is cached, but for a Go executable without -trimpath, which holds its sources' directories. No record the remote cache was given names any of the paths.
 func TestSameTreeAtTwoPaths(t *testing.T) {
 	parallel(t, jvmSlots)
 	const java25 = "[java]\ngroup = \"com.example\"\nversion = 25\n"
@@ -70,8 +71,13 @@ func TestSameTreeAtTwoPaths(t *testing.T) {
 	})
 	t.Run("go", func(t *testing.T) {
 		sameAtTwoPaths(t, newEnv, []twoPathsCase{
-			{name: "go", tree: at("duo"), must: []string{"go:build", "go:test"}},
-			{name: "sql", tree: at("sqlschema"), must: []string{"go:build"}},
+			{name: "go", tree: at("duo"), must: []string{"go:build", "go:test"}, own: []string{"app go:build"}},
+			{name: "sql", tree: at("sqlschema"), must: []string{"go:build"}, own: []string{"go:build"}},
+			{name: "go trimpath", tree: files(map[string]string{
+				"jk.toml": "name = \"app\"\n\n[go]\ntrimpath = true\n",
+				"go.mod":  "module example.com/app\n\ngo 1.24\n",
+				"main.go": "package main\n\nfunc main() { println(\"hi\") }\n",
+			}), must: []string{"go:build"}},
 		})
 	})
 }
@@ -104,11 +110,15 @@ func sameAtTwoPaths(t *testing.T, newHome func(*testing.T) *env, cases []twoPath
 		}
 		return stepStatuses(t, r.stdout)
 	}
-	replayed := func(t *testing.T, made, got map[string]string) {
+	replayed := func(t *testing.T, c twoPathsCase, made, got map[string]string) {
 		t.Helper()
 		for _, step := range slices.Sorted(maps.Keys(made)) {
-			if got[step] != "cached" {
-				t.Errorf("%s %q, want cached (the first checkout's %s)", step, got[step], made[step])
+			want := "cached"
+			if slices.ContainsFunc(c.own, func(s string) bool { return strings.HasSuffix(step, s) }) {
+				want = "succeeded"
+			}
+			if got[step] != want {
+				t.Errorf("%s %q, want %s (the first checkout's %s)", step, got[step], want, made[step])
 			}
 		}
 	}
@@ -131,7 +141,7 @@ func sameAtTwoPaths(t *testing.T, newHome func(*testing.T) *env, cases []twoPath
 					t.Errorf("the first build had no %s step: %v", want, got)
 				}
 			}
-			replayed(t, got, steps(t, a, at(c, "second/deeper")))
+			replayed(t, c, got, steps(t, a, at(c, "second/deeper")))
 			made[c.name] = got
 		})
 	}
@@ -145,7 +155,7 @@ func sameAtTwoPaths(t *testing.T, newHome func(*testing.T) *env, cases []twoPath
 			// A Go test's key holds every variable of the shell, home folder included: its result stays
 			// home without a key seed (TestRemoteCacheSharesGoTestResults).
 			maps.DeleteFunc(made[c.name], func(step, _ string) bool { return strings.HasSuffix(step, "go:test") })
-			replayed(t, made[c.name], steps(t, b, at(c, "third")))
+			replayed(t, c, made[c.name], steps(t, b, at(c, "third")))
 		})
 	}
 	if srv.Records() == 0 {

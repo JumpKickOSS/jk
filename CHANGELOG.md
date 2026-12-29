@@ -25,6 +25,11 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk import` of a Quarkus Gradle build writes `[java.quarkus]`**, for Java and Kotlin, with the platform version
   the build resolves and its uber-jar setting. The import made a plain jar that could not run, and said
   nothing. A Quarkus older than 4 is refused in the report, as for Maven, and a Kotlin application locks after the import.
+- **A Quarkus application that depends on other members of its workspace builds.** jk asked the repositories for the
+  members, and the build, the tests and the image failed. A member whose CDI beans Quarkus does not see, for want of a
+  `META-INF/beans.xml` or a Jandex index, is named when an injection fails.
+- **The tests of several Quarkus applications in one workspace pass.** They ran at once, and each binds port 8081: "Port already
+  bound". They take turns now, as under Maven and Gradle.
 - **`jk import` of a Gradle build carries or names every plugin it knows.** Hibernate's enhancement, JavaFX's modules and
   Dokka 2 are imported; Spotless, JaCoCo, Grails, Spring Boot's AOT plugin, the arguments of KSP and kapt, and Kotlin for Android and
   JavaScript are said. All were passed over in silence. From Maven, build-helper's `<sources>` are read from
@@ -567,6 +572,13 @@ under `## Unreleased`, which the commit that sets the version renames.
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
   of one type, file or package are still changed together. `usages` says how many declarations it answers for.
+- **Lombok, MapStruct and `lombok-mapstruct-binding` build in every module, and again with `--redo`.** The second
+  module on one daemon failed with "Unknown property … in result type": jk kept the processors' classes loaded, and
+  Lombok notes in a static field that it has run. Annotation processors and javac plugins now start anew for each compile, as in
+  Maven and Gradle; only Error Prone's and NullAway's classes stay loaded. A full rebuild with Lombok takes longer for it.
+- **Java files in `src/main/groovy`, `src/main/scala` and their test folders are compiled**, as Gradle and Maven do.
+  They were left out of the jar and the tests of a green build. A source that nothing compiles (Java in
+  `src/main/kotlin`, Kotlin in an `extra-src` folder) is now a warning, `java:not-compiled`.
 
 ## 0.75.0
 

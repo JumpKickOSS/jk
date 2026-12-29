@@ -114,6 +114,25 @@ public final class ModuleLayout {
                 moduleDir.resolve("src/main/scala"));
     }
 
+    /**
+     * The language directories of a source set (of {@code src/main}, a suite's, the fixtures') whose
+     * {@code .java} files javac compiles: Java's own, and Groovy's and Scala's, where both Gradle
+     * and Maven compile Java jointly with the language it lies beside. Not Kotlin's: Gradle leaves the
+     * Java under {@code src/main/kotlin} out, and Maven compiles it only in a project that makes
+     * that folder a source directory, as {@code [java.build] extra-src} does here.
+     */
+    public static final List<String> JAVA_DIRS = List.of("java", "groovy", "scala");
+
+    /**
+     * The main roots whose {@code .java} files are compiled, module-relative: SIMPLE's {@code src},
+     * or TRADITIONAL's {@link #JAVA_DIRS}, Java's own first.
+     */
+    public static List<String> mainJavaRoots(boolean compact) {
+        return compact
+                ? List.of("src")
+                : JAVA_DIRS.stream().map(d -> "src/main/" + d).toList();
+    }
+
     /** Main resources directory (SIMPLE: {@code resources/}; TRADITIONAL: {@code src/main/resources}). */
     public static Path mainResourcesDir(Path moduleDir, boolean compact) {
         return compact ? moduleDir.resolve("resources") : moduleDir.resolve("src/main/resources");

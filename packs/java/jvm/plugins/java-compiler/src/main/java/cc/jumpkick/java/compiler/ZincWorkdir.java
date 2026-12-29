@@ -189,7 +189,7 @@ final class ZincWorkdir {
     /**
      * The processor path as a loader that saw {@code sight} of it could tell it apart ({@link
      * #sightDigest(List, Sight, Path)}); the empty string when there is none. What a pooled loader
-     * is reused on ({@link ProcessorLoaders#processorsFor}).
+     * is reused on ({@link PluginLoaders#leaseFor}).
      */
     static String sightDigest(List<Path> processorPath, @Nullable Sight sight) throws IOException {
         return sightDigest(processorPath, sight, null);

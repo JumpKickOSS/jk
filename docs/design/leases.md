@@ -769,7 +769,7 @@ still reads 1.2–1.9 GiB in the host: the trim's collection is done, G1's uncom
   `-XX:GCTimeRatio=4` (G1 grows the heap only when collecting costs a fifth of the time) was in the
   branch and is out again after the rebase's measurement (below): G1's own ratio, 12.
 - A returned file manager is detached from its compile's context (`ReusedJavacFileManager`).
-- The idle compiler closes its idle processor loaders 25 s after its trim and collects
+- The idle compiler closes its idle plugin loaders 25 s after its trim and collects
   (`PH/CompilerSettle`): an edit within that window compiles on the warm loaders. When memory is
   wanted they close at once (`worker/trim` with `memoryWanted`, `PH/HostSettle.giveBack`): jkd
   sends it before an execution starts processes the budget is short for (their lease waited, was
@@ -778,7 +778,7 @@ still reads 1.2–1.9 GiB in the host: the trim's collection is done, G1's uncom
   `TestJavaHostClosesIdleLoadersWhenATestRunsJVMsAreShortOfMemory` (1 GiB against a roomy budget).
 - Guards: the flags in the compiler's argv (`PackWorkerMainTest`); the host's flags at runtime and
   its heap below its first size within 45 s of a small build (`TestJavaHostGivesHeapBack`); the
-  idle loader gone after the settle (`TestJavaHostClosesIdleProcessorLoaders`); a returned file
+  idle loader gone after the settle (`TestJavaHostClosesIdlePluginLoaders`); a returned file
   manager keeps no tree of its compile (`ReusedJavacFileManagerTest`); a run that skipped a pool's
   actions trims it at its end (`TestPoolWithSkippedActionsIsTrimmedWhenTheRunEnds`). The two e2e
   guards and the trim test were run against main's code and failed there.

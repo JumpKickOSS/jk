@@ -387,7 +387,7 @@ Section A, item by item. Evidence: `e2e/BENCH.md` "After wave D, integrated", `d
   jk-examples' root one host start where there were 140, the second build 0.2 s where it was 1.6 s;
   the one host stays warm at rest (about 450 MiB against 200 MiB of two planning hosts).
 - **Warm plugin loaders give way when memory is wanted** (branch `loader-pressure`, JK-97DAQ): the
-  Java host's idle processor loaders (Error Prone's classes and compiled code) close at once when
+  Java host's idle plugin loaders (Error Prone's classes and compiled code) close at once when
   jkd's `worker/trim` says `memoryWanted` (an execution's processes short of the budget, a waiting
   lease for a busy host's room, memory pressure), else 25 s after the build. Roomy budgets unchanged;
   at 4 GiB guava's `test-again` 440–447 against 478–558 MiB, its `body-edit-test` +0.3 s. Still open

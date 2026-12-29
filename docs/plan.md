@@ -1971,7 +1971,10 @@ JVMs (`contributesTestJvmArgs`) runs before the tests and its file's lines start
 (`StepJvmArgs`), the suite in one JVM when it asks (`TestJvms.one`); a packager writes and declares
 what it lays beside the jar (`quarkus-app/`, `lib/`, `app/`, `quarkus/`) and takes a main only if
 there is one; `jk image` ships a packager's runnable tree; the plugin's forks run on the host's JDK
-when the member's is older. Refused loudly: `jk native` of a Quarkus member. Absent: dev mode.
+when the member's is older. An entry says whether it is another member of the workspace, whose jar no
+repository has (`RuntimeEntry.member`), and the fixed ports a framework's tests bind
+(`[contribute] test-ports`) are locks its test actions hold (`CaseLaunches.portLocks`), so two such
+members take turns. Refused loudly: `jk native` of a Quarkus member. Absent: dev mode.
 Tests that failed before: `PluginsTest` (a product, a test-JVM step, Quarkus carried),
 `PluginForkTest`, `StepRoutesTest`, `TestJvmsTest`, the plugin's own `QuarkusAugmentArgsTest`, the
 Go `TestJavaSaysWhatItDoesNotBuild/quarkus` (now built and planned) and e2e `TestJavaQuarkus` (one
@@ -4181,7 +4184,7 @@ tickets JK-R89G5, JK-DD7FJ; `docs/design/leases.md` section 15, `e2e/BENCH.md` "
   cold build 331 MiB of every compile's trees stayed live until the next build.
   `SoftRefLRUPolicyMSPerMB=1`: 66 MiB live, the host 495 MiB 10 s after the build (892–927),
   430–640 at the settled no-op (770–1,070). Also: a returned file manager is detached from its
-  compile's context; the idle compiler closes its idle processor loaders 25 s after its trim.
+  compile's context; the idle compiler closes its idle plugin loaders 25 s after its trim.
 - *The spread.* G1 grew the host's heap to 1.3–1.9 GiB around a live part under 0.55, as far as
   its pause-time threshold (1 % while the heap is small against its maximum) happened to be
   crossed: ten cold peaks 1,935–2,402 MiB. `GCTimeRatio=4` took them to 1,513–1,937 (median 1,721)

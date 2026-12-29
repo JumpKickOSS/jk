@@ -199,6 +199,9 @@ public final class PluginProtocol {
     public static final String FILE_NAME = "file";
     public static final String SNAPSHOT = "snapshot";
     public static final String CONTAINER = "container";
+    /** On an {@code entry}: another member of the workspace ({@code RuntimeEntry.member}); absent otherwise. */
+    public static final String MEMBER = "member";
+
     public static final String DIR = "dir";
     public static final String TEXT = "text";
     public static final String LINE = "line";

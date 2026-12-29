@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * An annotation processor threw out of a compile: which one, whether it had started, what it threw
  * and the way out. The compile fails with it, and its class loader is not used again ({@link
- * ProcessorLoaders.ProcessorLoad#retire}): a class whose static initialiser failed fails otherwise
+ * PluginLoaders.Lease#retire}): a class whose static initialiser failed fails otherwise
  * the next time it is asked for ({@code NoClassDefFoundError: Could not initialize class}), and a
  * processor may take that for something to live without. Lombok on a JDK newer than it knows did:
  * one build failed, and the next, on the same loader, passed with a warning and none of its work.

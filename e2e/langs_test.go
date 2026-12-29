@@ -349,7 +349,9 @@ func TestJavaKotlinVersionsShareAHome(t *testing.T) {
 
 // TestJavaGroovyAndScalaMixed: a Groovy and a Scala member, each with Java that calls the
 // language's class, which calls the Java back; their Java test passes, a second build is a no-op,
-// and a compile error in the language's file exits 1, located in that file.
+// and a compile error in the language's file exits 1, located in that file. The Java the language
+// calls back and a test lie beside the language, in src/main/groovy and src/test/scala, where Gradle
+// and Maven compile Java too: left out, no class in the jar and no case of that test said so.
 func TestJavaGroovyAndScalaMixed(t *testing.T) {
 	e := langEnv(t)
 	for _, c := range []struct {
