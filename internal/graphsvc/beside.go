@@ -30,18 +30,18 @@ func (st *wsState) besideNow(p string) (f besideFile, ok bool) {
 	return f, true
 }
 
-// noteBeside records the files pack's answer for m, whose pass has just ended, was read from. One
-// written since the pass began may not be what it read: the member is queued again. Caller holds
-// st.mu.
-func (st *wsState) noteBeside(m *memberRec, pack string, paths []string) {
+// noteBeside records the files pack's answer for m was read from, by the pass that began at start and
+// has just ended. One written since may not be what it read: the member is queued again. Caller
+// holds st.mu.
+func (st *wsState) noteBeside(m *memberRec, pack string, paths []string, start time.Time) {
 	var files []besideFile
 	for _, p := range paths {
 		f, ok := st.besideNow(p)
 		if !ok {
 			continue
 		}
-		if start, running := st.started[m.Dir]; running && f.Mod > start.UnixNano() && f.Mod <= time.Now().UnixNano() {
-			f.Mod = -1 // compares equal to nothing: the next refresh asks again
+		if f.Mod > start.UnixNano() && f.Mod <= time.Now().UnixNano() {
+			m.Pending = true
 		}
 		files = append(files, f)
 	}

@@ -51,6 +51,7 @@ func TestBesideFiles(t *testing.T) {
 	writeFile(t, root, awaited, "a third time")
 	src.set(func(f *fakeSource) { f.gate = nil })
 	close(gate)
+	src.waitCalls(t, "pass for what changed during the fifth, unasked", func(c []protocol.ExtractParams) bool { return len(c) >= 6 })
 	settle(s, src, "it changed during the pass", 6)
 	settle(s, src, "after that", 6)
 	waitPersisted(t, s)

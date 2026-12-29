@@ -461,6 +461,7 @@ func (st *wsState) currentFacts(paths []string, pack string) bool {
 // content; a file the answer does not cover loses that pack's facts. A pack that failed keeps
 // its previous facts. Caller holds st.mu.
 func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) {
+	start := st.started[j.dir]
 	delete(st.running, j.dir)
 	delete(st.started, j.dir)
 	delete(st.runKeys, j.dir)
@@ -526,7 +527,7 @@ func (st *wsState) applyExact(j exactJob, res []packResult, wall time.Duration) 
 		}
 		setEnvKey(m, pr.pack, j.key[pr.pack])
 		if !pr.partial {
-			st.noteBeside(m, pr.pack, pr.beside)
+			st.noteBeside(m, pr.pack, pr.beside, start)
 		}
 		for _, d := range pr.diags {
 			if d.Severity == protocol.SeverityError || d.Severity == protocol.SeverityWarning {
