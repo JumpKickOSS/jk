@@ -536,6 +536,34 @@ func TestJavaKspRound(t *testing.T) {
 	}
 }
 
+// TestJavaKotlinReadsExtraJava: Kotlin compiles against the Java of a folder [java.build] extra-src
+// names as it does against src/main/java's, in the main sources and the tests, and an edit of that Java
+// reaches it.
+func TestJavaKotlinReadsExtraJava(t *testing.T) {
+	e := langEnv(t)
+	dir := t.TempDir()
+	class := func(name, value string) string {
+		return "package com.example;\n\npublic class " + name + " {\n    public String value() { return " + value + "; }\n}\n"
+	}
+	for name, text := range map[string]string{
+		"jk.toml": "name = \"kj\"\nversion = \"0.1.0\"\n\n[java]\ngroup = \"com.example\"\nversion = 21\nkotlin = \"2.4.21\"\n\n" +
+			"[java.build]\nextra-src = [\"src/more\"]\n\n[java.test]\nextra-src = [\"src/more-test\"]\n",
+		"src/more/com/example/More.java":         class("More", "\"a\""),
+		"src/more-test/com/example/Help.java":    class("Help", "\"b\""),
+		"src/main/kotlin/com/example/Use.kt":     "package com.example\n\nfun use(): String = More().value()\n",
+		"src/test/kotlin/com/example/UseTest.kt": "package com.example\n\nclass UseTest {\n    @org.junit.jupiter.api.Test\n    fun both() = check(use() + Help().value() == \"ab\")\n}\n",
+	} {
+		writeAll(t, filepath.Join(dir, filepath.FromSlash(name)), text)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("Kotlin that uses Java of extra-src: %s", r)
+	}
+	writeAll(t, filepath.Join(dir, "src/more/com/example/More.java"), strings.ReplaceAll(class("More", "1"), "String", "int"))
+	if r := e.jk(dir, "build"); r.code == 0 {
+		t.Fatalf("Kotlin was not compiled again after the Java it uses changed: %s", r)
+	}
+}
+
 // TestJavaKspMemberProcessor: a KSP processor that is a member of the workspace generates for the
 // member that names it, as one from a repository does.
 func TestJavaKspMemberProcessor(t *testing.T) {

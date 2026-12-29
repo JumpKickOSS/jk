@@ -61,18 +61,24 @@ final class GradleVersions {
      * to {@code resolved}, its highest version on any class path of the project: that one. A build
      * that locks what it resolved (Gradle's lock files, Nebula's {@code dependencies.lock}) runs on
      * it and not on the newest. The range, as {@link #selector} has it, where {@code resolved} is
-     * null or another dependency raised it past what is declared. A range is written as what it
-     * resolves to too: Gradle takes the version a build prefers within it, or one a rule left.
+     * null. A range is written as what it resolves to too: Gradle takes the version a build prefers
+     * within it, or one a rule left; and so is one that a platform or another library raised past what
+     * is declared, for the range would refuse the version the others need.
      */
     static VersionSelector moving(
             String module, String declared, @Nullable String resolved, ImportReport.Builder report) {
         String version = declared.strip();
-        boolean any = version.startsWith("latest.") || range(version);
-        if (resolved == null || !any && !resolved.startsWith(version.substring(0, version.length() - 1))) {
-            return selector(module, version, report);
-        }
+        if (resolved == null) return selector(module, version, report);
         report.warning(module + " " + version + " is dynamic; wrote " + resolved + ", which Gradle resolves it to");
         return VersionSelector.parse(resolved);
+    }
+
+    /** Whether {@code resolved} is one of the versions the dynamic {@code declared} takes; a range or {@code latest} may be any. */
+    static boolean takes(String declared, String resolved) {
+        String version = declared.strip();
+        return version.startsWith("latest.")
+                || range(version)
+                || resolved.startsWith(version.substring(0, version.length() - 1));
     }
 
     /** Whether {@code version} is another one from day to day. */

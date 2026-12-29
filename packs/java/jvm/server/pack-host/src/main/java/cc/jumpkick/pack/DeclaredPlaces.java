@@ -90,7 +90,7 @@ final class DeclaredPlaces {
         if (apart) {
             for (Scope scope : List.of(Scope.PLATFORM, Scope.MANAGED)) {
                 for (Dependency d : top.dependencies().of(scope)) {
-                    if (d.impliedBy() == null)
+                    if (d.impliedBy() == null && !d.isPlatformManaged())
                         add(root, scope.tomlTable(), d.library(), d.module(), d.version(), scope, out);
                 }
             }

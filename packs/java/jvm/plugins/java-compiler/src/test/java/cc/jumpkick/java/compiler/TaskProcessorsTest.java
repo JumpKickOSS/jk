@@ -47,6 +47,18 @@ class TaskProcessorsTest {
                 .hasMessageContaining("annotation processor registration");
     }
 
+    /** Maven's annotationProcessors: the class named runs, registered or not, and nothing else. */
+    @Test
+    void processors_named_by_class_are_the_only_ones_loaded(@TempDir Path tmp) throws Exception {
+        Path path = writeCountingProcessor(tmp.resolve("proc"));
+        Files.writeString(path.resolve(REGISTRATION), "missing.NoSuchProc\n");
+        try (TaskProcessors named = TaskProcessors.load(List.of(path), "-Xlint", "-processor", "gen.CountProc")) {
+            assertThat(named.processors())
+                    .extracting(p -> p.getClass().getName())
+                    .containsExactly("gen.CountProc");
+        }
+    }
+
     /** Two modules on one worker, one after the other: the second's processor has run nothing before. */
     @Test
     void a_second_module_finds_no_static_state_of_the_first(@TempDir Path tmp) throws Exception {

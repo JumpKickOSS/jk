@@ -61,11 +61,7 @@ public final class PomDependencies {
         EffectiveModel.Management mgmt = em.management(used);
         Map<String, List<String>> managedBy = new LinkedHashMap<>();
         Map<String, List<String>> inheritedFrom = new LinkedHashMap<>();
-        List<Pom.Dep> plainProcessors = new ArrayList<>();
         for (EffectiveModel.Declared declared : declarations) {
-            if (processorPaths.isEmpty() && KnownProcessors.recognizes(declared.dep())) {
-                plainProcessors.add(declared.dep());
-            }
             if (!declared.own()) {
                 inheritedFrom
                         .computeIfAbsent(declared.source(), k -> new ArrayList<>())
@@ -94,7 +90,6 @@ public final class PomDependencies {
                 report.warning("versions for " + String.join(", ", modules) + " managed by " + source));
         inheritedFrom.forEach((source, modules) ->
                 report.warning("dependencies " + String.join(", ", modules) + " inherited from " + source));
-        KnownProcessors.write(plainProcessors, byScope, report);
         uniquifyHandles(byScope, report);
         return byScope;
     }
@@ -115,17 +110,23 @@ public final class PomDependencies {
      * when it is compile-main's plus more, else its whole path under {@code inherit = false}, so the
      * tests run exactly the processors Maven's {@code testCompile} runs. With the element present
      * Maven hands javac a processor path and stops discovering processors on the classpath, which is
-     * exactly what the jk tables do, so only the listed paths are written. Without it, the
-     * processors {@link KnownProcessors} recognizes among the plain dependencies are written.
+     * exactly what the jk tables do, so only the listed paths are written. Without it Maven runs
+     * every processor on the compile class path and so does jk, and nothing is written: one named
+     * in the table would end the search for the others. A {@code testCompile} without the element
+     * beside a {@code compile} with it still searches the tests' class path, where jk's tests run what
+     * is named: a row says so.
      */
     static void processorPaths(
             PluginFacts.ProcessorPaths paths, Map<Scope, List<Dependency>> byScope, ImportReport.Builder report) {
         mapProcessorPaths(paths.shared(), Scope.PROCESSOR, byScope, report);
         mapProcessorPaths(paths.test(), Scope.TEST_PROCESSOR, byScope, report);
         String named = paths.test().stream().map(Pom.Dep::module).collect(Collectors.joining(", "));
-        if (paths.testOwn()) {
-            report.warning("<annotationProcessorPaths>: testCompile runs "
-                    + (named.isEmpty() ? "no declared processor" : named)
+        if (paths.testOwn() && named.isEmpty()) {
+            report.warning("<annotationProcessorPaths>: testCompile has none, so Maven runs the processors on the"
+                    + " tests' class path; jk runs none for the tests (inherit = false): name the ones they need in"
+                    + " [java.test-processor-dependencies]");
+        } else if (paths.testOwn()) {
+            report.warning("<annotationProcessorPaths>: testCompile runs " + named
                     + ", not compile's path; written to [java.test-processor-dependencies] with inherit = false");
         } else if (!named.isEmpty()) {
             report.warning("<annotationProcessorPaths> on testCompile: " + named
@@ -170,6 +171,23 @@ public final class PomDependencies {
         return rows;
     }
 
+    /** A row where {@code managed} leaves out of a declaration with exclusions of its own what Maven, which takes those alone, has. */
+    private static void sayMore(Dependency managed, Map<Scope, List<Dependency>> byScope, ImportReport.Builder report) {
+        for (List<Dependency> declared : byScope.values()) {
+            for (Dependency d : declared) {
+                if (!d.module().equals(managed.module()) || d.exclusions().isEmpty()) continue;
+                List<String> more = managed.exclusions().stream()
+                        .filter(x ->
+                                !d.exclusions().contains(x) && !d.exclusions().contains("*:*"))
+                        .toList();
+                if (more.isEmpty()) continue;
+                report.warning(d.module() + " excludes " + String.join(", ", more) + " by its managed entry too, where"
+                        + " Maven takes the declaration's own exclusions alone: declare what the module needs of it");
+                return;
+            }
+        }
+    }
+
     /**
      * BOM imports become {@code [platform]} entries with their versions resolved; a published parent
      * whose chain manages versions is carried as one {@code [platform]} entry of its own, so the
@@ -206,22 +224,25 @@ public final class PomDependencies {
         Set<String> seen = new HashSet<>();
         for (EffectiveModel.InlinePin pin : mgmt.inline()) {
             Pom.Dep dep = pin.dep();
-            if (dep.version() == null || dep.version().isBlank()) {
-                rows.versionless(pin.owner(), dep.module());
-                continue;
-            }
-            if (PluginFacts.usable(dep.version()) == null) {
+            // One without a version leaves it to who asks for the library, and excludes all the same.
+            String version = dep.version() == null || dep.version().isBlank()
+                    ? null
+                    : dep.version().trim();
+            if (version == null && dep.exclusions().isEmpty()) continue;
+            if (version != null && PluginFacts.usable(version) == null) {
                 rows.unresolved(pin.owner(), dep.module());
                 continue;
             }
             if (DependencyMapping.unmappedType(dep) != null || !seen.add(dep.module())) continue;
             Dependency row = ExclusionMapping.apply(
-                    Dependency.of(
-                            DependencyMapping.handle(dep),
-                            dep.module(),
-                            VersionSelector.parse(dep.version().trim())),
+                    version == null
+                            ? Dependency.platformManaged(DependencyMapping.handle(dep), dep.module())
+                            : Dependency.of(
+                                    DependencyMapping.handle(dep), dep.module(), VersionSelector.parse(version)),
                     dep,
                     report);
+            if (version == null && row.exclusions().isEmpty()) continue;
+            sayMore(row, byScope, report);
             if (pin.reactorParent() && hoisted != null) {
                 // Reported once, by the workspace import, when the root's table is written.
                 if (hoisted.stream().noneMatch(h -> h.module().equals(row.module()))) hoisted.add(row);

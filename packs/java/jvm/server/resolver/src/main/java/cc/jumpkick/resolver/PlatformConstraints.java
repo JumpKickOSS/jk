@@ -417,6 +417,11 @@ public final class PlatformConstraints {
                     else bomExclusions.put(m.getKey(), new BomExclusions(bomLabel, patterns));
                 }
             }
+            // An entry of the BOM that writes no version excludes all the same, where none that writes one speaks.
+            table.exclusions().forEach((module, patterns) -> {
+                if (!versions.containsKey(module))
+                    bomExclusions.putIfAbsent(module, new BomExclusions(bomLabel, patterns));
+            });
             // Quarkus (and other) BOMs pin maven-resolver-api/impl via dependencyManagement but
             // often omit named-locks. Bare edges are exact under a platform (EffectivePom fill),
             // but keep the family in the platform map for preferredVersion / pinned-by when an
@@ -448,14 +453,16 @@ public final class PlatformConstraints {
      * Every {@code [java.managed-dependencies]} entry becomes the module's version, provenance {@code
      * jk.toml:<handle>}, and its {@code exclude} list joins the module's managed exclusions. A
      * floating selector is resolved against the repositories' metadata as a BOM's is; the first
-     * entry on a module wins the version.
+     * entry on a module wins the version. One without a version says nothing of it.
      */
     private void foldManaged(List<Dependency> entries, RepoGroup repos) throws IOException, InterruptedException {
         for (Dependency managed : entries) {
-            String version = PlatformBomVersions.resolve(repos, managed.group(), managed.name(), managed.version());
-            if (versions.putIfAbsent(managed.module(), version) == null) {
-                provenance.put(managed.module(), "jk.toml:" + managed.library());
-                managedByManifest.add(managed.module());
+            if (!managed.isPlatformManaged()) {
+                String version = PlatformBomVersions.resolve(repos, managed.group(), managed.name(), managed.version());
+                if (versions.putIfAbsent(managed.module(), version) == null) {
+                    provenance.put(managed.module(), "jk.toml:" + managed.library());
+                    managedByManifest.add(managed.module());
+                }
             }
             if (managed.exclusions().isEmpty()) continue;
             Map<String, Set<String>> patterns =
@@ -502,15 +509,13 @@ public final class PlatformConstraints {
 
     /**
      * The {@code <exclusions>} a BOM's {@code dependencyManagement} writes on a module, as
-     * {@code group:artifact} patterns ({@code *} where the BOM wrote one), each from the entry whose
-     * version {@link #managedVersionsByModule} takes: the module's first plain one, else its first
-     * classified one.
+     * {@code group:artifact} patterns ({@code *} where the BOM wrote one), each from the module's first
+     * plain entry, else its first classified one, whether it writes a version or not.
      */
     private static Map<String, List<String>> bomExclusionsByModule(EffectivePom bomPom) {
         Map<String, Pom.Dep> plain = new LinkedHashMap<>();
         Map<String, Pom.Dep> classifiedOnly = new LinkedHashMap<>();
         for (Pom.Dep m : bomPom.managedDependencies()) {
-            if (m.version() == null || m.version().isBlank()) continue;
             (classified(m) ? classifiedOnly : plain).putIfAbsent(m.module(), m);
         }
         classifiedOnly.forEach(plain::putIfAbsent);

@@ -457,7 +457,13 @@ public final class GradleExporter {
         }
         // [java.managed-dependencies] are Gradle's constraints, strict ones: jk's pin holds where a library
         // asks for a newer version too, which a plain constraint gives way to.
-        List<Dependency> managed = jk.dependencies().of(Scope.MANAGED);
+        List<Dependency> managed = new ArrayList<>(jk.dependencies().of(Scope.MANAGED));
+        for (Dependency d : managed) {
+            if (d.exclusions().isEmpty()) continue;
+            report.warning(d.module() + ": exclusions " + String.join(", ", d.exclusions())
+                    + " dropped; add them where the dependency is declared");
+        }
+        managed.removeIf(Dependency::isPlatformManaged);
         if (!managed.isEmpty()) {
             sb.append("    constraints {\n");
             // A processor path is resolved apart from the class paths, and a managed version holds on both.
@@ -478,10 +484,6 @@ public final class GradleExporter {
                         .append("\") { version { strictly(\"")
                         .append(kEsc(GRADLE.version(d, locked, report)))
                         .append("\") } }\n");
-                if (!d.exclusions().isEmpty()) {
-                    report.warning(d.module() + ": exclusions " + String.join(", ", d.exclusions())
-                            + " dropped; add them where the dependency is declared");
-                }
             }
             if (!one) sb.append("        }\n");
             sb.append("    }\n");

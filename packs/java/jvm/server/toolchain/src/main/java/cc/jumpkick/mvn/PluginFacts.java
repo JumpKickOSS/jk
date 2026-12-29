@@ -251,6 +251,13 @@ final class PluginFacts {
                 collectCompilerSwitches(config, test);
             }
         }
+        // <proc> has a property, which the POMs of builds on JDK 23 and later set in place of the element.
+        String proc = usable(model.getProperties().getProperty("maven.compiler.proc"));
+        if (proc != null && PROC_VALUES.contains(proc)) {
+            for (List<String> args : List.of(main, test)) {
+                if (args.stream().noneMatch(a -> a.startsWith("-proc:"))) args.add("-proc:" + proc);
+            }
+        }
         List<String> granted = new ArrayList<>();
         for (String arg : main) if (JdkCompilerAccess.grants(arg) && !granted.contains(arg)) granted.add(arg);
         for (String arg : test) if (JdkCompilerAccess.grants(arg) && !granted.contains(arg)) granted.add(arg);
@@ -337,7 +344,22 @@ final class PluginFacts {
             args.removeIf(a -> a.startsWith("-proc:"));
             args.add("-proc:" + proc);
         }
+        // <annotationProcessors> names the processor classes to run, and no other then runs.
+        Xpp3Dom named = config.getChild("annotationProcessors");
+        if (named == null) return;
+        List<String> classes = new ArrayList<>();
+        for (Xpp3Dom one : named.getChildren()) {
+            String name = usable(text(one));
+            if (name != null) classes.add(name.trim());
+        }
+        if (classes.isEmpty()) return;
+        int before = args.indexOf(PROCESSOR);
+        if (before >= 0) args.subList(before, Math.min(before + 2, args.size())).clear();
+        args.addAll(List.of(PROCESSOR, String.join(",", classes)));
     }
+
+    /** javac's option naming the processor classes to run. */
+    private static final String PROCESSOR = "-processor";
 
     /** The values of maven-compiler-plugin's {@code <proc>}: javac's own. */
     private static final Set<String> PROC_VALUES = Set.of("none", "only", "full");
@@ -387,7 +409,7 @@ final class PluginFacts {
      * [java.test-processor-dependencies]} holds. With {@code testOwn} false the test table adds to the
      * shared path (empty when both compiles run the same path); with it true the test table is
      * compile-test's whole path ({@code inherit = false}), an empty one meaning testCompile hands
-     * javac no processor path and discovers processors on its classpath.
+     * javac no processor path and discovers processors on its classpath, which jk's tests then do not.
      */
     record ProcessorPaths(List<Pom.Dep> shared, List<Pom.Dep> test, boolean testOwn) {
         /** Every path, the shared ones first. */
@@ -453,7 +475,7 @@ final class PluginFacts {
     }
 
     /** {@code paths} with each module's first entry alone. */
-    private static List<Pom.Dep> distinct(List<Pom.Dep> paths) {
+    static List<Pom.Dep> distinct(List<Pom.Dep> paths) {
         Map<String, Pom.Dep> first = new LinkedHashMap<>();
         for (Pom.Dep path : paths) first.putIfAbsent(path.module(), path);
         return new ArrayList<>(first.values());
@@ -463,7 +485,7 @@ final class PluginFacts {
         return paths.stream().map(Pom.Dep::module).toList();
     }
 
-    private static void collectProcessorPaths(Model model, Xpp3Dom config, List<Pom.Dep> paths) {
+    static void collectProcessorPaths(Model model, Xpp3Dom config, List<Pom.Dep> paths) {
         Xpp3Dom list = config.getChild("annotationProcessorPaths");
         if (list == null) return;
         for (Xpp3Dom path : list.getChildren()) {

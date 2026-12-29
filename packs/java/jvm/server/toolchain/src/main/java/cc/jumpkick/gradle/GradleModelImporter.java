@@ -212,6 +212,8 @@ final class GradleModelImporter {
     private static final List<String> GROOVY_LIBRARIES = List.of(
             "org.apache.groovy:groovy",
             "org.codehaus.groovy:groovy",
+            "org.apache.groovy:groovy-all",
+            "org.codehaus.groovy:groovy-all",
             "org.apache.groovy:groovy-bom",
             "org.codehaus.groovy:groovy-bom");
 
@@ -411,7 +413,7 @@ final class GradleModelImporter {
         for (GradleModel.Project p : members) {
             String pin = GradleJdks.pin(p);
             if (Project.majorOf(pin) > Project.majorOf(jdk)) jdk = pin;
-            java = Math.max(java, GradleLevels.main(p));
+            java = Math.max(java, GradleLevels.raised(GradleLevels.main(p)));
         }
         if (jdk != null) builder.jdk(jdk);
         if (java > 0) builder.java(java);
@@ -447,12 +449,26 @@ final class GradleModelImporter {
         for (GradleModel.Unread u : p.unread()) unread(u, local);
         for (String what : p.notCarried()) local.warning(what + ": not imported");
         for (GradleModel.Configuration c : p.configurations()) mapConfiguration(p, c, deps, local, platformed);
+        GradleProcessors processors = new GradleProcessors(
+                p,
+                p.sourceSets().stream()
+                        .filter(s -> !s.name().equals("test") && suiteRoot(p, s) != null)
+                        .toList(),
+                holdsTests(p));
+        processors.declare(
+                deps,
+                namesByPath,
+                (scope, d) -> mapDependency(p, scope.tomlTable(), scope, d, deps, local, platformed));
+        processors.report(local);
         shipped(p, deps, local);
         leftOut(p, deps, platformed);
         compileOnly(p, deps);
         ruled(p, deps, platformed, local);
         testsReach(p, deps, platformed, local);
         PomDependencies.uniquifyHandles(deps, local);
+        deps.replaceAll((scope, declared) -> declared.stream()
+                .map(d -> ImportedJUnit.raiseToEngineFloor(d, scope, local))
+                .collect(Collectors.toCollection(ArrayList::new)));
         ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
             VersionSelector declared = VersionSelector.parse(p.kotlinVersion());
@@ -504,8 +520,8 @@ final class GradleModelImporter {
         String jdk = GradleJdks.pin(p);
         Map<String, String> versions = new HashMap<>(p.managedVersions());
         versions.putAll(p.resolved());
-        ImportedLombok.tooOld(deps, versions, Project.majorOf(jdk), local);
-        int java = GradleLevels.main(p);
+        ImportedLombok.tooOld(deps, versions, local);
+        int java = GradleLevels.written(p, local);
         GradleJdks.reportVendor(p, local);
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
@@ -527,7 +543,9 @@ final class GradleModelImporter {
         if (jdk != null && !jdk.equals(rootJdk)) project.jdk(jdk);
         int level = kotlin == null && groovy == null && scala == null
                 ? java
-                : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : p.kotlinJvmTarget();
+                : hasJavaSources(p)
+                        ? (java > 0 ? java : Runtime.version().feature())
+                        : GradleLevels.raised(p.kotlinJvmTarget());
         if (level > 0 && level != rootJava) project.java(level);
         Map<String, String> manifest = new LinkedHashMap<>(p.manifest());
         manifest.remove("Manifest-Version");
@@ -558,7 +576,7 @@ final class GradleModelImporter {
         }
         PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
         JkBuild.Builder builder = JkBuild.builder(project.build())
-                .dependencies(new JkBuild.Dependencies(deps))
+                .dependencies(new JkBuild.Dependencies(deps, processors.testsInherit()))
                 .repositories(repos)
                 .application(
                         mainClass == null
@@ -577,6 +595,7 @@ final class GradleModelImporter {
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
         jkBuild = GradleModuleSettings.compilerArgs(
                 p, jkBuild, p.sourceSets().stream().anyMatch(s -> suiteRoot(p, s) != null), paths, local);
+        jkBuild = processors.unsearched(jkBuild, buildRoot.resolve(p.dir()), local);
         jkBuild = GradleLevels.apply(
                 p,
                 jkBuild,
@@ -822,7 +841,9 @@ final class GradleModelImporter {
             boolean platformed) {
         Scope scope = scopeOf(p, c, local);
         if (scope == null) {
-            if (!isToolConfiguration(c.name()) && !c.dependencies().isEmpty()) {
+            if (!isToolConfiguration(c.name())
+                    && !GradleProcessors.only(p, c)
+                    && !c.dependencies().isEmpty()) {
                 List<String> coords = c.dependencies().stream()
                         .map(d -> d.kind().equals("module")
                                 ? d.module()
@@ -834,6 +855,11 @@ final class GradleModelImporter {
             return;
         }
         for (GradleModel.Dependency d : c.dependencies()) mapDependency(p, c.name(), scope, d, deps, local, platformed);
+        // compileOnly.extendsFrom(annotationProcessor): what it declares is compiled against too.
+        if (scope == Scope.PROCESSOR && c.feeds() != null) {
+            for (GradleModel.Dependency d : c.dependencies())
+                mapDependency(p, c.name(), Scope.PROVIDED, d, deps, local, platformed);
+        }
         for (GradleModel.Constraint k : c.constraints()) {
             if (k.version().isBlank() || k.module().indexOf(':') <= 0 || isMember(k.module())) continue;
             List<Dependency> managed = deps.computeIfAbsent(Scope.MANAGED, s -> new ArrayList<>());
@@ -861,12 +887,23 @@ final class GradleModelImporter {
     private void ruled(
             GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed, ImportReport.Builder local) {
         List<Dependency> managed = new ArrayList<>(deps.getOrDefault(Scope.MANAGED, List.of()));
-        Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toSet());
+        Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toCollection(HashSet::new));
         for (String[] given : GradleVersions.ruled(p, written, platformed, local)) {
             String artifact = given[0].substring(given[0].indexOf(':') + 1);
+            written.add(given[0]);
             managed.add(
                     Dependency.of(shortNames.of(given[0]).orElse(artifact), given[0], VersionSelector.parse(given[1])));
         }
+        p.managedExclusions().forEach((module, patterns) -> {
+            List<String> excluded = membersToo(patterns);
+            if (written.contains(module)) {
+                managed.replaceAll(d -> d.module().equals(module) ? d.withExclusions(excluded) : d);
+                return;
+            }
+            String artifact = module.substring(module.indexOf(':') + 1);
+            managed.add(Dependency.platformManaged(shortNames.of(module).orElse(artifact), module)
+                    .withExclusions(excluded));
+        });
         if (!managed.isEmpty()) deps.put(Scope.MANAGED, managed);
     }
 
@@ -984,7 +1021,7 @@ final class GradleModelImporter {
      */
     private @Nullable Scope scopeOf(GradleModel.Project p, GradleModel.Configuration c, ImportReport.Builder local) {
         Scope named = GradleDependencies.mapConfiguration(c.name());
-        if (named != null || isToolConfiguration(c.name())) return named;
+        if (named != null || isToolConfiguration(c.name()) || GradleProcessors.only(p, c)) return named;
         if (c.feeds() != null) {
             return switch (c.feeds()) {
                 case "main" -> Scope.MAIN;
@@ -1012,10 +1049,11 @@ final class GradleModelImporter {
 
     /**
      * The {@code src/<name>} jk reads source set {@code s} from as a test suite of its own, which
-     * compiles with the tests; null for {@code main}, {@code test} and sources in no such place.
+     * compiles with the tests; null for {@code main}, {@code test}, sources in no such place and
+     * those that {@code main} or {@code test} reads too, which are its own.
      */
     private @Nullable String suiteRoot(GradleModel.Project p, GradleModel.SourceSet s) {
-        if (Set.of("main", "test", "testFixtures").contains(s.name())) return null;
+        if (Set.of("main", "test", "testFixtures").contains(s.name()) || sharedWith(p, s) != null) return null;
         Path dir = buildRoot.resolve(p.dir());
         List<String> suites = TestSuites.discover(dir, false);
         for (List<String> roots : List.of(s.java(), s.kotlin(), s.groovy(), s.scala())) {
@@ -1027,6 +1065,20 @@ final class GradleModelImporter {
             }
         }
         return null;
+    }
+
+    /** Which of {@code main} and {@code test} reads a source folder of {@code s} as well; null for neither. */
+    private static @Nullable String sharedWith(GradleModel.Project p, GradleModel.SourceSet s) {
+        List<String> own = sources(s).toList();
+        for (GradleModel.SourceSet other : p.sourceSets()) {
+            if (Set.of("main", "test").contains(other.name()) && sources(other).anyMatch(own::contains))
+                return other.name();
+        }
+        return null;
+    }
+
+    private static Stream<String> sources(GradleModel.SourceSet s) {
+        return Stream.of(s.java(), s.kotlin(), s.groovy(), s.scala()).flatMap(List::stream);
     }
 
     private static final Pattern SUITE_ROOT = Pattern.compile("src/([^/]+)/(?:java|kotlin|groovy|scala)");
@@ -1078,7 +1130,13 @@ final class GradleModelImporter {
                     local.warning(
                             configuration + ": testFixtures(" + d.projectPath() + ") imported as " + d.projectPath());
                 }
-                Dependency edge = Dependency.workspace(sibling).withFixtures(fixtures);
+                boolean tests = d.tests() && scope == Scope.TEST;
+                if (d.tests() && !tests) {
+                    local.warning(configuration + ": the tests of " + d.projectPath() + " imported as "
+                            + d.projectPath() + ": jk has a module's tests on another's tests alone");
+                }
+                Dependency edge =
+                        tests ? testsOf(sibling) : Dependency.workspace(sibling).withFixtures(fixtures);
                 List<String> exclusions = exclusions(d);
                 if (!exclusions.isEmpty()) edge = edge.withExclusions(exclusions);
                 addWorkspaceEdge(deps.computeIfAbsent(scope, s -> new ArrayList<>()), edge);
@@ -1120,12 +1178,14 @@ final class GradleModelImporter {
                     .collect(Collectors.toSet());
             if (sets.equals(Set.of("main"))) return Dependency.workspace(sibling);
             if (sets.equals(Set.of("test")) && scope == Scope.TEST) {
-                return Dependency.workspace(sibling)
-                        .withLibrary(sibling + "-tests")
-                        .withKind(DependencyKind.TESTS);
+                return testsOf(sibling);
             }
         }
         return null;
+    }
+
+    private static Dependency testsOf(String sibling) {
+        return Dependency.workspace(sibling).withLibrary(sibling + "-tests").withKind(DependencyKind.TESTS);
     }
 
     /** {@code classes/java/test}, {@code classes/test} before Gradle 4, {@code resources/test}. */
@@ -1236,10 +1296,11 @@ final class GradleModelImporter {
                 dep = Dependency.platformManaged(shortName, module);
             }
         } else if (GradleVersions.moves(version) || GradleVersions.range(version)) {
-            dep = Dependency.of(
-                    shortName,
-                    module,
-                    GradleVersions.moving(module, version, p.resolved().get(module), local));
+            // What the class paths resolve says nothing of the processors' own path, unless it fits.
+            String resolved = p.resolved().get(module);
+            boolean processor = scope == Scope.PROCESSOR || scope == Scope.TEST_PROCESSOR;
+            if (processor && resolved != null && !GradleVersions.takes(version, resolved)) resolved = null;
+            dep = Dependency.of(shortName, module, GradleVersions.moving(module, version, resolved, local));
         } else if (platformed && managedAbove(p, module, version)) {
             // Gradle's dependency-management lets a declared version undercut the BOM; a jk pin below
             // the version the platform aligns the rest of the graph on does not resolve.
@@ -1301,9 +1362,13 @@ final class GradleModelImporter {
 
     /** What {@code d} leaves out of what comes through it, a project of the build under the name jk gives it. */
     private List<String> exclusions(GradleModel.Dependency d) {
-        if (d.intransitive()) return List.of("*:*");
+        return d.intransitive() ? List.of("*:*") : membersToo(d.excludes());
+    }
+
+    /** {@code patterns}, and each that names a project of the build under the name jk gives that as well. */
+    private List<String> membersToo(List<String> patterns) {
         Set<String> out = new LinkedHashSet<>();
-        for (String pattern : d.excludes()) {
+        for (String pattern : patterns) {
             out.add(pattern);
             for (GradleModel.Project q : model.projects()) {
                 String name = namesByPath.get(q.path());
@@ -1355,15 +1420,27 @@ final class GradleModelImporter {
             }
             if (!s.name().equals("main") && !s.name().equals("test")) {
                 String suite = suiteRoot(p, s);
+                String shared = sharedWith(p, s);
+                if (shared != null) {
+                    local.warning("source set " + s.name() + " has no jk equivalent; what source set " + shared
+                            + " reads of it is compiled there");
+                    continue;
+                }
                 local.warning(
                         suite == null
                                 ? "source set " + s.name() + " has no jk equivalent; sources not imported"
+                                        + (ranBy(p, s) ? ", and jk does not run its tests" : "")
                                 : "source set " + s.name() + ": src/" + suite
                                         + " is a test suite, compiled with the tests;" + " jk test -s " + suite
                                         + " runs it");
                 if (suite != null) reportBesideSuite(p, s, "src/" + suite + "/", local);
             }
         }
+    }
+
+    /** Whether a {@code Test} task beside {@code test} runs source set {@code s}. */
+    private static boolean ranBy(GradleModel.Project p, GradleModel.SourceSet s) {
+        return p.otherTests().stream().anyMatch(t -> s.name().equals(t.sourceSet()));
     }
 
     /** The folders of source set {@code s} that lie elsewhere than in {@code suite}, of which jk reads nothing. */

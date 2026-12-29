@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedCompiler;
+import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedKotlinc;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.layout.Languages;
@@ -11,6 +12,7 @@ import cc.jumpkick.model.KotlincConfig;
 import cc.jumpkick.model.Project;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.repo.Pom;
 import cc.jumpkick.version.LanguageCompiler;
 import java.io.File;
 import java.nio.file.Path;
@@ -153,6 +155,41 @@ final class LanguagePlugins {
             }
         }
         return out;
+    }
+
+    /**
+     * {@code paths} with what {@code kotlin-maven-plugin}'s {@code kapt} goals run: jk has no kapt, and
+     * runs those that are KSP processors as well over Kotlin and the others over the Java alone.
+     */
+    static PluginFacts.ProcessorPaths kapt(Model model, PluginFacts.ProcessorPaths paths, ImportReport.Builder report) {
+        List<Pom.Dep> main = kaptPaths(model, "kapt");
+        List<Pom.Dep> test = kaptPaths(model, "test-kapt");
+        if (main.isEmpty() && test.isEmpty()) return paths;
+        Set<String> named = new LinkedHashSet<>();
+        for (Pom.Dep path : main) named.add(path.module());
+        for (Pom.Dep path : test) named.add(path.module());
+        report.warning(ImportedKotlin.kapt(KOTLIN + "'s kapt", named));
+        main.addAll(0, paths.shared());
+        test.addAll(0, paths.test());
+        List<Pom.Dep> shared = PluginFacts.distinct(main);
+        List<Pom.Dep> own = PluginFacts.distinct(test);
+        if (!paths.testOwn())
+            own.removeIf(t -> shared.stream().anyMatch(s -> s.module().equals(t.module())));
+        return new PluginFacts.ProcessorPaths(shared, own, paths.testOwn());
+    }
+
+    private static List<Pom.Dep> kaptPaths(Model model, String goal) {
+        List<Pom.Dep> paths = new ArrayList<>();
+        Optional<Plugin> kotlin = PluginFacts.plugin(model, KOTLIN);
+        if (kotlin.isEmpty()) return paths;
+        for (PluginExecution execution : kotlin.get().getExecutions()) {
+            if (!execution.getGoals().contains(goal) || !CompilerRuns.runs(execution)) continue;
+            Xpp3Dom shared = kotlin.get().getConfiguration() instanceof Xpp3Dom c ? c : null;
+            Xpp3Dom own = execution.getConfiguration() instanceof Xpp3Dom c ? new Xpp3Dom(c) : null;
+            Xpp3Dom config = own == null ? shared : shared == null ? own : Xpp3Dom.mergeXpp3Dom(own, shared);
+            if (config != null) PluginFacts.collectProcessorPaths(model, config, paths);
+        }
+        return paths;
     }
 
     static final String GMAVENPLUS = "gmavenplus-plugin";

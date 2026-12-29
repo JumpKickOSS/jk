@@ -17,8 +17,10 @@ import cc.jumpkick.resolver.LanguageRuntimeInject;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -342,6 +344,111 @@ class ImportPinsTest {
         assertThat(Files.readString(app))
                 .as("app's own other is one step away, and brings it in Maven too")
                 .doesNotContain("exclude");
+    }
+
+    /** eladmin: the workspace leaves a library out below another, and a module's pin is too low. */
+    @Test
+    void a_managed_entry_that_only_excludes_is_no_pin_to_raise() throws Exception {
+        String entry = "leaf = { group = \"org.demo\", exclude = [\"org.demo:other\"] }\n";
+        Path root = manifest(".", "[workspace]\nmembers = [\"app\"]\n\n[java.managed-dependencies]\n" + entry)
+                .getParent();
+        Path app = manifest(
+                "app", "[java.dependencies]\nleaf = \"org.demo:leaf:1.0\"\nmiddle = \"org.demo:middle:1.0\"\n");
+
+        assertThat(raise(root)).singleElement().asString().contains("org.demo:leaf 1.0 raised to ");
+        assertThat(Files.readString(app)).doesNotContain("org.demo:leaf:1.0");
+        assertThat(Files.readString(root.resolve("jk.toml"))).contains(entry);
+    }
+
+    /** The one gives the version, the other what the library is without: a member has both. */
+    @Test
+    void a_member_s_managed_exclusions_leave_the_workspace_s_version() throws Exception {
+        publish("brings", "1.0", "org.demo:leaf:1.0");
+        publish("brings", "1.1", "org.demo:leaf:1.0");
+        publish("top", "1.0", "org.demo:brings:1.1");
+        Path root = manifest(
+                        ".",
+                        "[workspace]\nmembers = [\"app\"]\n\n[java.managed-dependencies]\nbrings = \"org.demo:brings:1.0\"\n")
+                .getParent();
+        manifest(
+                "app",
+                "[java.dependencies]\ntop = \"org.demo:top:1.0\"\n\n[java.managed-dependencies]\n"
+                        + "brings = { group = \"org.demo\", exclude = [\"org.demo:leaf\"] }\n");
+        Map<String, Lockfile> locks = new HashMap<>();
+        RepoGroup.clearProcessFetchCache();
+        RepoGroup repos = RepoGroup.of(new MavenRepo(
+                "fx",
+                dir.resolve("repo").toUri(),
+                new Http(),
+                new Cas(dir.resolve("cas")),
+                RepoCredential.ANONYMOUS,
+                false));
+
+        over(repos, locks::put).raise(root, List.of(), Map.of(), ImportProgress.NONE);
+
+        assertThat(Objects.requireNonNull(locks.get("app")).artifacts())
+                .extracting(a -> a.moduleArtifact() + " " + a.version())
+                .contains("top 1.0", "brings 1.0")
+                .noneMatch(a -> a.startsWith("leaf"));
+    }
+
+    /** From 4.12 on the lock adds the engine by itself; below it none runs the tests. */
+    @Test
+    void a_junit_4_that_a_library_brings_is_raised_only_where_its_engine_refuses_it() throws Exception {
+        for (String version : List.of("4.11", "4.13.2"))
+            ResolutionsTest.put(dir.resolve("repo"), "junit", "junit", version, List.of(), List.of(), "jar", null);
+        ResolutionsTest.put(
+                dir.resolve("repo"),
+                "org.junit.vintage",
+                "junit-vintage-engine",
+                "6.1.0",
+                List.of("junit:junit:4.13.2"),
+                List.of(),
+                "jar",
+                null);
+        publish("testlib", "1.0", "junit:junit:4.13.2");
+        publish("oldlib", "1.0", "junit:junit:4.11");
+        String jupiter = "junit-jupiter = \"org.junit.jupiter:junit-jupiter:6.1.0\"\n";
+        Path held = manifest("held", "[java.test-dependencies]\ntestlib = \"org.demo:testlib:1.0\"\n" + jupiter);
+        Path old = manifest(
+                "old", "[java.dependencies]\noldlib = \"org.demo:oldlib:1.0\"\n\n[java.test-dependencies]\n" + jupiter);
+        for (Path toml : List.of(held, old)) {
+            Path test = Files.createDirectories(toml.resolveSibling("src/test/java"))
+                    .resolve("ATest.java");
+            Files.writeString(test, "import org.junit.jupiter.api.Test;\nclass ATest {}\n");
+        }
+        assertThat(raise(old.getParent())).as("no test of it uses JUnit 4").isEmpty();
+        for (Path toml : List.of(held, old))
+            Files.writeString(
+                    toml.resolveSibling("src/test/java/ATest.java"),
+                    "public class ATest extends junit.framework.TestCase {}\n");
+
+        String before = Files.readString(held);
+        assertThat(raise(held.getParent())).as("the lock adds Vintage").isEmpty();
+        assertThat(Files.readString(held)).isEqualTo(before);
+        assertThat(raise(old.getParent()))
+                .singleElement()
+                .asString()
+                .contains("junit:junit 4.11, which its tests use, raised to 4.13.2 in [java.managed-dependencies]");
+        assertThat(raise(old.getParent())).as("raised now").isEmpty();
+    }
+
+    /** mall-tiny: Boot 2.7's BOM holds a Lombok that does not start in jk's javac. */
+    @Test
+    void a_lombok_that_a_library_or_a_bom_holds_too_old_is_said() throws Exception {
+        for (String version : List.of("1.18.24", "1.18.42"))
+            ResolutionsTest.put(
+                    dir.resolve("repo"), "org.projectlombok", "lombok", version, List.of(), List.of(), "jar", null);
+        publish("old", "1.0", "org.projectlombok:lombok:1.18.24");
+        publish("new", "1.0", "org.projectlombok:lombok:1.18.42");
+        assertThat(raise(manifest("a", "[java.dependencies]\nold = \"org.demo:old:1.0\"\n")
+                        .getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("Lombok 1.18.24 does not run in the javac of JDK 25");
+        assertThat(raise(manifest("b", "[java.dependencies]\nnew = \"org.demo:new:1.0\"\n")
+                        .getParent()))
+                .isEmpty();
     }
 
     /** core's tests declare what core brings: in Maven app still has it from core, and runs with it. */

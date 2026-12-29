@@ -50,12 +50,14 @@ public final class JaxbPreset implements Plugin, BuildExtension {
     /**
      * The generator entry the table expands to: every schema under {@code src} and every binding
      * as the inputs, xjc's options as the arguments, the schema directory itself at the end — xjc
-     * compiles a directory's schemas in one run. {@code -no-header} keeps the generated sources
+     * compiles a directory's schemas in one run — or the one schema {@code src} names. {@code -no-header} keeps the generated sources
      * free of a timestamp, so an unchanged schema is a byte-identical output.
      */
     static GeneratorEntry entry(PluginConfig config) {
         String src = config.stringOpt("src").orElse("src/main/xsd");
-        List<String> inputs = new ArrayList<>(List.of(src + "/**/*.xsd"));
+        // One schema names others by a path from its own folder.
+        String folder = !src.endsWith(".xsd") ? src : src.contains("/") ? src.substring(0, src.lastIndexOf('/')) : "";
+        List<String> inputs = new ArrayList<>(List.of((folder.isEmpty() ? "" : folder + "/") + "**/*.xsd"));
         List<String> args = new ArrayList<>(List.of("-d", "${out}", "-no-header", "-quiet"));
         config.stringOpt("package").ifPresent(pkg -> args.addAll(List.of("-p", pkg)));
         for (String binding : config.stringList("bindings")) {

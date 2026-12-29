@@ -46,6 +46,8 @@ if (rulesPath) RULE_READS = new JsonSlurperClassic().parse(new File(rulesPath)) 
 gradle.projectsLoaded { g -> println("jk-import: projects " + g.rootProject.allprojects.size()) }
 gradle.afterProject { Project p -> println("jk-import: evaluated " + p.path) }
 
+@Field final String PROCESSOR_SERVICE = 'META-INF/services/javax.annotation.processing.Processor'
+
 // By project path, '' for the settings: what could not be read, each [what, why], and what was
 // read and has no place in the model, in words.
 @Field final Map<String, List> UNREAD = new java.util.concurrent.ConcurrentHashMap()
@@ -130,6 +132,7 @@ gradle.allprojects { Project p ->
             managedOnClasspaths(p, m)
             m.shipped = shipped(p)
             m.leftOut = leftOut(p)
+            processorsOf(p, m, p.rootProject)
             m.unread = UNREAD[p.path] ?: []
             m.notCarried = NOT_CARRIED[p.path] ?: []
             projectFile(p).text = JsonOutput.toJson(m)
@@ -1684,6 +1687,76 @@ def beforeTheTask(Object sp) {
     return sp
 }
 
+// The processors each source set's Java compile runs, as the dependencies of the configurations that
+// give them (`annotationProcessor`, `kapt`, `ksp` and what those extend): `processors`. For a compile
+// that is given none, `registers`: what on its class path is a processor, which Gradle leaves
+// alone and javac's own search would run. Gradle before 5.0 still searched there, and says nothing here.
+def processorsOf(Project p, Map m, Project root) {
+    if (org.gradle.util.GradleVersion.current() < org.gradle.util.GradleVersion.version('5.0')) return
+    for (s in (sourceSetsOf(p) ?: [])) {
+        def compile = m.sourceSets.find { it.name == s.name }?.compile
+        if (compile == null) continue
+        read(p, "the annotation processors of $compile.task".toString()) {
+            def task = p.tasks.findByName(compile.task)
+            def path = task.options.annotationProcessorPath
+            // Resolved first: a plugin may add its processor only then.
+            def files = path == null ? [] : path.files
+            def kotlin = s.name == 'main' ? ['kapt', 'ksp'] : ['kapt' + s.name.capitalize(), 'ksp' + s.name.capitalize()]
+            def given = ([s.annotationProcessorConfigurationName] + kotlin).collect { p.configurations.findByName(it) }.findAll { it != null }
+            compile.processors = given.collectMany { it.allDependencies.toList() }.unique().collect { describeDependency(p, it, root) }.findAll { !it.category?.endsWith('platform') }
+            if (files && !compile.processors) notCarried(p, "the annotationProcessorPath $compile.task sets by hand (${files*.name.join(', ')})")
+            if (!files && !compile.processors) compile.registers = task.classpath.files.findAll { registersProcessor(p, it) }.collect { it.file ? it.name : (projectOf(p, it)?.path ?: it.name) }.unique()
+        }
+    }
+}
+
+// Whether a class path entry registers an annotation processor: a jar or folder with the service
+// file, or one a project of the build is yet to write from sources that have it.
+def registersProcessor(Project p, File entry) {
+    if (entry.file) {
+        if (!entry.name.endsWith('.jar')) return false
+        def zip = new java.util.zip.ZipFile(entry)
+        try {
+            return zip.getEntry(PROCESSOR_SERVICE) != null
+        } finally {
+            zip.close()
+        }
+    }
+    if (new File(entry, PROCESSOR_SERVICE).file) return true
+    def of = projectOf(p, entry)
+    def main = of == null ? null : sourceSetsOf(of)?.findByName('main')
+    if (main == null) return false
+    if (main.resources.srcDirs.any { new File(it, PROCESSOR_SERVICE).file }) return true
+    // AutoService writes the file, for a class that carries its annotation.
+    return main.allJava.files.any { it.name.endsWith('.java') && it.file && it.text.with { contains('@AutoService') && contains('javax.annotation.processing') } }
+}
+
+// The project of the build whose output `entry` is; null for any other folder.
+def projectOf(Project p, File entry) {
+    p.rootProject.allprojects.find { entry.toPath().startsWith(buildDirOf(it).toPath()) }
+}
+
+// What a jar of a project is packed from: whether its tests alone, which `tests` or `test` as its
+// classifier says too.
+def packsTests(Project q, artifact) {
+    if (artifact.classifier in ['test', 'tests']) return true
+    def test = sourceSetsOf(q)?.findByName('test')
+    def task = artifact.hasProperty('archiveTask') ? artifact.archiveTask : answers(artifact, 'getArchiveTask') ? artifact.archiveTask : null
+    if (test == null || task == null) return false
+    def own = test.output.files*.toPath()
+    def from = []
+    task.mainSpec.sourcePaths.each { sp -> from.addAll(sourceFiles(q, sp)) }
+    return !from.isEmpty() && from.every { f -> own.any { f.toPath().startsWith(it) } }
+}
+
+// Whether the configuration `name` asked of project `path` holds the jar of its tests.
+def testsOf(Project p, String path, String name) {
+    if (name == null || name == 'default') return false
+    def q = p.rootProject.findProject(path)
+    def artifacts = q?.configurations?.findByName(name)?.allArtifacts?.toList()
+    return artifacts ? artifacts.every { packsTests(q, it) } : false
+}
+
 def relPath(Project p, File f) {
     p.projectDir.toPath().relativize(f.toPath().normalize()).toString().replace('\\', '/')
 }
@@ -1762,14 +1835,12 @@ def ownManagement(dm) {
     return privateField(dm, 'dependencyManagementContainer').globalDependencyManagement
 }
 
-// The `exclude`s of `dependencyManagement { dependencies { } }`: on the declared dependency each is of, a
-// row for a library that others bring. One configuration's own block is a row too.
+// The `exclude`s of `dependencyManagement { dependencies { } }`, by the library each is of, whatever
+// brings that. One configuration's own block is a row.
 def managedExclusions(Project p, Map m, dm) {
     privateField(privateField(ownManagement(dm), 'explicitExclusions'), 'exclusionsByDependency').each { module, exclusions ->
         def patterns = exclusions.collect { it.groupId + ':' + it.artifactId }.sort()
-        def on = m.configurations.collectMany { c -> c.dependencies.findAll { it.kind == 'module' && it.group + ':' + it.artifact == module } }
-        on.each { it.excludes = ((it.excludes ?: []) + patterns).unique() }
-        if (patterns && !on) notCarried(p, "exclude ${patterns.join(', ')} of $module in dependencyManagement { }")
+        if (patterns) m.managedExclusions = (m.managedExclusions ?: [:]) + [(module.toString()): patterns]
     }
     // The plugin has one for each configuration it was asked about, most of them empty.
     privateField(privateField(dm, 'dependencyManagementContainer'), 'configurationDependencyManagement').each { configuration, own ->
@@ -2015,6 +2086,7 @@ def describeDependency(Project p, Dependency d, Project root) {
         // Gradle 8.11 brought path, and Gradle 9 has no dependencyProject.
         def r = [kind: 'project', projectPath: answers(d, 'getPath') ? d.path : d.dependencyProject.path]
         if (read(p, "whether $d.name is a testFixtures(…)".toString(), false) { requestsTestFixtures(d) }) r.fixtures = true
+        if (read(p, "what configuration $d.targetConfiguration of $r.projectPath holds".toString(), false) { testsOf(p, r.projectPath, d.targetConfiguration) }) r.tests = true
         if (category) r.category = category
         if (!d.transitive) r.intransitive = true
         r.excludes = d.excludeRules.collect { pattern(it) }
@@ -2054,7 +2126,8 @@ def describeDependency(Project p, Dependency d, Project root) {
 def otherwiseAsked(Project p, Dependency d) {
     if (!(d instanceof ProjectDependency || d instanceof ExternalModuleDependency)) return
     def of = d instanceof ExternalModuleDependency ? "$d.group:$d.name" : answers(d, 'getPath') ? d.path : d.dependencyProject.path
-    if (d.targetConfiguration && d.targetConfiguration != 'default') notCarried(p, "the configuration $d.targetConfiguration asked of $of, for which its main jar is written")
+    def tests = d instanceof ProjectDependency && attempt({ testsOf(p, of, d.targetConfiguration) }) { false }
+    if (!tests && d.targetConfiguration && d.targetConfiguration != 'default') notCarried(p, "the configuration $d.targetConfiguration asked of $of, for which its main jar is written")
     if (!answers(d, 'getAttributes')) return
     d.attributes.keySet().collect { it.name }.findAll { !(it in ['org.gradle.category', 'org.gradle.component.category']) }
             // The Kotlin plugin asks for its platform on every edge.

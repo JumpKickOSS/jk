@@ -50,6 +50,29 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.
+- **`jk import` keeps every annotation processor that the build ran.** A POM with Lombok and AutoService, or Spring's
+  configuration processor, as plain dependencies got a table of the names jk knew, and the others stopped without a word:
+  no `META-INF/services`, no `spring-configuration-metadata.json`, a green build. jk now finds them on the class
+  path, as Maven does. A Gradle build gets what `annotationProcessor` and `testAnnotationProcessor` hold, whatever
+  configuration gives it, and no processor that is on the class path alone. `<annotationProcessors>`,
+  `maven.compiler.proc` and kapt's processors are read too. Import again if you use more than one processor.
+- **A module's tests jar asked for by classifier is its tests.** `<classifier>tests</classifier>` on a module of the
+  build (feign), and in Gradle a configuration that holds the jar of its tests, became the module's own classes. Another
+  classifier of a module has a row in the report.
+- **More imported builds lock and compile.** From Gradle: JUnit below 4.12 is raised, as from Maven (eureka); `groovy-all` is
+  the build's Groovy, with no second one beside it; a dynamic version that a platform raises is written as what Gradle
+  resolved (zuul); a level below 8 is written as 8, with a row (hamkrest). From Maven: the one schema that
+  `jaxb2-maven-plugin` names is `[java.jaxb] src`, which takes a file now.
+- **Kotlin and Groovy see the Java of `extra-src`.** It was compiled after them: "Unresolved reference". KSP reads it too,
+  and other processors run over the Java that a KSP processor writes.
+- **`jk import` keeps the exclusions that a build manages.** Those of a `<dependencyManagement>` entry without a version, and
+  of Gradle's `dependencyManagement { }`, were a line of the report, so a Spring Boot application on Log4j had Logback beside
+  it. They are in `[java.managed-dependencies]` now, where an entry may say `exclude` alone, and hold in the tests too. A
+  version that the build sets over its BOM's keeps the BOM's exclusions. Import again, or add the entry.
+- **An import raises a JUnit 4 older than 4.12 that a library or a BOM holds**, where the tests use it: without that nothing
+  runs them. An import whose lock is refused says so, with the reason.
+- **The advice for an old Lombok works.** jk compiles with its own JDK's javac whatever `[java] jdk` names, so the row asks for
+  Lombok 1.18.40 or later. A Lombok that a BOM holds too old has the row as well.
 - **`jk import` keeps source and test folders outside the module.** A `<sourceDirectory>`,
   `<testSourceDirectory>` or Gradle `srcDirs` such as `../src` (kryo) was dropped, the tests without a word. It is now
   `extra-src`, and Gradle's other source and resource folders inside the project are written too. What `jk.toml`

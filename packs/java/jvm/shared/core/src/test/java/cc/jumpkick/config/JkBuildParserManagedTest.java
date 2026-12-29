@@ -10,6 +10,7 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -35,6 +36,18 @@ class JkBuildParserManagedTest {
         assertThat(parsed.dependencies().of(Scope.MANAGED))
                 .allSatisfy(d -> assertThat(d.version()).isInstanceOf(VersionSelector.Exact.class));
         assertThat(parsed.dependencies().of(Scope.MAIN)).hasSize(1);
+    }
+
+    @Test
+    void a_managed_entry_may_only_exclude() {
+        JkBuild parsed = JkBuildParser.parse(PROJECT + """
+                [java.managed-dependencies]
+                snakeyaml = { group = "org.yaml", name = "snakeyaml", exclude = ["commons-io:*"] }
+                """);
+
+        assertThat(parsed.dependencies().of(Scope.MANAGED))
+                .extracting(Dependency::module, Dependency::isPlatformManaged, Dependency::exclusions)
+                .containsExactly(tuple("org.yaml:snakeyaml", true, List.of("commons-io:*")));
     }
 
     @Test

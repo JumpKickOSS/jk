@@ -291,6 +291,77 @@ class ManagedDependenciesLockTest {
         assertThat(row(lock, LEAF).excludedBy()).containsExactly("com.foo:deep <- jk.toml:leaf");
     }
 
+    /** An entry without a version leaves that to who asks for the library, in the tests' graph too. */
+    @Test
+    void a_managed_entry_that_only_excludes_holds_wherever_its_module_comes_from(@TempDir Path tempDir)
+            throws Exception {
+        publishLeafWithDeep();
+        upstream.pom("com.foo", "middle", "1.0", """
+                <project>
+                  <groupId>com.foo</groupId><artifactId>middle</artifactId><version>1.0</version>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.foo</groupId><artifactId>leaf</artifactId><version>1.0</version>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+        for (Scope scope : List.of(Scope.MAIN, Scope.TEST)) {
+            JkBuild project = project(Map.of(
+                    scope,
+                    List.of(new Dependency("com.foo:middle", VersionSelector.parse("=1.0"))),
+                    Scope.MANAGED,
+                    List.of(Dependency.platformManaged("leaf", "com.foo:leaf")
+                            .withExclusions(List.of("com.foo:deep")))));
+
+            Lockfile lock = new LockOrchestrator(repoGroup(tempDir.resolve(scope.name()))).lock(project);
+
+            assertThat(row(lock, LEAF).version()).isEqualTo("1.0");
+            assertThat(lock.artifacts())
+                    .as(scope.name())
+                    .extracting(Lockfile.Artifact::packageKey)
+                    .doesNotContain("com.foo:deep:jar:");
+            assertThat(row(lock, LEAF).excludedBy()).containsExactly("com.foo:deep <- jk.toml:leaf");
+        }
+    }
+
+    /** As the entry of the project's own table: a BOM may exclude below a library it gives no version. */
+    @Test
+    void a_boms_entry_without_a_version_excludes_all_the_same(@TempDir Path tempDir) throws Exception {
+        publishLeafWithDeep();
+        upstream.pom("com.foo", "middle", "1.0", """
+                <project>
+                  <groupId>com.foo</groupId><artifactId>middle</artifactId><version>1.0</version>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.foo</groupId><artifactId>leaf</artifactId><version>1.0</version>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+        upstream.pom("org.example", "excluding-bom", "1.0", """
+                <project>
+                  <groupId>org.example</groupId><artifactId>excluding-bom</artifactId><version>1.0</version>
+                  <packaging>pom</packaging>
+                  <dependencyManagement><dependencies>
+                    <dependency>
+                      <groupId>com.foo</groupId><artifactId>leaf</artifactId>
+                      <exclusions>
+                        <exclusion><groupId>com.foo</groupId><artifactId>deep</artifactId></exclusion>
+                      </exclusions>
+                    </dependency>
+                  </dependencies></dependencyManagement>
+                </project>
+                """);
+        JkBuild project = project(Map.of(
+                Scope.MAIN, List.of(new Dependency("com.foo:middle", VersionSelector.parse("=1.0"))),
+                Scope.PLATFORM, List.of(new Dependency("org.example:excluding-bom", VersionSelector.parse("=1.0")))));
+
+        Lockfile lock = new LockOrchestrator(repoGroup(tempDir)).lock(project);
+
+        assertThat(lock.artifacts()).extracting(Lockfile.Artifact::packageKey).doesNotContain("com.foo:deep:jar:");
+    }
+
     private static ResolveObserver recording(List<String> overrides) {
         return new ResolveObserver() {
             @Override

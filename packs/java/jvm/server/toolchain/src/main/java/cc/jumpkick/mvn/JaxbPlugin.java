@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The two JAXB schema-compiler plugins are the {@code [java.jaxb]} preset. MojoHaus's {@code
- * jaxb2-maven-plugin}: the first {@code <sources>} directory is {@code src}, {@code <packageName>}
+ * jaxb2-maven-plugin}: the first of {@code <sources>}, a directory or one schema, is {@code src}, {@code <packageName>}
  * is {@code package}, {@code <xjbSources>} are {@code bindings}, {@code <encoding>},
  * {@code <extension>} and {@code <arguments>} are their keys, {@code <noPackageLevelAnnotations>}
  * is the {@code -npa} argument, and a {@code schemagen} goal is a row. The jvnet {@code
@@ -144,7 +144,7 @@ final class JaxbPlugin {
         return new Mapped(new PluginConfig("jaxb", table), Map.of(output, ADD_SOURCE_ROW));
     }
 
-    /** The usable text of each child of {@code <list>}, in order. */
+    /** The usable text of each element of {@code <list>}, in order. */
     private static List<String> children(Xpp3Dom config, String list) {
         List<String> out = new ArrayList<>();
         Xpp3Dom holder = config.getChild(list);
@@ -152,6 +152,11 @@ final class JaxbPlugin {
         for (Xpp3Dom child : holder.getChildren()) {
             String value = PluginFacts.usable(child.getValue());
             if (value != null) out.add(value);
+        }
+        // Maven splits the text of a list that has no elements at its commas.
+        String text = holder.getChildCount() > 0 ? null : PluginFacts.usable(holder.getValue());
+        if (text != null) {
+            for (String one : text.split(",")) if (!one.isBlank()) out.add(one.strip());
         }
         return out;
     }

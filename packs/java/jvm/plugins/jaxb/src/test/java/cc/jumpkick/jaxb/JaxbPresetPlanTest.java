@@ -37,6 +37,15 @@ class JaxbPresetPlanTest {
         assertThat(entry.classpath()).isEmpty();
     }
 
+    /** spring-ws-samples: one schema of a folder, which includes another beside it. */
+    @Test
+    void one_schema_is_compiled_alone_and_its_folder_is_read() {
+        GeneratorEntry entry =
+                JaxbPreset.entry(new PluginConfig("jaxb", Map.of("src", "src/main/resources/messages.xsd")));
+        assertThat(entry.inputs()).containsExactly("src/main/resources/**/*.xsd");
+        assertThat(entry.args()).endsWith("${module.dir}/src/main/resources/messages.xsd");
+    }
+
     @Test
     void every_key_reaches_xjc_and_the_bindings_join_the_inputs() {
         GeneratorEntry entry = JaxbPreset.entry(new PluginConfig(

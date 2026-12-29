@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.compile.AssemblyPackager;
 import cc.jumpkick.compile.ClasspathProcessors;
 import cc.jumpkick.compile.JarPackager;
+import cc.jumpkick.compile.KspProcessors;
 import cc.jumpkick.compile.LibDirLayout;
 import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.config.FormatStyles;
@@ -375,11 +376,17 @@ public final class PackWorkerMain {
         List<String> args = GeneratedSources.unchecked(J.strs(spec, "args"), x.inputs(Plugins.ROLE_GENERATED_SOURCES));
         List<Path> processorPath = x.inputs("processorpath");
         if (processorPath.isEmpty() && J.bool(spec, "discoverProcessors")) {
-            processorPath = ClasspathProcessors.discoveredPath(classpath);
+            // One that is named needs no registration.
+            processorPath = args.contains("-processor")
+                    ? List.copyOf(classpath)
+                    : ClasspathProcessors.discoveredPath(classpath);
         }
         // A declared processor path is all javac looks for one on; scalac takes macros off the classpath.
         if (!scala.isEmpty() || x.inputs("processorpath").isEmpty()) ExtensionHelpers.report(x, spec, !scala.isEmpty());
         if (processingOff(args)) processorPath = List.of();
+        // The KSP round ahead ran the jars that register a KSP provider, over the Java sources too.
+        if (!x.inputs(Langs.ROLE_KSP_JAVA).isEmpty())
+            processorPath = KspProcessors.split(processorPath).javac();
         Path classes = x.output("classes", "test-classes");
         Path report = x.optionalOutput("diagnostics");
         int release = (int) J.num(spec, "release", Runtime.version().feature());

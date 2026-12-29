@@ -93,6 +93,8 @@ record GradleModel(
             List<SourceSet> sourceSets,
             List<Configuration> configurations,
             Map<String, String> managedVersions,
+            /** {@code group:artifact} → what {@code dependencyManagement { }} leaves out below it, whatever brings it. */
+            Map<String, List<String>> managedExclusions,
             @Nullable String springBootBom,
             List<String> importedBoms,
             List<Task> tasks,
@@ -220,9 +222,19 @@ record GradleModel(
 
     /**
      * A source set's Java compile task: its {@code options.release} ({@code 0} for none), its own
-     * source and target compatibility, and what it hands javac.
+     * source and target compatibility, and what it hands javac. {@code processors} are the
+     * dependencies that give its annotation processors, kapt's and KSP's among them; null where Gradle
+     * does not say (before 5.0 it searched the class path too). {@code registers} names what of the
+     * class path of a compile without any is a processor all the same.
      */
-    record Compile(String task, int release, int source, int target, List<String> args) {}
+    record Compile(
+            String task,
+            int release,
+            int source,
+            int target,
+            List<String> args,
+            @Nullable List<Dependency> processors,
+            List<String> registers) {}
 
     /**
      * The {@code com.github.bjornvester.xjc} extension: the schema directory, the one package the
@@ -353,7 +365,8 @@ record GradleModel(
      * (a sibling, {@code projectPath}), {@code files} or {@code other}. {@code version} is the
      * declared version, empty when the declaration carried none; {@code strict}/{@code
      * required}/{@code prefer} are the rich-version parts; {@code category} is {@code platform} or
-     * {@code enforced-platform} for a BOM; {@code fixtures} marks {@code testFixtures(project(...))}.
+     * {@code enforced-platform} for a BOM; {@code fixtures} marks {@code testFixtures(project(...))},
+     * {@code tests} a project asked for a configuration that holds the jar of its tests.
      */
     record Dependency(
             String kind,
@@ -370,6 +383,7 @@ record GradleModel(
             @Nullable String type,
             @Nullable String projectPath,
             boolean fixtures,
+            boolean tests,
             List<String> files,
             @Nullable String text) {
 
@@ -394,6 +408,7 @@ record GradleModel(
                     type,
                     projectPath,
                     fixtures,
+                    tests,
                     files,
                     text);
         }
@@ -734,6 +749,7 @@ record GradleModel(
                 sourceSets,
                 configurations,
                 Jsonl.strMap(p, MANAGED_VERSIONS),
+                lists(Jsonl.nested(p, "managedExclusions")),
                 Jsonl.str(p, SPRING_BOOT_BOM),
                 Jsonl.strArray(p, IMPORTED_BOMS),
                 tasks,
@@ -958,7 +974,13 @@ record GradleModel(
                 Jsonl.intValue(c, RELEASE, 0),
                 major(Jsonl.str(c, SOURCE_COMPATIBILITY)),
                 major(Jsonl.str(c, TARGET_COMPATIBILITY)),
-                strings(c, "args"));
+                strings(c, "args"),
+                c.contains("\"processors\"")
+                        ? Jsonl.objectArray(c, "processors").stream()
+                                .map(GradleModel::parseDependency)
+                                .toList()
+                        : null,
+                strings(c, "registers"));
     }
 
     /** {@code group:artifact@version} rows as every version each module has. */
@@ -1013,6 +1035,7 @@ record GradleModel(
                 Jsonl.str(d, TYPE),
                 Jsonl.str(d, PROJECT_PATH),
                 Jsonl.bool(d, FIXTURES, false),
+                Jsonl.bool(d, "tests", false),
                 Jsonl.strArray(d, FILES),
                 Jsonl.str(d, TEXT));
     }

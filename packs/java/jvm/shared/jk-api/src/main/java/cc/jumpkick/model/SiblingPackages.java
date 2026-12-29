@@ -193,7 +193,9 @@ final class SiblingPackages {
 
     /** {@code found} at the version the managed table gives its module, or as it is. */
     private Dependency managed(Dependency found) {
-        for (Dependency d : managed) if (d.module().equals(found.module())) return found.withVersion(d.version());
+        for (Dependency d : managed) {
+            if (d.module().equals(found.module()) && !d.isPlatformManaged()) return found.withVersion(d.version());
+        }
         return found;
     }
 }

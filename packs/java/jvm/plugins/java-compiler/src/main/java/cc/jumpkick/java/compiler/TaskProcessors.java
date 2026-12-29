@@ -7,6 +7,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -33,6 +34,33 @@ final class TaskProcessors implements AutoCloseable {
     private TaskProcessors(URLClassLoader loader, List<Processor> processors) {
         this.loader = loader;
         this.processors = processors;
+    }
+
+    /**
+     * Loads the processors that {@code options} name ({@code -processor a.B,c.D}), as javac does, else
+     * those {@code processorPath} registers.
+     */
+    static TaskProcessors load(List<Path> processorPath, String... options) {
+        int at = Arrays.asList(options).lastIndexOf("-processor");
+        if (at < 0 || at + 1 >= options.length) return load(processorPath);
+        URLClassLoader loader = new URLClassLoader(urls(processorPath), ClassLoader.getPlatformClassLoader());
+        List<Processor> processors = new ArrayList<>();
+        for (String name : options[at + 1].split(",")) {
+            try {
+                processors.add((Processor)
+                        loader.loadClass(name.strip()).getDeclaredConstructor().newInstance());
+            } catch (ReflectiveOperationException | ClassCastException e) {
+                close(loader);
+                throw new IllegalStateException(
+                        "-processor names " + name.strip()
+                                + ", which is no annotation processor on the processor path: " + e,
+                        e);
+            } catch (LinkageError e) {
+                close(loader);
+                throw unlinkable(e);
+            }
+        }
+        return new TaskProcessors(loader, List.copyOf(processors));
     }
 
     /**

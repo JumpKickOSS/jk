@@ -544,7 +544,8 @@ public final class ProjectImport {
     private static void notChecked(Exception e, List<ManagedOverride> overrides, ImportReport.Builder out) {
         Log.debug("import: pins not checked", e);
         if (!overrides.isEmpty()) out.warning(ManagedOverride.line(overrides));
-        out.warning("pins not checked; jk lock reports any set too low");
+        String why = String.valueOf(e.getMessage()).lines().findFirst().orElse("");
+        out.warning("pins not checked (" + why + "); jk lock reports any set too low");
     }
 
     /** {@code report} with one warning per raised pin, or one naming why the pins were not checked. */
@@ -566,7 +567,11 @@ public final class ProjectImport {
         }
         if (lines.isEmpty() && failed == null) return report;
         ImportReport.Builder out = rebuilt(report);
-        for (String line : lines) out.warning(line);
+        for (String line : lines) {
+            // Of a module's own row the lock can say the same again: a Lombok that a BOM holds.
+            if (report.issues().stream()
+                    .noneMatch(i -> i.message().equals(line) || i.message().endsWith(": " + line))) out.warning(line);
+        }
         if (failed != null) notChecked(failed, overrides, out);
         return out.build();
     }

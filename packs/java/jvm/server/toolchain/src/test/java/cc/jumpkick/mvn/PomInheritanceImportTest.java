@@ -878,7 +878,11 @@ class PomInheritanceImportTest {
                         "1",
                         "<properties><tomcat.version>10</tomcat.version><up.version>2</up.version>"
                                 + "<down.version>5</down.version><same.version>7</same.version></properties>"
-                                + managing(entry("tomcat", "${tomcat.version}", "")
+                                + managing(entry(
+                                                "tomcat",
+                                                "${tomcat.version}",
+                                                "<exclusions><exclusion><groupId>org.ex</groupId>"
+                                                        + "<artifactId>noise</artifactId></exclusion></exclusions>")
                                         + entry("tomcat-el", "${tomcat.version}", "")
                                         + entry("same", "${same.version}", "")
                                         + entry("up-bom", "${up.version}", imported)
@@ -916,6 +920,9 @@ class PomInheritanceImportTest {
                 .containsExactly("org.ex:boot=1", "org.ex:up-bom=3");
         assertThat(versions(moved.jkBuild().dependencies().of(Scope.MANAGED)))
                 .containsExactly("org.ex:down-core=4", "org.ex:tomcat=11", "org.ex:tomcat-el=11");
+        assertThat(moved.jkBuild().dependencies().of(Scope.MANAGED).get(1).exclusions())
+                .as("the row takes the parent's entry's place, exclusions and all")
+                .containsExactly("org.ex:noise");
         assertThat(moved.overrides())
                 .extracting(ManagedOverride::module, ManagedOverride::instead)
                 .contains(tuple("org.ex:tomcat", "10"), tuple("org.ex:up-bom", ""));

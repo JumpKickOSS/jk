@@ -71,6 +71,28 @@ class GradleExporterTest {
         assertThat(kts).doesNotContain("\n    implementation(\"commons-io");
     }
 
+    /** A constraint of Gradle's excludes nothing. */
+    @Test
+    void a_managed_entry_that_only_excludes_is_a_row_of_the_export() {
+        JkBuild b = parse("""
+                name  = "app"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.managed-dependencies]
+                commons-io = { group = "commons-io", exclude = ["org.example:noise"] }
+                """);
+
+        GradleExporter.Result exported = GradleExporter.export(b, Map.of());
+
+        assertThat(exported.buildFiles().get("")).doesNotContain("constraints", "commons-io");
+        assertThat(exported.report().issues())
+                .anyMatch(i -> i.message().startsWith("commons-io:commons-io: exclusions org.example:noise dropped"));
+    }
+
     /** Gradle resolves a processor path apart, where no constraint of the class path's reaches. */
     @Test
     void managed_dependencies_hold_on_the_processor_paths() {

@@ -23,6 +23,20 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class PomSchemaGeneratorImportTest {
 
+    /** spring-ws-samples: {@code <sources>} is the text of one schema, with no element in it. */
+    @Test
+    void the_one_schema_of_a_jaxb_plugin_is_the_src(@TempDir Path tempDir) throws Exception {
+        PomImporter.Result result = TestImporters.importXml(tempDir, """
+                <project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version>
+                <build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>jaxb2-maven-plugin</artifactId>
+                  <version>3.2.0</version><executions><execution><goals><goal>xjc</goal></goals></execution></executions>
+                  <configuration><sources>${project.basedir}/src/main/resources/hr.xsd</sources>
+                  <packageName>g.hr</packageName></configuration></plugin></plugins></build></project>
+                """);
+        assertThat(result.jkBuild().pluginConfig("jaxb").orElseThrow().values())
+                .containsOnly(Map.entry("src", "src/main/resources/hr.xsd"), Map.entry("package", "g.hr"));
+    }
+
     /**
      * Confluent's schema-registry plugin downloading two subjects into the Avro plugin's source
      * directory: [java.schema-registry] carries them, [java.avro] keeps its own root, and the key and secret

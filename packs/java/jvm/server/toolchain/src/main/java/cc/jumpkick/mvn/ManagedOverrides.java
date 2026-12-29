@@ -82,10 +82,14 @@ final class ManagedOverrides {
             byScope.computeIfAbsent(Scope.PLATFORM, s -> new ArrayList<>()).add(DependencyMapping.toDependency(bom));
             out.add(new ManagedOverride(Scope.PLATFORM, bom.module(), version, ""));
         }
+        Map<String, Pom.Dep> exclusions = em.managedExclusions();
         List<Dependency> rows = byScope.computeIfAbsent(Scope.MANAGED, s -> new ArrayList<>());
         for (Map.Entry<String, String> e : left.entrySet()) {
             String module = e.getKey();
-            rows.add(row(module, e.getValue()));
+            // The row takes the entry's place, so it says what that excludes too.
+            Pom.Dep excluding = exclusions.get(module);
+            Dependency row = row(module, e.getValue());
+            rows.add(excluding == null ? row : ExclusionMapping.apply(row, excluding, report));
             out.add(new ManagedOverride(Scope.MANAGED, module, e.getValue(), says.getOrDefault(module, "")));
         }
         if (rows.isEmpty()) byScope.remove(Scope.MANAGED);
@@ -119,7 +123,11 @@ final class ManagedOverrides {
         for (Map.Entry<String, String> e : new TreeMap<>(versions).entrySet()) {
             String said = says.getOrDefault(e.getKey(), "");
             if (said.equals(e.getValue()) || written.contains(e.getKey())) continue;
-            rows.add(row(e.getKey(), e.getValue()));
+            Dependency row = row(e.getKey(), e.getValue());
+            // An entry that only excludes takes the version: one module has one.
+            boolean excludes = rows.stream().anyMatch(d -> d.module().equals(row.module()));
+            if (excludes) rows.replaceAll(d -> d.module().equals(row.module()) ? d.withVersion(row.version()) : d);
+            else rows.add(row);
             overrides.add(new ManagedOverride(Scope.MANAGED, e.getKey(), e.getValue(), said));
         }
         if (rows.isEmpty()) return member;

@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedJUnit;
+import cc.jumpkick.compat.ImportedJavac;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.JavacOptions;
@@ -16,6 +17,7 @@ import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.InFlightRequests;
+import cc.jumpkick.layout.Languages;
 import cc.jumpkick.layout.SourceFilter;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.BuildBlock;
@@ -350,8 +352,10 @@ public final class PomImporter {
                 SourceTreePlugins.map(em, generators.outputRoots(), consumedPlugins, report, inherited, false);
         Project project = mapProject(em, report, sourceTree);
         PluginFacts.ProcessorPaths processorPaths = PluginFacts.annotationProcessorPaths(em.model());
+        boolean searched = processorPaths.all().isEmpty();
         // The [java.helidon] table contributes Helidon's processors and its BOM.
         if (helidon != null) processorPaths = helidon.processors(processorPaths);
+        processorPaths = LanguagePlugins.kapt(em.model(), processorPaths, report);
         Set<String> platformSupplied = new HashSet<>();
         Set<String> bomSupplied = new HashSet<>();
         Set<String> reactorSupplied = new HashSet<>();
@@ -377,7 +381,7 @@ public final class PomImporter {
                         report)));
         PomDependencies.processorPaths(processorPaths, byScope, report);
         ImportedJUnit.tooOld(byScope, Map.of(), report);
-        ImportedLombok.tooOld(byScope, Map.of(), project.jdk() == null ? 0 : ImportJdk.feature(project.jdk()), report);
+        ImportedLombok.tooOld(byScope, Map.of(), report);
         PluginFacts.kotlin(em.model()).map(PluginFacts.Kotlin::version).ifPresent(declared -> {
             VersionSelector from = VersionSelector.parse(declared);
             ImportedKotlin.raisePins(
@@ -450,6 +454,7 @@ public final class PomImporter {
         jkBuild = withTestRelease(jkBuild, em.model(), report);
         jkBuild = withTestJdk(jkBuild, em.model());
         jkBuild = FoldedJdkRange.apply(jkBuild, em, report);
+        if (searched) jkBuild = withoutSearch(jkBuild, em, report);
         List<String> jarExclude = PluginFacts.jarExcludes(em.model());
         if (!jarExclude.isEmpty()) jkBuild = jkBuild.withBuild(jkBuild.build().withJarExclude(jarExclude));
         jkBuild = NullnessImport.map(jkBuild, report);
@@ -474,6 +479,38 @@ public final class PomImporter {
                 em.model().getDependencies().stream()
                         .map(d -> d.getGroupId() + ":" + d.getArtifactId())
                         .toList());
+    }
+
+    /** The JDK whose javac looks for no processor on the class path unless told to. */
+    private static final int SEARCHES_NO_MORE = 23;
+
+    /**
+     * {@code build} without a search for processors where Maven has none: its POM names no processor,
+     * and javac stopped looking for them on the class path in JDK 23, on which this build runs at
+     * the earliest. jk looks there whatever the JDK.
+     */
+    private static JkBuild withoutSearch(JkBuild build, EffectiveModel em, ImportReport.Builder report) {
+        if (em.jdk() < SEARCHES_NO_MORE) return build;
+        File dir = em.model().getProjectDirectory();
+        if (dir != null) {
+            List<String> roots = new ArrayList<>(List.of(
+                    PluginFacts.mainSourceDirectory(em.model()),
+                    "src/test/java",
+                    "src/main/groovy",
+                    "src/test/groovy"));
+            roots.addAll(build.build().extraSrc());
+            roots.addAll(build.build().testExtraSrc());
+            if (roots.stream()
+                    .map(dir.toPath()::resolve)
+                    .noneMatch(r -> Languages.anySourceUnder(r, ".java") || Languages.anySourceUnder(r, ".groovy")))
+                return build;
+        }
+        JkBuild written = ImportedJavac.withoutProcessors(build, true, true);
+        if (written.equals(build)) return build;
+        report.warning(
+                "the POM names no annotation processor and is built on JDK " + em.jdk() + ", whose javac runs none"
+                        + " it finds on the class path: wrote -proc:none to [java.javac] args; delete it to run them");
+        return written;
     }
 
     /**
