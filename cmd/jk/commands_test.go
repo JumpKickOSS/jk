@@ -356,8 +356,10 @@ func TestDotEnvAndEnv(t *testing.T) {
 	secret := []string{"from-shell", "jdbc:h2", "0815", "4711", "8080", "abcdefgh", "made-up"}
 	for _, argv := range [][]string{{"env"}, {"env", "-v"}, {"env", "-A", "-v"}, {"env", "-A", "-v", "-O", "jsonl"}} {
 		h.run(argv...)
+		// A record's time may hold the digits of a value.
+		shown := regexp.MustCompile(`"ts":\d+`).ReplaceAllString(h.out.String()+h.err.String(), "")
 		for _, s := range secret {
-			if strings.Contains(h.out.String()+h.err.String(), s) {
+			if strings.Contains(shown, s) {
 				t.Errorf("jk %s shows %q:\n%s", strings.Join(argv, " "), s, h.out.String())
 			}
 		}
