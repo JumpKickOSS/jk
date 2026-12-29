@@ -22,7 +22,34 @@ under `## Unreleased`, which the commit that sets the version renames.
   alone; versions that `consistent-versions` gives from the root project; and no more row about `testFixtures` in Kotlin that
   were imported.
 
-## Unreleased
+## 0.75.1
+
+**After installing**, in this order:
+
+- **Delete what earlier builds left:** `jk daemon stop`, then delete `~/.jk/cache`, `~/.jk/journal`, `~/.jk/store/templates` and each
+  project's `target`. Results that lost generated classes are in the cache, and a login or a `.env` key of several
+  lines may stand in the other three. If a build printed such a key, replace it.
+- **In each project** run `jk lock` and commit `jk-lock.toml`. In `[guards] extends` of `jk-guards.toml`, delete the version
+  after a starter guard pack's name first.
+- **Import again** a project that came from Maven or Gradle, and look in its `jk.toml` for a password that the Gradle build held.
+- **Publish or install again** libraries made with an annotation processor, and Kotlin, Groovy and Scala libraries.
+- **Run `jk daemon install-service` again** if the service was installed from a shell with proxy or cache variables set.
+- **Now refused:** Kotlin before 2.4.10, Groovy before 5.0 and Scala before 3.1.2; `-s <suite>` of which no test ran; a
+  `[java.application] main` that no class has; `bun --watch` and a plain `node --watch` as a `test` script.
+- **Runs more than before:** the tests of a Node package with only a `test:unit` script, and `src/integrationTest` and folders like it with
+  `jk test -A`. Go executables are shared between folders only with `[go] trimpath = true`.
+
+**Known gaps.**
+
+- **React Router:** a page that `routes.ts` names outside `app/routes/` is called unused, and `jk code delete` removes it.
+- **Nuxt:** moving a component to another folder changes its tag. Its uses in templates stay as they were, and jk does not say so.
+- **Vue:** the move of a `.vue` file that is imported through an alias (`@/`) is refused.
+- **Tests on JDK 17 to 21 that use a socket which is closed or not connected** can see another exception than without jk, such as a
+  `NullPointerException` for `NotYetConnectedException`. JDK 22 and newer are right.
+- **`jk import` of a Maven build** can leave out a version that an inner BOM sets: compare the versions of a program you ship.
+- **Kotlin members compile in full** after an edit to a declaration they read from Java, which takes some seconds more in a large one.
+
+**What changed.**
 
 - **A `test` script that would watch ends after one run.** With `"test": "vitest"` and Vitest 0.34 to 3.0, `jk test` hung without a
   word. Vitest, Jest, Mocha, `node --test` and `ng test` are told not to watch, whatever the script or its configuration says, and
