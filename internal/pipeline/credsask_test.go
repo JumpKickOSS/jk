@@ -27,7 +27,7 @@ import (
 // login is. The caller's own map keeps them (a publish's signing step), and none sent stays none.
 func TestCredsLookupHoldsNoWithheldSecret(t *testing.T) {
 	var got []map[string]string
-	a := &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+	a := &credsAsker{now: time.Now, known: map[string]askedLogin{},
 		lookup: func(_ context.Context, _ string, p protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 			got = append(got, p.Env)
 			return protocol.CredsLookupResult{}, nil
@@ -52,7 +52,7 @@ func TestCredsLookupHoldsNoWithheldSecret(t *testing.T) {
 func TestCredsAsker(t *testing.T) {
 	var asked []protocol.CredsLookupParams
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	a := &credsAsker{now: func() time.Time { return now }, ttl: time.Minute, known: map[string]askedLogin{},
+	a := &credsAsker{now: func() time.Time { return now }, known: map[string]askedLogin{},
 		lookup: func(_ context.Context, name string, p protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 			asked = append(asked, p)
 			switch p.Realm {
@@ -108,7 +108,7 @@ func TestCredsAsker(t *testing.T) {
 // asks again and gets the login.
 func TestCredsAskerKeepsNoFailure(t *testing.T) {
 	fail := true
-	a := &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+	a := &credsAsker{now: time.Now, known: map[string]askedLogin{},
 		lookup: func(context.Context, string, protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 			if fail {
 				return protocol.CredsLookupResult{}, errors.New("the host went away")
@@ -155,7 +155,7 @@ func TestEveryRequestFindsTheSameLogin(t *testing.T) {
 	}
 	defer p.Close(context.Background())
 	asks := 0
-	l := logins{store: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+	l := logins{store: creds.Store{Dir: filepath.Join(p.cfg.Home, "creds")}, asker: &credsAsker{now: time.Now, known: map[string]askedLogin{},
 		lookup: func(_ context.Context, name string, q protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -357,7 +357,7 @@ func TestARefusedLoginIsRenewedOnce(t *testing.T) {
 			ok      bool
 		}{{"made-up-2", true}, {"made-up-1", false}, {"made-up-3", false}} {
 			var asked []bool
-			l := logins{asker: &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+			l := logins{asker: &credsAsker{now: time.Now, known: map[string]askedLogin{},
 				lookup: func(_ context.Context, _ string, q protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 					asked = append(asked, q.Refused)
 					if q.Refused {
@@ -428,7 +428,7 @@ func TestARefusalSaysWhichLoginWasNotSent(t *testing.T) {
 	defer srv.Close()
 	const why = "the login in JK_REPO_PRIV_PASSWORD was not sent: the project declares this repository"
 	f := newRegistryFetch(creds.Store{Dir: t.TempDir()}, nil, nil)
-	f.logins.asker = &credsAsker{now: time.Now, ttl: time.Minute, known: map[string]askedLogin{},
+	f.logins.asker = &credsAsker{now: time.Now, known: map[string]askedLogin{},
 		lookup: func(_ context.Context, _ string, q protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
 			if q.Realm == "priv" {
 				return protocol.CredsLookupResult{Unsent: why}, nil
@@ -449,4 +449,89 @@ func TestARefusalSaysWhichLoginWasNotSent(t *testing.T) {
 			}
 		}
 	}
+}
+
+// What stands in a login's file when a request is sent is what it is sent with: an edit, an addition and a
+// removal are read at once, whatever the answer before was, after a refusal too; and a file that stays as
+// it is is read once.
+func TestALoginsFileIsReadAgainWhenItChanges(t *testing.T) {
+	dir := t.TempDir()
+	file, own := filepath.Join(dir, "logins"), filepath.Join(dir, "own")
+	// Later than any write here, so that no stamp is too close to a write to be trusted.
+	now, asks := time.Now().Add(time.Minute), 0
+	a := newCredsAsker(func(context.Context, string, protocol.CredsLookupParams) (protocol.CredsLookupResult, error) {
+		asks++
+		r := protocol.CredsLookupResult{Files: []string{file}}
+		b, err := os.ReadFile(file)
+		if err == nil {
+			r.Scheme, r.Secret = "bearer", string(b)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return r, err
+		}
+		return r, nil
+	}, own)
+	a.now = func() time.Time { return now }
+	ctx := pack.WithPack(context.Background(), "java")
+	const url = "https://nexus.example/a.pom"
+	write := func(secret string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(secret), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var last creds.Credential
+	sends := func(when, want string, asked int) {
+		t.Helper()
+		asks = 0
+		for range 3 {
+			c, ok, err := a.ask(ctx, "corp", url)
+			if err != nil || ok != (want != "") || ok && c.Authorization() != "Bearer "+want {
+				t.Errorf("%s: %q %v %v, want %q", when, c.Authorization(), ok, err, want)
+			}
+			last = c
+		}
+		if asks != asked {
+			t.Errorf("%s: asked %d times, want %d", when, asks, asked)
+		}
+	}
+	refused := func(when string, want string) {
+		t.Helper()
+		c, ok := a.again(ctx, "corp", url, last)
+		if ok != (want != "") || ok && c.Authorization() != "Bearer "+want {
+			t.Errorf("%s: %q %v, want %q", when, c.Authorization(), ok, want)
+		}
+	}
+	sends("no file", "", 1)
+	write("made-up-1")
+	sends("added", "made-up-1", 1)
+	refused("refused", "")
+	refused("refused again", "")
+	write("made-up-22")
+	sends("put right after a refusal", "made-up-22", 1)
+	refused("refused, the file as it was", "")
+	write("made-up-333")
+	refused("refused, put right since", "made-up-333")
+	sends("then", "made-up-333", 0)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	sends("removed", "", 1)
+	if err := os.WriteFile(own, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sends("a file of jkd's own", "", 1)
+
+	// Asked within moments of the write, the pack may have read what stood there before: asked again.
+	write("made-up-1")
+	now = time.Now()
+	sends("just written", "made-up-1", 3)
+	// What is in no file is asked again after its time.
+	now = now.Add(time.Minute)
+	sends("a minute later", "made-up-1", 1)
+	now = now.Add(loginFor)
+	sends("another", "made-up-1", 1)
+	refused("refused", "")
+	refused("for good", "")
+	now = now.Add(noLoginFor)
+	sends("a helper put right after a refusal", "made-up-1", 1)
 }

@@ -361,7 +361,10 @@ A login written into a repository's URL (`https://user:password@…`) is sent no
 ignore it and say so, and no lock, record, report or exported build has it. A login found and not sent is named, with what sends it, when the repository refuses.
 
 A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without
-it. A stored login that cannot be used (its file open to other users, say) is an error naming the
+it. The files a login comes from (`settings.xml`, `config.toml`, a `_FILE`, `jk.toml`) are read again as soon as they
+change, so the next command has what you edited, added or removed. What a helper command or a forge's own
+command prints is asked for again after a minute at most, and at once when a repository refuses it.
+A stored login that cannot be used (its file open to other users, say) is an error naming the
 file and the fix; no other login is sent in its place.
 
 **Snapshots.** A repository manager keeps each deploy of a `-SNAPSHOT` under a name of its own, which

@@ -1229,6 +1229,9 @@ type CredsLookupResult struct {
 	// Unsent is, with no Scheme, the login the pack found and did not answer with: which, why, and
 	// what sends it, never the login. The registry's refusal then says it (creds/lookup).
 	Unsent string `json:"unsent,omitempty"`
+	// Files are the absolute paths of the files the answer comes from (creds/lookup), those that are not
+	// there and would change it included: jkd keeps an answer while none of them changes.
+	Files []string `json:"files,omitempty"`
 }
 
 // String names the scheme only, so a login printed by mistake leaks nothing.

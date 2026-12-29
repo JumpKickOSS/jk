@@ -266,6 +266,11 @@ final class SettingsValues {
         return Path.of(home);
     }
 
+    /** The files the master password was read through; none when no value was encrypted. */
+    Set<Path> securityFiles() {
+        return securityFiles.keySet();
+    }
+
     /** Report {@code notice} with what the expansion found. */
     void report(Notice notice) {
         notices.add(notice);

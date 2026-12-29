@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -191,7 +192,7 @@ func TestHostAsksForALogin(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || got != c.want {
+		if err != nil || !reflect.DeepEqual(got, any(c.want)) {
 			t.Errorf("%s %s: %v %v, want %v", c.method, c.params, got, err, c.want)
 		}
 	}

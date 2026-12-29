@@ -696,6 +696,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   last lines were masked: the rest stood in the terminal, the history and the reports, and `jk dev` gave the
   program one line of it. jk now reads quotes over several lines, and backticks, as Node's `--env-file` and dotenv do. If
   a build printed such a key, delete its records in `~/.jk` and the project's `target`, and replace the key.
+- **A login you correct is used by the next command.** After a refusal the old one was sent for up to a minute, and
+  one removed from `settings.xml` for some seconds more. jk now looks whether the file changed before each use.
 
 ## 0.75.0
 
