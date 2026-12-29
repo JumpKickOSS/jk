@@ -639,19 +639,45 @@ func (pc *planCtx) vcsArgs() (args []string, stamped bool) {
 // effective go environment (keyed whole as key material, goEnvItems): the target's architecture
 // level, which go env reports only for the host's architecture, and with cgo on what the C
 // compiler reads.
-func (pc *planCtx) envInputs(arch string) []protocol.Input {
-	var names []string
+//
+// also are more names the step reads (a test step's testEnvNames). The variables are one set, each an
+// input once whatever names it: a key takes a variable once.
+func (pc *planCtx) envInputs(arch string, also ...string) []protocol.Input {
+	names := slices.Clone(also)
 	if lvl := archLevelVar(arch); lvl != "" {
 		names = append(names, lvl)
 	}
 	if pc.goenv != nil && pc.goenv.cgo() {
 		names = append(names, cgoEnvInputs...)
 	}
+	slices.Sort(names)
 	var out []protocol.Input
-	for _, n := range names {
+	for _, n := range slices.Compact(names) {
 		out = append(out, protocol.Input{Role: "env", Env: n})
 	}
 	return out
+}
+
+// levelItems key the architecture level of a target that go env does not name (it says the level of
+// GOARCH's own architecture alone) as go env -w or the toolchain set it; the environment's is an env
+// input.
+func (pc *planCtx) levelItems(arch string) []protocol.KeyItem {
+	lvl := archLevelVar(arch)
+	if lvl == "" || pc.goenv == nil || pc.jobEnv[lvl] != "" {
+		return nil
+	}
+	if _, ok := pc.goenv.keyed[lvl]; ok {
+		return nil
+	}
+	v, err := pc.goenv.setting(nil, lvl)
+	if err != nil {
+		v = "unread: " + err.Error()
+	}
+	if v == "" {
+		return nil
+	}
+	v = lvl + "=" + v
+	return []protocol.KeyItem{{Name: "architecture level", Value: &v}}
 }
 
 func archLevelVar(arch string) string {
@@ -1205,7 +1231,7 @@ func (pc *planCtx) linkAction(pk *golist.Package, t protocol.Platform, build str
 		ID: pc.id("go:link", idRest), Member: pc.member, Kind: "go:link", Label: "link " + name, Stage: "package",
 		Inputs:    inputs,
 		Outputs:   []protocol.OutputDecl{{Name: "bin", Path: "go/bin/" + t.OS + "-" + t.Arch + "/" + name, Kind: "file"}},
-		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(pc.pathItems(pk)...),
+		Toolchain: pc.toolchain, Target: &target, Key: pc.keyMaterial(append(pc.pathItems(pk), pc.levelItems(t.Arch)...)...),
 		Run:  protocol.Run{Exec: &protocol.Exec{Argv: goArgv(args...), Env: env}},
 		Cost: &protocol.Cost{Weight: weight(inputs)},
 	}
@@ -1395,9 +1421,8 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 		}
 	}
 	inputs := append(pc.moduleInputs(), pc.fileInputs(pc.closure(variants...), true)...)
-	inputs = append(inputs, pc.envInputs(pc.host.Arch)...)
 	env := pc.testEnv()
-	inputs = append(inputs, pc.testEnvInputs(env)...)
+	inputs = append(inputs, pc.envInputs(pc.host.Arch, pc.testEnvNames(env)...)...)
 	inputs = append(inputs, pc.pgoInputs()...) // a default.pgo is in the tree
 	// The module root, where go's test cache checks what a test read (a package's module root).
 	inputs = append(inputs, protocol.Input{Role: "tree", Path: ".", Tree: true})
@@ -1483,7 +1508,7 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // and replays it without starting go while its key holds:
 //
 //   - The key holds a superset of what go's check reads: every variable of the job's environment
-//     the test binaries are given, set or not as the plan saw it (testEnvInputs), and every entry
+//     the test binaries are given, set or not as the plan saw it (testEnvNames), and every entry
 //     of the member's module root (nested modules included) by path, type, mode, size and content
 //     (where go takes a modification time for the content it does not read: internal/treekey), a
 //     symbolic link by its target and what it leads to, a directory by its mode and listing (a tree input,
@@ -1512,17 +1537,17 @@ func (pc *planCtx) testAction(build string, depBuild bool) *protocol.Action {
 // archive under cmd/helm/testdata) moves its own key on every run, so its next run goes through go
 // again. jk test --rerun runs it whatever the key says.
 
-// testEnvInputs are the job's environment variables as env inputs: a test may read any of them, and
+// testEnvNames are the job's environment variables as a test step reads them: a test may read any of them, and
 // go does not say which it read. So a variable that names the person or the machine (HOME, JK_HOME,
 // PATH, a terminal's own) is in the key, and a result passes only between places where they are
 // alike, as go's own cache has it for the ones a test read. What no test can read is left out
 // (testReplayIgnored), and so are the variables that jk gives go test itself (set): an env input's
 // value is the job's, which would take the place of jk's.
-func (pc *planCtx) testEnvInputs(set map[string]string) []protocol.Input {
-	var in []protocol.Input
+func (pc *planCtx) testEnvNames(set map[string]string) []string {
+	var in []string
 	for _, n := range slices.Sorted(maps.Keys(pc.jobEnv)) {
 		if _, jks := set[n]; !jks && !pc.testReplayIgnored(n) {
-			in = append(in, protocol.Input{Role: "env", Env: n})
+			in = append(in, n)
 		}
 	}
 	return in
