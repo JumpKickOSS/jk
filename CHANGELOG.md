@@ -589,6 +589,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
   of one type, file or package are still changed together. `usages` says how many declarations it answers for.
+- **Cucumber with TestNG or JUnit 4.** The scenarios of a TestNG runner class run beside other tests, a failed scenario of the JUnit 4 runner
+  has its title and not a base64 string, and no rerun command is printed that matches nothing.
 
 ## 0.75.0
 

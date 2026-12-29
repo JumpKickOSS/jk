@@ -240,7 +240,9 @@ older ones leave the test out without a word. To fail the run instead, set
 Tests that lie in no class (Cucumber's feature files) run as often as under Maven and Gradle: once for
 each `@Suite` class that selects them, and once where the engine finds them by itself
 (`cucumber.features` in `junit-platform.properties`). With neither, they do not run, and a warning says
-so (`java:tests-unselected`).
+so (`java:tests-unselected`). A class that extends `AbstractTestNGCucumberTests` or has
+`@RunWith(Cucumber.class)` runs them as Maven does. A scenario that the engine found by itself has no `-S` name, so
+a failure prints no rerun command for it.
 
 ## Credentials
 

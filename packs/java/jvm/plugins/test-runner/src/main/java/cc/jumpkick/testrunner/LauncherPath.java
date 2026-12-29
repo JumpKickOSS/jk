@@ -1099,7 +1099,7 @@ final class LauncherPath {
         // display name ("[1] "build"") is what tells them apart, and what every other JUnit XML
         // writer records for it.
         boolean invocation = id.testMethod.endsWith("]");
-        if (unnamed || invocation) payload.put("display", displayName);
+        if (unnamed || invocation || id.nameless()) payload.put("display", displayName);
     }
 
     /**

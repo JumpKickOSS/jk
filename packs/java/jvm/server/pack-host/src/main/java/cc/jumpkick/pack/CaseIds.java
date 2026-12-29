@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.plugin.protocol.JUnitUniqueIds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +49,7 @@ final class CaseIds {
      * How a selection runs an invocation of a Jupiter template or factory again: its outermost class
      * and the method, whose every invocation runs (a selection reaches a method, never one of its
      * invocations). For another engine, the method the runner says it {@code selects} the case by,
-     * the whole class when that is empty. Null for any other node, which the journal selects by its
+     * the whole class when that is empty, and nothing for a test in no class. Null for any other node, which the journal selects by its
      * container.
      */
     static @Nullable Map<String, Object> selector(String uniqueId, @Nullable String selects) {
@@ -56,7 +57,10 @@ final class CaseIds {
         if (selects != null) {
             for (int i = 0; i < found.size(); i += 2) {
                 if (found.get(i).equals("engine")) continue;
-                return J.obj("container", found.get(i + 1), "case", selects.isEmpty() ? null : selects);
+                // A feature file, say, which no selection of classes reaches: only the whole run does.
+                String container = JUnitUniqueIds.percentDecode(found.get(i + 1));
+                if (container.indexOf(':') >= 0 || container.indexOf('/') >= 0) return Map.of();
+                return J.obj("container", container, "case", selects.isEmpty() ? null : selects);
             }
             return null;
         }
@@ -78,18 +82,19 @@ final class CaseIds {
     }
 
     /**
-     * The titles of the running containers whose id holds a compiler's name: a Spock feature is
-     * {@code [feature:$spock_feature_0_1]}, and its iterations are reported under the name its
-     * author wrote.
+     * The titles of the running containers whose id holds no name a person wrote: a Spock feature is
+     * {@code [feature:$spock_feature_0_1]}, a feature of Cucumber's JUnit 4 runner the bytes of a
+     * Java object in base64, and their tests are reported under the name the author wrote.
      */
     static final class Titles {
-        private static final String GENERATED = "]/[feature:$";
+        private static final List<String> GENERATED = List.of("]/[feature:$", "]/[test:rO0AB");
 
         private final Map<String, String> open = new ConcurrentHashMap<>();
 
         void started(String uniqueId, @Nullable String display) {
             int at = uniqueId.lastIndexOf('/');
-            if (display != null && at > 0 && uniqueId.startsWith(GENERATED, at - 1)) open.put(uniqueId, display);
+            if (display == null || at <= 0) return;
+            for (String g : GENERATED) if (uniqueId.startsWith(g, at - 1)) open.put(uniqueId, display);
         }
 
         void ended(String uniqueId) {
@@ -98,12 +103,16 @@ final class CaseIds {
 
         /** {@code uniqueId} with such a segment above its last holding the title. */
         String titled(String uniqueId) {
-            int at = open.isEmpty() ? -1 : uniqueId.indexOf(GENERATED);
-            int end = at < 0 ? -1 : uniqueId.indexOf(']', at + 1);
-            String title = end < 0 ? null : open.get(uniqueId.substring(0, end + 1));
-            if (title == null) return uniqueId;
-            String value = title.replace("%", "%25").replace("[", "%5B").replace("]", "%5D");
-            return uniqueId.substring(0, at + GENERATED.length() - 1) + value + uniqueId.substring(end);
+            if (open.isEmpty()) return uniqueId;
+            for (String g : GENERATED) {
+                int at = uniqueId.indexOf(g);
+                int end = at < 0 ? -1 : uniqueId.indexOf(']', at + 1);
+                String title = end < 0 ? null : open.get(uniqueId.substring(0, end + 1));
+                if (title == null) continue;
+                String value = title.replace("%", "%25").replace("[", "%5B").replace("]", "%5D");
+                return uniqueId.substring(0, uniqueId.indexOf(':', at) + 1) + value + uniqueId.substring(end);
+            }
+            return uniqueId;
         }
     }
 

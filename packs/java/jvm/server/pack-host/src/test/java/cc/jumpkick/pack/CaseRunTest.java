@@ -69,6 +69,24 @@ class CaseRunTest {
         assertThat(CaseIds.selector("[engine:kotest]/[spec:a.K]/[test:adds]", ""))
                 .containsEntry("container", "a.K")
                 .doesNotContainEntry("case", "");
+        // Cucumber's scenarios are in feature files, which no selection names.
+        assertThat(CaseIds.selector("[engine:cucumber]/[feature:classpath%3Afeat%2Fa.feature]/[scenario:5]", ""))
+                .isEmpty();
+        assertThat(CaseIds.selector(
+                        "[engine:junit-platform-suite]/[suite:a.Run]/[engine:cucumber]/[feature:classpath%3Aa.feature]",
+                        ""))
+                .containsEntry("container", "a.Run");
+    }
+
+    /** Cucumber's JUnit 4 runner numbers its features and scenarios by objects, which Vintage writes as bytes. */
+    @Test
+    void aCucumberScenarioOfJUnit4IsReportedByItsTitles() {
+        String feature = "[engine:junit-vintage]/[runner:a.RunTest]/[test:rO0ABXNyAA%2Fx]";
+        CaseIds.Titles titles = new CaseIds.Titles();
+        titles.started(feature, "Belly");
+        assertThat(CaseRun.testId(titles.titled(feature + "/[test:rO0ABXNyABQ%2B]"), "few"))
+                .containsEntry("container", List.of("a.RunTest", "Belly"))
+                .containsEntry("case", "few");
     }
 
     @Test
