@@ -253,7 +253,8 @@ package's `tsconfig*.json` (`dist/index.js` of `src/index.ts`). An entry with a 
 a bundler seems to build from the file, are listed under "Names the file or its own place, not edited"; a path to it in a `tsconfig.json`, a
 bundler's or a test runner's configuration is listed as `c1, c2, …`. The answer then ends with "Not done: …".
 What a file names by its own place is edited like an import, in the file moved and in those that name it:
-`new URL("./job.ts", import.meta.url)`, `import.meta.resolve`, `require.resolve`, the module of a `vi.mock` or a `jest.mock`. Listed
+`new URL("./job.ts", import.meta.url)`, also where it names `job.ts` as `./job.js`, `import.meta.resolve`, `require.resolve`, the module of a `vi.mock` or a `jest.mock`.
+The package's files that no `tsconfig.json` includes (tests in `test/` beside `"include": ["src"]`, a script, a tool's configuration) are edited too. Listed
 and not edited: an `import.meta.glob` or a `require.context` that takes other files than before, `__dirname`,
 `import.meta.dirname` and `import.meta.url` in a file whose directory changed, and an alias in a component that no `tsconfig` has.
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept when the change does not compile;

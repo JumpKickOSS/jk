@@ -11,16 +11,21 @@ const path = require('node:path');
 
 // ANY tells by the text alone whether a file may have one of them.
 const ANY = /\bimport\s*\.\s*meta\b|\b__dirname\b|\b__filename\b|\brequire\s*\.\s*(resolve|context)\b|\b(vi|vitest|jest)\s*\.\s*\w*([mM]ock|Actual)\w*/;
+// COMPILED are the extensions a file named by a compiled module's may have before it is compiled:
+// "./job.js" is written for job.ts, as an import of it is.
+const COMPILED = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 // MOCKING are the calls that name a module as an import does.
 const MOCKING = /^(vi|vitest|jest)\.(mock|doMock|unmock|doUnmock|dontMock|unstable_mockModule|unstable_unmockModule|importActual|importMock|requireActual|requireMock|createMockFromModule|genMockFromModule|setMock)$/;
 const OWN = /^(__dirname|__filename|import\.meta\.(dirname|filename|url))$/;
 
-// placesOf are those of the parsed file sf, offsets from base: modules ({text, start, end}) name a
+// placesOf are those of a file ({text, sf, base}: its text, its parsed form, asked for only when the text
+// may have one, and where that begins in it), offsets in the text: modules ({text, start, end}) name a
 // module, urls a file, or a directory, from the file's own; globs ({patterns, text, start}) take files by
 // pattern; own ({text, start}) are its own place.
-function placesOf(ts, sf, base) {
+function placesOf(ts, file) {
   const out = { modules: [], urls: [], globs: [], own: [] };
-  if (!ANY.test(sf.text)) return out;
+  if (!ANY.test(file.text)) return out;
+  const { sf, base } = file;
   const literal = (n) => n && ts.isStringLiteralLike(n);
   const lit = (n) => ({ text: n.text, start: base + n.getStart(sf) + 1, end: base + n.end - 1 });
   const dotted = (n) => n.getText(sf).replace(/\s+/g, '');
@@ -87,6 +92,14 @@ function globPattern(p) {
   return braces > 0 ? /$^/ : new RegExp('^' + re + '$');
 }
 
+// written is the file that the path p, without its links, names: itself, or the source it is
+// compiled from when only that is there; undefined for none.
+function written(p) {
+  if (fs.existsSync(p)) return p;
+  const ext = path.posix.extname(p);
+  return (COMPILED[ext] || []).map((e) => p.slice(0, -ext.length) + e).find((f) => fs.existsSync(f));
+}
+
 // placeEdits edits and says what the files of h name so. h has ts, cwd, root, moves and moved (move.cjs),
 // files ({name, text, sf, base}: the parsed sources and script blocks), rewrite and edit (move.cjs), and
 // aliased(pattern): the absolute patterns a tsconfig's paths make of one. The answer is the notes.
@@ -122,7 +135,7 @@ function placeEdits(h) {
     return gone;
   };
   for (const f of files) {
-    const at = placesOf(ts, f.sf, f.base);
+    const at = placesOf(ts, f);
     const dir = path.posix.dirname(slash(f.name));
     const to = moved(f.name);
     const newDir = to ? path.posix.dirname(to) : dir;
@@ -133,15 +146,17 @@ function placeEdits(h) {
       const spec = tail ? u.text.slice(0, tail.index) : u.text;
       // Joined: dir is absolute, and path.posix does not take C:/ for a root.
       const target = path.posix.join(dir, spec).replace(/\/$/, '');
-      const now = moved(target) || target;
+      const file = written(target);
+      let now = moved(file || target) || file || target;
+      if (file && file !== target) now = now.slice(0, -path.posix.extname(now).length) + path.posix.extname(target); // named as before
       if (newDir === dir && now === target) continue;
       let r = slash(path.relative(newDir, now)) || '.';
       if (spec.startsWith('.') && !r.startsWith('.')) r = './' + r;
       if (spec.endsWith('/')) r += '/';
       r += tail ? tail[0] : '';
       if (r === u.text) continue;
-      if (fs.existsSync(target)) h.edit(f.name, f.text, u.start, u.end, r);
-      else note(f.name, f.text, u.start, `new URL("${u.text}", import.meta.url) names no file there is, and is read from the file's new directory now`);
+      if (file) h.edit(f.name, f.text, u.start, u.end, r);
+      else note(f.name, f.text, u.start, `new URL("${u.text}", import.meta.url) names no file there is, and ${newDir === dir ? 'its directory is another now' : "is read from the file's new directory now"}`);
     }
     for (const g of at.globs) {
       const pats = g.patterns.map((p) => ({ not: p.startsWith('!'), p: p.replace(/^!/, '') }));

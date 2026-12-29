@@ -285,6 +285,8 @@ func TestMemberAction(t *testing.T) {
 			[]string{"classes-core", "test-classes-core", "artifact-core", "reports-core", "classes-app", "test-classes-app", "artifact-app", "reports-app"}, true},
 		{"build without tests", "build", &protocol.BuildRequest{SkipTests: true}, false, ".:maven:package-no-tests", "-B --no-transfer-progress --fail-at-end -DskipTests package",
 			[]string{"classes-core", "test-classes-core", "artifact-core", "classes-app", "test-classes-app", "artifact-app"}, false},
+		{"a check build", "build", &protocol.BuildRequest{SkipKinds: []string{"go:test", KindTest}}, false, ".:maven:package-no-tests", "-B --no-transfer-progress --fail-at-end -DskipTests package",
+			[]string{"classes-core", "test-classes-core", "artifact-core", "classes-app", "test-classes-app", "artifact-app"}, false},
 		{"compile", "compile", nil, false, ".:maven:compile", "-B --no-transfer-progress --fail-at-end compile", []string{"classes-core", "classes-app"}, false},
 		{"offline", "test", nil, true, ".:maven:package", "-o -B --no-transfer-progress --fail-at-end package",
 			[]string{"classes-core", "test-classes-core", "artifact-core", "reports-core", "classes-app", "test-classes-app", "artifact-app", "reports-app"}, true},

@@ -100,10 +100,15 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 
 	tests := verb == "test" || ((verb == "build" || verb == "") && (req == nil || !req.SkipTests))
+	untested := tests && packsdk.Skips(req, KindTest)
+	tests = tests && !untested
 	tasks, name := []string{"build"}, "build"
 	switch {
 	case verb == "compile":
 		tasks, name, tests = []string{"classes"}, "classes", false
+	case untested:
+		// A build that checks a change: without the test tasks Gradle compiles no test.
+		tasks, name = []string{"build", "testClasses", "-x", "test"}, "build-test-classes"
 	case !tests:
 		tasks, name = []string{"build", "-x", "test"}, "build-no-tests"
 	}
@@ -211,7 +216,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 		// deleted build directory runs Gradle again), and Gradle updates them in place, with its
 		// own up-to-date checks.
 		a.Outputs = append(a.Outputs, out("classes", "classes", protocol.StoreDigest), out("resources", "resources", protocol.StoreDigest))
-		if name == "build" || name == "build-no-tests" {
+		if name == "build" || name == "build-no-tests" || untested {
 			a.Outputs = append(a.Outputs, out("libs", "libs", protocol.StoreDigest), out("distributions", "distributions", protocol.StoreDigest))
 		}
 		if tests && (tested == nil || len(tested) == 0 || tested[pr.Path]) {

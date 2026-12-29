@@ -333,6 +333,14 @@ export const me = import.meta.url;
 		"src/other.ts": `export const w = new URL("work.ts", import.meta.url); // new URL("./work.ts", import.meta.url)
 export const top = import.meta.glob(["./*.ts", "!./host.ts"]);
 `,
+		"src/run.ts": `export const j = new URL("./lib/job.js", import.meta.url);
+export const m = [new URL("./lib/esm.mjs#x", import.meta.url), new URL("./lib/common.cjs", import.meta.url), new URL("./lib/view.jsx", import.meta.url), new URL("./lib/page.js", import.meta.url)];
+export const both = new URL("./lib/real.js", import.meta.url);
+export const dir = new URL("./lib/", import.meta.url);
+export const made = new URL("./lib/made.js", import.meta.url);
+`,
+		"src/lib/job.ts": "export {};\n", "src/lib/esm.mts": "export {};\n", "src/lib/common.cts": "export {};\n", "src/lib/view.tsx": "export {};\n", "src/lib/page.tsx": "export {};\n",
+		"src/lib/real.js": "export {};\n", "src/lib/real.ts": "export {};\n",
 		"src/host.spec.ts": "vi.mock(\"./host\", () => ({}));\nexport {};\n",
 	}
 	for _, c := range []struct {
@@ -348,6 +356,20 @@ export const top = import.meta.glob(["./*.ts", "!./host.ts"]);
 			[]string{`src/other.ts:2  import.meta.glob(["./*.ts", "!./host.ts"]) took it before, and does not take src/deep/work.ts`}},
 		{"the directory a pattern takes", protocol.PathMove{From: "src/jobs", To: "src/tasks"}, nil,
 			[]string{`src/host.ts:2  import.meta.glob("./jobs/*.ts") took it before, and does not take src/tasks/a.ts`}},
+		{"a source named by what it compiles to", protocol.PathMove{From: "src/lib/job.ts", To: "src/deep/work.ts"}, []string{"src/run.ts: ./lib/job.js -> ./deep/work.js"}, nil},
+		{"an ES module so named", protocol.PathMove{From: "src/lib/esm.mts", To: "src/esm.mts"}, []string{"src/run.ts: ./lib/esm.mjs#x -> ./esm.mjs#x"}, nil},
+		{"a CommonJS module so named", protocol.PathMove{From: "src/lib/common.cts", To: "src/common.cts"}, []string{"src/run.ts: ./lib/common.cjs -> ./common.cjs"}, nil},
+		{"JSX so named", protocol.PathMove{From: "src/lib/view.tsx", To: "src/view.tsx"}, []string{"src/run.ts: ./lib/view.jsx -> ./view.jsx"}, nil},
+		{"JSX named by .js", protocol.PathMove{From: "src/lib/page.tsx", To: "src/page.tsx"}, []string{"src/run.ts: ./lib/page.js -> ./page.js"}, nil},
+		{"the source beside the file named", protocol.PathMove{From: "src/lib/real.ts", To: "src/deep/real.ts"}, nil, nil},
+		{"the file that names sources", protocol.PathMove{From: "src/run.ts", To: "src/deep/run.ts"},
+			[]string{"src/deep/run.ts: ./lib/ -> ../lib/", "src/deep/run.ts: ./lib/common.cjs -> ../lib/common.cjs", "src/deep/run.ts: ./lib/esm.mjs#x -> ../lib/esm.mjs#x", "src/deep/run.ts: ./lib/job.js -> ../lib/job.js",
+				"src/deep/run.ts: ./lib/page.js -> ../lib/page.js", "src/deep/run.ts: ./lib/real.js -> ../lib/real.js", "src/deep/run.ts: ./lib/view.jsx -> ../lib/view.jsx"},
+			[]string{`src/other.ts:2  import.meta.glob(["./*.ts", "!./host.ts"]) took it before`, `src/deep/run.ts:5  new URL("./lib/made.js", import.meta.url) names no file there is, and is read from the file's new directory now`}},
+		{"the directory of sources", protocol.PathMove{From: "src/lib", To: "src/far"},
+			[]string{"src/run.ts: ./lib/ -> ./far/", "src/run.ts: ./lib/common.cjs -> ./far/common.cjs", "src/run.ts: ./lib/esm.mjs#x -> ./far/esm.mjs#x", "src/run.ts: ./lib/job.js -> ./far/job.js",
+				"src/run.ts: ./lib/page.js -> ./far/page.js", "src/run.ts: ./lib/real.js -> ./far/real.js", "src/run.ts: ./lib/view.jsx -> ./far/view.jsx"},
+			[]string{`src/run.ts:5  new URL("./lib/made.js", import.meta.url) names no file there is, and its directory is another now`}},
 		{"a name in its place", protocol.PathMove{From: "src/jobs/a.ts", To: "src/jobs/b.ts"}, nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -375,6 +397,57 @@ export const top = import.meta.glob(["./*.ts", "!./host.ts"]);
 			if !slices.EqualFunc(res.Notes, c.notes, strings.HasPrefix) {
 				t.Errorf("notes:\n%s\nwant:\n%s", strings.Join(res.Notes, "\n"), strings.Join(c.notes, "\n"))
 			}
+		})
+	}
+}
+
+// A file of the package that no project includes (tests beside the sources, a script, a configuration
+// of a tool) is edited as the others are: what it imports, mocks and names by its own place, and its
+// own when it moves. What a build wrote is not.
+func TestTSHostMoveEditsOutsideInclude(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"tsconfig.json":      `{"compilerOptions":{"target":"ES2022","module":"es2022","moduleResolution":"bundler","strict":true,"types":[],"outDir":"dist"},"include":["src"]}`,
+		"src/lib/greet.ts":   "export const greet = (n: string): string => n;\n",
+		"src/main.ts":        "import { greet } from \"./lib/greet\";\nexport const m = greet(\"a\");\n",
+		"dist/main.js":       "import { greet } from \"../src/lib/greet\";\n",
+		"test/greet.test.ts": "import { vi } from \"vitest\";\nimport { greet } from \"../src/lib/greet\"; // \"../src/lib/greet\"\nimport type { X } from '../src/lib/greet.js';\nvi.mock(\"../src/lib/greet\");\nexport const lazy = () => import(\"../src/lib/greet\");\n/* é */ export const u = new URL(\"../src/lib/greet.js\", import.meta.url);\n",
+		"scripts/run.cjs":    "const { greet } = require(\"../src/lib/greet\");\nmodule.exports = require.resolve(\"../src/lib/greet\");\n",
+		"vite.config.mts":    "export { greet } from \"./src/lib/greet.ts\";\nimport { x } from \"~/lib/greet\";\n",
+		"test/other.test.ts": "import { m } from \"../src/main\";\nexport const o = m;\n",
+	}
+	for _, c := range []struct {
+		name         string
+		move         protocol.PathMove
+		edits, notes []string
+	}{
+		{"a source they name", protocol.PathMove{From: "src/lib/greet.ts", To: "src/hello.ts"}, []string{
+			"scripts/run.cjs: ../src/lib/greet -> ../src/hello", "scripts/run.cjs: ../src/lib/greet -> ../src/hello", "src/main.ts: ./lib/greet -> ./hello",
+			"test/greet.test.ts: ../src/lib/greet -> ../src/hello", "test/greet.test.ts: ../src/lib/greet -> ../src/hello", "test/greet.test.ts: ../src/lib/greet -> ../src/hello",
+			"test/greet.test.ts: ../src/lib/greet.js -> ../src/hello.js", "test/greet.test.ts: ../src/lib/greet.js -> ../src/hello.js", "vite.config.mts: ./src/lib/greet.ts -> ./src/hello.ts",
+		}, []string{`vite.config.mts:2  "~/lib/greet" may name it by an alias`}},
+		{"one of them", protocol.PathMove{From: "test/other.test.ts", To: "test/unit/other.test.ts"}, []string{"test/other.test.ts: ../src/main -> ../../src/main"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := linked(t, tsProject(t, 1, false))
+			if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, files)
+			h := startTSHost(t, 512)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			res, err := h.moveEdits(ctx, dir, c.move)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := editLines(res.Edits); !slices.Equal(got, c.edits) {
+				t.Errorf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(c.edits, "\n"), res.Diagnostics)
+			}
+			if !slices.EqualFunc(res.Notes, c.notes, strings.HasPrefix) {
+				t.Errorf("notes:\n%s\nwant:\n%s", strings.Join(res.Notes, "\n"), strings.Join(c.notes, "\n"))
+			}
+			applyMove(t, dir, res.Edits, c.move) // each edit's text is where it says
 		})
 	}
 }

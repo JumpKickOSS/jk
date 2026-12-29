@@ -378,6 +378,8 @@ func TestMemberAction(t *testing.T) {
 			all("classes", "resources", "libs", "distributions", "test-results"), true},
 		{"build without tests", "build", &protocol.BuildRequest{SkipTests: true}, false, nil, ".:gradle:build-no-tests", "--console=plain --no-scan --continue build -x test",
 			all("classes", "resources", "libs", "distributions"), false},
+		{"a check build compiles the tests", "build", &protocol.BuildRequest{SkipKinds: []string{KindTest}}, false, nil, ".:gradle:build-test-classes", "--console=plain --no-scan --continue build testClasses -x test",
+			all("classes", "resources", "libs", "distributions"), false},
 		{"compile", "compile", nil, false, nil, ".:gradle:classes", "--console=plain --no-scan --continue classes", all("classes", "resources"), false},
 		{"offline", "test", nil, true, nil, ".:gradle:build", "--offline --console=plain --no-scan --continue build",
 			all("classes", "resources", "libs", "distributions", "test-results"), true},

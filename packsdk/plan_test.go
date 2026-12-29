@@ -31,6 +31,20 @@ func TestFileDigest(t *testing.T) {
 	}
 }
 
+func TestSkips(t *testing.T) {
+	for _, c := range []struct {
+		pattern string
+		want    bool
+	}{{"p:test", true}, {"p:*", true}, {"p:build", false}, {"q:test", false}, {"[", false}} {
+		if got := Skips(&protocol.BuildRequest{SkipKinds: []string{"x:y", c.pattern}}, "p:test"); got != c.want {
+			t.Errorf("%s: %v", c.pattern, got)
+		}
+	}
+	if Skips(nil, "p:test") {
+		t.Error("no request skips")
+	}
+}
+
 func TestErrDiag(t *testing.T) {
 	d := ErrDiag("p:plan", "", "no %s", "x")
 	if d.Severity != protocol.SeverityError || d.Code != "p:plan" || d.Message != "no x" || d.Location != nil {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -390,6 +391,54 @@ func TestNodeMoveOfAnEntry(t *testing.T) {
 	}
 	if r := e.jk(dir, "build"); r.code != 0 {
 		t.Errorf("the build after the move: %s", r)
+	}
+}
+
+// A project whose tests lie outside what its tsconfig.json includes: a rename, a change of parameters
+// and a move reach them, and the answer's word that no test ran is true.
+func TestNodeRefactorsOutsideInclude(t *testing.T) {
+	needNode(t)
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsHostProject(t, seed, "beside", 1, false)
+	ran := filepath.Join(t.TempDir(), "ran.txt")
+	pj := read(t, filepath.Join(dir, "package.json"))
+	writeFile(t, filepath.Join(dir, "package.json"), strings.Replace(pj, `"typecheck": "tsc --noEmit"`, `"typecheck": "tsc --noEmit", "test": "node --test test/*.test.ts"`, 1))
+	writeFile(t, filepath.Join(dir, "package.json"), strings.Replace(read(t, filepath.Join(dir, "package.json")), `"private": true,`, `"private": true, "type": "module",`, 1))
+	for f, s := range map[string]string{
+		"src/globals.d.ts":   "interface ImportMeta { url: string }\n",
+		"src/lib/greet.ts":   "export function greet(who: string): string {\n  return \"hello \" + who;\n}\n",
+		"src/main.ts":        "import { greet } from \"./lib/greet.js\";\nexport const said = greet(\"ts\");\nexport const at = new URL(\"./lib/greet.js\", import.meta.url);\n",
+		"test/greet.test.ts": "import test from \"node:test\";\nimport { appendFileSync } from \"node:fs\";\nimport { greet } from \"../src/lib/greet.ts\";\ntest(\"greets\", () => {\n  appendFileSync(" + strconv.Quote(ran) + ", \"ran\\n\");\n  if (!greet(\"a\").includes(\"a\")) throw new Error(\"no a\");\n});\n",
+	} {
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(f)), s)
+	}
+	if r := e.jk(dir, "test"); r.code != 0 || read(t, ran) != "ran\n" {
+		t.Fatalf("test: %s", r)
+	}
+	for _, c := range []struct {
+		args             []string
+		main, test, says string
+	}{
+		{[]string{"rename", "src/lib/greet.greet", "salute"}, "said = salute(\"ts\")", "salute(\"a\").includes", "Renamed "},
+		{[]string{"signature", "src/lib/greet.salute", "loud: boolean <- true", "who"}, "said = salute(true, \"ts\")", "salute(true, \"a\")", "Changed the parameters"},
+		{[]string{"rename", "file:src/lib/greet.ts", "src/words/salute.ts"}, `new URL("./words/salute.js", import.meta.url)`, `from "../src/words/salute.ts"`, "Moved "},
+	} {
+		r := e.jk(dir, append([]string{"code"}, c.args...)...)
+		if r.code != 0 || !strings.Contains(r.stdout, c.says) || !strings.Contains(r.stdout, "Tests not run") {
+			t.Fatalf("%s: %s\n%s", c.args, r, e.jkdLogTail())
+		}
+		for f, want := range map[string]string{"src/main.ts": c.main, "test/greet.test.ts": c.test} {
+			if s := read(t, filepath.Join(dir, f)); !strings.Contains(s, want) {
+				t.Errorf("%s: %s lacks %q:\n%s", c.args, f, want, s)
+			}
+		}
+		if got := read(t, ran); got != "ran\n" {
+			t.Errorf("%s: its check ran the tests: %q", c.args, got)
+		}
+	}
+	if r := e.jk(dir, "test"); r.code != 0 || read(t, ran) != "ran\nran\n" {
+		t.Errorf("the tests after: %s", r)
 	}
 }
 

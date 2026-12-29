@@ -73,6 +73,7 @@ func memberAction(m *member, tok string, plat protocol.Platform, verb string, re
 	}
 
 	tests := verb == "test" || ((verb == "build" || verb == "") && (req == nil || !req.SkipTests))
+	tests = tests && !packsdk.Skips(req, KindTest) // Maven still compiles them
 	phase := "package"
 	if verb == "compile" {
 		phase, tests = "compile", false
