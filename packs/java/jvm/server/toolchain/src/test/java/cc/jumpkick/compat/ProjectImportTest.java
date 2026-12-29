@@ -137,6 +137,31 @@ class ProjectImportTest {
                 ProjectImport.PinRaise.NONE);
     }
 
+    /** The POM's version of Lombok is judged as it is read, and again as the lock of a BOM's holds it. */
+    @Test
+    void what_the_lock_says_again_is_one_row(@TempDir Path root) throws Exception {
+        write(root, "pom.xml", """
+                <project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>p</artifactId><version>1</version>
+                <dependencies><dependency><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId>
+                <version>1.18.36</version></dependency></dependencies></project>
+                """);
+        String row = Objects.requireNonNull(ImportedLombok.tooOld("1.18.36"));
+        ProjectImport.Outcome outcome = ProjectImport.run(
+                TestImporters.offline(root.resolve("importer")),
+                GradleBuildImport.scannerOnly(),
+                root.resolve("pom.xml"),
+                root.resolve("jk.toml"),
+                root,
+                null,
+                false,
+                false,
+                null,
+                ImportProgress.NONE,
+                (dir, overrides, declared, progress) -> List.of(row, "another"));
+        assertThat(outcome.issues()).filteredOn(row::equals).hasSize(1);
+        assertThat(outcome.issues()).contains("another");
+    }
+
     /** A member that cannot be written leaves no manifest behind, so the import can simply run again. */
     @Test
     void a_member_that_cannot_be_written_leaves_the_tree_as_it_was(@TempDir Path root) throws Exception {

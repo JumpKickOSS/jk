@@ -344,6 +344,56 @@ class ImportPinsTest {
                 .doesNotContain("exclude");
     }
 
+    /** commons-collections: a JUnit 3 suite whose JUnit comes through guava-testlib alone. */
+    @Test
+    void a_junit_4_only_a_library_brings_is_declared_for_tests_that_use_it() throws Exception {
+        ResolutionsTest.put(dir.resolve("repo"), "junit", "junit", "4.13.2", List.of(), List.of(), "jar", null);
+        ResolutionsTest.put(
+                dir.resolve("repo"),
+                "org.junit.vintage",
+                "junit-vintage-engine",
+                "6.1.0",
+                List.of("junit:junit:4.13.2"),
+                List.of(),
+                "jar",
+                null);
+        publish("testlib", "1.0", "junit:junit:4.13.2");
+        Path toml = manifest(
+                ".",
+                "[java.test-dependencies]\ntestlib = \"org.demo:testlib:1.0\"\n"
+                        + "junit-jupiter = \"org.junit.jupiter:junit-jupiter:6.1.0\"\n");
+        Path test = toml.resolveSibling("src/test/java/ATest.java");
+        Files.createDirectories(test.getParent());
+        Files.writeString(test, "import org.junit.jupiter.api.Test;\nclass ATest {}\n");
+
+        assertThat(raise(toml.getParent())).as("no test of it uses JUnit 4").isEmpty();
+        Files.writeString(test, "public class ATest extends junit.framework.TestCase {}\n");
+        assertThat(raise(toml.getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("root: its tests use JUnit 4, which only another library brings: junit:junit 4.13.2");
+        assertThat(Files.readString(toml)).contains("junit:junit:4.13.2");
+        assertThat(raise(toml.getParent())).as("declared now").isEmpty();
+    }
+
+    /** mall-tiny: Boot 2.7's BOM holds a Lombok that does not start in jk's javac. */
+    @Test
+    void a_lombok_that_a_library_or_a_bom_holds_too_old_is_said() throws Exception {
+        for (String version : List.of("1.18.24", "1.18.42"))
+            ResolutionsTest.put(
+                    dir.resolve("repo"), "org.projectlombok", "lombok", version, List.of(), List.of(), "jar", null);
+        publish("old", "1.0", "org.projectlombok:lombok:1.18.24");
+        publish("new", "1.0", "org.projectlombok:lombok:1.18.42");
+        assertThat(raise(manifest("a", "[java.dependencies]\nold = \"org.demo:old:1.0\"\n")
+                        .getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("Lombok 1.18.24 does not run in the javac of JDK 25");
+        assertThat(raise(manifest("b", "[java.dependencies]\nnew = \"org.demo:new:1.0\"\n")
+                        .getParent()))
+                .isEmpty();
+    }
+
     /** core's tests declare what core brings: in Maven app still has it from core, and runs with it. */
     @Test
     void what_a_member_that_others_use_declares_for_its_tests_is_not_excluded_in_it() throws Exception {

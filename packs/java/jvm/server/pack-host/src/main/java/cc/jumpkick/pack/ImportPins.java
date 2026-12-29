@@ -253,6 +253,16 @@ final class ImportPins implements ProjectImport.PinRaise {
             if (!excluded.isEmpty() || !settled.isEmpty()) changed.add(id);
             lines.addAll(excluded);
             lines.addAll(settled);
+            String vintage = ImportedTests.junit4(m, dirs.get(id).resolve(ManifestNames.MANIFEST), lock);
+            if (vintage != null) {
+                read(dirs);
+                m = members.require(id, dirs.get(id));
+                lock = solves.solve(m, false);
+                changed.add(id);
+                lines.add(vintage);
+            }
+            String lombok = ImportedTests.lombok(m, lock);
+            if (lombok != null && !lines.contains(lombok)) lines.add(lombok);
             String junit = JUnitFloor.imported(m, lock);
             if (junit != null) lines.addFirst(junit);
             String line = ImportNearest.newer(m, lock, edges);

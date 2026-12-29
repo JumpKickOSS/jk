@@ -566,7 +566,11 @@ public final class ProjectImport {
         }
         if (lines.isEmpty() && failed == null) return report;
         ImportReport.Builder out = rebuilt(report);
-        for (String line : lines) out.warning(line);
+        for (String line : lines) {
+            // Of a module's own row the lock can say the same again: a Lombok that a BOM holds.
+            if (report.issues().stream()
+                    .noneMatch(i -> i.message().equals(line) || i.message().endsWith(": " + line))) out.warning(line);
+        }
         if (failed != null) notChecked(failed, overrides, out);
         return out.build();
     }
