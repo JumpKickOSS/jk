@@ -14,6 +14,7 @@ func TestJavaCucumberRunners(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
 		t.Skip("Cucumber and TestNG come from Maven Central: JK_E2E_NETWORK=1")
 	}
+	parallel(t, jvmSlots) // the rows make the envs, one after another in this slot
 	const toml = "name = \"belly\"\n\n[java]\ngroup = \"com.example\"\nversion = 25\n\n[java.test-dependencies]\ncucumber-java = \"io.cucumber:cucumber-java:7.31.0\"\n"
 	for _, c := range []struct {
 		name, deps string

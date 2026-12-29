@@ -144,8 +144,8 @@ final class LauncherPath {
                 DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
                 b.listeners(dropped);
                 LauncherDiscoveryRequest request = b.build();
-                TestPlan plan = listing.discover(request);
-                if (dropped.report(System.err)) return Exit.SOFTWARE;
+                TestPlan plan = dropped.plan(listing, request);
+                if (plan == null) return Exit.SOFTWARE;
                 if (!hasTest(plan)) continue;
                 seen.add(plan);
                 if (launcher == null) launcher = LauncherFactory.create();
@@ -156,7 +156,6 @@ final class LauncherPath {
         adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
         adapter.emitLeft(left.of(scanClasspath, contextLoader()));
         warnIfEmptyPlan(scanClasspath, filter, seen.anyTest || claims.anyTest(), adapter);
-        warnRefused(claims, seen, ClassSelection.of(filter), adapter);
         warnUnrun(scanClasspath, filter, engines, seen, claims, adapter);
         warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, seen.classes, adapter);
         adapter.warnWholeClasses();
@@ -189,7 +188,7 @@ final class LauncherPath {
         if (engines.vintage()) all.filters(ClassByClass.withoutVintage());
         DiscoveryFailures dropped = new DiscoveryFailures(root, filter);
         Listed first = listed(all, claims.outside.dropping(), dropped, filter, methods, tags, left.counting(), claims);
-        if (dropped.report(System.err)) return null;
+        if (first == null) return null;
         Set<String> deaf = selection.outside(first.plan()).keySet();
         List<Listed> out = new ArrayList<>();
         TestClassShape shape = new TestClassShape(root, contextLoader());
@@ -202,7 +201,16 @@ final class LauncherPath {
             LauncherDiscoveryRequestBuilder b = selecting(unclaimed).filters(EngineFilter.includeEngines(mute));
             DiscoveryFailures lost = DiscoveryFailures.selected(root, shape);
             Listed more = listed(b, OutsideClasses.NONE, lost, filter, methods, tags, left.counting(), claims);
-            if (lost.report(System.err)) return null;
+            if (more == null) return null;
+            if (hasTest(more.plan())) out.add(more);
+        }
+        List<String> passedOver = claims.passedOver(root, selection, engines, contextLoader());
+        if (!passedOver.isEmpty()) {
+            LauncherDiscoveryRequestBuilder b = selecting(passedOver);
+            if (engines.vintage()) b.filters(ClassByClass.withoutVintage());
+            DiscoveryFailures lost = DiscoveryFailures.selected(root, shape);
+            Listed more = listed(b, OutsideClasses.NONE, lost, filter, methods, tags, left.counting(), claims);
+            if (more == null) return null;
             if (hasTest(more.plan())) out.add(more);
         }
         List<String> beside = claims.outside.engines();
@@ -211,7 +219,7 @@ final class LauncherPath {
         DiscoveryFailures lost = DiscoveryFailures.selected(root, shape);
         Listed own = listed(
                 besideClasses(root, beside), OutsideClasses.ONLY, lost, filter, methods, tags, left.counting(), claims);
-        if (lost.report(System.err)) return null;
+        if (own == null) return null;
         if (hasTest(own.plan())) out.add(own);
         return out;
     }
@@ -261,18 +269,24 @@ final class LauncherPath {
         if (!keeping.isEmpty()) {
             LauncherDiscoveryRequestBuilder b = scan(root).filters(EngineFilter.includeEngines(List.copyOf(keeping)));
             DiscoveryFailures scanned = DiscoveryFailures.selected(root, shape);
-            out.add(listed(b, OutsideClasses.NONE, scanned, filter, methods, tags, null, claims));
+            Listed kept = listed(b, OutsideClasses.NONE, scanned, filter, methods, tags, null, claims);
+            if (kept == null) return false;
+            out.add(kept);
         }
         List<String> names = ClassSelection.of(filter).names(root);
         if (names.isEmpty()) return true;
         LauncherDiscoveryRequestBuilder b = selecting(names).filters(EngineFilter.includeEngines(List.copyOf(deaf)));
         DiscoveryFailures lost = DiscoveryFailures.selected(root, shape);
-        out.add(listed(b, OutsideClasses.NONE, lost, filter, methods, tags, left.counting(), claims));
-        return !lost.report(System.err);
+        Listed asked = listed(b, OutsideClasses.NONE, lost, filter, methods, tags, left.counting(), claims);
+        if (asked != null) out.add(asked);
+        return asked != null;
     }
 
-    /** {@code where} keeps the tests in classes, or those in none ({@link OutsideClasses}). */
-    private static Listed listed(
+    /**
+     * {@code where} keeps the tests in classes, or those in none ({@link OutsideClasses}); null after a
+     * failure to load was printed.
+     */
+    private static @Nullable Listed listed(
             LauncherDiscoveryRequestBuilder b,
             PostDiscoveryFilter where,
             DiscoveryFailures dropped,
@@ -286,7 +300,8 @@ final class LauncherPath {
         narrow(b, filter, methods, tags, left);
         b.listeners(dropped, claims.refused);
         LauncherDiscoveryRequest request = b.build();
-        return new Listed(request, listingLauncher().discover(request), where == OutsideClasses.ONLY);
+        TestPlan plan = dropped.plan(listingLauncher(), request);
+        return plan == null ? null : new Listed(request, plan, where == OutsideClasses.ONLY);
     }
 
     /** The id of the engine {@code root}, a root of a plan, stands for. */
@@ -514,8 +529,8 @@ final class LauncherPath {
                 narrow(b, filter, methods, tags, left.counting());
                 DiscoveryFailures dropped = DiscoveryFailures.selected(scanClasspath, shape);
                 b.listeners(dropped);
-                TestPlan plan = listing.discover(b.build());
-                if (dropped.report(System.err)) return Exit.SOFTWARE;
+                TestPlan plan = dropped.plan(listing, b.build());
+                if (plan == null) return Exit.SOFTWARE;
                 seen.add(plan, batch);
             }
         }
@@ -524,7 +539,6 @@ final class LauncherPath {
         adapter.emitDiscoveryTotal(seen.classes.size(), seen.tests);
         adapter.emitLeft(left.of(scanClasspath, contextLoader()));
         warnIfEmptyPlan(scanClasspath, filter, seen.anyTest || claims.anyTest(), adapter);
-        warnRefused(claims, seen, ClassSelection.of(filter), adapter);
         warnUnrun(scanClasspath, filter, engines, seen, claims, adapter);
         warnTagExcluded(() -> named(scanClasspath, filter, methods, tags), tags, seen.classes, adapter);
         return 0;
@@ -651,7 +665,7 @@ final class LauncherPath {
     /** The warning code of any other test class in which no engine finds a test ({@link #warnUnrun}). */
     static final String TESTS_UNCLAIMED = "tests-unclaimed";
 
-    /** The warning code of a test its engine refuses to run ({@link RefusedTests}). */
+    /** The warning code of a test its engine refuses to run, or that no engine is given ({@link NotRun}). */
     static final String TESTS_REFUSED = "tests-refused";
 
     /** The warning code of an engine's tests in no class that no test class selects ({@link OutsideClasses}). */
@@ -702,11 +716,7 @@ final class LauncherPath {
         adapter.emitWarning(NO_TESTS_DISCOVERED, noTestsMessage(scanClasspath));
     }
 
-    /**
-     * Test classes beside others' tests that no engine runs are named: the others pass and the run
-     * is green without them. JUnit 3 and 4's, with no Vintage engine to run them, have a code of
-     * their own. An empty run says so by itself ({@link #warnIfEmptyPlan}).
-     */
+    /** The tests of the root that do not run, and why ({@link NotRun}, {@link OutsideClasses}). */
     private static void warnUnrun(
             Path root,
             @Nullable String filter,
@@ -714,32 +724,18 @@ final class LauncherPath {
             Seen seen,
             Claims claims,
             Adapter adapter) {
-        if (!seen.anyTest && !claims.anyTest() && (filter == null || filter.isBlank())) return;
-        Claims.Unrun unrun =
-                claims.unrun(root, ClassSelection.of(filter), engines.vintage(), seen.classes, contextLoader());
-        if (!unrun.junit4().isEmpty()) adapter.emitWarning(JUNIT4_UNRUN, unrunMessage(unrun.junit4()));
-        if (!unrun.others().isEmpty()) {
-            String commands = EngineAdvice.commands(root, unrun.others(), contextLoader());
-            adapter.emitWarning(TESTS_UNCLAIMED, Claims.message(unrun.others(), commands));
-        }
-    }
-
-    /** The tests that were found and do not run, for how they are declared or as no class selects them. */
-    private static void warnRefused(Claims claims, Seen seen, ClassSelection selection, Adapter adapter) {
-        for (String refused : claims.refused.messages()) adapter.emitWarning(TESTS_REFUSED, refused);
+        ClassSelection selection = ClassSelection.of(filter);
+        boolean empty = !seen.anyTest && !claims.anyTest() && (filter == null || filter.isBlank());
+        NotRun notRun = new NotRun(root, selection, engines, claims, seen.classes, contextLoader());
+        NotRun.Warnings said = notRun.warnings(empty);
+        for (String message : said.refused()) adapter.emitWarning(TESTS_REFUSED, message);
+        for (String message : said.junit4()) adapter.emitWarning(JUNIT4_UNRUN, message);
+        for (String message : said.unclaimed()) adapter.emitWarning(TESTS_UNCLAIMED, message);
         if (!selection.admits("")) return;
         for (String engine : claims.outside.engines()) {
             String unselected = seen.beside.contains(engine) ? null : claims.outside.unselected(engine);
             if (unselected != null) adapter.emitWarning(TESTS_UNSELECTED, unselected);
         }
-    }
-
-    /** The classes of {@link #warnUnrun}, and what makes them run. */
-    static String unrunMessage(List<String> classes) {
-        return (classes.size() == 1 ? "a JUnit 4 test class was" : classes.size() + " JUnit 4 test classes were")
-                + " not run: "
-                + Claims.named(classes)
-                + "; no engine on the test class path runs JUnit 4 (jk add junit:junit --test brings it)";
     }
 
     /**
@@ -976,7 +972,11 @@ final class LauncherPath {
 
     static List<String> discoveredClasses(TestPlan plan) {
         List<String> out = new ArrayList<>();
-        for (TestIdentifier root : plan.getRoots()) collectClasses(plan, root, out);
+        for (TestIdentifier root : plan.getRoots()) {
+            List<String> of = new ArrayList<>();
+            collectClasses(plan, root, of);
+            out.addAll(MemberClasses.apart(engineOf(root), of));
+        }
         return out;
     }
 
@@ -1251,6 +1251,7 @@ final class LauncherPath {
                 p.put("engine", l.engine());
                 emit(EventType.UNRUN, p);
             }
+            if (!d.rowless().isEmpty()) emitWarning(TESTS_REFUSED, Due.rowlessMessage(d.rowless()));
             if (one == null || root == null || !d.nothing()) return;
             Map<String, Object> p = new LinkedHashMap<>();
             p.put("class", one);

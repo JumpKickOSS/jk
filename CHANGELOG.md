@@ -35,7 +35,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   JavaScript are said. All were passed over in silence. From Maven, build-helper's `<sources>` are read from
   the plugin's own configuration too.
 - **A test method that JUnit refuses to run is a warning.** A `@Test` that returns a value, such as a Kotlin
-  `fun pays() = runBlocking { … }`, or a private one was left out of a green run. It needs JUnit 5.13 or later.
+  `fun pays() = runBlocking { … }`, or a private one was left out of a green run.
 - **Cucumber scenarios run once, not twice.** jk ran the features that a `@Suite` class selects a second time by
   itself. They now run as under Maven and Gradle. Features that nothing selects no longer run, and a warning says how to
   have them run.
@@ -589,6 +589,12 @@ under `## Unreleased`, which the commit that sets the version renames.
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
   of one type, file or package are still changed together. `usages` says how many declarations it answers for.
+- **A `@Nested` class that is static runs.** A Kotlin `@Nested class` without `inner` is one. Its tests never ran and the
+  run was green. It now runs as under Gradle.
+- **A test class that JUnit cannot discover fails the run.** A Kotlin `suspend` test without kotlin-reflect or
+  kotlinx-coroutines had its whole class left out, failing tests too, under a green mark. The error names the class and the cause.
+- **No test is left out in silence.** Tests in static nested, inner, local or private classes, in abstract classes nobody extends, in
+  overrides without `@Test`, in JUnit 4 classes that are not public, and TestNG tests whose data provider is empty are named in a warning, on every JUnit from 5.8.
 - **Cucumber with TestNG or JUnit 4.** The scenarios of a TestNG runner class run beside other tests, a failed scenario of the JUnit 4 runner
   has its title and not a base64 string, and no rerun command is printed that matches nothing.
 

@@ -174,7 +174,7 @@ class ClassSelectionTest {
         copy(JUnit3StyleFixture.class.getName());
 
         assertThat(run(null, List.of()).warnings())
-                .containsExactly("junit4-unrun: a JUnit 4 test class was not run: " + JUnit3StyleFixture.class.getName()
+                .containsExactly("junit4-unrun: a JUnit 4 test was not run: " + JUnit3StyleFixture.class.getName()
                         + "; no engine on the test class path runs JUnit 4 (jk add junit:junit --test brings it)");
         assertThat(run("^.*PlainPassingFixture$", List.of()).warnings())
                 .as("a run that does not name it")

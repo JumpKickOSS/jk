@@ -90,9 +90,14 @@ record ClassSelection(@Nullable Pattern classes) {
      * and local ones, which hold no test, left out.
      */
     List<String> names(Path root) {
+        return all(root).stream().filter(name -> !LOCAL.matcher(name).find()).toList();
+    }
+
+    /** {@link #names} with the anonymous and local classes. */
+    List<String> all(Path root) {
         List<String> out = new ArrayList<>();
         for (List<String> batch : ClassByClass.batches(root, null)) {
-            for (String name : batch) if (!LOCAL.matcher(name).find() && admits(name)) out.add(name);
+            for (String name : batch) if (admits(name)) out.add(name);
         }
         return out;
     }

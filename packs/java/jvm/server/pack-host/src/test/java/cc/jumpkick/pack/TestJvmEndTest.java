@@ -211,6 +211,22 @@ class TestJvmEndTest {
         }
     }
 
+    /** The classes a runner could not discover are named with their causes, however long the traces are. */
+    @Test
+    void theClassesNotDiscoveredAreWhyTheRunFailed() {
+        LastLines last = new LastLines();
+        last.add("a line of the tests");
+        last.add("jk-test-runner: test discovery failed: 1 class could not be loaded during discovery: a.B");
+        last.add("  under /classes");
+        last.add("  class: a.B");
+        last.add("  caused by: java.lang.NoClassDefFoundError: x/Gone");
+        for (int i = 0; i < 20; i++) last.add("    at a.B.frame(B.java:" + i + ")");
+        assertThat(last.why(70))
+                .isEqualTo("test discovery failed: 1 class could not be loaded during discovery: a.B"
+                        + "\n  class: a.B\n  caused by: java.lang.NoClassDefFoundError: x/Gone");
+        assertThat(new LastLines().why(3)).isEqualTo("the test JVM exited 3");
+    }
+
     /** A test's own thread that died, the runner's other lines and a memory death are no such cause. */
     @Test
     void whatEndsNoJvmIsNoCause() {

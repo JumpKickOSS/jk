@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import javax.tools.ToolProvider;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.platform.engine.TestDescriptor;
@@ -63,6 +64,37 @@ class MemberClassesTest {
         TestDescriptor inner = child(outer, "nested-class", ClassSource.from("com.example.OuterTest$Inner"), true);
         TestDescriptor test = child(inner, "m", null, false);
         assertThat(MemberClasses.apply(test).included()).isTrue();
+    }
+
+    /** Kotlin's {@code @Nested class} without {@code inner}, which Jupiter runs as a class of its own. */
+    @Test
+    void a_static_class_that_says_nested_runs() {
+        assertThat(MemberClasses.apply(testUnder("junit-jupiter", ClassSource.from(SaysNested.class)))
+                        .included())
+                .isTrue();
+        assertThat(MemberClasses.apply(testUnder("junit-jupiter", ClassSource.from(SaysNothing.Within.class)))
+                        .excluded())
+                .isTrue();
+    }
+
+    @Nested
+    @SuppressWarnings("ClassCanBeStatic")
+    static class SaysNested {}
+
+    static class SaysNothing {
+        @Nested
+        static class Within {}
+    }
+
+    /** TestNG runs a nested class with its outer one whatever it is given: without it its engine fails the run. */
+    @Test
+    void a_nested_class_of_testng_runs_once() {
+        assertThat(MemberClasses.apply(testUnder("testng", "a.OuterTest$In")).included())
+                .isTrue();
+        assertThat(MemberClasses.apart("testng", List.of("a.OuterTest", "a.OuterTest$In", "a.Bare$In")))
+                .containsExactly("a.OuterTest", "a.Bare$In");
+        assertThat(MemberClasses.apart("junit-jupiter", List.of("a.OuterTest", "a.OuterTest$In")))
+                .hasSize(2);
     }
 
     @Test

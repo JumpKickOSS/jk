@@ -16,9 +16,14 @@ import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.SelectorResolutionResult;
 import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.discovery.ClassSelector;
+import org.junit.platform.engine.discovery.MethodSelector;
+import org.junit.platform.engine.discovery.NestedClassSelector;
+import org.junit.platform.engine.discovery.NestedMethodSelector;
 import org.junit.platform.launcher.EngineDiscoveryResult;
+import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryListener;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.TestPlan;
 
 /**
  * What discovery dropped without a word. The Platform's classpath scan loads every class file under
@@ -96,12 +101,37 @@ final class DiscoveryFailures implements LauncherDiscoveryListener {
     @Override
     public void selectorProcessed(UniqueId engineId, DiscoverySelector selector, SelectorResolutionResult result) {
         if (result.getStatus() != SelectorResolutionResult.Status.FAILED) return;
-        String subject = selector instanceof ClassSelector c ? c.getClassName() : selector.toString();
+        String subject = subject(selector);
         if (selected != null && selector instanceof ClassSelector) {
             if (subject.indexOf('$') >= 0 || !selected.isTestClass(subject)) return;
-            if (failures.stream().anyMatch(f -> f.subject().equals(subject))) return;
         }
+        if (failures.stream().anyMatch(f -> f.subject().equals(subject))) return;
         failures.add(new Failure(subject, result.getThrowable().orElse(null)));
+    }
+
+    private static String subject(DiscoverySelector selector) {
+        if (selector instanceof ClassSelector c) return c.getClassName();
+        if (selector instanceof NestedClassSelector c) return c.getNestedClassName();
+        if (selector instanceof MethodSelector m) return m.getClassName() + "#" + m.getMethodName();
+        return selector instanceof NestedMethodSelector m
+                ? m.getNestedClassName() + "#" + m.getMethodName()
+                : selector.toString();
+    }
+
+    /**
+     * What {@code launcher} finds for {@code request}, which this listens to; null once what it lost is
+     * printed. Later Platforms throw for a selector that failed, naming neither the cause nor
+     * the classes after the first: what was recorded says both.
+     */
+    @Nullable
+    TestPlan plan(Launcher launcher, LauncherDiscoveryRequest request) {
+        try {
+            TestPlan plan = launcher.discover(request);
+            return report(System.err) ? null : plan;
+        } catch (RuntimeException critical) {
+            if (report(System.err)) return null;
+            throw critical;
+        }
     }
 
     @Override

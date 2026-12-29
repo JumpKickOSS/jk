@@ -115,9 +115,11 @@ that name.
 
 ## Which classes are tests
 
-By default every top-level class of the test sources an engine finds tests in runs; a static
-nested class an engine reports as a class of its own does not (Surefire's default `**/*$*` exclude).
-Gradle runs those too, so `jk import` of a Gradle build writes `nested-classes = true` in every module
+By default every top-level class of the test sources an engine finds tests in runs, whatever its name; a
+static nested class does not run as a class of its own (Surefire's default `**/*$*` exclude), and a warning
+names it. One that says `@Nested` does run (a Kotlin `@Nested class` without `inner` is one), as under
+Gradle; Surefire leaves it out, and JUnit 5.13.0 alone refuses it. TestNG runs a nested class with its outer one.
+Gradle runs the static ones too, so `jk import` of a Gradle build writes `nested-classes = true` in every module
 with tests. A build that says otherwise says it in `[java.test]`, which `jk import` writes
 from Surefire's `<includes>`/`<excludes>` and Gradle's test task `include`/`exclude`:
 
@@ -226,16 +228,33 @@ taken for passed, passed on a re-run or flaky, and a quarantine does not excuse 
 
 Test classes that declare tests of which none is found (no engine on the class path runs them) fail the
 run too (`java:no-tests-discovered`); the error names each framework, its classes and the `jk add` that brings
-the engine. When other tests did run, JUnit 4 classes no engine ran are a warning that
+the engine. When other tests did run, JUnit 4 tests no engine ran are a warning that
 names them (`java:junit4-unrun`): `jk add junit:junit --test` brings the Vintage engine in Jupiter's
 version. Any other test class in which no engine finds a test is named too (`java:tests-unclaimed`). A test root with no test class in it, and one whose every test the tags
 leave to another suite, are an empty run and green.
 
-A test that JUnit finds and will not run for how it is declared is a warning (`java:tests-refused`): a
-`@Test` method that returns a value (in Kotlin, `fun pays() = runBlocking { … }` whose last line is one),
-a private one. A cached run says it again. It takes JUnit 5.13 or later;
-older ones leave the test out without a word. To fail the run instead, set
-`junit.platform.discovery.issue.severity.critical = WARNING` in `junit-platform.properties`.
+Every other test in the test sources that does not run is a warning that names it (`java:tests-refused`),
+on every JUnit release, and a cached run says it again. Maven and Gradle say none of these:
+
+| Not run | Why |
+|---|---|
+| A `@Test` method that returns a value (in Kotlin, `fun pays() = runBlocking { … }` whose last line is one), is private or is static | JUnit leaves it out; TestNG runs a private or static one |
+| An override of a test without its own `@Test` | JUnit reads the overriding method |
+| An abstract class or an interface with tests that no class of the test sources extends | Nothing makes an instance of it |
+| A static nested class with tests | `nested-classes`, above |
+| A private nested class, an inner class without `@Nested`, a class in a method or an anonymous one | No engine looks there |
+| A JUnit 4 or 3 class that is not public; in a `TestCase`, a `@Test` method whose name does not start with `test` | JUnit 4's rules |
+| A JUnit 4 or TestNG test in a Jupiter class | An engine runs the classes of its own tests |
+| A TestNG test whose data provider gave no row | There is nothing to run it with |
+
+A test that `-S`, a tag, `exclude-classes` or `@Disabled` leaves out is none of these. Nor is a test class in the
+main sources or in the fixtures: as under Maven and Gradle, tests are what the test sources hold. To fail the run where JUnit
+itself has a warning, set `junit.platform.discovery.issue.severity.critical = WARNING` in
+`junit-platform.properties` (JUnit 5.13 or later).
+
+A class that JUnit cannot discover is a failure, not a warning, and none of its tests run: the error names
+the class and the cause. A Kotlin `suspend` test (JUnit 6) without kotlin-reflect and kotlinx-coroutines on the test
+class path is one.
 
 Tests that lie in no class (Cucumber's feature files) run as often as under Maven and Gradle: once for
 each `@Suite` class that selects them, and once where the engine finds them by itself

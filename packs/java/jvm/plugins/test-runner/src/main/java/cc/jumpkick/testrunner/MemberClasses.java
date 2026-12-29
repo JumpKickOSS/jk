@@ -2,6 +2,7 @@
 package cc.jumpkick.testrunner;
 
 import java.lang.annotation.Annotation;
+import java.util.List;
 import org.junit.platform.engine.FilterResult;
 import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.support.descriptor.ClassSource;
@@ -14,8 +15,8 @@ import org.junit.platform.launcher.PostDiscoveryFilter;
  * member an enclosing runner already runs, a Jupiter example a test launches on a launcher of its
  * own (mockito-junit-jupiter's {@code StrictnessTest$StrictStubs} fails by design), or a disabled
  * one a Test Kit run reads (assertj's {@code *IntegrationTest$TestInstancePer*Example}). Jupiter
- * reports {@code @Nested} classes under their outer class, which is not nested, and they run. A
- * build that runs nested classes ({@code [java.test] nested-classes}, the runner's {@code
+ * reports {@code @Nested} classes under their outer class, which is not nested, and they run, a
+ * static one too ({@link #runs}). A build that runs nested classes ({@code [java.test] nested-classes}, the runner's {@code
  * --nested-classes}) keeps them: Gradle, whose detection reads every class file, or Surefire with
  * {@code <excludes>} of its own, which replace its default. Those JUnit 4's {@code Enclosed} runs
  * from their outer class run there alone, as under Gradle.
@@ -56,14 +57,45 @@ final class MemberClasses {
         }
         if (engineClass.getSource().orElse(null) instanceof ClassSource source
                 && source.getClassName().indexOf('$') >= 0) {
-            if (!kept) {
+            if (!kept && !runs(descriptor, source)) {
                 return FilterResult.excluded(source.getClassName() + " is a nested class, which the build leaves out");
             }
-            if (enclosed(source)) {
+            if (kept && enclosed(source)) {
                 return FilterResult.excluded(source.getClassName() + " runs with its outer class");
             }
         }
         return FilterResult.included("under a top-level class");
+    }
+
+    static final String TESTNG_ID = "testng";
+
+    /**
+     * {@code classes}, those {@code engine} found, without the nested ones that run with their outer
+     * class though the engine reports them beside it: TestNG's.
+     */
+    static List<String> apart(String engine, List<String> classes) {
+        if (!TESTNG_ID.equals(engine)) return classes;
+        return classes.stream()
+                .filter(c -> c.indexOf('$') < 0 || !classes.contains(c.substring(0, c.indexOf('$'))))
+                .toList();
+    }
+
+    /**
+     * Whether a nested class runs in every build: TestNG's, which TestNG runs with its outer class
+     * whatever it was given, under Maven as under Gradle; and one that says {@code @Nested}, which is
+     * a test and no fixture. Jupiter runs that under its outer class when it is an inner one, and as a
+     * class of its own when it is static, as Kotlin's is without {@code inner}.
+     */
+    private static boolean runs(TestDescriptor descriptor, ClassSource source) {
+        if (TESTNG_ID.equals(descriptor.getUniqueId().getEngineId().orElse(""))) return true;
+        try {
+            for (Class<?> c = source.getJavaClass(); c.getEnclosingClass() != null; c = c.getEnclosingClass()) {
+                if (!TestMethods.wears(c, "org.junit.jupiter.api.Nested")) return false;
+            }
+            return true;
+        } catch (LinkageError | RuntimeException unloadable) {
+            return false; // the engine found it: what it cannot load it says itself
+        }
     }
 
     /** Whether the outermost class of {@code source}'s is run by JUnit 4's {@code Enclosed}, which runs its nested classes. */
