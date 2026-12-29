@@ -7,6 +7,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **A test-jar beside a library does not take the library out of the program.** Builds made between 0.75.0 and this
+  release imported a POM with `log4j-core`'s test-jar among its tests with an `exclude` of `log4j-core` itself, and
+  the program ran without it. Who imported with one of them imports again; 0.75.0's own imports are right. A
+  test-jar, or a jar with a classifier, is a jar of its own.
 - **`jk import` of a Gradle build keeps what the build leaves out.** `exclude` on a configuration, or on all of them, and
   `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
   application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that

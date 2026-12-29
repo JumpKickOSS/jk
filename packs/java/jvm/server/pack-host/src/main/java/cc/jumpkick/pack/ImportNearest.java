@@ -9,6 +9,7 @@ import cc.jumpkick.host.ManifestNames;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.resolver.EdgeSelectors;
 import cc.jumpkick.version.Versions;
@@ -26,9 +27,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What an imported Maven module ships that Maven does not, as Maven reads what is nearest the
- * project. A library the POM declares for the tests is on no other class path there, even one that a
+ * project. A jar the POM declares for the tests is on no other class path there, even one that a
  * dependency of the program brings; jk's test table takes nothing away, so the import excludes the
- * library from what brings it. A library no POM of the project gives a version has the version its nearest
+ * library from what brings it. The jar alone: a library's test-jar or a classified one is another
+ * artifact to Maven, and says nothing of its main jar. A library no POM of the project gives a version has the version its nearest
  * dependent asks for there, and the highest any asks for in jk, which the import says.
  */
 final class ImportNearest {
@@ -47,40 +49,72 @@ final class ImportNearest {
         JkBuild build = JkBuildParser.parse(file);
         List<String> out = new ArrayList<>();
         Set<String> tests = testsAlone(build);
+        if (tests.isEmpty()) return out;
+        // What the module's own language brings no exclusion takes out.
+        Set<String> own = rows(build, m.dir(), lock, Map.of());
+        List<String> runtime = tests.stream()
+                .filter(own::contains)
+                .map(k -> PackageId.parse(k).ga())
+                .distinct()
+                .toList();
+        if (!runtime.isEmpty()) {
+            out.add(m.name() + ": jk ships " + String.join(", ", runtime)
+                    + ", which the module's language runs on, where the POM declares it for the tests");
+        }
         for (Scope scope : SHIPS) {
             for (Dependency d : build.dependencies().of(scope)) {
-                if (tests.isEmpty() || d.impliedBy() != null) continue;
-                List<String> brings = brings(build, m.dir(), lock, scope, d, tests);
-                if (brings.isEmpty()) continue;
-                exclude(file, scope, d, brings);
-                out.add(m.name() + ": " + d.library() + " excludes " + String.join(", ", brings)
-                        + ", which the POM declares for the tests: Maven then ships none of it, whatever brings it");
+                if (d.impliedBy() != null) continue;
+                Set<String> brought = rows(build, m.dir(), lock, Map.of(scope, List.of(d)));
+                brought.removeAll(own);
+                List<String> excluded = new ArrayList<>();
+                List<String> kept = new ArrayList<>();
+                for (String jar : brought) {
+                    if (!tests.contains(jar)) continue;
+                    String module = PackageId.parse(jar).ga();
+                    if (excluded.contains(module) || kept.contains(module)) continue;
+                    // An exclusion takes every jar of the library.
+                    boolean alone = brought.stream()
+                            .filter(other -> PackageId.parse(other).ga().equals(module))
+                            .allMatch(tests::contains);
+                    (alone ? excluded : kept).add(module);
+                }
+                if (!excluded.isEmpty()) {
+                    exclude(file, scope, d, excluded);
+                    out.add(
+                            m.name() + ": " + d.library() + " excludes " + String.join(", ", excluded)
+                                    + ", which the POM declares for the tests: Maven then ships none of it, whatever brings it");
+                }
+                if (!kept.isEmpty()) {
+                    out.add(m.name() + ": " + d.library() + " brings " + String.join(", ", kept)
+                            + " in more than one jar, and the POM declares not all of them for the tests: jk ships them"
+                            + " all, Maven only the others");
+                }
             }
         }
         return out;
     }
 
-    /** The modules {@code build} declares for its tests and in no table that ships. */
+    /** The jars ({@link PackageId#key}) {@code build} declares for its tests and in no table that ships. */
     private static Set<String> testsAlone(JkBuild build) {
         Set<String> out = new LinkedHashSet<>();
         for (Dependency d : build.dependencies().of(Scope.TEST)) {
-            if (!d.isWorkspace() && d.classifier() == null && d.impliedBy() == null) out.add(d.module());
+            if (!d.isWorkspace() && d.impliedBy() == null && PackageId.isMavenPackageKey(d.packageKey()))
+                out.add(d.packageKey());
         }
         for (Scope scope : SHIPS) {
-            for (Dependency d : build.dependencies().of(scope)) out.remove(d.module());
+            for (Dependency d : build.dependencies().of(scope)) out.remove(d.packageKey());
         }
-        for (Dependency d : build.dependencies().of(Scope.PROVIDED)) out.remove(d.module());
+        for (Dependency d : build.dependencies().of(Scope.PROVIDED)) out.remove(d.packageKey());
         return out;
     }
 
-    /** What of {@code modules} the module would ship if {@code d} were its one dependency. */
-    private static List<String> brings(
-            JkBuild build, Path dir, Lockfile lock, Scope scope, Dependency d, Set<String> modules) {
-        JkBuild alone = build.withDependencyScopes(Map.of(scope, List.of(d)));
-        List<String> out = new ArrayList<>();
-        for (Lockfile.Artifact row : ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, alone, dir)) {
-            String module = row.moduleGroup() + ":" + row.moduleArtifact();
-            if (modules.contains(module) && !out.contains(module)) out.add(module);
+    /** The jars ({@link PackageId#key}) the module would ship if {@code deps} were its dependencies. */
+    private static Set<String> rows(JkBuild build, Path dir, Lockfile lock, Map<Scope, List<Dependency>> deps) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Lockfile.Artifact row :
+                ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, build.withDependencyScopes(deps), dir)) {
+            if (PackageId.isMavenPackageKey(row.name()))
+                out.add(PackageId.parse(row.name()).key());
         }
         return out;
     }
@@ -107,14 +141,15 @@ final class ImportNearest {
         List<Lockfile.Artifact> rows = ClasspathResolver.moduleRows(lock, ClasspathResolver.RUNTIME, build, dir);
         Set<String> declared = new HashSet<>();
         for (List<Dependency> of : build.dependencies().byScope().values()) {
-            for (Dependency d : of) declared.add(d.module());
+            for (Dependency d : of) declared.add(d.packageKey());
         }
         Map<String, Lockfile.Artifact> byKey = new LinkedHashMap<>();
         for (Lockfile.Artifact row : rows) byKey.put(row.name() + "@" + row.version(), row);
         List<Lockfile.Artifact> level = new ArrayList<>();
         Set<Lockfile.Artifact> seen = new HashSet<>();
         for (Lockfile.Artifact row : rows) {
-            if (declared.contains(row.moduleGroup() + ":" + row.moduleArtifact()) && seen.add(row)) level.add(row);
+            if (!PackageId.isMavenPackageKey(row.name())) continue;
+            if (declared.contains(PackageId.parse(row.name()).key()) && seen.add(row)) level.add(row);
         }
         List<String> out = new ArrayList<>();
         while (!level.isEmpty()) {
