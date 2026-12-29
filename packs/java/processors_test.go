@@ -16,7 +16,7 @@ import (
 
 // TestJavaProcessorsIncrementalAsClean: what an incremental compile leaves is what a compile from
 // nothing writes, with each of the common annotation processors, alone and beside Lombok, which
-// wraps javac's file manager. The workspace (e2e/testdata/javaprocessors) has a member a processor,
+// wraps javac's file manager, and with a Lombok whose doc comments javac cannot read (doclinks). The workspace (e2e/testdata/javaprocessors) has a member a processor,
 // each with the same three sources, and an overlay that adds Lombok. The members take each edit
 // together; then every file of their classes and generated sources, byte for byte, is compared with
 // a build of the same tree that keeps no state.
@@ -75,7 +75,7 @@ func TestJavaProcessorsIncrementalAsClean(t *testing.T) {
 		})
 	}
 	// Their processors name one source for each file they write.
-	isolating := []string{"autos", "dagger", "hibernate", "immutables", "mapstruct", "micronaut"}
+	isolating := []string{"autos", "dagger", "doclinks", "hibernate", "immutables", "mapstruct", "micronaut"}
 	out, clean := filepath.Join(t.TempDir(), "out"), filepath.Join(t.TempDir(), "out")
 	b := workspaceAt(t, f, root, members, func(c *pack.Config) { c.OutputRoot = out })
 	reference := workspaceAt(t, f, root, members, func(c *pack.Config) { c.OutputRoot = clean })

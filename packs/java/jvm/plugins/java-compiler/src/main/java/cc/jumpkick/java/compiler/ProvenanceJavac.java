@@ -180,6 +180,7 @@ final class ProvenanceJavac implements JavaCompiler {
             boolean ok = call(task, processors);
             fileOps.write(classOut);
             if (ok && refs != null) writeReferences(refs, classOut);
+            if (refs != null && !refs.unread().isEmpty()) System.err.println("jk: " + refs.unread());
             if (!ok) explainFailure(diags, written.toString());
             if (keyed != null) {
                 diags.drainTo(keyed::report);

@@ -63,8 +63,11 @@ import org.jspecify.annotations.Nullable;
  * after ANALYZE, positions with them). One file per source, under {@link #dirFor} — {@code
  * target/incremental/classes-refs/<source path>.refs} for main — whose first line carries the
  * source's SHA-256, so a reader takes a file only while it describes the source as it is. Written
- * only for a compile that passed; a failure to index is logged by the caller and never fails the
- * compile.
+ * only for a compile that passed. No failure here fails the compile: a source whose names could not
+ * all be read (Lombok 1.18.38 and 1.18.40 hand javac 25 doc comments that lack a method its doc
+ * parser calls) has no index at all, rather than one that lacks some of its names without
+ * saying so, and its {@link Names} are told. What an incremental compile recompiles does not hang
+ * on this: Zinc reads that from the class files and {@link ConstantDeps}.
  *
  * <p>Format, after the header line {@code # jk-refs 3 <sha256>}: one line per name, in source order,
  * {@code <kind><id>\t<delta>} — kind {@code d} (the declaration's own name; a constructor's name
@@ -96,6 +99,9 @@ public final class References implements TaskListener {
          * path} the tree being scanned there (a declaration's own tree for {@code d}).
          */
         void name(char kind, Element element, int start, int end, TreePath path, CompilationUnitTree cu);
+
+        /** The names of {@code cu} could not all be read: what was told of it is not the whole. */
+        void unread(CompilationUnitTree cu);
     }
 
     /** Opens the {@link Names} of one javac task writing {@code classOutput}; null reads none. */
@@ -173,6 +179,11 @@ public final class References implements TaskListener {
 
     private final @Nullable Names names;
 
+    /** The units whose names could not all be read, and what the first of them failed on. */
+    private final Set<CompilationUnitTree> unread = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private String why = "";
+
     References(JavacTask task) {
         this(task, null);
     }
@@ -200,7 +211,35 @@ public final class References implements TaskListener {
         if (e.getKind() != TaskEvent.Kind.ANALYZE) return;
         CompilationUnitTree cu = e.getCompilationUnit();
         TypeElement type = e.getTypeElement();
-        if (cu == null || type == null) return;
+        if (cu == null || type == null || unread.contains(cu)) return;
+        try {
+            read(cu, type);
+        } catch (Throwable failed) {
+            if (!passedOver(failed)) throw failed;
+            unread.add(cu);
+            units.remove(cu);
+            if (why.isEmpty()) why = cu.getSourceFile().getName() + ": " + failed;
+            Names n = names;
+            if (n != null) n.unread(cu);
+        }
+    }
+
+    /**
+     * Whether a compile goes on past {@code failed}, met while its names were read: always, but for
+     * a JVM that is out of memory or broken. A stack too deep for this scan is not that.
+     */
+    public static boolean passedOver(Throwable failed) {
+        return !(failed instanceof VirtualMachineError) || failed instanceof StackOverflowError;
+    }
+
+    /** Which sources have no index because their names could not all be read; empty when all have one. */
+    String unread() {
+        return unread.isEmpty()
+                ? ""
+                : "the references of " + unread.size() + " source files could not be read, the first " + why;
+    }
+
+    private void read(CompilationUnitTree cu, TypeElement type) {
         List<Ref> refs = units.get(cu);
         if (refs == null) {
             refs = new ArrayList<>();
@@ -221,11 +260,13 @@ public final class References implements TaskListener {
     void write(Path classOutput, Path moduleRoot) throws IOException {
         Path dir = dirFor(classOutput);
         Path root = moduleRoot.toAbsolutePath().normalize();
+        for (CompilationUnitTree cu : unread) {
+            Path source = file(cu);
+            if (source != null) Files.deleteIfExists(dir.resolve(relative(root, source) + ".refs"));
+        }
         for (Map.Entry<CompilationUnitTree, List<Ref>> unit : units.entrySet()) {
-            Path source = Path.of(unit.getKey().getSourceFile().toUri())
-                    .toAbsolutePath()
-                    .normalize();
-            if (!Files.isRegularFile(source)) continue;
+            Path source = file(unit.getKey());
+            if (source == null || !Files.isRegularFile(source)) continue;
             Path target = dir.resolve(relative(root, source) + ".refs");
             String digest = sha256(Files.readAllBytes(source));
             if (!digest.equals(parsed.get(source))) {
@@ -258,6 +299,15 @@ public final class References implements TaskListener {
                 previous = r.start();
             }
             AtomicWrites.replace(target, out.toString());
+        }
+    }
+
+    /** The unit's file; null for one that is on no disk, as Manifold makes up. */
+    private static @Nullable Path file(CompilationUnitTree cu) {
+        try {
+            return Path.of(cu.getSourceFile().toUri()).toAbsolutePath().normalize();
+        } catch (RuntimeException notAFile) {
+            return null;
         }
     }
 

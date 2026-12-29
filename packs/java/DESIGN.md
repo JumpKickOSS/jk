@@ -259,6 +259,8 @@ manager of its own over the compile's, for every processor, and the origins go a
 with no origin or several, a class that neither Zinc's analysis nor the ledger names, a ledger's file
 that is gone, a compile that was killed. No class is deleted because the ledger does not name it.
 `TestJavaProcessorsIncrementalAsClean` compares the outcome with a clean compile, by processor and edit.
+A source whose names cannot all be read (`References`: Lombok 1.18.38 and 1.18.40 break javac 25's
+doc parser) compiles, and has neither a reference index nor exact graph facts.
 
 **What a test result is keyed on** (`TestInputs`, `TestReads` in `server/pack-host`): the rule is
 that tests get the caller's environment and the result is keyed on what they read. The test JVM

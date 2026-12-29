@@ -91,7 +91,8 @@ final class JavacGraphNames implements References.Names {
                 if (e.getKind() == TaskEvent.Kind.ENTER && e.getCompilationUnit() != null) {
                     try {
                         unit(e.getCompilationUnit());
-                    } catch (RuntimeException ignored) {
+                    } catch (Throwable failed) {
+                        if (!References.passedOver(failed)) throw failed;
                         // A unit we cannot read gets no facts; the compile goes on.
                     }
                 }
@@ -100,8 +101,9 @@ final class JavacGraphNames implements References.Names {
                         && staticImportsRead.add(e.getCompilationUnit())) {
                     try {
                         staticImports(e.getCompilationUnit());
-                    } catch (RuntimeException ignored) {
-                        // Imports we cannot read get no facts; the compile goes on.
+                    } catch (Throwable failed) {
+                        if (!References.passedOver(failed)) throw failed;
+                        unread(e.getCompilationUnit());
                     }
                 }
             }
@@ -159,6 +161,13 @@ final class JavacGraphNames implements References.Names {
         } catch (RuntimeException e) {
             // A fact we cannot build is left out; the compile goes on.
         }
+    }
+
+    /** Facts that are not the whole are none: the source stays syntactic in the graph, and says so. */
+    @Override
+    public void unread(CompilationUnitTree cu) {
+        FileFacts told = units.put(cu, null);
+        if (told != null) out.files.remove(told.source);
     }
 
     private @Nullable FileFacts unit(CompilationUnitTree cu) {

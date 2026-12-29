@@ -863,6 +863,7 @@ var ProcessorPackages = []string{
 	"org/ow2/asm/asm/9.8",
 	"org/ow2/ow2/1.5.1",
 	"org/projectlombok/lombok-mapstruct-binding/0.2.0",
+	"org/projectlombok/lombok/1.18.38",
 	"org/reactivestreams/reactive-streams/1.0.4",
 	"org/slf4j/slf4j-api/2.0.17",
 	"org/slf4j/slf4j-bom/2.0.17",

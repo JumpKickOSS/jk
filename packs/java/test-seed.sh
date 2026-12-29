@@ -134,6 +134,8 @@ EOF
     rm -rf "$a"
     cp -R "$here/../../e2e/testdata/javaprocessors/members" "$a"
     cp -R "$here/../../e2e/testdata/javaprocessors/lombok/." "$a/"
+    # The pinned release may not compile what this member is there to show.
+    for t in Main Extra; do printf 'package doclinks;\n\npublic class %s {}\n' $t > "$a/doclinks/src/main/java/doclinks/$t.java"; done
     # A project without a lock is resolved, which keeps every POM and jar it reads in the store.
     for project in "$p" "$k" "$b" "$a"; do
         # shellcheck disable=SC2086

@@ -6,4 +6,4 @@ group = "com.example"
 version = 25
 
 [workspace]
-members = ["autos", "dagger", "hibernate", "immutables", "mapstruct", "micronaut", "services", "spring"]
+members = ["autos", "dagger", "doclinks", "hibernate", "immutables", "mapstruct", "micronaut", "services", "spring"]
