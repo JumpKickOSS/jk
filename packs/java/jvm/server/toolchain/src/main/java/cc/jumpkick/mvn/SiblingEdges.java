@@ -7,6 +7,7 @@ import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.Feature;
 import cc.jumpkick.model.Features;
 import cc.jumpkick.model.JkBuild;
+import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.repo.Pom;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * The edges between members of an imported reactor: a dependency on a sibling becomes a
@@ -47,7 +49,8 @@ final class SiblingEdges {
     /**
      * Convert deps whose GA matches a workspace sibling into workspace edges, each under the handle
      * the Maven dependency was written under; an edge to a name in {@code sharedNames} carries the
-     * dependency's group so it picks one member. Maven {@code <type>test-jar</type>} becomes
+     * dependency's group so it picks one member. Maven {@code <type>test-jar</type>}, or the classifier
+     * {@code tests}, becomes
      * {@code kind = "tests"} (Mill testModuleDeps) under its {@code -tests} handle. A BOM of
      * the reactor leaves {@code [platform]}, for the lock fetches a BOM from a repository, which a
      * reactor BOM is not in: its versions are already on the declared dependencies, and what it
@@ -103,7 +106,13 @@ final class SiblingEdges {
                         changed = true;
                         boolean platform = scope == Scope.PLATFORM;
                         List<String> written = reactorPom.carriesOnto(platform)
-                                ? carry(reactorPom.classpath(), siblingByGa, sharedNames, declared, carried)
+                                ? carry(
+                                        reactorPom.classpath(),
+                                        siblingByGa,
+                                        sharedNames,
+                                        declared,
+                                        carried,
+                                        said -> rows.add(moduleKey, ImportReport.Severity.WARNING, said))
                                 : List.of();
                         rows.add(
                                 moduleKey,
@@ -134,10 +143,21 @@ final class SiblingEdges {
                         ? Dependency.workspace(siblingName, d.group())
                         : Dependency.workspace(siblingName);
                 ws = ws.withLibrary(d.library()).withOptional(d.optional()).withExclusions(d.exclusions());
-                if (d.isTestsKind()) {
-                    ws = ws.withKind(DependencyKind.TESTS);
+                if (!testsOf(d)) {
+                    if (d.classifier() != null) rows.add(moduleKey, ImportReport.Severity.WARNING, noSuchJar(d));
+                    out.add(ws);
+                    continue;
                 }
-                out.add(ws);
+                ws = ws.withKind(DependencyKind.TESTS);
+                if (scope == Scope.TEST || scope == Scope.TEST_DEV) {
+                    out.add(ws);
+                    continue;
+                }
+                carried.computeIfAbsent(Scope.TEST, k -> new ArrayList<>()).add(ws);
+                rows.add(
+                        moduleKey,
+                        ImportReport.Severity.WARNING,
+                        d.module() + ": tests jar in [" + scope.tomlTable() + "] moved to [java.test-dependencies]");
             }
             byScope.put(scope, out);
         }
@@ -228,6 +248,19 @@ final class SiblingEdges {
         return siblingByGa.containsKey(module) || unbuilt.containsKey(module) || bomByGa.containsKey(module);
     }
 
+    /**
+     * Whether {@code d}, onto a module of the build, is onto its tests: a test-jar, or the jar that
+     * {@code maven-jar-plugin}'s {@code test-jar} goal gives the classifier {@code tests}.
+     */
+    private static boolean testsOf(Dependency d) {
+        return d.isTestsKind() || PackageId.TESTS_CLASSIFIER.equals(d.classifier());
+    }
+
+    private static String noSuchJar(Dependency d) {
+        return d.module() + ": classifier " + d.classifier() + " names a jar of a module of this build that jk does not"
+                + " build; the dependency is written on the module's own classes";
+    }
+
     /** Every {@code group:artifact} the module declares in any scope, so a carried dependency is not written twice. */
     private static Set<String> declaredModules(JkBuild module) {
         Set<String> modules = new HashSet<>();
@@ -250,20 +283,23 @@ final class SiblingEdges {
             Map<String, String> siblingByGa,
             Set<String> sharedNames,
             Set<String> declared,
-            Map<Scope, List<Dependency>> carried) {
+            Map<Scope, List<Dependency>> carried,
+            Consumer<String> say) {
         List<String> written = new ArrayList<>();
         for (Pom.Dep dep : classpath) {
             if (!declared.add(dep.module())) continue;
             Dependency d = DependencyMapping.toDependency(dep);
             Scope scope = DependencyMapping.scope(dep.scope());
-            if (d.isTestsKind()) scope = Scope.TEST;
             String siblingName = siblingByGa.get(dep.module());
+            boolean tests = siblingName == null ? d.isTestsKind() : testsOf(d);
+            if (tests) scope = Scope.TEST;
             if (siblingName != null) {
                 Dependency ws = sharedNames.contains(siblingName)
                         ? Dependency.workspace(siblingName, dep.groupId())
                         : Dependency.workspace(siblingName);
                 ws = ws.withLibrary(d.library());
-                d = d.isTestsKind() ? ws.withKind(DependencyKind.TESTS) : ws;
+                if (!tests && d.classifier() != null) say.accept(noSuchJar(d));
+                d = tests ? ws.withKind(DependencyKind.TESTS) : ws;
                 written.add(dep.module() + " (workspace)");
             } else {
                 written.add(dep.module());
