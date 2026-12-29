@@ -81,6 +81,11 @@ final class PluginProvided {
         return split(entries, fetched, m.name());
     }
 
+    /** Whether the plugins of {@code b} at {@code dir} put jars on its main compile that its lock lists no rows for. */
+    static boolean compiles(JkBuild b, Path dir) {
+        return PluginContributions.providedClasspath(b, dir).stream().anyMatch(p -> !p.testOnly() && !p.runtimeOnly());
+    }
+
     private static List<PluginContributions.Provided> entries(JkBuild b, Path dir, boolean testsRun) {
         if (!Plugins.anyActive(b, dir)) return List.of();
         List<PluginContributions.Provided> out = new ArrayList<>();

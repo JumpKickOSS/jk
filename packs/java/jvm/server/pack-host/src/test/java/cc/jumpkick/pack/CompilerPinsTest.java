@@ -98,14 +98,21 @@ class CompilerPinsTest {
 
     /** A member that names no Kotlin has jk's compiler and the library its dependencies bring. */
     @Test
-    void a_library_the_compiler_does_not_compile_for_is_refused_by_the_lock(@TempDir Path dir) throws Exception {
+    void a_library_too_old_or_not_there_is_refused_by_the_lock(@TempDir Path dir) throws Exception {
         Members.Member m = member(dir, "");
         Lockfile old =
                 LockRows.lock(LockRows.jar("org.jetbrains.kotlin:kotlin-stdlib", "2.1.21", "0".repeat(64), Scope.MAIN));
         RepoGroup repos = repos(dir.resolve("repo"), dir.resolve("cas"));
+        String add = "Add kotlin = \"" + LanguageCompiler.KOTLIN.standard() + "\" to [java]";
         assertThatThrownBy(() -> CompilerPins.pinAll(old, null, m, repos, CompilerWarm.OFF, w -> {}))
                 .hasMessageContaining("kotlin-stdlib 2.1.21 on the class path is older than")
-                .hasMessageContaining("Add kotlin = \"" + LanguageCompiler.KOTLIN.standard() + "\" to [java]");
+                .hasMessageContaining(add);
+        // A processor's library is on a path of its own, never the member's.
+        Lockfile none = LockRows.lock(
+                LockRows.jar("org.jetbrains.kotlin:kotlin-stdlib", "2.5.0", "0".repeat(64), Scope.PROCESSOR));
+        assertThatThrownBy(() -> CompilerPins.pinAll(none, null, m, repos, CompilerWarm.OFF, w -> {}))
+                .hasMessageContaining("no kotlin-stdlib on the class path")
+                .hasMessageContaining(add);
     }
 
     /**

@@ -590,8 +590,8 @@ final class Langs {
             return List.copyOf(new LinkedHashSet<>(PluginContributions.groovyArgs(m.build(), m.dir(), modules)));
         }
         String stdlib = CompileToolchain.kotlinLibrary(r.lock());
-        String tooOld = KotlinArgs.tooOld(m.build(), compiler, stdlib);
-        if (tooOld != null) throw new IOException(tooOld);
+        String problem = KotlinArgs.libraryProblem(m.build(), m.dir(), compiler, stdlib);
+        if (problem != null) throw new IOException(problem);
         return kotlin.compile(compiler, stdlib, PluginContributions.kotlinArgs(m.build(), m.dir(), modules));
     }
 

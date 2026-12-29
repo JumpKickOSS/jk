@@ -349,7 +349,8 @@ func TestJavaKotlinVersionsShareAHome(t *testing.T) {
 
 // A member that names no Kotlin compiles with jk's own, for the library it declares: one the compiler
 // takes is compiled for in silence, and one it does not is refused by jk lock with the line to write, where
-// the build failed in kotlinc's words about an -api-version nobody had written.
+// the build failed in kotlinc's words about an -api-version nobody had written. With no library at all it
+// says so too: the build passed and the tests ended in NoClassDefFoundError.
 func TestJavaKotlinOldLibrary(t *testing.T) {
 	needsCentral(t, "Kotlin 2.5.0 and the older libraries are in none of this machine's stores")
 	e := langEnv(t)
@@ -361,7 +362,10 @@ func TestJavaKotlinOldLibrary(t *testing.T) {
 		t.Fatalf("the fixture names no Kotlin 2.4.21:\n%s", manifest)
 	}
 	with := func(kotlin, library string) {
-		write(t, toml, strings.Replace(manifest, key, kotlin, 1)+"\n[java.dependencies]\nkotlin-stdlib = \"org.jetbrains.kotlin:kotlin-stdlib:"+library+"\"\n")
+		if library != "" {
+			library = "\n[java.dependencies]\nkotlin-stdlib = \"org.jetbrains.kotlin:kotlin-stdlib:" + library + "\"\n"
+		}
+		write(t, toml, strings.Replace(manifest, key, kotlin, 1)+library)
 		if err := os.Remove(filepath.Join(dir, "jk-lock.toml")); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
@@ -370,15 +374,21 @@ func TestJavaKotlinOldLibrary(t *testing.T) {
 	if r := e.jk(dir, "test"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "deprecated") {
 		t.Errorf("a library of 2.2: exit %d: %s", r.code, tail(r.stdout+r.stderr, 30))
 	}
-	with("", "2.1.21")
-	r := e.jk(dir, "lock")
-	said := regexp.MustCompile(`kotlin-stdlib 2\.1\.21 on the class path is older than [\s\S]*Add kotlin = "([^"]+)"`).FindStringSubmatch(r.stdout + r.stderr)
-	if r.code == 0 || said == nil {
-		t.Fatalf("a library of 2.1: jk lock exit %d: %s", r.code, tail(r.stdout+r.stderr, 30))
-	}
-	with("kotlin = \""+said[1]+"\"\n", "2.1.21")
-	if r := e.jk(dir, "test"); r.code != 0 {
-		t.Errorf("with the line jk said to write: %s", tail(r.stdout+r.stderr, 30))
+	for _, c := range []struct{ library, says string }{
+		{"2.1.21", `kotlin-stdlib 2\.1\.21 on the class path is older than`},
+		{"", `no kotlin-stdlib on the class path`},
+	} {
+		with("", c.library)
+		r := e.jk(dir, "lock")
+		said := regexp.MustCompile(c.says + `[\s\S]*Add kotlin = "([^"]+)"`).FindStringSubmatch(r.stdout + r.stderr)
+		if r.code == 0 || said == nil {
+			t.Errorf("library %q: jk lock exit %d: %s", c.library, r.code, tail(r.stdout+r.stderr, 30))
+			continue
+		}
+		with("kotlin = \""+said[1]+"\"\n", c.library)
+		if r := e.jk(dir, "test"); r.code != 0 {
+			t.Errorf("library %q, with the line jk said to write: %s", c.library, tail(r.stdout+r.stderr, 30))
+		}
 	}
 }
 

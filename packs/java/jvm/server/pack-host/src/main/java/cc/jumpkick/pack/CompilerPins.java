@@ -48,8 +48,8 @@ final class CompilerPins {
     private CompilerPins() {}
 
     /**
-     * Every compiler pin of a member, taking closures {@code warm} started; refused when its Kotlin is
-     * compiled for a library its compiler no longer takes ({@link KotlinArgs#tooOld}).
+     * Every compiler pin of a member, taking closures {@code warm} started; refused when its Kotlin has
+     * no library, or one its compiler no longer takes ({@link KotlinArgs#libraryProblem}).
      */
     static Lockfile pinAll(
             Lockfile lock,
@@ -60,8 +60,9 @@ final class CompilerPins {
             Consumer<String> warn)
             throws IOException, InterruptedException {
         if (Arrays.stream(Part.values()).anyMatch(p -> Langs.mix(m, p).kotlin())) {
-            String tooOld = KotlinArgs.tooOld(m.build(), kotlinVersion(lock, m), CompileToolchain.kotlinLibrary(lock));
-            if (tooOld != null) throw new IOException(tooOld);
+            String problem = KotlinArgs.libraryProblem(
+                    m.build(), m.dir(), kotlinVersion(lock, m), CompileToolchain.kotlinLibrary(lock));
+            if (problem != null) throw new IOException(problem);
         }
         return pinCompilers(pin(lock, previous, m, repos), previous, m, repos, warm, warn);
     }

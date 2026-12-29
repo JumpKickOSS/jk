@@ -136,8 +136,10 @@ dependency. `jk import` writes the plugins a Gradle build applies, with the anno
 
 `jk lock` gives a module that names `kotlin` in `[java]` the `kotlin-stdlib` of that compiler, whatever version the
 module or a BOM declares. A module with Kotlin sources that names none compiles with jk's own Kotlin and keeps the
-library it declares or a dependency brings; jk then compiles for that library's API. One older than the compiler still takes (2.2 for
-Kotlin 2.5, 2.0 for 2.4) is refused by `jk lock`, with the `kotlin` to write.
+library it declares or a dependency brings; jk then compiles for that library's API. `jk lock` and the build refuse
+such a module, with the `kotlin` to write, when it has no `kotlin-stdlib` on its class path, or one older than the
+compiler still takes (2.2 for Kotlin 2.5, 2.0 for 2.4). A module with `[java.intellij]` may have none: the platform
+brings the IDE's own.
 
 ## Kotlin compiler arguments
 

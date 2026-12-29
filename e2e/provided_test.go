@@ -224,6 +224,10 @@ class KTest {
 			"src/main/kotlin/p/K.kt": "package p\n\nfun describe(t: com.intellij.fake.Thing?): String = \"thing \" + (t != null)\n",
 			"src/main/java/p/J.java": "package p;\n\npublic final class J {\n    public static String both(com.intellij.fake.Thing t) { return KKt.describe(t); }\n}\n",
 		}, "java:compile-kotlin"},
+		// A member that names no Kotlin and has no library among its dependencies: the platform has the IDE's.
+		{"platform-kotlin", "", map[string]string{
+			"src/main/kotlin/p/K.kt": "package p\n\nfun describe(t: com.intellij.fake.Thing?): String = \"thing \" + (t != null)\n",
+		}, "java:compile-kotlin"},
 		// javac alone, which saw the provided jars before: the fake platform's control.
 		{"java", "", map[string]string{
 			"src/main/java/p/J.java": "package p;\n\npublic final class J {\n    public static boolean has(com.intellij.fake.Thing t) { return t != null; }\n}\n",
@@ -231,6 +235,9 @@ class KTest {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.name == "platform-kotlin" {
+				needsCentral(t, "Kotlin 2.5.0 is in none of this machine's stores")
+			}
 			e := e.sub(t)
 			dir := t.TempDir()
 			manifest := filepath.Join(dir, "jk.toml")
