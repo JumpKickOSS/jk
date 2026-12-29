@@ -30,6 +30,7 @@ type streamSpec struct {
 	outputs int
 	status  protocol.JobStatus
 	noop    string
+	exit    int
 }
 
 func (s streamSpec) events() []protocol.JobEvent {
@@ -68,7 +69,7 @@ func (s streamSpec) events() []protocol.JobEvent {
 		}
 		add(&protocol.StepFinished{StepRef: protocol.StepRef{Member: s.member, Step: st}, Status: status, DurationMs: 100}, t)
 	}
-	add(&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: s.job, Status: s.status, DurationMs: t, Noop: s.noop}}, t)
+	add(&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: s.job, Status: s.status, DurationMs: t, Noop: s.noop, ExitCode: s.exit}}, t)
 	return out
 }
 
@@ -94,6 +95,31 @@ func runJob(t testing.TB, j *Journal, clk *fakeClock, meta Meta, s streamSpec) *
 
 func simple(job int64, status protocol.JobStatus) streamSpec {
 	return streamSpec{job: job, member: ".", order: []string{"compile"}, status: status}
+}
+
+// The record and the results file give the code the command exits with, whatever jk would derive.
+func TestTheRecordHasTheOutcomesExitCode(t *testing.T) {
+	for _, tc := range []struct {
+		status     protocol.JobStatus
+		exit, want int
+	}{
+		{protocol.JobFailed, 6, 6},
+		{protocol.JobFailed, 0, 1}, // an outcome that names none
+		{protocol.JobSucceeded, 0, 0},
+	} {
+		j, _, _ := openTest(t, Options{})
+		s := simple(1, tc.status)
+		s.exit = tc.exit
+		ws := t.TempDir()
+		runJob(t, j, nil, Meta{Workspace: ws, Dir: ws, Verb: "lock", Trigger: "cli"}, s)
+		b, err := os.ReadFile(filepath.Join(ws, "target", "jk-results.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := fmt.Sprintf("exit %d", tc.want); !strings.Contains(string(b), want) {
+			t.Errorf("%s, exit %d: the results file has no %q:\n%s", tc.status, tc.exit, want, b)
+		}
+	}
 }
 
 func TestBuildNumbersListAndFilters(t *testing.T) {
