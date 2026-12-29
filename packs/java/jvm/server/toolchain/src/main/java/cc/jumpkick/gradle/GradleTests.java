@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /** Which tests Gradle's {@code test} task runs and in what environment, and the {@code Test} tasks beside it. */
@@ -41,7 +42,7 @@ final class GradleTests {
         GradleModel.TestTask test = p.test();
         Map<String, DeclaredSuite> suites = new LinkedHashMap<>(block.testSuites());
         if (test != null) {
-            excluded(test, suites, report);
+            excluded(test, suites, TestSuites.discover(dir, false), report);
             if (!test.includeTags().isEmpty()) {
                 report.warning("test includeTags " + String.join(", ", test.includeTags())
                         + ": not imported; plain jk test runs every test no suite claims, so give the other tags"
@@ -59,9 +60,15 @@ final class GradleTests {
     }
 
     private static void excluded(
-            GradleModel.TestTask test, Map<String, DeclaredSuite> suites, ImportReport.Builder report) {
+            GradleModel.TestTask test,
+            Map<String, DeclaredSuite> suites,
+            List<String> folders,
+            ImportReport.Builder report) {
         for (String tag : test.excludeTags()) {
-            if (TestSuites.isSuiteName(tag)) {
+            // Two suites whose names differ in case alone are refused, a folder's among them.
+            boolean taken = Stream.concat(suites.keySet().stream(), folders.stream())
+                    .anyMatch(name -> name.equalsIgnoreCase(tag) && !name.equals(tag));
+            if (TestSuites.maySuite(tag) && !taken) {
                 suites.putIfAbsent(tag, DeclaredSuite.ofTags(List.of(tag)));
             } else {
                 report.warning("test excludeTags " + tag + ": not a suite name, so no suite claims it and its tests run"

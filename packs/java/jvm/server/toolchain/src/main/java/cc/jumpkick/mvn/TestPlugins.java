@@ -165,7 +165,8 @@ final class TestPlugins {
                 continue;
             }
             if (out.containsKey(tag)) continue;
-            if (!TestSuites.isSuiteName(tag)) {
+            // Two suites whose names differ in case alone are refused.
+            if (!TestSuites.maySuite(tag) || out.keySet().stream().anyMatch(tag::equalsIgnoreCase)) {
                 report.warning(SUREFIRE + " <excludedGroups> " + tag + ": not a suite name, so no suite claims it"
                         + " and its tests run in plain jk test; declare [test.suites.<name>] tags = [\"" + tag
                         + "\"]");

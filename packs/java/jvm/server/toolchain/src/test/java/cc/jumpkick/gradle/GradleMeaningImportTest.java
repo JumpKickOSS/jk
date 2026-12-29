@@ -87,6 +87,16 @@ class GradleMeaningImportTest {
                 .anyMatch(m -> m.startsWith("test task twice (source set test): not imported"));
     }
 
+    /** Two suites whose names differ in case alone are refused: such a tag is a row. */
+    @Test
+    void an_excluded_tag_spelled_like_a_suite_s_folder_is_a_row(@TempDir Path root) throws Exception {
+        write(root, "src/integrationTest/java/a/AIT.java", "package a; class AIT {}");
+        GradleBuildImport.Result r = read(root, "\"java\"", """
+                ,"test":{"systemProperties":{},"jvmArgs":[],"excludeTags":["IntegrationTest","Slow"]}""");
+        assertThat(r.root().build().testSuites()).containsOnlyKeys("Slow");
+        assertThat(rows(r)).anyMatch(m -> m.startsWith("test excludeTags IntegrationTest: not a suite name"));
+    }
+
     @Test
     void an_expand_is_filtered_resources_where_every_file_comes_out_the_same(@TempDir Path root) throws Exception {
         write(root, "src/main/resources/v.properties", "v=${version}\nn=${ name }\n".replace("${ name }", "${name}"));

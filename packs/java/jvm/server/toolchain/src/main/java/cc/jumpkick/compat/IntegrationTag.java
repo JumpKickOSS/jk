@@ -94,12 +94,12 @@ final class IntegrationTag {
         return build.withBuild(block.withTestSuites(suites));
     }
 
-    /** Whether {@code f} is under a {@code src/<name>} of {@code dir} that holds tests: any but the main sources and the fixtures. */
+    /** Whether {@code f} is under a {@code src/<name>} of {@code dir} that holds tests: the default suite's or another's. */
     private static boolean isTest(Path dir, Path f) {
         Path src = dir.resolve("src");
         if (!f.startsWith(src)) return false;
         String set = src.relativize(f).getName(0).toString();
-        return !set.equals("main") && !set.equals("testFixtures") && !set.equals(TestSuites.GUARD);
+        return set.equals(TestSuites.DEFAULT) || TestSuites.maySuite(set);
     }
 
     /** Whether a source under {@code roots} that {@code of} takes has a text {@code says} holds of. */

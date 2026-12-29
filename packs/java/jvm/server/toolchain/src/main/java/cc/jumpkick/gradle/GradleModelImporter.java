@@ -1038,10 +1038,11 @@ final class GradleModelImporter {
 
     /**
      * The {@code src/<name>} jk reads source set {@code s} from as a test suite of its own, which
-     * compiles with the tests; null for {@code main}, {@code test} and sources in no such place.
+     * compiles with the tests; null for {@code main}, {@code test}, sources in no such place and
+     * those that {@code main} or {@code test} reads too, which are its own.
      */
     private @Nullable String suiteRoot(GradleModel.Project p, GradleModel.SourceSet s) {
-        if (Set.of("main", "test", "testFixtures").contains(s.name())) return null;
+        if (Set.of("main", "test", "testFixtures").contains(s.name()) || sharedWith(p, s) != null) return null;
         Path dir = buildRoot.resolve(p.dir());
         List<String> suites = TestSuites.discover(dir, false);
         for (List<String> roots : List.of(s.java(), s.kotlin(), s.groovy(), s.scala())) {
@@ -1053,6 +1054,20 @@ final class GradleModelImporter {
             }
         }
         return null;
+    }
+
+    /** Which of {@code main} and {@code test} reads a source folder of {@code s} as well; null for neither. */
+    private static @Nullable String sharedWith(GradleModel.Project p, GradleModel.SourceSet s) {
+        List<String> own = sources(s).toList();
+        for (GradleModel.SourceSet other : p.sourceSets()) {
+            if (Set.of("main", "test").contains(other.name()) && sources(other).anyMatch(own::contains))
+                return other.name();
+        }
+        return null;
+    }
+
+    private static Stream<String> sources(GradleModel.SourceSet s) {
+        return Stream.of(s.java(), s.kotlin(), s.groovy(), s.scala()).flatMap(List::stream);
     }
 
     private static final Pattern SUITE_ROOT = Pattern.compile("src/([^/]+)/(?:java|kotlin|groovy|scala)");
@@ -1390,6 +1405,12 @@ final class GradleModelImporter {
             }
             if (!s.name().equals("main") && !s.name().equals("test")) {
                 String suite = suiteRoot(p, s);
+                String shared = sharedWith(p, s);
+                if (shared != null) {
+                    local.warning("source set " + s.name() + " has no jk equivalent; what source set " + shared
+                            + " reads of it is compiled there");
+                    continue;
+                }
                 local.warning(
                         suite == null
                                 ? "source set " + s.name() + " has no jk equivalent; sources not imported"
