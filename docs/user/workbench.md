@@ -130,13 +130,20 @@ environment, as you run them: Go tests see no Go setting jk worked out (`CGO_ENA
 but `[go] cgo`'s, and a Node test script has `CI` only when you do, so a new test's snapshots are written.
 A run that wrote some is not cached; the next one is. No run starts a watch mode.
 
+`GOOS` and `GOARCH`, in the terminal or from `go env -w`, choose what jk builds, as for `go build`. Tests,
+benchmarks and `jk run` are then refused, with the reason, where this machine does not run the program: one for
+another system, or for another architecture. It does run 386 on amd64, amd64 on an ARM Mac (Rosetta) and on ARM
+Windows, and on Linux what `/proc/sys/fs/binfmt_misc` has an interpreter for (QEMU); `go test` then starts the
+tests and says what the system answers (macOS without Rosetta installed: "bad CPU type in executable"). A
+program of your own that runs them (`-exec`, `go_linux_arm64_exec` on `PATH`) is used, as `go test` does.
+
 `jk test` in a Node workspace runs the `build` script of the packages whose tests run and of those they
 use. A package with no tests that none of them uses is not built; `jk build` builds it.
 
 `jk test --coverage` (`-T`) measures what the tests cover. For Java see
 [java/tests.md](java/tests.md#coverage-and-debugging). For Go it is `go test -coverprofile`: each
 package's statements as its own tests run them, the percentage in the answer beside the profile's path,
-which `go tool cover -html=<path>` shows line by line. For Node, and for a Maven or Gradle build jk runs
+which `go tool cover -html=<path>` shows line by line. A package without test files has 0% and is no fault. For Node, and for a Maven or Gradle build jk runs
 through its own tool, it does nothing: the tests run without, and a warning says so. Have the test
 script measure it (`vitest run --coverage`).
 

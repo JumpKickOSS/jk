@@ -221,6 +221,8 @@ longer import it (a move into `internal/`). Every refactoring of every kind goes
 A module replaced by one that declares another path (`replace ex.com/lib => ../lib`, whose `go.mod` says
 `ex.com/lib/v2`) is one set of symbols: a use under either path is in every answer, and either path
 names it.
+In a module whose path ends in a version (`example.com/lib/v2`, `gopkg.in/yaml.v3`) a declaration is named by its
+package, as the code that uses it writes it (`lib.Foo`), by every command; `v2.Foo` and the whole path name it too.
 A `delete` takes with a Go declaration the imports only it used.
 When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
 by hand: …" in place of "Nothing is left".
