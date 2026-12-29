@@ -4,6 +4,25 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+- **`jk import` keeps every annotation processor that the build ran.** A POM with Lombok and AutoService, or Spring's
+  configuration processor, as plain dependencies got a table of the names jk knew, and the others stopped without a word:
+  no `META-INF/services`, no `spring-configuration-metadata.json`, a green build. jk now finds them on the class
+  path, as Maven does. A Gradle build gets what `annotationProcessor` and `testAnnotationProcessor` hold, whatever
+  configuration gives it, and no processor that is on the class path alone. `<annotationProcessors>`,
+  `maven.compiler.proc` and kapt's processors are read too. Import again if you use more than one processor.
+- **A module's tests jar asked for by classifier is its tests.** `<classifier>tests</classifier>` on a module of the
+  build (feign), and in Gradle a configuration that holds the jar of its tests, became the module's own classes. Another
+  classifier of a module has a row in the report.
+- **More imported builds lock and compile.** From Gradle: JUnit below 4.12 is raised, as from Maven (eureka); `groovy-all` is
+  the build's Groovy, with no second one beside it; a dynamic version that a platform raises is written as what Gradle
+  resolved (zuul); a level below 8 is written as 8, with a row (hamkrest). From Maven: the one schema that
+  `jaxb2-maven-plugin` names is `[java.jaxb] src`, which takes a file now.
+- **Kotlin and Groovy see the Java of `extra-src`.** It was compiled after them: "Unresolved reference". KSP reads it too,
+  and other processors run over the Java that a KSP processor writes.
+- **Tests whose JUnit 4 comes only through another library run after a Maven import** (commons-collections: 4,194 of them).
+  The import writes `junit:junit` to `[java.test-dependencies]` and says so.
+- **The advice for an old Lombok works.** jk compiles with its own JDK's javac whatever `[java] jdk` names, so the row asks for
+  Lombok 1.18.40 or later. A Lombok that a BOM holds too old has the row as well.
 
 ## Unreleased
 

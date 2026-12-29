@@ -484,29 +484,6 @@ class GradleModelImporterTest {
                 .noneMatch(m -> m.contains("jacocoagent"));
     }
 
-    /** junit-pioneer: under -Werror a processor javac finds on the class path fails what Gradle compiles. */
-    @Test
-    void a_compile_whose_warnings_are_errors_looks_for_no_processor_gradle_does_not() {
-        String model = """
-                {"gradle":"8.6","rootName":"m","projects":[
-                  {"path":":","projectName":"m","dir":"","group":"g","version":"1","plugins":["java"],
-                   "compilerArgs":{"compileJava":["-Xlint:all"],"compileTestJava":["-Xlint:all","-Werror"]},
-                   "configurations":[{"name":"PROCESSOR","dependencies":[
-                     {"kind":"module","group":"org.x","artifact":"lib","version":"1"}],"constraints":[]}],
-                   "tasks":[]}]}
-                """;
-        JkBuild none = GradleModelImporter.importModel(
-                        model.replace("PROCESSOR", "implementation"), Path.of("/work/m"), RefreshVersions.NONE)
-                .root();
-        JkBuild declared = GradleModelImporter.importModel(
-                        model.replace("PROCESSOR", "annotationProcessor"), Path.of("/work/m"), RefreshVersions.NONE)
-                .root();
-
-        assertThat(none.build().javac().args()).containsExactly("-Xlint:all");
-        assertThat(none.build().javac().forTests().args()).containsExactly("-Xlint:all", "-Werror", "-proc:none");
-        assertThat(declared.build().javac().forTests().args()).containsExactly("-Xlint:all", "-Werror");
-    }
-
     /**
      * junit-pioneer's jacksonImplementation: a configuration of the build's own that a class path
      * extends is written to the scope it reaches; one that reaches none stays a row.

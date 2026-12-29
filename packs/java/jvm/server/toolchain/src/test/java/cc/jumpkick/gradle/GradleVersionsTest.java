@@ -41,14 +41,14 @@ class GradleVersionsTest {
                 .contains(said);
     }
 
-    /** concurrency-limits locks spring-test 6.+ at 6.1.5; the newest 6 needs a jar its build has not. */
+    /** concurrency-limits locks spring-test 6.+ at 6.1.5; the newest 6 needs a jar its build has not. zuul: a platform raises 5.13.+. */
     @ParameterizedTest
     @CsvSource({
         "6.+, 6.1.5, 6.1.5",
         "3+, 3.6.1, 3.6.1",
         "+, 2.0, 2.0",
         "latest.release, 2.0, 2.0",
-        "1.7.+, 2.0.9, '[1.7,1.8)'",
+        "1.7.+, 2.0.9, 2.0.9",
         "6.+, , '[6,7)'"
     })
     void a_dynamic_version_is_what_gradle_resolves_it_to(String declared, @Nullable String resolved, String written) {

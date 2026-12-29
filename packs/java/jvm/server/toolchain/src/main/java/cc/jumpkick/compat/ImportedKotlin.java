@@ -8,6 +8,7 @@ import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.version.LanguageCompiler;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,6 +23,12 @@ import org.jspecify.annotations.Nullable;
 public final class ImportedKotlin {
 
     private ImportedKotlin() {}
+
+    /** The row for processors {@code named} that {@code kapt} runs over Kotlin and jk does not. */
+    public static String kapt(String kapt, Collection<String> named) {
+        return kapt + ": " + String.join(", ", named) + " written to jk's processor tables: jk has no kapt, runs those"
+                + " that are KSP processors as well over the Kotlin sources, and the others over the Java sources alone";
+    }
 
     /** The group of the Kotlin libraries released with the compiler (kotlin-stdlib, kotlin-reflect, kotlin-test, …). */
     private static final String KOTLIN_GROUP = "org.jetbrains.kotlin:";

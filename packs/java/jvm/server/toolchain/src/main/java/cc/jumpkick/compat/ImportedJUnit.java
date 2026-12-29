@@ -5,6 +5,7 @@ import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.resolver.JupiterLine;
+import cc.jumpkick.resolver.TestEngines;
 import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,25 @@ public final class ImportedJUnit {
 
     /** The BOM that manages both of JUnit's groups at one release. */
     private static final String BOM = "org.junit:junit-bom";
+
+    /**
+     * A test framework pinned below the floor of the Platform engine that runs it under jk is
+     * written at the version the engine accepts: JUnit 3.8.2 becomes JUnit 4.13.2, whose jar still
+     * runs {@code TestCase} suites. The lock would refuse the pin as written, in the tests' table or in
+     * any other that the tests run with; the note says why.
+     */
+    public static Dependency raiseToEngineFloor(Dependency d, Scope scope, ImportReport.Builder report) {
+        // A helper module's main JUnit is its tests' as well.
+        if (scope != Scope.TEST && scope != Scope.TEST_DEV && !TestEngines.CLASSPATH_SCOPES.contains(scope)) return d;
+        if (d.isPlatformManaged() || !(d.version() instanceof VersionSelector.Exact exact)) return d;
+        for (TestEngines.Row row : TestEngines.ROWS) {
+            if (!row.trigger().equals(d.module()) || Versions.compare(exact.version(), row.floor()) >= 0) continue;
+            report.warning(d.module() + " " + exact.version() + " raised to " + row.suggested() + "; "
+                    + row.engine().module() + " needs " + row.floor() + "+");
+            return d.withVersion(VersionSelector.parse(row.suggested()));
+        }
+        return d;
+    }
 
     /**
      * Judges the version each JUnit dependency has: its own, or for one a BOM manages what the build

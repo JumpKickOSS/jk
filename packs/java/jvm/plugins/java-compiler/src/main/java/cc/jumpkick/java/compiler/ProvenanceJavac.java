@@ -124,7 +124,7 @@ final class ProvenanceJavac implements JavaCompiler {
         // This path reads sources through the file manager, and the charset given here is what
         // decides: it outranks -encoding, which BaseFileManager.getDecoder only falls back to.
         // Same constant as the flag, so the two spellings of the charset cannot drift apart.
-        try (TaskProcessors own = processorPath.isEmpty() ? null : TaskProcessors.load(processorPath);
+        try (TaskProcessors own = processorPath.isEmpty() ? null : TaskProcessors.load(processorPath, options);
                 ReusedJavacFileManager.Lease lease = ReusedJavacFileManager.acquire(
                         javac, encoding, diags, locations, pathEntriesNamed(options), releaseOf(options))) {
             StandardJavaFileManager fm = lease.manager();

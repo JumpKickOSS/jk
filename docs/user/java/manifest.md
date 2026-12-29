@@ -25,7 +25,7 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 |---|---|
 | `[java] version = 25` | The language level (`--release`) and the toolchain request. `java = 25` at the top level is refused with what to write |
 | `group`, `jdk`, `layout`, `sources`, `javadoc`, `kotlin`, `groovy`, `scala`, `node` | Keys under `[java]`. A `kotlin` older than 2.4.10, a `groovy` older than 5.0 or a `scala` older than 3.1.2 is refused with the version to write, and so is one older than the dependencies need (its library is locked at the compiler's version) or cut short (`"5"` is no release; `"^5"` is the newest 5.x); a Groovy that only the dependencies bring may be older, and a warning then names the compiler that runs |
-| `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests. Processors run in the order they are declared, a workspace member's among them |
+| `[java.dependencies]`, `[java.test-dependencies]`, other `*-dependencies` | Declared dependencies ([dependencies.md](dependencies.md)). `[java.test-processor-dependencies]` run on the tests alone, beside the main processors; `inherit = false` there leaves the main ones out of the tests. Processors run in the order they are declared, a workspace member's among them. Without `[java.processor-dependencies]` the main sources run every processor on their class path; one entry there ends that search ([more](#annotation-processors)) |
 | `[java.managed-dependencies]`, `[java.repositories]` | Managed versions, repositories |
 | `[java.javac]`, `[java.javac.plugins.<Name>]` | Compiler options and plugins (Error Prone, NullAway) |
 | `[java.kotlinc]` | `args`: arguments of the Kotlin compiler ([below](#kotlin-compiler-arguments)) |
@@ -62,6 +62,18 @@ from a Gradle source set's `java { include(…) exclude(…) }` (`main` and `tes
 compile, the Kotlin and Groovy compiles that read the Java beside them, the javadoc and `jk guard`
 take the same files; in the code graph a left-out file has syntactic facts only. Globs that leave
 out every source there is get a warning (`java:no-sources`): the build passes with nothing compiled.
+
+<a id="annotation-processors"></a>
+**Which annotation processors run.** Those of `[java.processor-dependencies]`, and none else, where the table has an
+entry. Without one the main sources run every processor that registers itself on their class path, brought by another
+library too, as javac before JDK 23 did; `args = ["-proc:none"]` in `[java.javac]` runs none, and
+`"-processor", "com.example.Own"` those classes alone. The tests run what the main sources do, and what
+`[java.test-processor-dependencies]` adds; `inherit = false` there leaves the main ones out. In Kotlin, KSP processors run
+over the Kotlin and the Java, other processors over the Java alone: jk has no kapt.
+`jk import` keeps what the build ran. A POM that names no `<annotationProcessorPaths>` gets no table, or `-proc:none`
+where it is built on JDK 23 or later, whose javac does not search. Gradle runs what `annotationProcessor` and
+`testAnnotationProcessor` hold and nothing on a class path, so an import writes both tables, `inherit = false` where the
+tests lack one of main's, and `-proc:none` where a class path holds a processor that Gradle left alone.
 
 **What annotation processors read beside the sources.** Lombok's `lombok.config` counts as a source of each
 compile that runs Lombok: every one beside or above a source, up to the first with

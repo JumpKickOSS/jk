@@ -96,7 +96,8 @@ class PomProcessorPathsImportTest {
                 .as("testCompile has no annotationProcessorPaths at all")
                 .isEmpty();
         assertThat(build.dependencies().testProcessorsInherit()).isFalse();
-        assertThat(messages(result)).anySatisfy(m -> assertThat(m).contains("testCompile runs no declared processor"));
+        assertThat(messages(result))
+                .anySatisfy(m -> assertThat(m).contains("testCompile has none", "name the ones they need"));
 
         String rendered = JkBuildRenderer.render(build);
         assertThat(rendered).contains("[java.test-processor-dependencies]\ninherit = false\n");

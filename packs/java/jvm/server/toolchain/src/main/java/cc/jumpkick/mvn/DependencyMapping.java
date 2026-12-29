@@ -3,6 +3,7 @@ package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.CatalogShortNames;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ImportedJUnit;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.DependencyKind;
 import cc.jumpkick.model.MavenMetaversion;
@@ -10,8 +11,6 @@ import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.Pom;
-import cc.jumpkick.resolver.TestEngines;
-import cc.jumpkick.version.Versions;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -66,7 +65,7 @@ final class DependencyMapping {
                     + " declare the libraries the code uses");
             scope = Scope.PLATFORM;
         }
-        Dependency d = raiseToEngineFloor(toDependency(dep), scope, report);
+        Dependency d = ImportedJUnit.raiseToEngineFloor(toDependency(dep), scope, report);
         // A BOM import governs versions, not a classpath subtree; its exclusions have nothing to prune.
         if (scope != Scope.PLATFORM) d = ExclusionMapping.apply(d, dep, report);
         // kind=tests is only legal under [java.test-dependencies]/[java.test-dev-dependencies], so a test-jar
@@ -78,25 +77,6 @@ final class DependencyMapping {
             scope = Scope.TEST;
         }
         return Optional.of(new Mapped(scope, d));
-    }
-
-    /**
-     * A test framework pinned below the floor of the Platform engine that runs it under jk is
-     * written at the version the engine accepts: JUnit 3.8.2 becomes JUnit 4.13.2, whose jar still
-     * runs {@code TestCase} suites. The lock would refuse the pin as written; the note says why.
-     */
-    private static Dependency raiseToEngineFloor(Dependency d, Scope scope, ImportReport.Builder report) {
-        if (scope != Scope.TEST && scope != Scope.TEST_DEV) return d;
-        if (d.isPlatformManaged() || !(d.version() instanceof VersionSelector.Exact exact)) return d;
-        for (TestEngines.Row row : TestEngines.ROWS) {
-            if (!row.trigger().equals(d.module()) || Versions.compare(exact.version(), row.floor()) >= 0) continue;
-            report.warning(d.module() + " " + exact.version() + " raised to " + row.suggested() + "; "
-                    + row.engine().module() + " needs " + row.floor() + "+");
-            return Dependency.of(d.library(), d.module(), VersionSelector.parse(row.suggested()))
-                    .withKind(d.kind())
-                    .withClassifier(d.classifier());
-        }
-        return d;
     }
 
     static Scope scope(@Nullable String mavenScope) {
@@ -182,9 +162,9 @@ final class DependencyMapping {
     }
 
     /**
-     * Maven {@code <type>test-jar</type>} only. A bare {@code tests} classifier (default jar type)
-     * is not kind=tests — classifiers are their own axis, and stamping kind on them produced
-     * jk.toml that the parser rejects outside test scopes.
+     * Maven {@code <type>test-jar</type>} only. A bare {@code tests} classifier (default jar type) of
+     * a published module is a classifier like another; of a module of the build it is that module's
+     * tests ({@link SiblingEdges}).
      */
     static boolean isTestJar(Pom.Dep dep) {
         return dep.type() != null && PackageId.TEST_JAR_TYPE.equalsIgnoreCase(dep.type());

@@ -60,6 +60,34 @@ class GradleLevelsTest {
         assertThat(rows(r)).isEmpty();
     }
 
+    /** hamkrest and json-schema-validator: Java 6 and 7, which no javac jk runs compiles for. */
+    @Test
+    void a_level_no_javac_has_any_more_is_raised_and_said(@TempDir Path root) throws Exception {
+        GradleBuildImport.Result r =
+                read(root, "\"java\"", set(root, "main", compatibility(6, 6)), set(root, "test", compatibility(7, 7)));
+        assertThat(r.root().project().java()).isEqualTo(8);
+        assertThat(r.root().build().javac().testRelease(8)).isEqualTo(8);
+        assertThat(rows(r)).anyMatch(m -> m.startsWith("the main sources' level 6 raised to [java] version = 8"));
+    }
+
+    /** hamkrest itself: Kotlin alone, whose target is the module's level. */
+    @Test
+    void a_kotlin_target_no_javac_has_is_raised_too(@TempDir Path root) throws Exception {
+        Path source = root.resolve("src/main/kotlin/A.kt");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, "class A\n");
+        GradleBuildImport.Result r = GradleModelImporter.importModel("""
+                {"gradle":"6.6.1","rootName":"g","settingsRepositories":[],"projects":[
+                 {"path":":","projectName":"g","dir":"","group":"x","version":"1.0",
+                  "plugins":["java","org.jetbrains.kotlin.jvm"],"pluginClasses":[],
+                  "pluginVersions":{"org.jetbrains.kotlin.jvm":"1.4.10"},"kotlinVersion":"1.4.10","kotlinJvmTarget":"1.6",
+                  "java":{"sourceCompatibility":"11","targetCompatibility":"11"},
+                  "bootBuildInfo":false,"repositories":[],"configurations":[],"tasks":[],"sourceSets":[
+                   {"name":"main","java":[],"resources":[],"kotlin":["src/main/kotlin"],"kotlinJvmTarget":"1.6"}]}]}
+                """, root, RefreshVersions.NONE);
+        assertThat(r.root().project().java()).isEqualTo(8);
+    }
+
     /** hoplite: Kotlin's main compiles for 17 and its tests for 21, whose inline functions no lower one takes. */
     @Test
     void a_module_of_kotlin_alone_has_the_levels_of_its_kotlin(@TempDir Path root) throws Exception {

@@ -2,6 +2,7 @@
 package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import java.util.ArrayList;
@@ -38,6 +39,20 @@ final class GradleLevels {
         if (java.source() > 0) return java.source();
         if (java.target() > 0) return java.target();
         return java.toolchain();
+    }
+
+    /** {@link #main} as {@code [java] version} takes it: the oldest level a current javac has for one below it. */
+    static int written(GradleModel.Project p, ImportReport.Builder report) {
+        int level = main(p);
+        if (level == raised(level)) return level;
+        report.warning("the main sources' level " + level + " raised to [java] version = " + JavaRelease.OLDEST
+                + ", the oldest --release a current javac has");
+        return raised(level);
+    }
+
+    /** {@code level}, or the oldest a current javac has for one below it; 0 stays the level that nothing names. */
+    static int raised(int level) {
+        return level <= 0 ? level : Math.max(level, JavaRelease.OLDEST);
     }
 
     /**
@@ -77,6 +92,8 @@ final class GradleLevels {
         if (Set.copyOf(levels.values()).size() > 1) {
             report.warning(shown(levels) + ": JumpKick compiles the test source sets at once, at the highest level");
         }
+        // Raised with the module's own.
+        levels.replaceAll((task, level) -> raised(level));
         int highest = levels.values().stream().mapToInt(Integer::intValue).max().orElse(main);
         if (highest < main) {
             report.warning(shown(levels) + ", below the main sources' " + main

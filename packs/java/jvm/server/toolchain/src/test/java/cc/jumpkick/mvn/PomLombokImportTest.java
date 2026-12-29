@@ -18,7 +18,8 @@ class PomLombokImportTest {
                 <artifactId>lombok</artifactId><version>%s</version></dependency></dependencies></project>
                 """;
         assertThat(TestImporters.messages(TestImporters.importXml(tmp.resolve("old"), lombok.formatted("1.18.36"))))
-                .anyMatch(m -> m.startsWith("Lombok 1.18.36 does not run in the javac of JDK 25"));
+                .anyMatch(m -> m.startsWith("Lombok 1.18.36 does not run in the javac of JDK 25")
+                        && m.endsWith("write org.projectlombok:lombok 1.18.40 or later"));
         assertThat(TestImporters.messages(TestImporters.importXml(tmp.resolve("new"), lombok.formatted("1.18.42"))))
                 .noneMatch(m -> m.startsWith("Lombok 1"));
     }
