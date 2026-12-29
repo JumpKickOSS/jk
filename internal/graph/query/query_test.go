@@ -750,6 +750,59 @@ func TestResolveByPackageSegment(t *testing.T) {
 	}
 }
 
+// A declaration is named by the name its module gives itself too, where the module's path ends in another
+// (a version, a folder's name): code that uses it writes that one. The names its path gives stay.
+func TestResolveByTheModulesOwnName(t *testing.T) {
+	const (
+		two   = "lang mgr example.com/lib v0 `example.com/lib/v2`/"
+		three = "lang mgr gopkg.in/yaml v0 `gopkg.in/yaml.v3`/"
+		other = "lang mgr example.com/other v0 `example.com/other/lib`/"
+		none  = "lang mgr example.com/none v0 `example.com/none/v2`/"
+	)
+	decl := func(sym string, kind graph.DeclKind, name string, line int) graph.Decl {
+		return graph.Decl{Symbol: sym, Kind: kind, Name: name, Span: graph.SpanOn(line, 1, 4)}
+	}
+	file := func(path string, ds ...graph.Decl) *graph.Fragment {
+		f := frag(path, graph.Exact, strings.Repeat("code code\n", 9))
+		f.Decls = ds
+		return f
+	}
+	module, fn, typ, method := graph.KindModule, graph.KindFunction, graph.KindType, graph.KindMethod
+	g := build(t, file("lib.x", decl(two, module, "lib", 1), decl(two+"Foo().", fn, "Foo", 2), decl(two+"Box#", typ, "Box", 3), decl(two+"Box#Get(int).", method, "Get", 4)),
+		file("yaml.x", decl(three, module, "yaml", 1), decl(three+"Load().", fn, "Load", 2)),
+		file("other/lib/o.x", decl(other, module, "lib", 1), decl(other+"Only().", fn, "Only", 2), decl(other+"Foo().", fn, "Foo", 3)),
+		file("none.x", decl(none+"Bare().", fn, "Bare", 2)))
+	for q, want := range map[string][]string{
+		"lib.Foo":                {two + "Foo().", other + "Foo()."},
+		"lib/v2.Foo":             {two + "Foo()."},
+		"v2.Foo":                 {two + "Foo()."},
+		"example.com/lib/v2.Foo": {two + "Foo()."},
+		"lib.Foo()":              {two + "Foo().", other + "Foo()."},
+		"lib.Box":                {two + "Box#"},
+		"lib.Box.Get":            {two + "Box#Get(int)."},
+		"lib.Box.Get(int)":       {two + "Box#Get(int)."},
+		"Box.Get":                {two + "Box#Get(int)."},
+		"yaml.Load":              {three + "Load()."},
+		"yaml.v3.Load":           {three + "Load()."},
+		"lib.Only":               {other + "Only()."},
+		"none.Bare":              nil,
+		"ib.Foo":                 nil,
+		"lib.Get":                nil,
+		"lib.Load":               nil,
+	} {
+		nodes, _ := Resolve(g, q)
+		var got []string
+		for _, n := range nodes {
+			got = append(got, n.ID)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("Resolve(%q) = %v, want %v", q, got, want)
+		}
+	}
+}
+
 // A file that defines an anchor and uses it too (a table and a foreign key to it) answers with
 // a definition row and a use row, not one use row.
 func TestUsagesDefinesAndUsesInOneFile(t *testing.T) {

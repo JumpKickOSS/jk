@@ -310,6 +310,7 @@ func TestGoRefactor(t *testing.T) {
 	t.Run("a type moved to another package", func(t *testing.T) { goMoveType(t, e.sub(t)) })
 	t.Run("uses that write no name, and a module below", func(t *testing.T) { goUnnamedUses(t, e.sub(t)) })
 	t.Run("moves in modules of their own", func(t *testing.T) { goNestedMoves(t, e.sub(t)) })
+	t.Run("a module whose path ends in a version", func(t *testing.T) { goVersionedNames(t, e.sub(t)) })
 	t.Run("a module replaced by one of another path", func(t *testing.T) { goReplacedPath(t, e.sub(t)) })
 	t.Run("an embedded method, an import left unused, a symbol id", func(t *testing.T) { goEmbedded(t, e.sub(t)) })
 }
@@ -388,6 +389,32 @@ func goTree(t *testing.T, e *env, files map[string]string) (dir string, ask func
 		}
 	}
 	return dir, ask, vet
+}
+
+// goVersionedNames: in a module whose path ends in a version every verb takes a declaration by the name
+// of its package, as the code that uses it writes it.
+func goVersionedNames(t *testing.T, e *env) {
+	for _, module := range []string{"example.com/lib/v2", "gopkg.in/lib.v3"} {
+		dir, ask, vet := goTree(t, e, map[string]string{
+			"go.mod":          "module " + module + "\n\ngo 1.24\n",
+			"lib.go":          "package lib\n\n// Foo is one.\nfunc Foo(a int) int { return a }\n\nfunc Unused() {}\n\ntype Box struct{ N int }\n\nfunc (Box) Get() int { return 1 }\n\ntype Crate struct{}\n",
+			"sub/sub.go":      "package sub\n\nfunc F() {}\n",
+			"cmd/app/main.go": "package main\n\nimport \"" + module + "\"\n\nvar _ = lib.Crate{}\n\nfunc main() { println(lib.Foo(1), lib.Box{}.Get()) }\n",
+		})
+		ask(true, []string{"1 site in 1 file", "cmd/app/main.go:7"}, "usages", "lib.Foo")
+		ask(true, []string{"1 site in 1 file"}, "usages", "lib.Box.Get")
+		ask(true, []string{"1 dependent in 1 file"}, "impact", "lib.Foo")
+		ask(true, []string{"Changed the parameters of lib.Foo"}, "signature", "lib.Foo", "a int", "b int <- 0")
+		ask(true, []string{"Renamed lib.Foo to Fob"}, "rename", "lib.Foo", "Fob")
+		ask(true, []string{"Renamed lib.Box.Get to Take"}, "rename", "lib.Box.Get", "Take")
+		ask(true, []string{"Deleted lib.Unused"}, "delete", "lib.Unused")
+		ask(false, []string{"a type moves to another package by rename to its qualified name"}, "move", "lib.Crate", "sub.Crate")
+		ask(true, []string{"Moved lib.Crate to sub.Crate"}, "rename", "lib.Crate", "sub.Crate")
+		if b := read(t, filepath.Join(dir, "cmd", "app", "main.go")); !strings.Contains(b, "lib.Fob(1, 0), lib.Box{}.Take()") || !strings.Contains(b, "sub.Crate{}") {
+			t.Errorf("%s: cmd/app/main.go:\n%s", module, b)
+		}
+		vet("")
+	}
 }
 
 // goNestedMoves: a file and a type moved to another package take the uses in modules of their
