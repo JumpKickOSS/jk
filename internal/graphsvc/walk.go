@@ -56,7 +56,8 @@ type walkOpts struct {
 //
 // The ignore files are the project's .gitignore files (the root's, .git/info/exclude, and every
 // nested one, each relative to its directory, deeper files and later lines deciding, negations
-// included), read as git reads them, whether or not the workspace is a git repository. A path
+// included, and those of the directories above it in its git checkout, srctree.Above), read as git
+// reads them, whether or not the workspace is a git repository. A path
 // they name is not a source: not walked, not read, and no answer counts it as a file that could
 // hold a use, as no search that honours them (git grep, ripgrep, an agent's Grep) looks in it. A
 // file a build compiles though the project ignores it is read or counted on the pack's word
@@ -66,7 +67,7 @@ type walkOpts struct {
 // workspace before it is answered, and the stat of every file is most of that. The rules that
 // decide a path are its ancestors', all of them read a depth before it.
 func walk(root string, o walkOpts) (map[string]entry, []skipped, srctree.Ignores, error) {
-	ign := srctree.Ignores{}
+	ign := srctree.Above(root)
 	ign.Add(".", readText(filepath.Join(root, ".git", "info", "exclude")))
 	ign.Add(".", readText(filepath.Join(root, srctree.IgnoreFile)))
 	type sub struct{ path, rules string } // rules: its own ignore file's text

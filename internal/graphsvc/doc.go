@@ -59,7 +59,8 @@
 // list as holding none of its sources (Workspace.SkipDirs, from the descriptor's graph.skipDirs)
 // or as passed over but for what their code imports (Workspace.AsideDirs, graph.asideDirs),
 // files over [MaxFileBytes], symbolic links, and what the project's ignore files name: every
-// .gitignore, each relative to its own directory, and .git/info/exclude, read as git reads them,
+// .gitignore, each relative to its own directory, those above the root in its git checkout too, and
+// .git/info/exclude, read as git reads them,
 // repository or not). What the ignore files name is not a source: no answer counts it, as no
 // search that honours them looks in it. What the walk left out for the size bound that an
 // extractor would read is the graph's unread list ([graph.Graph.Unread]), and so is a file

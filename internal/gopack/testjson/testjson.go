@@ -594,7 +594,8 @@ var diagLine = sync.OnceValue(func() *regexp.Regexp {
 })
 
 // ParseCompilerOutput reads the go command's build output ("# pkg" headers, then
-// "file:line:col: message" lines, indented continuation lines) into error diagnostics.
+// "file:line:col: message" lines, indented continuation lines) into diagnostics: errors, but for what
+// a C compiler, whose lines name their kind, calls a warning. Its notes belong to what they follow.
 func ParseCompilerOutput(text string) []protocol.Diagnostic {
 	var out []protocol.Diagnostic
 	for _, l := range strings.Split(text, "\n") {
@@ -605,9 +606,20 @@ func ParseCompilerOutput(text string) []protocol.Diagnostic {
 		if m := diagLine().FindStringSubmatch(l); m != nil {
 			line, _ := strconv.Atoi(m[2])
 			col, _ := strconv.Atoi(m[3])
+			severity, message := protocol.SeverityError, m[4]
+			if note, ok := strings.CutPrefix(message, "note: "); ok && len(out) > 0 {
+				out[len(out)-1].Message += "\n" + note
+				continue
+			}
+			for _, kind := range []string{"fatal error: ", "error: "} {
+				message = strings.TrimPrefix(message, kind)
+			}
+			if w, ok := strings.CutPrefix(message, "warning: "); ok {
+				severity, message = protocol.SeverityWarning, w
+			}
 			out = append(out, protocol.Diagnostic{
-				Severity: protocol.SeverityError,
-				Message:  m[4],
+				Severity: severity,
+				Message:  message,
 				Location: &protocol.Location{File: m[1], Line: line, Col: col},
 			})
 			continue

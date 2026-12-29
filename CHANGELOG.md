@@ -22,6 +22,11 @@ under `## Unreleased`, which the commit that sets the version renames.
   (Next, SvelteKit, Nuxt, React Router and Remix, Astro) and a tool's configuration (`vite.config.ts`): `usages` said
   "Nothing uses it" and a delete went through. The answer names the framework now, a delete and a change of parameters are refused,
   and so is a rename of what goes by its name.
+- **`.gitignore` files above a project count**, up to the top of the Git checkout: a web app below it had its built `dist/`
+  read as source.
+- **A C compiler's warning in a Go build is no error.** `go-sqlite3` gave "error: warning: …" in a build that passed.
+- **`jk code rename --help` offers no rename of a package**, which there is not. A Go import path names its package for
+  `jk code usages`, and `rename` of one gives the call that moves its files.
 - **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
   `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
   the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or

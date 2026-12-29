@@ -99,3 +99,22 @@ func TestUsagesThroughATypeInABody(t *testing.T) {
 		}
 	}
 }
+
+// A package answers to the path an import writes, which its declaration does not hold.
+func TestAModuleByItsPath(t *testing.T) {
+	const lib, app = "lang gomod ex.com/shop . `ex.com/shop/lib/v2`/", "lang gomod ex.com/shop . `ex.com/shop/app`/"
+	f := frag("o/all.x", graph.Exact, "code")
+	f.Decls = []graph.Decl{{Symbol: lib, Kind: graph.KindModule, Subkind: "package", Name: "lib", Span: graph.SpanOn(1, 1, 4)},
+		{Symbol: app, Kind: graph.KindModule, Subkind: "package", Name: "main", Span: graph.SpanOn(9, 1, 5)}}
+	f.Refs = []graph.Ref{{From: app, To: lib, Rel: graph.RelImport, Span: graph.SpanOn(10, 1, 5)}}
+	g := build(t, f)
+	for q, want := range map[string]string{"ex.com/shop/lib/v2": lib, "ex.com/shop/app": app, "ex.com/shop/lib": "", "shop/app": ""} {
+		nodes, _ := Resolve(g, q)
+		if got := len(nodes) == 1 && nodes[0].ID == want; got != (want != "") {
+			t.Errorf("Resolve(%q) = %v, want %q", q, nodes, want)
+		}
+	}
+	if r := Usages(g, "ex.com/shop/lib/v2"); len(r.Sites) != 1 {
+		t.Errorf("usages by the path: %s", r.Text(0))
+	}
+}

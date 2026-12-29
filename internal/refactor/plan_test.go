@@ -268,6 +268,17 @@ func TestPlanTypeWithConstructorsAndFile(t *testing.T) {
 	}
 }
 
+// A package is not renamed; the answer gives the call that moves its files, the one that works.
+func TestAPackageIsNotRenamed(t *testing.T) {
+	tr, g := named(t, in("lib/a.x", "lang gomod ex.com/shop . `ex.com/shop/lib`/", graph.KindModule, "lib", ""))
+	for _, address := range []string{"lib", "ex.com/shop/lib"} {
+		_, err := planRename(g, tr.root, langRules, address, "ex.com/shop/depot", noneBuilt, callform.CLI)
+		if err == nil || !strings.Contains(err.Error(), "move its files one by one: ") || !strings.Contains(err.Error(), "file:lib/a.x") {
+			t.Errorf("rename %s: %v", address, err)
+		}
+	}
+}
+
 func TestPlanRefusals(t *testing.T) {
 	tr, g := shapes(t)
 	for _, c := range []struct{ address, to, want string }{

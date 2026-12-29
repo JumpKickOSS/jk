@@ -1,6 +1,7 @@
 package srctree
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -119,6 +120,60 @@ func TestIgnoresAt(t *testing.T) {
 			ign, rel := IgnoresAt(filepath.Join(dir, "app"), filepath.Join(dir, filepath.FromSlash(c.at)))
 			if got := ign.Holds(rel); got != c.want {
 				t.Errorf("Holds(%q) = %v, want %v", rel, got, c.want)
+			}
+		})
+	}
+}
+
+// A project below the top of a git checkout has the rules of the ignore files above it, each from its
+// own directory, and its own decide after them.
+func TestAbove(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string // the ignored of the paths below
+	}{
+		{"by name", map[string]string{".git/HEAD": "", ".gitignore": "dist/\n"}, "dist/a.js sub/dist/b.js"},
+		{"by path from the top", map[string]string{".git/HEAD": "", ".gitignore": "/app/web/dist\n/dist\nweb/dist\n"}, "dist/a.js"},
+		{"by path from between", map[string]string{".git/HEAD": "", "app/.gitignore": "/web/dist/\n"}, "dist/a.js"},
+		{"across directories", map[string]string{".git/HEAD": "", ".gitignore": "app/**/*.log\n"}, "x.log"},
+		{"the exclude file", map[string]string{".git/HEAD": "", ".git/info/exclude": "x.log\n"}, "x.log"},
+		{"a file taken back between", map[string]string{".git/HEAD": "", ".gitignore": "*.log\ndist/\n", "app/.gitignore": "!x.log\n"}, "dist/a.js sub/dist/b.js"},
+		{"the project takes it back", map[string]string{".git/HEAD": "", ".gitignore": "*.log\n", "app/web/.gitignore": "!x.log\n"}, ""},
+		{"above the checkout", map[string]string{".gitignore": "dist/\n", "app/.git/HEAD": ""}, ""},
+		{"the project is the checkout", map[string]string{".gitignore": "dist/\n", "app/web/.git/HEAD": ""}, ""},
+		{"in no checkout", map[string]string{".gitignore": "dist/\n"}, ""},
+		{"the project itself is ignored", map[string]string{".git/HEAD": "", ".gitignore": "/app/\n*.log\n"}, ""},
+		{"all is ignored", map[string]string{".git/HEAD": "", ".gitignore": "*\n"}, ""},
+		{"all in it is ignored", map[string]string{".git/HEAD": "", ".gitignore": "app/web/**\n"}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, dir := tree(t, c.files)
+			root := filepath.Join(dir, "app", "web")
+			paths := []string{"dist/a.js", "sub/dist/b.js", "x.log", "src/main.ts"}
+			for _, p := range paths {
+				write(t, filepath.Join(root, filepath.FromSlash(p)), "x\n")
+			}
+			ign := Above(root)
+			if b, err := os.ReadFile(filepath.Join(root, IgnoreFile)); err == nil {
+				ign.Add(".", string(b))
+			}
+			tr, err := Open(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tr.Close()
+			var got []string
+			for _, p := range paths {
+				if ign.Ignored(p) {
+					got = append(got, p)
+				}
+				if _, err := tr.Text(p); (err != nil) != ign.Ignored(p) {
+					t.Errorf("the tree serves %s: %v, ignored %v", p, err, ign.Ignored(p))
+				}
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Errorf("ignored %q, want %q", got, c.want)
 			}
 		})
 	}

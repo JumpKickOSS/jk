@@ -322,7 +322,7 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 	name := nodes[0].Name
 	switch kind {
 	case graph.KindModule:
-		return nil, refuse("Nothing was edited: renaming a package is not in jkd yet (its directories, package lines and imports move together); rename %s by hand.", address)
+		return nil, refuse("Nothing was edited: renaming a package is not in jkd yet (its directories, package lines and imports move together); move its files one by one: %s", form.Rename("file:"+nodes[0].File, "<new path or package>"))
 	case graph.KindConstructor:
 		return nil, refuse("Nothing was edited: a constructor is named after its type; rename the type.")
 	}
