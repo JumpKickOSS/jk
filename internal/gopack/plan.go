@@ -270,7 +270,7 @@ func (pc *planCtx) aim(verb string) (diags []protocol.Diagnostic, ok bool) {
 	w, _ := pc.wants(verb)
 	runs := ""
 	switch {
-	case goos == here.OS: // the machine may run another architecture's programs (386 on amd64)
+	case runsHere(here, protocol.Platform{OS: goos, Arch: goarch}, binfmtDir):
 	case verb == "run":
 		runs = "the program"
 	case w.test && !pc.runsElsewhere(target) && len(pc.testPackages()) > 0:
