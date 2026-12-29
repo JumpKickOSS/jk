@@ -17,6 +17,7 @@ import cc.jumpkick.layout.UnreadableDirectory;
 import cc.jumpkick.lock.LockView;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
+import cc.jumpkick.model.JavacConfig;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
@@ -86,6 +87,15 @@ final class Langs {
 
     /** The role of the Java sources a Kotlin or Groovy compile reads for their declarations. */
     static final String ROLE_JAVA_SOURCE = "java-source";
+
+    /**
+     * The Java of a compile's {@code extra-src}, which a Kotlin or Groovy compile ahead of javac reads
+     * for its declarations as it does the Java of the layout: the entries as declared, and their
+     * files as inputs of role {@link #ROLE_JAVA_SOURCE}.
+     */
+    record ExtraJava(List<String> roots, List<Object> inputs) {
+        static final ExtraJava NONE = new ExtraJava(List.of(), List.of());
+    }
 
     /** The languages a compile's source roots hold besides Java. */
     record Mix(boolean kotlin, boolean groovy, boolean scala) {
@@ -456,6 +466,7 @@ final class Langs {
             PluginProvided.Lane provided,
             @Nullable String friend,
             KotlinArgs kotlin,
+            ExtraJava extra,
             Planner.Picked picked)
             throws IOException, InterruptedException {
         if (!mix.kotlin() && !mix.groovy()) return null;
@@ -467,16 +478,18 @@ final class Langs {
         int target = mix.kotlin()
                 ? CompileSupport.kotlinJvmTarget(release, host)
                 : CompileSupport.effectiveRelease(release, host);
-        List<Object> ins = aheadInputs(m, mix, part, ext, javacInputs, friend);
+        List<Object> ins = aheadInputs(m, mix, part, ext, javacInputs, extra, friend);
         // The compiler takes the roots' paths; the key takes them as the member names them, so another
         // checkout of the same sources has the same key.
         List<Object> javaRoots = new ArrayList<>();
         List<Object> rootNames = new ArrayList<>();
-        for (String root : roots(m, part)) {
-            Path dir = m.dir().resolve(root);
-            if (!Files.isDirectory(dir)) continue;
-            javaRoots.add(dir.toString());
-            rootNames.add(m.dir().relativize(dir).toString().replace('\\', '/'));
+        List<String> java = new ArrayList<>(roots(m, part));
+        java.addAll(extra.roots());
+        for (String root : java) {
+            Path at = m.dir().resolve(root).normalize();
+            if (!Files.exists(at)) continue;
+            javaRoots.add(at.toString());
+            rootNames.add(m.dir().relativize(at).toString().replace('\\', '/'));
         }
         List<String> args = compilerArgs(m, r, mix, tool.version(), kotlin);
         String moduleName = m.name();
@@ -548,6 +561,7 @@ final class Langs {
                                         "discoverProcessors",
                                         mix.groovy()
                                                 && !mix.kotlin()
+                                                && !PackWorkerMain.processingOff(javacArgs(m, part))
                                                 && !(part == Part.TESTS
                                                         ? r.declaredTestProcessors()
                                                         : r.declaredProcessors()),
@@ -568,15 +582,28 @@ final class Langs {
                 true);
     }
 
+    /** What {@code part}'s javac compile is told, whose processors a Groovy joint compile runs too. */
+    private static List<String> javacArgs(Members.Member m, Part part) {
+        JavacConfig javac = m.build().build().javac();
+        return part == Part.TESTS ? javac.forTests().args() : javac.args();
+    }
+
     /**
      * What a Kotlin or Groovy compile reads: its sources, the Java beside them (for their
      * declarations), the javac compile's classpath, for Groovy alone the javac compile's processors,
      * and for a test compile the main classes it is the friend of.
      */
     private static List<Object> aheadInputs(
-            Members.Member m, Mix mix, Part part, String ext, List<Object> javacInputs, @Nullable String friend) {
+            Members.Member m,
+            Mix mix,
+            Part part,
+            String ext,
+            List<Object> javacInputs,
+            ExtraJava extra,
+            @Nullable String friend) {
         List<Object> ins = new ArrayList<>(globs(m, part, "source", ext));
         ins.addAll(globs(m, part, ROLE_JAVA_SOURCE, ".java"));
+        ins.addAll(extra.inputs());
         ins.addAll(classpathOf(javacInputs));
         // Groovy's joint sweep runs javac over the Java sources: with the processors jk's javac
         // compile runs, or references to what they generate fail resolution (jk's groovyRequest).
@@ -672,6 +699,7 @@ final class Langs {
             List<Object> javacInputs,
             PluginProvided.Lane provided,
             KotlinArgs args,
+            ExtraJava extra,
             Planner.Picked picked)
             throws IOException, InterruptedException {
         String kotlinVersion = kotlinVersion(m, r);
@@ -681,12 +709,14 @@ final class Langs {
         int target = CompileSupport.kotlinJvmTarget(release, Planner.feature(Path.of(jdk.home())));
         List<Object> ins = new ArrayList<>(globs(m, part, "source", ".kt"));
         ins.addAll(globs(m, part, "source", ".java"));
+        ins.addAll(extra.inputs());
         ins.addAll(classpathOf(javacInputs));
         ins.addAll(inputsOf(javacInputs, "processorpath"));
         List<Object> language = new ArrayList<>(PlannerKsp.language(kotlinVersion, args.own()));
         String base = "ksp" + part.after() + "/";
         List<Object> roots = new ArrayList<>();
-        for (String root : roots(m, part)) roots.add(root);
+        roots.addAll(roots(m, part));
+        roots.addAll(extra.roots());
         return J.obj(
                 "id",
                 id,

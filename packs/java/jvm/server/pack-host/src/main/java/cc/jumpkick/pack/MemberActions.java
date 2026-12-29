@@ -333,7 +333,7 @@ final class MemberActions {
         ins.addAll(0, mainSourceInputs(m));
         List<String> extraMain = new ArrayList<>(b.build().extraSrc());
         extraMain.addAll(PluginRoots.of(m, false));
-        List<Object> outsideMain = extraSources(ins, extraMain, false);
+        List<Object> outsideMain = extraSources("source", ins, extraMain, false);
         sayNoneTaken(l.mainJava(), extraMain, false);
         List<String> javaMain = new ArrayList<>(l.mainJava());
         javaMain.addAll(extraMain);
@@ -662,7 +662,7 @@ final class MemberActions {
         for (String root : l.testJava()) ins.addAll(JavaSources.inputs("source", root, testFilter));
         for (String root : suiteRoots) ins.addAll(JavaSources.inputs("source", root, testFilter));
         ins.addAll(testGenerated);
-        List<Object> outsideTest = extraSources(ins, b.build().testExtraSrc(), true);
+        List<Object> outsideTest = extraSources("source", ins, b.build().testExtraSrc(), true);
         List<String> beside = new ArrayList<>(suiteRoots);
         beside.addAll(b.build().testExtraSrc());
         sayNoneTaken(l.testJava(), beside, true);
@@ -897,11 +897,12 @@ final class MemberActions {
     }
 
     /**
-     * {@code [java.build] extra-src} or {@code [java.test] extra-src} entries as source inputs: a glob for
+     * {@code [java.build] extra-src} or {@code [java.test] extra-src} entries as inputs of {@code role}: a glob for
      * one under the member; for one outside it (jkd takes inputs under the member only), each Java
      * file by digest, its path returned for the spec, which the worker compiles with the rest.
      */
-    private List<Object> extraSources(List<Object> ins, List<String> extras, boolean test) throws IOException {
+    private List<Object> extraSources(String role, List<Object> ins, List<String> extras, boolean test)
+            throws IOException {
         List<Object> outside = new ArrayList<>();
         Path dir = SiblingGraph.norm(m.dir());
         SourceFilter filter = SourceFilter.of(b.build(), test);
@@ -910,10 +911,10 @@ final class MemberActions {
             if (p.startsWith(dir)) {
                 String glob = Planner.sourceGlob(extra);
                 if (glob.endsWith("/**/*.java")) {
-                    ins.addAll(JavaSources.inputs(
-                            "source", glob.substring(0, glob.length() - "/**/*.java".length()), filter));
+                    ins.addAll(
+                            JavaSources.inputs(role, glob.substring(0, glob.length() - "/**/*.java".length()), filter));
                 } else {
-                    ins.add(J.obj("role", "source", "glob", glob)); // one file, named
+                    ins.add(J.obj("role", role, "glob", glob)); // one file, named
                 }
                 continue;
             }
@@ -938,7 +939,7 @@ final class MemberActions {
             for (Path f : files) {
                 ins.add(J.obj(
                         "role",
-                        "source",
+                        role,
                         "name",
                         "outside:" + dir.relativize(f).toString().replace('\\', '/'),
                         "digest",
@@ -948,6 +949,19 @@ final class MemberActions {
             }
         }
         return outside;
+    }
+
+    /** The Java of {@code part}'s {@code extra-src}, for a Kotlin or Groovy compile ahead of javac. */
+    private Langs.ExtraJava extraJava(Part part) throws IOException {
+        List<String> roots = switch (part) {
+            case MAIN -> b.build().extraSrc();
+            case TESTS -> b.build().testExtraSrc();
+            case FIXTURES -> List.of();
+        };
+        if (roots.isEmpty()) return Langs.ExtraJava.NONE;
+        List<Object> inputs = new ArrayList<>();
+        extraSources(Langs.ROLE_JAVA_SOURCE, inputs, roots, part == Part.TESTS);
+        return new Langs.ExtraJava(roots, inputs);
     }
 
     /**
@@ -1084,6 +1098,7 @@ final class MemberActions {
                 case FIXTURES -> PluginProvided.Lane.NONE;
             };
             KotlinArgs kotlin = KotlinArgs.of(b, profile, part);
+            Langs.ExtraJava extra = extraJava(part);
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = ksp
                     ? Langs.ksp(
@@ -1100,6 +1115,7 @@ final class MemberActions {
                             javacInputs,
                             providedHere,
                             kotlin,
+                            extra,
                             seams.picked())
                     : null;
             Map<String, Object> ahead = Langs.ahead(
@@ -1118,6 +1134,7 @@ final class MemberActions {
                     providedHere,
                     friend,
                     kotlin,
+                    extra,
                     seams.picked());
             if (kspRound != null && ahead != null) {
                 out.add(kspRound);
@@ -1129,6 +1146,8 @@ final class MemberActions {
                 aheadInputs.add(J.obj("role", "classpath", "action", kid, "output", "classes"));
                 javacInputs.add(J.obj("role", Plugins.ROLE_GENERATED_SOURCES, "action", kid, "output", "java"));
                 javacInputs.add(J.obj("role", Plugins.ROLE_GENERATED_RESOURCES, "action", kid, "output", "resources"));
+                // Says to the javac compile that the processors KSP ran are not its own to run again.
+                javacInputs.add(J.obj("role", Langs.ROLE_KSP_JAVA, "action", kid, "output", "java"));
                 javacInputs.add(J.obj("role", Langs.ROLE_CLASSES, "action", kid, "output", "classes"));
             }
             if (ahead != null) {
