@@ -16,7 +16,9 @@ batch suites e2e TestGuardHelperLeak
 batch suites e2e TestGuardHelperParallel
 batch suites e2e TestInstallCost
 batch suites e2e TestJavaBuildLogicKotlin
+batch suites e2e TestJavaConsumersOfLanguageLibraries
 batch suites e2e TestJavaCoverage
+batch suites e2e TestJavaCucumberRunners
 batch suites e2e TestJavaDayOneExamples
 batch suites e2e TestJavaFirstRunNoJDK
 batch suites e2e TestJavaFixturesInOtherLanguages/Scala
@@ -48,6 +50,7 @@ batch suites e2e TestJavaPluginProtobuf
 batch suites e2e TestJavaProvidedJarsReachEveryCompiler/platform-kotlin
 batch suites e2e TestJavaQuarkus
 batch suites e2e TestJavaQuarkusConditionalDependencies
+batch suites e2e TestJavaQuarkusMemberIsALibraryToOthers
 batch suites e2e TestJavaQuarkusRepositoryLogin
 batch suites e2e TestJavaQuarkusRootClaim
 batch suites e2e TestJavaQuarkusWorkspace
@@ -87,7 +90,9 @@ merge suites e2e TestGuardHelperLeak
 merge suites e2e TestGuardHelperParallel
 merge suites e2e TestInstallCost
 merge suites e2e TestJavaBuildLogicKotlin
+merge suites e2e TestJavaConsumersOfLanguageLibraries
 merge suites e2e TestJavaCoverage
+merge suites e2e TestJavaCucumberRunners
 merge suites e2e TestJavaDayOneExamples
 merge suites e2e TestJavaExportPackagesTheSame
 merge suites e2e TestJavaExportRunsTheSameCases
@@ -122,6 +127,7 @@ merge suites e2e TestJavaPluginProtobuf
 merge suites e2e TestJavaProvidedJarsReachEveryCompiler/platform-kotlin
 merge suites e2e TestJavaQuarkus
 merge suites e2e TestJavaQuarkusConditionalDependencies
+merge suites e2e TestJavaQuarkusMemberIsALibraryToOthers
 merge suites e2e TestJavaQuarkusRepositoryLogin
 merge suites e2e TestJavaQuarkusRootClaim
 merge suites e2e TestJavaQuarkusWorkspace
