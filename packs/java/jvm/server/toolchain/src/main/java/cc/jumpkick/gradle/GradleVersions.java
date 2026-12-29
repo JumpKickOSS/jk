@@ -3,10 +3,14 @@ package cc.jumpkick.gradle;
 
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.model.VersionSelector;
+import cc.jumpkick.version.Versions;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -130,9 +134,12 @@ final class GradleVersions {
     /**
      * What a rule or a force of the build does to libraries it does not declare: the version each
      * comes out at, as {@code [java.managed-dependencies]} holds it, and a row for them and for what a
-     * substitution replaced. {@code managed} has the entries written already.
+     * substitution replaced. {@code managed} has the entries written already. A version that is below
+     * what another library asks for is written there for a declared one too: jk refuses the lock of a
+     * plain pin that a dependency's need is above.
      */
-    static List<String[]> ruled(GradleModel.Project p, Set<String> managed, ImportReport.Builder report) {
+    static List<String[]> ruled(
+            GradleModel.Project p, Set<String> managed, boolean platformed, ImportReport.Builder report) {
         Set<String> declared = new HashSet<>();
         for (GradleModel.Configuration c : p.configurations())
             for (GradleModel.Dependency d : c.dependencies()) declared.add(d.module());
@@ -140,18 +147,48 @@ final class GradleVersions {
         p.ruledVersions().forEach((module, version) -> {
             if (declared.contains(module) || managed.contains(module)) return;
             if (p.supplied().getOrDefault(module, Set.of()).contains(version)) return;
-            if (p.substituted().containsValue(module + " " + version)) return;
+            if (p.substituted().values().stream().anyMatch(s -> !s.conflict() && s.by().equals(module + " " + version)))
+                return;
             out.add(new String[] {module, version});
         });
         if (!out.isEmpty()) {
-            report.warning("a rule or force of the build gives "
+            report.warning("a rule, a force or a lock file of the build gives "
                     + String.join(", ", out.stream().map(r -> r[0] + " " + r[1]).toList())
                     + ": written to [java.managed-dependencies]");
         }
+        // Beside a BOM these are among what is compared with it (ManagedVersions).
+        List<String[]> overridden = p.overriddenVersions().entrySet().stream()
+                .filter(e -> !platformed && !declared.contains(e.getKey()) && !managed.contains(e.getKey()))
+                .map(e -> new String[] {e.getKey(), e.getValue()})
+                .toList();
+        if (!overridden.isEmpty()) {
+            out.addAll(overridden);
+            report.warning("dependencyManagement { } gives "
+                    + String.join(
+                            ", ",
+                            overridden.stream().map(r -> r[0] + " " + r[1]).toList())
+                    + ": written to [java.managed-dependencies]");
+        }
         p.substituted()
-                .forEach((module, by) -> report.warning("Gradle puts " + by + " in the place of " + module
-                        + " (a substitution rule): not imported; declare it, and exclude " + module
-                        + " where it comes in"));
+                .forEach((module, s) -> report.warning("Gradle puts " + s.by() + " in the place of " + module
+                        + (s.conflict() ? " (one capability, of which it keeps one library)" : " (a substitution rule)")
+                        + ": not imported; declare it, and exclude " + module + " where it comes in"));
+        Map<String, List<String>> held = new TreeMap<>();
+        for (GradleModel.Held h : p.heldBack()) {
+            if (managed.contains(h.module()) || out.stream().anyMatch(o -> o[0].equals(h.module()))) continue;
+            // A range or a prefix is no version to compare with, and Gradle took one it holds.
+            if (range(h.asked())
+                    || moves(h.asked())
+                    || !h.got().equals(p.resolved().get(h.module()))) continue;
+            if (Versions.compare(h.asked(), h.got()) > 0)
+                held.computeIfAbsent(h.module(), m -> new ArrayList<>()).add(h.asked());
+        }
+        held.forEach((module, asked) -> {
+            String got = Objects.requireNonNull(p.resolved().get(module));
+            out.add(new String[] {module, got});
+            report.warning("Gradle holds " + module + " at " + got + ", where a library asks for "
+                    + String.join(" and ", new TreeSet<>(asked)) + ": written to [java.managed-dependencies]");
+        });
         return out;
     }
 

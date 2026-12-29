@@ -7,6 +7,21 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **`jk import` of a Gradle build keeps what the build leaves out.** `exclude` on a configuration, or on all of them, and
+  `exclude` and `transitive = false` on a project dependency were lost without a word: a Spring Boot
+  application on Log4j2 got Logback too and did not start. They are `exclude` on the dependencies that
+  bring the library.
+- **What else a Gradle build does to its class paths is written or named.** Versions that a lock file,
+  `strictly` or `dependencyManagement { }` gives go to `[java.managed-dependencies]`. Projects replaced by
+  libraries, capability conflicts, `components { }` rules, variants asked for by attribute, libraries that a plugin
+  adds, and a platform of the tests alone that moves main's versions have a row in the report.
+- **`applicationDefaultJvmArgs` are `[java.application] jvm-args` after an import**, the level a Kotlin test compile
+  has of its own is `[java.javac.test] release`, and a module of Kotlin alone has its `jvmTarget` as `[java] version`.
+- **After an import of a Gradle build the tests run on the JDK Gradle ran them on.** A toolchain, or a test task's
+  `javaLauncher`, that is another than the Java level is `[java.test] jdk`, and a toolchain's vendor is in `[java] jdk`.
+- **`jk export` leaves out the dependencies of features that are off**, and names them. A workspace whose root has no
+  sources and shares its name with a member exports too, whatever else its `src/` holds.
+- **`jk why` says when the tests have a version because main has it.**
 - **`jk import` of a Quarkus Gradle build writes `[java.quarkus]`**, for Java and Kotlin, with the platform version
   the build resolves and its uber-jar setting. The import made a plain jar that could not run, and said
   nothing. A Quarkus older than 4 is refused in the report, as for Maven, and a Kotlin application locks after the import.

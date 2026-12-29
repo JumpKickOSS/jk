@@ -60,6 +60,45 @@ class GradleLevelsTest {
         assertThat(rows(r)).isEmpty();
     }
 
+    /** hoplite: Kotlin's main compiles for 17 and its tests for 21, whose inline functions no lower one takes. */
+    @Test
+    void a_module_of_kotlin_alone_has_the_levels_of_its_kotlin(@TempDir Path root) throws Exception {
+        for (String dir : List.of("src/main/kotlin", "src/test/kotlin")) {
+            Files.createDirectories(root.resolve(dir));
+            Files.writeString(root.resolve(dir).resolve("A.kt"), "class A\n");
+        }
+        GradleBuildImport.Result r = GradleModelImporter.importModel("""
+                {"gradle":"9.6.0","rootName":"g","settingsRepositories":[],"projects":[
+                 {"path":":","projectName":"g","dir":"","group":"x","version":"1.0",
+                  "plugins":["java","org.jetbrains.kotlin.jvm"],"pluginClasses":[],
+                  "pluginVersions":{"org.jetbrains.kotlin.jvm":"2.4.20"},"kotlinVersion":"2.4.20","kotlinJvmTarget":"17",
+                  "java":{"toolchain":25,"sourceCompatibility":"17","targetCompatibility":"17","runs":"25"},
+                  "bootBuildInfo":false,"repositories":[],"configurations":[],"tasks":[],"sourceSets":[
+                   {"name":"main","java":[],"resources":[],"kotlin":["src/main/kotlin"],"kotlinJvmTarget":"17"},
+                   {"name":"test","java":[],"resources":[],"kotlin":["src/test/kotlin"],"kotlinJvmTarget":"21"}]}]}
+                """, root, RefreshVersions.NONE);
+        assertThat(r.root().project().java()).isEqualTo(17);
+        assertThat(r.root().build().javac().testRelease(17)).isEqualTo(21);
+        assertThat(r.root().build().javac().sourceTarget()).isFalse();
+    }
+
+    /** The one test compile of jk is at the higher of the two languages' levels. */
+    @Test
+    void kotlins_own_target_of_the_tests_is_the_test_tables_release(@TempDir Path root) throws Exception {
+        String main = set(root, "main", compatibility(17, 17));
+        String test = set(root, "test", compatibility(17, 17));
+        GradleBuildImport.Result r = read(
+                root,
+                "\"java\"",
+                main.replace("\"kotlin\":[]", "\"kotlin\":[],\"kotlinJvmTarget\":\"17\""),
+                test.replace("\"kotlin\":[]", "\"kotlin\":[],\"kotlinJvmTarget\":\"21\""));
+        assertThat(r.root().project().java()).isEqualTo(17);
+        assertThat(r.root().build().javac().testRelease(17)).isEqualTo(21);
+        assertThat(rows(r))
+                .containsExactly("compileTestJava compiles at 17, compileTestKotlin compiles at 21: JumpKick compiles"
+                        + " the test source sets at once, at the highest level");
+    }
+
     /** Gradle leaves source and target out where the arguments name a release. */
     @Test
     void a_release_among_the_arguments_is_the_level(@TempDir Path root) throws Exception {

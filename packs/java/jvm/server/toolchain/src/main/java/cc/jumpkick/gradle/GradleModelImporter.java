@@ -239,7 +239,7 @@ final class GradleModelImporter {
     /** The workspace root's {@code java} and {@code jdk}, which a member inherits rather than repeats; 0 for none. */
     private int rootJava;
 
-    private int rootJdk;
+    private @Nullable String rootJdk;
 
     /** Whether the build asks Maven Central before any other repository it declares. */
     private boolean centralFirst;
@@ -328,7 +328,7 @@ final class GradleModelImporter {
         nameMembers(members);
         Project rootProject = rootProject(root, members);
         rootJava = rootProject.java();
-        rootJdk = rootProject.jdkMajor();
+        rootJdk = rootProject.jdk();
         Map<String, JkBuild> modules = new LinkedHashMap<>();
         for (GradleModel.Project p : members) {
             String name = Objects.requireNonNull(namesByPath.get(p.path()), p.path());
@@ -404,13 +404,14 @@ final class GradleModelImporter {
         if (version == null) version = mostCommon(members, p -> versionOf(p.version()), "0.1.0");
         Project.Builder builder =
                 Project.builder(group, model.rootName().isBlank() ? root.name() : model.rootName(), version);
-        int toolchain = 0;
+        String jdk = null;
         int java = 0;
         for (GradleModel.Project p : members) {
-            toolchain = Math.max(toolchain, toolchainMajor(p));
+            String pin = GradleJdks.pin(p);
+            if (Project.majorOf(pin) > Project.majorOf(jdk)) jdk = pin;
             java = Math.max(java, GradleLevels.main(p));
         }
-        if (toolchain > 0) builder.jdkMajor(toolchain);
+        if (jdk != null) builder.jdk(jdk);
         if (java > 0) builder.java(java);
         return builder.description(root.description()).build();
     }
@@ -447,7 +448,7 @@ final class GradleModelImporter {
         shipped(p, deps, local);
         leftOut(p, deps, platformed);
         compileOnly(p, deps);
-        ruled(p, deps, local);
+        ruled(p, deps, platformed, local);
         PomDependencies.uniquifyHandles(deps, local);
         ImportedJUnit.tooOld(deps, p.resolved(), local);
         if (p.kotlinVersion() != null) {
@@ -497,12 +498,12 @@ final class GradleModelImporter {
         GradleOutputDirs.reportTasks(p, local, carried.tasks());
         reportSourceSets(p, local);
 
-        int toolchain = toolchainMajor(p);
+        String jdk = GradleJdks.pin(p);
         Map<String, String> versions = new HashMap<>(p.managedVersions());
         versions.putAll(p.resolved());
-        ImportedLombok.tooOld(deps, versions, toolchain, local);
+        ImportedLombok.tooOld(deps, versions, Project.majorOf(jdk), local);
         int java = GradleLevels.main(p);
-        GradleModuleSettings.reportOldToolchain(p, local);
+        GradleJdks.reportVendor(p, local);
         String kotlin = p.kotlinVersion();
         Project.Builder project = Project.builder(
                         p.group().isBlank() ? "com.example" : p.group(),
@@ -515,14 +516,15 @@ final class GradleModelImporter {
                 .groovy(groovy)
                 .scala(scala)
                 .description(p.description() != null ? p.description() : GradleModuleSettings.pomDescription(p));
-        // Only a toolchain the host JDK cannot stand in for is a `jdk` pin (see toolchainMajor). A
+        // Only a toolchain the host JDK cannot stand in for is a `jdk` pin (see GradleJdks). A
         // Kotlin or Groovy module compiles Java only when `java` is declared, as Gradle compiles its
         // src/*/java: written when the module has Java sources, at the level of the JDK compiling
-        // when Gradle names none. A member does not repeat the level or the JDK its root declares.
-        if (toolchain > 0 && toolchain != rootJdk) project.jdkMajor(toolchain);
+        // when Gradle names none. One of Kotlin alone has its jvmTarget. A member does not repeat the level or the JDK
+        // its root declares.
+        if (jdk != null && !jdk.equals(rootJdk)) project.jdk(jdk);
         int level = kotlin == null && groovy == null && scala == null
                 ? java
-                : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : 0;
+                : hasJavaSources(p) ? (java > 0 ? java : Runtime.version().feature()) : p.kotlinJvmTarget();
         if (level > 0 && level != rootJava) project.java(level);
         Map<String, String> manifest = new LinkedHashMap<>(p.manifest());
         manifest.remove("Manifest-Version");
@@ -545,7 +547,13 @@ final class GradleModelImporter {
         }
         boolean shadow = applied.stream().anyMatch(GradleImporter.SHADOW_PLUGINS::contains)
                 || !p.relocations().isEmpty();
-        if (mainClass == null) ShadowRelocations.reportLibrary(shadow, p.relocations(), local);
+        if (mainClass == null) {
+            ShadowRelocations.reportLibrary(shadow, p.relocations(), local);
+            if (!p.jvmArgs().isEmpty())
+                local.warning("applicationDefaultJvmArgs " + String.join(" ", p.jvmArgs())
+                        + ": not imported, for the build names no main class; add both to [java.application]");
+        }
+        PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
         JkBuild.Builder builder = JkBuild.builder(project.build())
                 .dependencies(new JkBuild.Dependencies(deps))
                 .repositories(repos)
@@ -558,12 +566,12 @@ final class GradleModelImporter {
                                         false,
                                         false,
                                         null,
-                                        ShadowRelocations.map(p.relocations(), local)))
+                                        ShadowRelocations.map(p.relocations(), local),
+                                        GradleModuleSettings.applicationJvmArgs(p, paths, local)))
                 .build(build);
         for (PluginConfig config : plugins) builder.pluginConfig(config);
         JkBuild jkBuild = builder.build();
         if (!manifest.isEmpty()) jkBuild = jkBuild.withManifest(manifest);
-        PortablePaths paths = new PortablePaths(buildRoot.resolve(p.dir()), buildRoot);
         jkBuild = GradleModuleSettings.compilerArgs(
                 p, jkBuild, p.sourceSets().stream().anyMatch(s -> suiteRoot(p, s) != null), paths, local);
         jkBuild = GradleLevels.apply(
@@ -573,6 +581,15 @@ final class GradleModelImporter {
                 p.sourceSets().stream().filter(s -> compiledAsTests(p, s)).toList(),
                 applied.contains("java-test-fixtures"),
                 local);
+        if (holdsTests(p)) {
+            Project declared = jkBuild.project();
+            jkBuild = GradleJdks.forTests(
+                    p,
+                    jkBuild,
+                    declared.java() > 0 ? declared.java() : rootJava,
+                    Project.majorOf(declared.jdk() != null ? declared.jdk() : rootJdk),
+                    local);
+        }
         GradleModuleSettings.suggestNullness(p, buildRoot.resolve(p.dir()), jkBuild, local);
         jkBuild = GradleModuleSettings.testJvm(p, jkBuild, paths, local);
         jkBuild = GradleModuleSettings.testScan(p, holdsTests(p), jkBuild, local);
@@ -653,18 +670,6 @@ final class GradleModelImporter {
             out.merge(ImportedKotlin.STDLIB, asked, (a, b) -> Versions.compare(a, b) >= 0 ? a : b);
         }
         return out;
-    }
-
-    /**
-     * The JDK the project's {@code java.toolchain} pins; {@code 0} when it asks for none, or for a
-     * major the host JDK compiles to with {@code --release} and names no vendor — a language level,
-     * which {@code java} already says.
-     */
-    private static int toolchainMajor(GradleModel.Project p) {
-        GradleModel.Java java = p.java();
-        if (java == null || java.toolchain() == 0) return 0;
-        if (java.vendor() == null && java.toolchain() <= Runtime.version().feature()) return 0;
-        return java.toolchain();
     }
 
     /** Whether a {@code .java} file sits under the project's main or test Java roots, or anywhere under its src/. */
@@ -838,10 +843,11 @@ final class GradleModelImporter {
         }
     }
 
-    private void ruled(GradleModel.Project p, Map<Scope, List<Dependency>> deps, ImportReport.Builder local) {
+    private void ruled(
+            GradleModel.Project p, Map<Scope, List<Dependency>> deps, boolean platformed, ImportReport.Builder local) {
         List<Dependency> managed = new ArrayList<>(deps.getOrDefault(Scope.MANAGED, List.of()));
         Set<String> written = managed.stream().map(Dependency::module).collect(Collectors.toSet());
-        for (String[] given : GradleVersions.ruled(p, written, local)) {
+        for (String[] given : GradleVersions.ruled(p, written, platformed, local)) {
             String artifact = given[0].substring(given[0].indexOf(':') + 1);
             managed.add(
                     Dependency.of(shortNames.of(given[0]).orElse(artifact), given[0], VersionSelector.parse(given[1])));
@@ -1031,7 +1037,8 @@ final class GradleModelImporter {
                             configuration + ": testFixtures(" + d.projectPath() + ") imported as " + d.projectPath());
                 }
                 Dependency edge = Dependency.workspace(sibling).withFixtures(fixtures);
-                if (!d.excludes().isEmpty()) edge = edge.withExclusions(exclusions(d));
+                List<String> exclusions = exclusions(d);
+                if (!exclusions.isEmpty()) edge = edge.withExclusions(exclusions);
                 addWorkspaceEdge(deps.computeIfAbsent(scope, s -> new ArrayList<>()), edge);
                 if (fixtures) fixturesApi(p, d.projectPath(), deps, local, platformed);
             }
@@ -1057,13 +1064,20 @@ final class GradleModelImporter {
 
     /**
      * Add {@code edge} to {@code scope}, folded into an edge on the same sibling already there: one
-     * entry per sibling, with fixtures when either declaration asked for them.
+     * entry per sibling, with fixtures when either declaration asked for them, and without what both
+     * leave out.
      */
     private static void addWorkspaceEdge(List<Dependency> scope, Dependency edge) {
         for (int i = 0; i < scope.size(); i++) {
             Dependency existing = scope.get(i);
             if (!existing.isWorkspace() || !existing.library().equals(edge.library())) continue;
-            if (edge.fixtures() && !existing.fixtures()) scope.set(i, existing.withFixtures(true));
+            List<String> both = existing.exclusions().stream()
+                    .filter(edge.exclusions()::contains)
+                    .toList();
+            scope.set(
+                    i,
+                    existing.withFixtures(existing.fixtures() || edge.fixtures())
+                            .withExclusions(both));
             return;
         }
         scope.add(edge);
@@ -1209,10 +1223,19 @@ final class GradleModelImporter {
         return GradleVersions.resolvedOr(p, module, version, local);
     }
 
-    private static List<String> exclusions(GradleModel.Dependency d) {
-        List<String> out = new ArrayList<>(d.excludes());
-        if (d.intransitive() && !out.contains("*:*")) out.add("*:*");
-        return out;
+    /** What {@code d} leaves out of what comes through it, a project of the build under the name jk gives it. */
+    private List<String> exclusions(GradleModel.Dependency d) {
+        if (d.intransitive()) return List.of("*:*");
+        Set<String> out = new LinkedHashSet<>();
+        for (String pattern : d.excludes()) {
+            out.add(pattern);
+            for (GradleModel.Project q : model.projects()) {
+                String name = namesByPath.get(q.path());
+                if (name != null && pattern.endsWith(":" + q.name()) && !name.equals(q.name()))
+                    out.add(pattern.substring(0, pattern.length() - q.name().length()) + name);
+            }
+        }
+        return List.copyOf(out);
     }
 
     // --- rows ---------------------------------------------------------------

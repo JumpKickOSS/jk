@@ -5,7 +5,6 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.PortablePaths;
 import cc.jumpkick.compat.TestClassPatterns;
-import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
@@ -223,6 +222,34 @@ final class GradleModuleSettings {
     }
 
     /**
+     * {@code applicationDefaultJvmArgs} as {@code [java.application] jvm-args}: a path in the checkout from the
+     * module's directory, with a row, for the program starts in the caller's; and a row for one with any other
+     * path of this machine.
+     */
+    static List<String> applicationJvmArgs(GradleModel.Project p, PortablePaths paths, ImportReport.Builder report) {
+        List<String> args = new ArrayList<>();
+        List<String> machine = new ArrayList<>();
+        List<String> relative = new ArrayList<>();
+        for (String arg : p.jvmArgs()) {
+            String portable = paths.portable(arg);
+            if (portable == null) machine.add(arg);
+            else args.add(portable);
+            if (portable != null && !portable.equals(arg)) relative.add(portable);
+        }
+        if (!machine.isEmpty()) {
+            report.warning("applicationDefaultJvmArgs " + String.join(" ", machine)
+                    + " name a path on this machine and are not imported; add what the program needs to"
+                    + " [java.application] jvm-args");
+        }
+        if (!relative.isEmpty()) {
+            report.warning("applicationDefaultJvmArgs " + String.join(" ", relative)
+                    + ": written from the module's directory; start the program there, for its paths are read from"
+                    + " where jk run is called");
+        }
+        return args;
+    }
+
+    /**
      * The {@code test} task's JVM arguments, system properties and {@code forkEvery} as {@code
      * [java.test] jvm-args}, {@code system-properties} and {@code classes-per-jvm} (as Surefire's {@code
      * reuseForks = false} maps). Gradle has evaluated them, so a path in the checkout is absolute: it
@@ -417,17 +444,5 @@ final class GradleModuleSettings {
         } catch (IOException e) {
             return false;
         }
-    }
-
-    /**
-     * A row for a {@code java.toolchain} below jk's floor: Gradle runs the tests on it, jk on 17 or
-     * later, where the JDK's internals are closed to reflection (hoplite's kotest {@code
-     * withEnvironment} relied on JDK 11's permissive access).
-     */
-    static void reportOldToolchain(GradleModel.Project p, ImportReport.Builder local) {
-        if (p.java() == null || p.java().toolchain() <= 0 || p.java().toolchain() >= JavaRelease.FLOOR) return;
-        local.warning("java toolchain " + p.java().toolchain() + " runs Gradle's tests; jk runs them on JDK "
-                + JavaRelease.FLOOR + " or later, where reflection into the JDK needs --add-opens in"
-                + " [java.test] jvm-args");
     }
 }

@@ -17,6 +17,7 @@ import cc.jumpkick.layout.TestSuites;
 import cc.jumpkick.lock.BomExporter;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ManifestPaths;
+import cc.jumpkick.model.FeatureSelection;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Layout;
 import cc.jumpkick.model.Workspace;
@@ -256,8 +257,10 @@ public final class GenerateOps {
             Path dir, Path toml, Locks locks, BiFunction<JkBuild, ExportView.Pins, JkBuild> tool) throws IOException {
         JkBuild declared = JkBuildParser.parse(toml);
         Loaded loaded = members(dir, declared);
-        JkBuild root = loaded.root();
-        Map<Path, JkBuild> modules = loaded.modules();
+        // The tool has no features: what a build of the project has without one asked for is what it gets.
+        JkBuild root = FeatureSelection.DEFAULTS.apply(loaded.root());
+        Map<Path, JkBuild> modules = new LinkedHashMap<>(loaded.modules());
+        modules.replaceAll((at, module) -> FeatureSelection.DEFAULTS.apply(module));
         Workspace workspace = root.workspace();
         if (workspace != null && workspace.modules().stream().anyMatch(WorkspaceModules::isGlob)) {
             // A POM's <modules> names directories: the exported root lists what each glob selects.
@@ -291,7 +294,7 @@ public final class GenerateOps {
      */
     private static Loaded members(Path dir, JkBuild root) throws IOException {
         if (!root.isWorkspaceRoot()) return new Loaded(root, Map.of(), List.of());
-        if (Files.isDirectory(dir.resolve("src"))) {
+        if (CompileSupport.hasSources(dir)) {
             return new Loaded(root, WorkspaceLoader.loadModules(dir, root), List.of());
         }
         String name = root.project().name();

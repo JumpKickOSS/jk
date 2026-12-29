@@ -16,7 +16,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 /**
  * The build tool {@code jk export} writes for, and the rules both exports share: what a dependency
@@ -174,7 +176,18 @@ public enum ExportTarget {
      */
     public void warnDropped(JkBuild jk, ImportReport.Builder report) {
         if (!jk.features().isEmpty()) {
-            report.warning("[java.features] dropped" + featuresNote);
+            Set<String> kept = jk.dependencies().byScope().values().stream()
+                    .flatMap(List::stream)
+                    .map(Dependency::library)
+                    .collect(Collectors.toSet());
+            String off = jk.features().byName().values().stream()
+                    .flatMap(f -> f.deps().stream())
+                    .filter(name -> !kept.contains(name))
+                    .distinct()
+                    .sorted()
+                    .collect(Collectors.joining(", "));
+            report.warning("[java.features] dropped"
+                    + (off.isEmpty() ? "" : ", with what no default feature turns on (" + off + ")") + featuresNote);
         }
         if (jk.profiles() != null && !jk.profiles().byName().isEmpty()) {
             report.warning("[profiles] dropped");

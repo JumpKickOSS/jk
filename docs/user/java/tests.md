@@ -172,7 +172,8 @@ A member's tests run on an installed JDK of their own line (their level, never b
 `required = true` makes it exactly that line, downloaded when absent). `[java.test] jdk = 21` names
 the tests' line apart from the `jdk` table, softly: the table then speaks for the compile alone.
 `jk import` writes it from Surefire's `<jdkToolchain>` where a `<toolchains>` JDK compiles the
-module (guava: compiled for 24, tested on the JDK Maven runs on). `[java.test] jdk = { version =
+module (guava: compiled for 24, tested on the JDK Maven runs on), and from a Gradle toolchain or a test
+task's `javaLauncher` whose release is not the module's level. `[java.test] jdk = { version =
 "17", through = "21", required = true }` holds the tests to lines 17 to 21 (`through` left out: 17
 exactly): an installed JDK in the range, else one downloaded, never one outside it. `jk import`
 writes that when it folds in a Maven profile activated by a `<jdk>` range (commons-text's

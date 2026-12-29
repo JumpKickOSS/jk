@@ -733,7 +733,8 @@ class JkBuildWorkspaceTest {
     }
 
     @Test
-    void workspace_loader_rejects_collision_between_root_and_module(@TempDir Path tempDir) throws IOException {
+    void a_member_may_have_the_name_of_a_root_without_sources_and_of_no_other(@TempDir Path tempDir)
+            throws IOException {
         Files.writeString(tempDir.resolve("jk.toml"), """
                 name     = "widget"
                 version  = "0.1.0"
@@ -754,6 +755,12 @@ class JkBuildWorkspaceTest {
                 group    = "com.example"
                 """);
         JkBuild root = JkBuildParser.parse(tempDir.resolve("jk.toml"));
+        // A root without sources builds nothing: the coordinate is the member's.
+        assertThat(WorkspaceLoader.loadModules(tempDir, root)).containsOnlyKeys(moduleA);
+        assertThat(WorkspaceResolve.siblingCoordinates(moduleA)).containsExactly("com.example:widget");
+
+        Files.createDirectories(tempDir.resolve("src/main/java"));
+        Files.writeString(tempDir.resolve("src/main/java/A.java"), "class A {}\n");
         assertThatThrownBy(() -> WorkspaceLoader.loadModules(tempDir, root))
                 .isInstanceOf(JkBuildParseException.class)
                 .hasMessageContaining("is declared by both")

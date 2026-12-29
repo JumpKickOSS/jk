@@ -138,7 +138,8 @@ public final class WorkspaceClasspath {
         manifests.forEach((dir, unit) -> {
             String coordinate = unit.project().group() + ":" + unit.project().name();
             dirs.put(dir.toAbsolutePath().normalize(), dir);
-            byCoordinate.put(coordinate, dir);
+            // Last is the root, which has a member's name only where it builds nothing.
+            byCoordinate.putIfAbsent(coordinate, dir);
             coordinateByName.put(unit.project().name(), coordinate);
         });
         return new Index(

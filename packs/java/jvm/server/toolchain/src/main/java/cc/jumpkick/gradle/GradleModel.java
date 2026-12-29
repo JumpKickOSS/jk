@@ -85,6 +85,8 @@ record GradleModel(
             /** The {@code compileKotlin} task's {@code jvmTarget} as a major; {@code 0} when unset. */
             int kotlinJvmTarget,
             @Nullable String mainClass,
+            /** {@code applicationDefaultJvmArgs}. */
+            List<String> jvmArgs,
             boolean bootBuildInfo,
             Map<String, String> manifest,
             List<Repository> repositories,
@@ -108,8 +110,12 @@ record GradleModel(
             Map<String, Set<String>> supplied,
             /** {@code group:artifact} → the version a rule or a force of the build gives it. */
             Map<String, String> ruledVersions,
-            /** {@code group:artifact} → what a substitution puts in its place. */
-            Map<String, String> substituted,
+            /** {@code group:artifact} → the version {@code dependencyManagement { }} gives it by name. */
+            Map<String, String> overriddenVersions,
+            /** {@code group:artifact}, or {@code project :x} → what Gradle puts in its place. */
+            Map<String, Substitute> substituted,
+            /** The libraries a published one asks for in another version than it gets. */
+            List<Held> heldBack,
             /** What it runs with and ships: {@code group:artifact} of a module, the path of a project. */
             Set<String> shipped,
             /**
@@ -295,7 +301,9 @@ record GradleModel(
             /** The directories tasks of the build generate sources into for its compile, beside its roots. */
             List<String> generated,
             /** Null where Gradle has no Java compile for it, or could not say. */
-            @Nullable Compile compile) {
+            @Nullable Compile compile,
+            /** Its Kotlin compile's {@code jvmTarget} as a major; {@code 0} without one. */
+            int kotlinJvmTarget) {
 
         /** The roots a language that compiles with Java's reads: {@code groovy} or {@code scala}. */
         List<String> rootsOf(LanguageCompiler compiler) {
@@ -400,6 +408,12 @@ record GradleModel(
     }
 
     record Constraint(String module, String version) {}
+
+    /** What stands in for a library: by a rule of the build, or as the winner of a {@code conflict} over one capability. */
+    record Substitute(String by, boolean conflict) {}
+
+    /** A library that another asks for as {@code asked} and gets as {@code got}. */
+    record Held(String module, String asked, String got) {}
 
     record Task(String name, String type, String group) {}
 
@@ -539,7 +553,9 @@ record GradleModel(
             Map<String, String> env,
             /** Those whose value is not the import's to write, each with why. */
             List<String> envUnwritten,
-            boolean ignoreFailures) {}
+            boolean ignoreFailures,
+            /** The major of the {@code javaLauncher} the build gives the task itself; 0 for the project's toolchain. */
+            int jdk) {}
 
     /** A {@code Test} task beside {@code test}, over {@code sourceSet}'s classes, and the tags it selects. */
     record OtherTests(String name, String sourceSet, List<String> includeTags, List<String> excludeTags) {}
@@ -648,7 +664,8 @@ record GradleModel(
                     Jsonl.strArray(s, JAVA_INCLUDES),
                     Jsonl.strArray(s, JAVA_EXCLUDES),
                     strings(s, "generated"),
-                    compile(Jsonl.nested(s, "compile"))));
+                    compile(Jsonl.nested(s, "compile")),
+                    major(Jsonl.str(s, KOTLIN_JVM_TARGET))));
         }
         List<Configuration> configurations = new ArrayList<>();
         for (String c : Jsonl.objectArray(p, CONFIGURATIONS)) {
@@ -706,6 +723,7 @@ record GradleModel(
                 Jsonl.str(p, KOTLIN_VERSION),
                 major(Jsonl.str(p, KOTLIN_JVM_TARGET)),
                 Jsonl.str(p, MAIN_CLASS),
+                strings(p, "jvmArgs"),
                 Jsonl.bool(p, BOOT_BUILD_INFO, false),
                 Jsonl.strMap(p, MANIFEST),
                 repositories(p, REPOSITORIES),
@@ -722,7 +740,9 @@ record GradleModel(
                 strings(p, "kotlinStdlibAsked"),
                 supplied(strings(p, "supplied")),
                 resolved(strings(p, "ruledVersions")),
+                resolved(strings(p, "overriddenVersions")),
                 substituted(p),
+                held(p),
                 Set.copyOf(strings(p, "shipped")),
                 strings(p, "leftOut"),
                 compilerArgs == null || !Jsonl.has(compilerArgs, COMPILE_JAVA)
@@ -842,7 +862,8 @@ record GradleModel(
                 strings(testJson, "selectors"),
                 strings(Jsonl.nested(testJson, "env")),
                 strings(testJson, "envUnwritten"),
-                Jsonl.bool(testJson, "ignoreFailures", false));
+                Jsonl.bool(testJson, "ignoreFailures", false),
+                Jsonl.intValue(testJson, "jdk", 0));
     }
 
     private static List<AsyncApiSpec> asyncApiSpecs(String project) {
@@ -945,9 +966,17 @@ record GradleModel(
         return out;
     }
 
-    private static Map<String, String> substituted(String project) {
-        Map<String, String> out = new LinkedHashMap<>();
-        for (String s : Jsonl.objectArray(project, "substituted")) out.put(str(s, "module"), str(s, "by"));
+    private static Map<String, Substitute> substituted(String project) {
+        Map<String, Substitute> out = new LinkedHashMap<>();
+        for (String s : Jsonl.objectArray(project, "substituted"))
+            out.put(str(s, "module"), new Substitute(str(s, "by"), Jsonl.bool(s, "conflict", false)));
+        return out;
+    }
+
+    private static List<Held> held(String project) {
+        List<Held> out = new ArrayList<>();
+        for (String h : Jsonl.objectArray(project, "heldBack"))
+            out.add(new Held(str(h, "module"), str(h, "asked"), str(h, "got")));
         return out;
     }
 
