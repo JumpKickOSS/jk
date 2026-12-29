@@ -710,11 +710,14 @@ var FormatterPackages = []string{
 }
 
 // BootPackages are what e2e/testdata/javaboot resolves on Spring Boot 4.1.2 (with the JUnit its BOM
-// pins), its packager's tools, and devtools, which a test adds. packs/java/test-seed.sh seeds them.
+// pins), its packager's tools, and what tests add: devtools, and commons-lang3 at the BOM's version. packs/java/test-seed.sh seeds them.
 var BootPackages = []string{
 	"commons-logging/commons-logging/1.3.6",
 	"io/micrometer/micrometer-commons/1.17.2",
 	"io/micrometer/micrometer-observation/1.17.2",
+	"org/apache/apache/35",
+	"org/apache/commons/commons-lang3/3.20.0",
+	"org/apache/commons/commons-parent/92",
 	"org/apiguardian/apiguardian-api/1.1.2",
 	"org/jspecify/jspecify/1.0.1",
 	"org/junit/jupiter/junit-jupiter/6.0.3",

@@ -24,6 +24,7 @@ batch suites e2e TestJavaFirstRunNoJDK
 batch suites e2e TestJavaFixturesInOtherLanguages/Scala
 batch suites e2e TestJavaFormatKotlin
 batch suites e2e TestJavaFormatStyles
+batch suites e2e TestJavaGradleImportWritesNoSetting
 batch suites e2e TestJavaGrails
 batch suites e2e TestJavaGroovyAndScalaMixed/langscalamix
 batch suites e2e TestJavaHibernate
@@ -101,6 +102,7 @@ merge suites e2e TestJavaFixturesInOtherLanguages/Scala
 merge suites e2e TestJavaFormatKotlin
 merge suites e2e TestJavaFormatStyles
 merge suites e2e TestJavaFormatsOnAJDK27Alone
+merge suites e2e TestJavaGradleImportWritesNoSetting
 merge suites e2e TestJavaGrails
 merge suites e2e TestJavaGroovyAndScalaMixed/langscalamix
 merge suites e2e TestJavaHibernate

@@ -45,7 +45,7 @@ case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
 # In the jk home, which build-home.sh empties with the store when the pin moves.
-seeded=$dir/jkhome/.test-seeded-9
+seeded=$dir/jkhome/.test-seeded-10
 if [ ! -f "$seeded" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
@@ -116,6 +116,7 @@ main = "fx.App"
 version = "4.1.2"
 
 [java.dependencies]
+commons-lang3 = { group = "org.apache.commons" }
 spring-boot = { group = "org.springframework.boot" }
 spring-boot-devtools = { group = "org.springframework.boot" }
 
