@@ -12,12 +12,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.platform.engine.DiscoveryIssue;
 import org.junit.platform.engine.DiscoveryIssue.Severity;
 import org.junit.platform.engine.UniqueId;
+import org.junit.platform.engine.support.descriptor.ClassSource;
+import org.junit.platform.engine.support.descriptor.MethodSource;
 
 /**
  * A test Jupiter refuses to run for how it is declared is a warning, once, in one JVM as in a split
@@ -53,23 +56,45 @@ class RefusedTestsTest {
             Thread.currentThread().setContextClassLoader(before);
         }
 
-        assertThat(ran).hasSize(3).allMatch(w -> w.startsWith("tests-refused: @Test method '"));
+        assertThat(ran).hasSize(4).allMatch(w -> w.startsWith("tests-refused: "));
         assertThat(ran)
                 .anyMatch(w -> w.contains("returnsAValue()")
                         && w.contains("must not return a value. It will not be" + " executed. Declare it void"))
                 .anyMatch(w -> w.contains("hidden()") && w.endsWith("must not be private. It will not be executed."))
-                .anyMatch(w -> w.contains("nested()"));
+                .anyMatch(w -> w.contains("nested()"))
+                .anyMatch(w -> w.startsWith("tests-refused: a nested test class was not run: RefusedTest$Fixture;"));
         assertThat(listed).containsExactlyInAnyOrderElementsOf(ran);
     }
 
+    /** An issue is kept by its severity and what it is about; its words, a release's own, say nothing. */
     @Test
-    void advisoryIssuesAreNone() {
+    void anIssueIsKeptByWhatItIsAbout() {
         RefusedTests refused = new RefusedTests();
         UniqueId engine = UniqueId.forEngine("junit-jupiter");
+        ClassSource type = ClassSource.from("a.B");
         refused.issueEncountered(engine, DiscoveryIssue.create(Severity.WARNING, "a deprecated setting"));
-        refused.issueEncountered(engine, DiscoveryIssue.create(Severity.INFO, "a blank display name"));
+        refused.issueEncountered(
+                engine,
+                DiscoveryIssue.builder(Severity.INFO, "will not be executed")
+                        .source(type)
+                        .build());
+        assertThat(refused.said()).isEmpty();
+        assertThat(refused.speaksOf("a.B")).isFalse();
 
-        assertThat(refused.messages()).isEmpty();
+        refused.issueEncountered(
+                engine,
+                DiscoveryIssue.builder(Severity.WARNING, "any words")
+                        .source(type)
+                        .build());
+        refused.issueEncountered(
+                engine,
+                DiscoveryIssue.builder(Severity.ERROR, "others")
+                        .source(MethodSource.from("a.C", "t", "int, java.lang.String"))
+                        .build());
+        assertThat(refused.said())
+                .containsEntry(new RefusedTests.Place("a.B", null, null), Set.of("any words"))
+                .containsEntry(new RefusedTests.Place("a.C", "t", "int,java.lang.String"), Set.of("others"));
+        assertThat(refused.speaksOf("a.C")).isTrue();
     }
 
     /** {@code junit.platform.discovery.issue.severity.critical} fails the run, in one line with the first issue. */

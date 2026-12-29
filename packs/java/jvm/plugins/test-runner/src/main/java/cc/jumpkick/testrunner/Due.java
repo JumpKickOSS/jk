@@ -19,12 +19,19 @@ final class Due {
     record Left(String engine, String name) {}
 
     private final Map<String, Left> left = new ConcurrentHashMap<>();
+    /** TestNG's methods, by unique id: one the engine never mentions was given no row by its data provider. */
+    private final Map<String, String> methods = new ConcurrentHashMap<>();
+
     private final boolean nothing;
 
     Due(TestPlan plan) {
         for (TestIdentifier engine : plan.getRoots()) {
             for (TestIdentifier found : plan.getChildren(engine)) {
                 left.put(found.getUniqueId(), new Left(engine.getDisplayName(), name(found)));
+                if (!LauncherPath.engineOf(engine).equals(MemberClasses.TESTNG_ID)) continue;
+                for (TestIdentifier method : plan.getChildren(found)) {
+                    methods.put(method.getUniqueId(), name(found) + "." + method.getDisplayName());
+                }
             }
         }
         nothing = left.isEmpty();
@@ -44,6 +51,17 @@ final class Due {
     /** The node {@code uniqueId} ended, or was skipped. */
     void ended(String uniqueId) {
         left.remove(uniqueId);
+        methods.remove(uniqueId);
+    }
+
+    /** The methods no engine said the end of, where their classes ended: TestNG was given no row for them. */
+    List<String> rowless() {
+        return left.isEmpty() ? methods.values().stream().sorted().toList() : List.of();
+    }
+
+    static String rowlessMessage(List<String> methods) {
+        return (methods.size() == 1 ? "a test was" : methods.size() + " tests were") + " not run: "
+                + Claims.named(methods) + "; the data provider gave no row";
     }
 
     /** What no engine said the end of, by name. */

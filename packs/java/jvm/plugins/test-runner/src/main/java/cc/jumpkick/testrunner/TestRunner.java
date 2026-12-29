@@ -80,6 +80,7 @@ public final class TestRunner {
         // [java.test] nested-classes: the build runs the nested classes an engine reports as classes of
         // their own (Surefire with <excludes> of its own); one setting for every discovery of this JVM.
         MemberClasses.keep(parsed.nestedClasses);
+        TestNgRows.install();
         // What the heap held at its fullest, said with the peak as the JVM ends (the next run's heap).
         if (!parsed.listOnly) HeapWatch.start();
         // Before any test class loads: nothing a test does to its streams reaches the results.

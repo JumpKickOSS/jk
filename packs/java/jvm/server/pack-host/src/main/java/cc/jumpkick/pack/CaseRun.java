@@ -301,7 +301,7 @@ final class CaseRun {
         if (exit == 0 && failed == 0) return new PackWorkerMain.Outcome("succeeded", 0, List.of(), 0, uncacheable);
         if (early != null) diagnostic("error", "java:test-exit", early);
         if (failed == 0) {
-            String why = errors.isEmpty() ? "the test JVM exited " + exit + tail.said() : errors.get(0);
+            String why = errors.isEmpty() ? tail.why(exit) : errors.get(0);
             x.event("diagnostic", J.obj("diagnostic", J.obj("severity", "error", "message", why)));
         } else if (unrun) {
             synchronized (errors) {

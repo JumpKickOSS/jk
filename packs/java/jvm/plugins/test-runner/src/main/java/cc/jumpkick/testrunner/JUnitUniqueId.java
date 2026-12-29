@@ -92,6 +92,22 @@ final class JUnitUniqueId {
         return new JUnitUniqueId(raw, engine, cls, method);
     }
 
+    /** How the base64 of a serialized Java object starts. */
+    private static final String SERIALIZED = "/[test:rO0AB";
+
+    /** TestNG's call of a method with one row, by its number. */
+    private static final String ROW = "/[invoc:";
+
+    /**
+     * Whether the id ends in no name at all: Vintage writes a JUnit 4 description's id that is an
+     * object as its bytes (Cucumber's runner numbers its scenarios so), TestNG's engine a row's number,
+     * and only the title says it.
+     */
+    boolean nameless() {
+        int last = uniqueId.lastIndexOf('/');
+        return last > 0 && (uniqueId.startsWith(SERIALIZED, last) || uniqueId.startsWith(ROW, last));
+    }
+
     /** Put identity fields on a payload map (no display name — callers own presentation). */
     void putIdentity(Map<String, Object> payload) {
         if (!uniqueId.isEmpty()) payload.put("uniqueId", uniqueId);
