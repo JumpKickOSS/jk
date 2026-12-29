@@ -107,6 +107,21 @@ jk's own secrets (repository logins, forge tokens, the signing passphrase, the r
 token: `internal/secrets`); the workspace root's `.env` and the member's fill in what the shell
 does not set. Every process with a `ready` URL is `JK_DEV_<NAME>_URL` in every other process's
 environment (`JK_DEV_WEB_URL=http://localhost:5173`; the program's is named after its member).
+
+A `.env` file has a `NAME=value` a line, with an optional `export` before it, and `#` comments. A value may stand in
+double quotes, single quotes or backticks, over several lines too, as Node's `--env-file` and the dotenv package
+read it:
+
+```sh
+SIGNING_KEY="-----BEGIN PRIVATE KEY-----
+MIIE...
+-----END PRIVATE KEY-----"
+```
+
+In double quotes `\n`, `\t`, `\r`, `\"` and `\\` are escapes; in the others nothing is. Nothing is expanded. After
+the closing quote only a comment may follow. A quote that is never closed is part of a value that ends with its line. Without
+quotes a comment starts at a `#` after a space. `jk env` prints the same values.
+
 Running `jk dev` is consent to run the sidecar commands the repository's manifest names, as
 `jk run` is consent to run its program.
 

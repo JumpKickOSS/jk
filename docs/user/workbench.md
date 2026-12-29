@@ -72,6 +72,11 @@ Masked are the values your project declares:
 - a login written in a URL of a `jk.toml`, or in one you give `jk publish --repository`, `jk image --registry`
   or `jk audit --advisories`.
 
+A value of several lines, such as a PEM key, is masked whole and by each of its lines, wherever your project declares
+it. A `.env` file holds one in quotes, as [dev.md](dev.md#environment) says. Its `-----BEGIN …-----` and `-----END …-----`
+lines, and lines without a letter or a digit, are masked only with the rest: by themselves they are no secret, and
+other keys and certificates have the same ones.
+
 They are masked in:
 
 - the history, `jk details` and `jk-results.md`;

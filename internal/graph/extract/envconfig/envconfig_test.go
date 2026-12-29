@@ -296,6 +296,8 @@ func TestExtractors(t *testing.T) {
 	}{
 		{"dotenv export and comments", "prod.env", "# c\nexport A_B=1\n  C = 2\nlower=3\n", []string{
 			"anchor env:A_B defines 2", "anchor env:C defines 3", "anchor env:lower defines 4"}},
+		{"no name out of a value of several lines", ".env", "KEY=\"-----BEGIN KEY-----\nMIIabc=\nzqx9==\n-----END KEY-----\"\nB=1\n", []string{
+			"anchor env:KEY defines 1", "anchor env:B defines 5"}},
 		{"dockerfile bare ARG", "build/Dockerfile.native", "ARG VERSION\n# ENV NOPE=1\nRUN echo ${VERSION:-x} $PATH\n", []string{
 			"anchor env:VERSION defines 1", "anchor env:VERSION uses 3"}},
 		{"containerfile", "Containerfile", "env A=1 B=\"two words\"\n", []string{"anchor env:A defines 1", "anchor env:B defines 1"}},

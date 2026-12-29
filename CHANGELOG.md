@@ -692,6 +692,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   Lombok too. Such broken results are still in the cache: delete `~/.jk/cache` and the project's `target`.
 - **Lombok 1.18.38 and 1.18.40 compile a field with a `{@link}` in its Javadoc.** jk's own reading of the link failed the compile
   with an `AbstractMethodError`. Spring Boot 3.4.5 to 3.5.5 bring that Lombok.
+- **A key of several lines in a `.env` file is read whole, and masked whole.** Of a quoted PEM key only the first and
+  last lines were masked: the rest stood in the terminal, the history and the reports, and `jk dev` gave the
+  program one line of it. jk now reads quotes over several lines, and backticks, as Node's `--env-file` and dotenv do. If
+  a build printed such a key, delete its records in `~/.jk` and the project's `target`, and replace the key.
 
 ## 0.75.0
 
