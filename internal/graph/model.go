@@ -327,6 +327,11 @@ const (
 	MayLink    = "link"    // a function a directive gives to the linker or to another language
 	MayAsm     = "asm"     // a declaration an assembly file of its package names
 	MayEnter   = "enter"   // a function the runtime or a test runner calls
+	// MayName is a declaration that a framework or a tool uses by its name, from where its file is (a
+	// route's handler), and MayPlace one it uses so whatever its name is (a file's default export). Each
+	// begins the context, and the framework's name ends it ("name:next").
+	MayName  = "name:"
+	MayPlace = "place:"
 	// MayStandIn is a value put in the place of the declaration's module (a test's mock), whose members
 	// the facts could not follow: it may hold one of the declaration's name.
 	MayStandIn = "stand-in"

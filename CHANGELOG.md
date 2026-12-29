@@ -18,6 +18,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   a newer one, `usages` missed uses in templates and called itself complete, and a rename or delete went by that. Props, events, slots
   and `v-model` are declarations with uses now, in script setup and in the options API; a rename edits `sub-title` for
   `subTitle` and `:label` with no value. Where a template cannot be read (`lang="pug"`, `src=`), the answer is not complete.
+- **What a framework calls by convention is not unused.** `GET` of a route file, `load`, `metadata`, a page's default export
+  (Next, SvelteKit, Nuxt, React Router and Remix, Astro) and a tool's configuration (`vite.config.ts`): `usages` said
+  "Nothing uses it" and a delete went through. The answer names the framework now, a delete and a change of parameters are refused,
+  and so is a rename of what goes by its name.
 - **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
   `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
   the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or

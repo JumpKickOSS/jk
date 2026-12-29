@@ -155,6 +155,7 @@ A declaration can also be used where its name is not written (Go and TypeScript)
 | Go: an embedded field through which the struct satisfies an interface; a struct tag; a function given to the linker; a name an assembly file of the package holds; a value given as `any`, to generic code or read as memory (`unsafe`) | Not complete, with the reason, when nothing uses it by name; beside the uses otherwise (`Beside these: …`) |
 | TypeScript: a value passed as a type its class fits and does not name, `Partial` and `Pick` of one and types written in a function's body among them | Not complete, naming that type's member |
 | TypeScript: `o[k]`, `for in`, `Object.keys`, `keyof T`, a spread or a rest, `JSON.stringify`, a value given as `any` or `unknown`, a decorator | Not complete, with the reason and one place, when nothing uses it by name |
+| TypeScript: a framework or a tool, from where the file is: `GET` of a Next route, `load` in SvelteKit's `+page.ts`, a page's or a configuration's default export (Next, SvelteKit, Nuxt, React Router, Remix, Astro, `*.config.ts`) | Not complete, naming the framework. `delete` and `signature` refuse; `rename` refuses what goes by its name |
 
 A TypeScript package of a workspace is often read by another through what its build wrote
 (`"types": "dist/index.d.ts"`). Such a use counts as one of the source: jk follows the declaration

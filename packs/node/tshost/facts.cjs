@@ -26,6 +26,7 @@ const crypto = require('node:crypto');
 const { Contextual, propertyName } = require('./contextual.cjs');
 const { StandIns, standsIn } = require('./mocks.cjs');
 const { Component, isDefault, member } = require('./components.cjs');
+const { Conventions } = require('./conventions.cjs');
 
 const EXTRACTOR = 'ts-exact';
 const CODE_FILE = /\.((d\.)?[cm]?[jt]sx?|vue)$/;
@@ -100,6 +101,7 @@ function facts(ts, version, builder, options, epoch, req, cancelled, cache, dts,
   const entries = cacheFor(ts, program, checker, cache, k, now, dts, first);
   const ids = new Ids(ts, checker, root, version, program, sources);
   ids.maps = maps;
+  ids.conventions = new Conventions(root);
   for (const rel of req.files) {
     if (cancelled()) return null;
     if (!CODE_FILE.test(rel)) continue;
@@ -608,6 +610,7 @@ class Ids {
     this.mods = new Map(); // file name -> {pkg, module}
     this.pkgs = new Map(); // directory -> package fields of the package.json there, or null
     this.sources = sources;
+    this.conventions = undefined; // what a framework uses by its name (conventions.cjs), set by facts
     this.maps = undefined; // a Vue project's components (vue.cjs), set by facts
     this.own = false; // whether a built declaration is named as the file it is in, not as its source
     this.built = new Set(); // the ids of declarations a build wrote, as their sources' when they could be traced
@@ -1033,6 +1036,26 @@ class FileFacts {
     if (this.mocks) this.standIn();
     this.visit(this.sf);
     if (this.vm) this.component.uses();
+    this.framework();
+  }
+
+  // framework records what a framework or a tool uses of the file by the file's place: an export by its
+  // name (GET of a route's file), or the default one, whatever it is called.
+  framework() {
+    const c = this.ids.conventions.of(this.ids.sources.links.place(this.sf.fileName));
+    const m = c && this.checker.getSymbolAtLocation(this.sf);
+    if (!m) return;
+    for (const e of this.checker.getExportsOfModule(m)) {
+      const each = c.names.has('+');
+      if (!c.names.has(e.name) && !each && !c.names.has('*')) continue;
+      const s = this.resolve(e);
+      const d = s && s.declarations && s.declarations[0];
+      if (!d || d.getSourceFile() !== this.sf) continue;
+      const how = (each || c.names.has(e.name)) && e.name !== 'default' && s.name === e.name ? 'name:' : 'place:';
+      const head = this.vm && this.vm.head;
+      const at = head ? this.vm.span(head[0], head[1]) : span(this.sf, d.getStart(this.sf), d.getStart(this.sf));
+      for (const id of this.idsOf(s)) this.refs.push({ to: id, rel: 'may-use', file: 0, span: at, ctx: how + c.by });
+    }
   }
 
   // standIn finds what the file puts in a module's place (mocks.cjs): an export of a file in __mocks__

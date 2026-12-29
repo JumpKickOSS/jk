@@ -362,6 +362,12 @@ func planRename(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		}
 	}
 
+	for _, n := range nodes {
+		if by := query.ByName(g, n); by != "" {
+			return nil, refuse("Nothing was edited: %s uses %s by its name, from where its file is (%s:%d), and would not find it under another; if that is meant, rename it by hand.", by, n.Label(), n.File, n.Span.Start.Line)
+		}
+	}
+
 	p := &Plan{Address: address, To: to, Primary: nodes[0].ID, Edits: map[string][]Edit{}, expect: map[string][]site{}, nameAt: map[string]map[site]int{}, count: map[string]int{}, rules: r, form: form}
 	seen := map[string]bool{}
 	add := func(n graph.Node, newName, why string) {
@@ -670,7 +676,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		if at := query.InAssembly(g, n); at != "" {
 			return refuse("Nothing was edited: an assembly file of its package names %s (%s), which jk does not edit and no build of a library checks; rename it by hand there and here.", n.Label(), at)
 		}
-		for _, u := range query.Unseen(g, n) {
+		for _, u := range query.UnseenByName(g, n) {
 			if !slices.Contains(p.unseen, u) {
 				p.unseen = append(p.unseen, u)
 			}

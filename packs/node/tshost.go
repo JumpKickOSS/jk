@@ -76,6 +76,9 @@ var tsNativeSource string
 //go:embed tshost/components.cjs
 var tsComponentsSource string
 
+//go:embed tshost/conventions.cjs
+var tsConventionsSource string
+
 //go:embed tshost/vue.cjs
 var tsVueSource string
 
@@ -102,6 +105,7 @@ func tsHostFiles() [][2]string {
 		{"sources.cjs", tsSourcesSource},
 		{"native.cjs", tsNativeSource},
 		{"components.cjs", tsComponentsSource},
+		{"conventions.cjs", tsConventionsSource},
 		{"vue.cjs", tsVueSource},
 		{"move.cjs", tsMoveSource},
 		{"entries.cjs", tsEntriesSource},

@@ -158,3 +158,42 @@ func TestApart(t *testing.T) {
 		})
 	}
 }
+
+// What a framework uses by its name keeps the name, its parameters and its place in the file; what it
+// uses by the file's place may have another name.
+func TestWhatAFrameworkUses(t *testing.T) {
+	const src = "fun GET(a)\nfun Page(a)\nfun own(a)\n"
+	tr := &tree{t: t, root: t.TempDir()}
+	f := tr.file("p/route.x", src, graph.Exact)
+	id := func(s string) string { return "lang . . . p/" + s + "()." }
+	for i, n := range []string{"GET", "Page", "own"} {
+		l := strings.Split(src, "\n")[i]
+		f.Decls = append(f.Decls, graph.Decl{Symbol: id(n), Kind: graph.KindFunction, Name: n, Span: span(src, i+1, n, 0),
+			Extent: graph.Span{Start: graph.Pos{Line: i + 1, Col: 1}, End: graph.Pos{Line: i + 1, Col: len(l) + 1}}})
+	}
+	at := graph.Span{Start: graph.Pos{Line: 1, Col: 1}, End: graph.Pos{Line: 1, Col: 1}}
+	f.Refs = append(f.Refs, graph.Ref{To: id("GET"), Rel: graph.RelMayUse, Span: at, Context: graph.MayName + "next"},
+		graph.Ref{To: id("Page"), Rel: graph.RelMayUse, Span: at, Context: graph.MayPlace + "next"})
+	g := tr.graph()
+	for _, c := range []struct{ address, del, rename, sig string }{
+		{"GET", "next uses it by its name", "next uses p.GET() by its name", "next uses GET from where"},
+		{"Page", "next uses it, from where", "", "next uses Page from where"},
+		{"own", "", "", ""},
+	} {
+		check := func(verb, want string, err error) {
+			t.Helper()
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("%s %s: %v, want %q", verb, c.address, err, want)
+			}
+		}
+		_, err := planDelete(g, tr.root, langRules, c.address, "", noneBuilt)
+		check("delete", c.del, err)
+		p, err := planRename(g, tr.root, langRules, c.address, "other", noneBuilt, callform.MCP)
+		if err == nil && len(p.unseen) > 0 {
+			t.Errorf("rename %s: %q may still use it, which its new name does not keep from it", c.address, p.unseen)
+		}
+		check("rename", c.rename, err)
+		_, err = resolveTarget(g, nil, tr.root, c.address, map[string]bool{}, false, nil, callform.MCP)
+		check("signature", c.sig, err)
+	}
+}

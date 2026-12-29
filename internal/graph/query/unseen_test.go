@@ -37,6 +37,8 @@ func TestUnseenUses(t *testing.T) {
 		{"its memory read", graph.KindField, []graph.Ref{may(a, graph.MayLayout)}, "the memory of a value of its type"},
 		{"a mark on it", graph.KindField, []graph.Ref{may(a+"x.", graph.MayTag)}, "its declaration has a mark"},
 		{"a function given to the linker", graph.KindMethod, []graph.Ref{may(a+"x.", graph.MayLink)}, "a directive gives it"},
+		{"one a framework uses by its name", graph.KindMethod, []graph.Ref{{To: a + "x.", Rel: graph.RelMayUse, Span: at(2), Context: graph.MayName + "next"}}, "next uses it by its name, from where its file is (o/all.x:2)"},
+		{"one a framework uses by its place", graph.KindMethod, []graph.Ref{{To: a + "x.", Rel: graph.RelMayUse, Span: at(2), Context: graph.MayPlace + "next"}}, "next uses it, from where its file is (o/all.x:2)"},
 		{"what its type satisfies by it", graph.KindField, []graph.Ref{{From: a + "x.", To: i, Rel: graph.RelSatisfies, Span: at(3)}}, "through it its type satisfies o.I,"},
 		{"an interface that asks for more", graph.KindProperty, []graph.Ref{usedI}, ""},
 		{"some of an interface's members asked for", graph.KindProperty, []graph.Ref{usedI, may(i, graph.MayPart)}, "another type asks for"},
