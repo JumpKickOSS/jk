@@ -11,6 +11,17 @@ import (
 	"jumpkick.build/jk/internal/graph"
 )
 
+// conventionalMembers are, by the case of TestTSHostConventions, the values whose members the framework
+// reads by their names: not what Nuxt hands to the project's own code (PALETTE).
+var conventionalMembers = map[string][]string{
+	"next":           {"next conf.", "next config.", "next dynamic.", "next metadata."},
+	"SvelteKit":      {"@sveltejs/kit actions.", "@sveltejs/kit handle.", "@sveltejs/kit load.", "@sveltejs/kit prerender."},
+	"Nuxt":           {"nuxt plug."},
+	"Astro":          {"astro GET.", "astro collections.", "astro onRequest.", "astro prerender."},
+	"Storybook":      {"storybook Primary.", "storybook meta."},
+	"configurations": {"jest jest.", "next local 1", "vite conf.", "vitest unit."},
+}
+
 // What a framework uses of a file by its place is no unused code: the exports it takes by their names,
 // the default one by its place, and nothing of a file that is elsewhere, or of a package without it.
 func TestTSHostConventions(t *testing.T) {
@@ -51,8 +62,8 @@ func TestTSHostConventions(t *testing.T) {
 			"src/routes/item/+page/load(). name @sveltejs/kit", "src/routes/item/+page/prerender. name @sveltejs/kit",
 		}},
 		{"Nuxt", `"nuxt":"4.0.0"`, map[string]string{
-			"composables/useX.ts": "export function useX() {}\n", "app/plugins/a.ts": "const plug = {};\nexport default plug;\n", "server/api/hi.get.ts": "export default function hi() {}\n",
-		}, []string{"app/plugins/a/plug. place nuxt", "composables/useX/useX(). name nuxt", "server/api/hi.get/hi(). place nuxt"}},
+			"composables/useX.ts": "export function useX() {}\n", "app/utils/palette.ts": "export const PALETTE = { red: 1 };\n", "app/plugins/a.ts": "const plug = {};\nexport default plug;\n", "server/api/hi.get.ts": "export default function hi() {}\n",
+		}, []string{"app/plugins/a/plug. place nuxt", "app/utils/palette/PALETTE. name nuxt", "composables/useX/useX(). name nuxt", "server/api/hi.get/hi(). place nuxt"}},
 		{"React Router", `"@react-router/dev":"7.0.0"`, map[string]string{
 			"app/routes/home.tsx": "export async function loader() {}\nexport function meta() { return []; }\nexport default function Home() { return null; }\n",
 			"app/root.tsx":        "export function Layout() { return null; }\nexport default function App() { return null; }\n",
@@ -66,9 +77,9 @@ func TestTSHostConventions(t *testing.T) {
 		{"Storybook", `"storybook":"9.0.0"`, map[string]string{"src/Card.stories.ts": "const meta = {};\nexport default meta;\nexport const Primary = {};\n"},
 			[]string{"src/Card.stories/Primary. place storybook", "src/Card.stories/meta. place storybook"}},
 		{"configurations", ``, map[string]string{
-			"vite.config.ts": "const conf = {};\nexport default conf;\nexport const extra = 1;\n", "vitest.config.unit.ts": "const unit = {};\nexport default unit;\n", "jest.config.js": "const jest = {};\nexport default jest;\n",
+			"vite.config.ts": "const conf = {};\nexport default conf;\nexport const extra = 1;\n", "next.config.js": "export default { port: 1 };\n", "vitest.config.unit.ts": "const unit = {};\nexport default unit;\n", "jest.config.js": "const jest = {};\nexport default jest;\n",
 			"src/app.config.ts": "export const appConfig = {};\n", "app/api/route.ts": handler,
-		}, []string{"jest.config/jest. place jest", "vite.config/conf. place vite", "vitest.config.unit/unit. place vitest"}},
+		}, []string{"jest.config/jest. place jest", "local 1 place next", "vite.config/conf. place vite", "vitest.config.unit/unit. place vitest"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := seededProject(t, tsCompilers[len(tsCompilers)-1].fixture, 1, false)
@@ -91,9 +102,13 @@ func TestTSHostConventions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var got []string
+			var got, members []string
 			for _, frag := range decodeFacts(t, res) {
 				for _, r := range frag.Refs {
+					if by, ok := strings.CutPrefix(r.Context, graph.MayMembers); ok && r.Rel == graph.RelMayUse {
+						members = append(members, by+" "+r.To[strings.LastIndex(strings.TrimSuffix(r.To, "."), "/")+1:])
+						continue
+					}
 					if r.Rel != graph.RelMayUse || !strings.HasPrefix(r.Context, graph.MayName) && !strings.HasPrefix(r.Context, graph.MayPlace) {
 						continue
 					}
@@ -106,6 +121,10 @@ func TestTSHostConventions(t *testing.T) {
 			}
 			slices.Sort(got)
 			slices.Sort(c.want)
+			slices.Sort(members)
+			if want := conventionalMembers[c.name]; !slices.Equal(members, want) {
+				t.Errorf("reads the members of %q, want %q", members, want)
+			}
 			if !slices.Equal(got, c.want) {
 				t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(c.want, "\n"))
 			}

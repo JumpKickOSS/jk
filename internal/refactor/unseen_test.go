@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -162,7 +163,7 @@ func TestApart(t *testing.T) {
 // What a framework uses by its name keeps the name, its parameters and its place in the file; what it
 // uses by the file's place may have another name.
 func TestWhatAFrameworkUses(t *testing.T) {
-	const src = "fun GET(a)\nfun Page(a)\nfun own(a)\n"
+	const src = "fun GET(a)\nfun Page(a)\nfun own(a)\nval config\nport 1\nval colours\nred 2\n"
 	tr := &tree{t: t, root: t.TempDir()}
 	f := tr.file("p/route.x", src, graph.Exact)
 	id := func(s string) string { return "lang . . . p/" + s + "()." }
@@ -171,7 +172,16 @@ func TestWhatAFrameworkUses(t *testing.T) {
 		f.Decls = append(f.Decls, graph.Decl{Symbol: id(n), Kind: graph.KindFunction, Name: n, Span: span(src, i+1, n, 0),
 			Extent: graph.Span{Start: graph.Pos{Line: i + 1, Col: 1}, End: graph.Pos{Line: i + 1, Col: len(l) + 1}}})
 	}
+	for _, m := range [][3]string{{"4", "config", "port"}, {"6", "colours", "red"}} {
+		line, _ := strconv.Atoi(m[0])
+		p := "lang . . . p/" + m[1] + "."
+		f.Decls = append(f.Decls, graph.Decl{Symbol: p, Kind: graph.KindConstant, Name: m[1], Span: span(src, line, m[1], 0)},
+			graph.Decl{Symbol: p + m[2] + ".", Parent: p, Kind: graph.KindProperty, Name: m[2], Span: span(src, line+1, m[2], 0)})
+	}
 	at := graph.Span{Start: graph.Pos{Line: 1, Col: 1}, End: graph.Pos{Line: 1, Col: 1}}
+	for _, r := range [][2]string{{"config", graph.MayName}, {"config", graph.MayMembers}, {"colours", graph.MayName}} {
+		f.Refs = append(f.Refs, graph.Ref{To: "lang . . . p/" + r[0] + ".", Rel: graph.RelMayUse, Span: at, Context: r[1] + "next"})
+	}
 	f.Refs = append(f.Refs, graph.Ref{To: id("GET"), Rel: graph.RelMayUse, Span: at, Context: graph.MayName + "next"},
 		graph.Ref{To: id("Page"), Rel: graph.RelMayUse, Span: at, Context: graph.MayPlace + "next"})
 	g := tr.graph()
@@ -195,5 +205,12 @@ func TestWhatAFrameworkUses(t *testing.T) {
 		check("rename", c.rename, err)
 		_, err = resolveTarget(g, nil, tr.root, c.address, map[string]bool{}, false, nil, callform.MCP)
 		check("signature", c.sig, err)
+	}
+	// The members of a value it reads keep their names; those of one it hands to other code do not.
+	if _, err := planRename(g, tr.root, langRules, nil, "config.port", "door", noneBuilt, callform.MCP); err == nil || !strings.Contains(err.Error(), "by its name") {
+		t.Errorf("rename config.port: %v", err)
+	}
+	if p, err := planRename(g, tr.root, langRules, nil, "colours.red", "crimson", noneBuilt, callform.MCP); err != nil || len(p.unseen) > 0 {
+		t.Errorf("rename colours.red: %v", err)
 	}
 }

@@ -1,8 +1,8 @@
 'use strict';
 // What a framework or a tool uses of a file by the file's place and the names it exports: no code
 // says it, so a declaration only such a one uses would read as unused. One table (CONVENTIONS), of
-// which usages, delete, rename and signature all hear through the graph (internal/graph, MayName and
-// MayPlace).
+// which usages, delete, rename and signature all hear through the graph (internal/graph, MayName,
+// MayPlace and MayMembers).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,7 +17,7 @@ const ROUTE = 'loader action clientLoader clientAction meta links headers handle
 
 // Each row: the packages of which the file's package names one (none: any project's), the file by its
 // path from its package's directory, and the exports used: by their names, but the default one by its
-// place alone. * is every one, whatever its name; + is every one, by its name.
+// place alone. * is every one, whatever its name; + is every one, by its name, for the project's own code to use.
 const CONVENTIONS = [
   // Next.js, the app router and the pages router
   row('next', `^(src/)?app/(.*/)?route${JS}`, `${HTTP} ${SEGMENT} config`),
