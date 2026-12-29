@@ -90,7 +90,7 @@ final class AnalysisOffCompile {
         }
         if (workdir != null && provenance != null) {
             GeneratedProvenance.of(classOutput)
-                    .reconcile(sourceOutput, classOutput, sources, javac.compiledSources(), generated);
+                    .reconcile(sourceOutput, classOutput, sources, javac.compiledSources(), generated, true);
         }
         diags.add(new ZincJavaCompiler.Diag(
                 "WARNING",

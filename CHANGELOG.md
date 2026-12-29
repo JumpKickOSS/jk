@@ -589,6 +589,10 @@ under `## Unreleased`, which the commit that sets the version renames.
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads
   of one type, file or package are still changed together. `usages` says how many declarations it answers for.
+- **An edit no longer deletes what annotation processors generated.** With Lombok on the processor path jk did not see
+  what the others wrote, and the next compile took it for leftovers: Micronaut's `$Definition` classes, MapStruct's
+  `Impl`s, Dagger's and Immutables' classes were gone from a green build. Dagger's factory of an edited class was lost without
+  Lombok too. Such broken results are still in the cache: delete `~/.jk/cache` and the project's `target`.
 
 ## 0.75.0
 

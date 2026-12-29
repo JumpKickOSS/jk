@@ -17,9 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ClasspathProcessorTest {
 
     /**
-     * The sweep before an incremental compile keeps only the classes the analysis names and those
-     * the generated-file ledger accounts for; an unrecorded generated class would go, and no
-     * processor runs over the untouched source that would write it back.
+     * A class the ledger does not record would make the compile whole: javac finds these processors
+     * itself, and what they write is recorded all the same.
      */
     @Test
     void a_class_a_classpath_processor_generated_survives_an_edit_to_another_source(@TempDir Path dir)

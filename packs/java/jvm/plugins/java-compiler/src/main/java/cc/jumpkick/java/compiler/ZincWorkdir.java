@@ -93,6 +93,11 @@ final class ZincWorkdir {
         }
     }
 
+    /** Drops the analysis: the next compile is whole unless one passes and writes it again. */
+    void discardAnalysis() {
+        tryDeleteAnalysis();
+    }
+
     /** An aggregating previous run invalidates the analysis outright, so drop it. */
     void discardAnalysisIfAggregating() throws IOException {
         if (aggregating()) Files.deleteIfExists(analysisFile);

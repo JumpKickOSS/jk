@@ -7,7 +7,9 @@
 # closure of the Kotlin 2.4.21 compiler the Kotlin fixtures build with into a build home's store,
 # by having its pinned jk build a one-class Java project and a one-file Kotlin project that
 # declare them. Also Spring Boot 4.1.2 by a one-class project of its own: what javatest.BootPackages
-# names (the framework, its loader and jarmode tools, devtools, the JUnit its BOM pins). Then
+# names (the framework, its loader and jarmode tools, devtools, the JUnit its BOM pins), and the
+# annotation processors of e2e/testdata/javaprocessors by that workspace itself, its Lombok overlay
+# laid over it (javatest.ProcessorPackages). Then
 # prints the variables a `go test ./e2e ./packs/java/...` takes them from (one VAR=value per
 # line). The tests copy what they need out of that store into private ones and never hand it to a
 # child process (packs/java/javatest). Without it, on a machine with no ~/.m2 and no jk store,
@@ -43,7 +45,7 @@ case "$templates" in ""|--templates) ;; *) echo "usage: test-seed.sh <build home
 buildenv=$("$here/build-home.sh" "$dir")
 dir=$(cd "$dir" && pwd)
 # In the jk home, which build-home.sh empties with the store when the pin moves.
-seeded=$dir/jkhome/.test-seeded-8
+seeded=$dir/jkhome/.test-seeded-9
 if [ ! -f "$seeded" ]; then
     p=$dir/tmp/test-seed
     rm -rf "$p"
@@ -128,8 +130,12 @@ EOF
     printf 'package fx;\n\npublic class App {\n    public static void main(String[] args) {\n        org.springframework.boot.SpringApplication.run(App.class, args);\n    }\n}\n' > "$b/src/main/java/fx/App.java"
     printf 'package fx;\n\nclass AppTest {\n    @org.junit.jupiter.api.Test\n    void t() {}\n}\n' > "$b/src/test/java/fx/AppTest.java"
     trap '"$here/build-home.sh" "$dir" --stop' EXIT
+    a=$dir/tmp/test-seed-processors
+    rm -rf "$a"
+    cp -R "$here/../../e2e/testdata/javaprocessors/members" "$a"
+    cp -R "$here/../../e2e/testdata/javaprocessors/lombok/." "$a/"
     # A project without a lock is resolved, which keeps every POM and jar it reads in the store.
-    for project in "$p" "$k" "$b"; do
+    for project in "$p" "$k" "$b" "$a"; do
         # shellcheck disable=SC2086
         (cd "$project" && env $buildenv "$dir/jkhome/bin/jk" build >&2)
     done

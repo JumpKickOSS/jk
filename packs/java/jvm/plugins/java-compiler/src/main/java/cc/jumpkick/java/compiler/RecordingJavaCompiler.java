@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import xsbti.FileConverter;
 import xsbti.Logger;
@@ -37,6 +38,9 @@ final class RecordingJavaCompiler implements JavaCompiler {
     /** What to do with the classes javac wrote, before the analysis reads them. */
     private @Nullable Runnable beforeAnalysis;
 
+    /** Told of the sources of each javac run before it starts. */
+    private Consumer<List<Path>> compiling = sources -> {};
+
     RecordingJavaCompiler(JavaCompiler delegate, FileConverter converter) {
         this.delegate = delegate;
         this.converter = converter;
@@ -63,6 +67,11 @@ final class RecordingJavaCompiler implements JavaCompiler {
         this.beforeAnalysis = step;
     }
 
+    /** Tell {@code listener} the sources of each javac run before it starts. */
+    void compiling(Consumer<List<Path>> listener) {
+        this.compiling = listener;
+    }
+
     List<Path> compiledSources() {
         return compiledSources;
     }
@@ -76,10 +85,13 @@ final class RecordingJavaCompiler implements JavaCompiler {
             Reporter reporter,
             Logger log) {
         VirtualFile[] handed = withDescriptor(sources);
+        List<Path> paths = new ArrayList<>();
         for (VirtualFile vf : handed) {
             Path path = converter.toPath(vf);
+            paths.add(path);
             if (seen.add(path)) compiledSources.add(path);
         }
+        compiling.accept(paths);
         boolean ok = delegate.run(handed, withoutStandIns(options), output, incToolOptions, reporter, log);
         if (ok && beforeAnalysis != null) beforeAnalysis.run();
         return ok;

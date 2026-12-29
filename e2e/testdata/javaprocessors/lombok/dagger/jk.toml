@@ -1,0 +1,16 @@
+name = "dagger"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+dagger = { group = "com.google.dagger", version = "2.57.2" }
+
+[java.provided-dependencies]
+lombok = "1.18.48"
+
+[java.processor-dependencies]
+lombok = "1.18.48"
+dagger-compiler = { group = "com.google.dagger", version = "2.57.2" }

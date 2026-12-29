@@ -376,7 +376,7 @@ class ZincProcessorCompileTest {
         Files.writeString(other, "package app; public class Other { int n() { return 1; } }");
         ZincJavaCompiler.Plan plan = ZincJavaCompiler.planJava(job(procDir, classOut, genOut, workdir, widget, other));
         assertThat(plan.full()).isTrue();
-        assertThat(plan.reason()).contains("generated-file ledger missing");
+        assertThat(plan.reason()).contains("generated files not accounted for");
         assertThat(compile(procDir, classOut, genOut, workdir, widget, other).success())
                 .as("compile after the restore")
                 .isTrue();

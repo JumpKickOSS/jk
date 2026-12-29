@@ -47,7 +47,12 @@ class GeneratedProvenanceTest {
 
         GeneratedProvenance.of(classOutput)
                 .reconcile(
-                        sourceOutput, classOutput, List.of(origin), List.of(origin), Map.of(generated, Set.of(origin)));
+                        sourceOutput,
+                        classOutput,
+                        List.of(origin),
+                        List.of(origin),
+                        Map.of(generated, Set.of(origin)),
+                        false);
 
         assertThat(Files.readString(GeneratedProvenance.ledgerFor(classOutput))).contains("AGen.java");
         assertThat(GeneratedProvenance.ledgerFor(classOutput))
@@ -81,7 +86,12 @@ class GeneratedProvenanceTest {
 
         GeneratedProvenance.of(classOutput)
                 .reconcile(
-                        sourceOutput, classOutput, List.of(origin), List.of(origin), Map.of(generated, Set.of(origin)));
+                        sourceOutput,
+                        classOutput,
+                        List.of(origin),
+                        List.of(origin),
+                        Map.of(generated, Set.of(origin)),
+                        false);
 
         String rewritten = Files.readString(GeneratedProvenance.ledgerFor(classOutput));
         assertThat(rewritten).doesNotContain("Gone.java");
@@ -104,13 +114,13 @@ class GeneratedProvenanceTest {
 
         GeneratedProvenance prov = GeneratedProvenance.of(classOut);
         // Build 1: the processor generated WidgetGen.java from the tab-named origin.
-        prov.reconcile(srcOut, classOut, List.of(origin), List.of(origin), Map.of(gen, Set.of(origin)));
+        prov.reconcile(srcOut, classOut, List.of(origin), List.of(origin), Map.of(gen, Set.of(origin)), false);
         assertThat(gen).exists();
 
         // Build 2: the origin recompiled, nothing regenerated → the generated file must be
         // pruned. With the record split on the raw tab, the row was malformed, silently
         // skipped, and the stale file survived forever.
-        prov.reconcile(srcOut, classOut, List.of(origin), List.of(origin), Map.of());
+        prov.reconcile(srcOut, classOut, List.of(origin), List.of(origin), Map.of(), false);
         assertThat(gen).as("the stale generated source is pruned").doesNotExist();
     }
 
@@ -138,7 +148,8 @@ class GeneratedProvenanceTest {
                 List.of(link.resolve("src/A.java"), link.resolve("src/B.java")),
                 Map.of(
                         real.resolve("gen-src/AGen.java"), Set.of(real.resolve("src/A.java")),
-                        real.resolve("gen-src/BGen.java"), Set.of(real.resolve("src/B.java"))));
+                        real.resolve("gen-src/BGen.java"), Set.of(real.resolve("src/B.java"))),
+                false);
 
         // Only A recompiled, and it generated nothing: AGen is pruned through either spelling, BGen kept.
         prov.reconcile(
@@ -146,7 +157,8 @@ class GeneratedProvenanceTest {
                 link.resolve("classes"),
                 List.of(link.resolve("src/A.java"), link.resolve("src/B.java")),
                 List.of(link.resolve("src/A.java")),
-                Map.of());
+                Map.of(),
+                false);
         assertThat(real.resolve("gen-src/AGen.java")).doesNotExist();
         assertThat(link.resolve("gen-src/AGen.java")).doesNotExist();
         assertThat(real.resolve("classes/AGen.class")).doesNotExist();
@@ -170,13 +182,14 @@ class GeneratedProvenanceTest {
 
         GeneratedProvenance prov = GeneratedProvenance.of(classOut);
         // Build 1: the processor generated WidgetGen.java from Widget.java.
-        prov.reconcile(srcOut, classOut, List.of(widget, other), List.of(widget, other), Map.of(gen, Set.of(widget)));
+        prov.reconcile(
+                srcOut, classOut, List.of(widget, other), List.of(widget, other), Map.of(gen, Set.of(widget)), false);
         assertThat(gen).exists();
 
         // Build 2: Widget.java is deleted, so javac compiled nothing and regenerated nothing. The
         // origin was never recompiled, but it is gone — nothing vouches for WidgetGen any more.
         Files.delete(widget);
-        prov.reconcile(srcOut, classOut, List.of(other), List.of(), Map.of());
+        prov.reconcile(srcOut, classOut, List.of(other), List.of(), Map.of(), false);
         assertThat(gen).as("the generated source is pruned").doesNotExist();
         assertThat(genClass).as("its class file is pruned").doesNotExist();
         assertThat(genInner).as("its nested class file is pruned").doesNotExist();
@@ -195,17 +208,17 @@ class GeneratedProvenanceTest {
         Path genClass = Files.writeString(classOut.resolve("Both.class"), "");
 
         GeneratedProvenance prov = GeneratedProvenance.of(classOut);
-        prov.reconcile(srcOut, classOut, List.of(a, b), List.of(a, b), Map.of(gen, Set.of(a, b)));
+        prov.reconcile(srcOut, classOut, List.of(a, b), List.of(a, b), Map.of(gen, Set.of(a, b)), false);
 
         // A is deleted and B untouched: B still vouches for Both, so it stays.
         Files.delete(a);
-        prov.reconcile(srcOut, classOut, List.of(b), List.of(), Map.of());
+        prov.reconcile(srcOut, classOut, List.of(b), List.of(), Map.of(), false);
         assertThat(gen).exists();
         assertThat(genClass).exists();
         assertThat(Files.readString(GeneratedProvenance.ledgerFor(classOut))).contains("Both.java");
 
         // B recompiles and generates nothing: no origin is left to vouch for Both.
-        prov.reconcile(srcOut, classOut, List.of(b), List.of(b), Map.of());
+        prov.reconcile(srcOut, classOut, List.of(b), List.of(b), Map.of(), false);
         assertThat(gen).doesNotExist();
         assertThat(genClass).doesNotExist();
     }
@@ -227,7 +240,7 @@ class GeneratedProvenanceTest {
                         + GeneratedProvenance.escape(origin.toString())
                         + "\n");
 
-        GeneratedProvenance.of(classOut).reconcile(srcOut, classOut, List.of(origin), List.of(), Map.of());
+        GeneratedProvenance.of(classOut).reconcile(srcOut, classOut, List.of(origin), List.of(), Map.of(), false);
 
         String rewritten = Files.readString(GeneratedProvenance.ledgerFor(classOut));
         assertThat(rewritten).contains("AGen.java").doesNotContain("Orphan.java");

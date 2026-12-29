@@ -1,0 +1,16 @@
+name = "micronaut"
+version = "0.1.0"
+
+[java]
+group = "com.example"
+version = 25
+
+[java.dependencies]
+micronaut-inject = { group = "io.micronaut", version = "4.10.12" }
+
+[java.provided-dependencies]
+lombok = "1.18.48"
+
+[java.processor-dependencies]
+lombok = "1.18.48"
+micronaut-inject-java = { group = "io.micronaut", version = "4.10.12" }

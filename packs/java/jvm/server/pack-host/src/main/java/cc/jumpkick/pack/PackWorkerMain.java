@@ -399,11 +399,15 @@ public final class PackWorkerMain {
             Path workdir;
             Path generated;
             if (state != null) {
+                // A worker killed in a compile left classes and generated files of no known compile.
+                Path running = state.resolve(STATE_RUNNING);
+                if (Files.exists(running)) PathUtil.deleteRecursively(state);
                 startOver = ProcessorFiles.startOver(spec, state);
                 work = state.resolve(STATE_CLASSES);
                 workdir = state.resolve(STATE_ZINC);
                 generated = state.resolve("generated");
                 Files.createDirectories(work);
+                Files.writeString(running, "");
             } else {
                 scratch = classes.resolveSibling("." + classes.getFileName() + ".scratch");
                 PathUtil.deleteRecursively(scratch);
@@ -484,6 +488,7 @@ public final class PackWorkerMain {
                 PhaseTrace.mark("pack/compile-facts-close", phase, "at", at);
                 if (scratch != null) PathUtil.deleteRecursively(scratch);
                 if (!ok && state != null) PathUtil.deleteRecursively(state); // unknown state: the next compile is full
+                if (ok && state != null) Files.deleteIfExists(state.resolve(STATE_RUNNING));
             }
             if (failed == null && state != null) {
                 phase = PhaseTrace.start();
@@ -657,6 +662,9 @@ public final class PackWorkerMain {
     static final String STATE_ZINC = "zinc";
 
     static final String STATE_CLASSES = "classes";
+
+    /** There while a compile works in its state directory. */
+    static final String STATE_RUNNING = "running";
 
     /**
      * The job with its producers' Zinc analyses: each classpath entry the plan named with a

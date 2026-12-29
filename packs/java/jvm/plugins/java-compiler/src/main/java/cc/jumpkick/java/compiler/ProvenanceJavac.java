@@ -169,7 +169,11 @@ final class ProvenanceJavac implements JavaCompiler {
             // annotation processing off outright, while unset lets javac decide. A compile without a
             // -processorpath that asks for -proc:full is entitled to run a processor from its own
             // compile classpath.
-            if (!processors.isEmpty()) task.setProcessors(processors);
+            if (!processors.isEmpty()) {
+                FilerOrigins origins = new FilerOrigins(task, provenance, processors);
+                task.addTaskListener(origins);
+                task.setProcessors(origins);
+            }
             if (constants != null) constants.listen(task);
             References refs = References.ENABLED ? new References(task, References.namesFor(task, classOut)) : null;
             if (refs != null) task.addTaskListener(refs);

@@ -36,8 +36,7 @@ import org.jspecify.annotations.Nullable;
  * {@code rm -rf target} takes the ledger together with those files. The engine keeps a copy in the
  * compile state and lays it back on a hit of the compile that wrote it; a hit of any other lays the
  * classes back without it, and a class output with classes the analysis does not name and no
- * ledger to vouch for them is compiled whole ({@link ZincJavaCompiler}): an incremental compile
- * would sweep every generated class and write back only those of the sources it recompiles.
+ * ledger to vouch for them is compiled whole ({@link ZincJavaCompiler}).
  *
  * <p>Paths are compared through {@link Canon}, which resolves links in directories only: a source
  * file that is itself a link never reaches this class, because jk's source walks do not follow file
@@ -75,7 +74,9 @@ final class GeneratedProvenance {
      * recompiled this run had its chance to regenerate the file, and an origin no longer in
      * {@code sources} was deleted. Its generated source and class files are deleted. A row with no
      * origins is dropped from the map, since nothing can attribute the file. A row whose origin
-     * is present and was not recompiled is kept as is.
+     * is present and was not recompiled is kept as is. After a {@code full} compile there is nothing
+     * to prune: {@link #deletePrevious} took last run's files before it, so one that is there again
+     * was written again.
      *
      * <p>Every path that takes part in a comparison below goes through one {@link Canon} first.
      * Each question asked here — is this source still present, was it recompiled, was this file
@@ -87,12 +88,13 @@ final class GeneratedProvenance {
             Path classOutput,
             List<Path> sources,
             List<Path> compiledSources,
-            Map<Path, Set<Path>> newProv)
+            Map<Path, Set<Path>> newProv,
+            boolean full)
             throws IOException {
         Canon canon = new Canon(sourceOutput == null ? List.of(classOutput) : List.of(sourceOutput, classOutput));
         Path srcRoot = sourceOutput == null ? null : canon.canonical(sourceOutput);
         Path classRoot = canon.canonical(classOutput);
-        Map<Path, Set<Path>> prev = read(canon);
+        Map<Path, Set<Path>> prev = full ? Map.of() : read(canon);
         Set<Path> present = canon.all(sources);
         Set<Path> recompiled = canon.all(compiledSources);
         Set<Path> regenerated = canon.all(newProv.keySet()); // this run's generated files
@@ -111,7 +113,9 @@ final class GeneratedProvenance {
             }
         }
         for (Map.Entry<Path, Set<Path>> e : newProv.entrySet()) {
-            merged.put(canon.canonical(e.getKey()), canon.all(e.getValue()));
+            Path gen = canon.canonical(e.getKey());
+            // One its processor deleted again is not there to be missed (intact).
+            if (Files.exists(gen)) merged.put(gen, canon.all(e.getValue()));
         }
         write(merged);
     }
@@ -151,9 +155,13 @@ final class GeneratedProvenance {
         return p -> out.contains(canon.canonical(p));
     }
 
+    /** The copied resources by {@code canon}'s spelling of each copy, with the resource of each. */
+    Map<Path, Path> copies(Canon canon) {
+        return copied.byCanonical(canon);
+    }
+
     /** {@link #deleteOutputs}, except that a copied resource goes back to its resource's bytes. */
-    private static void remove(Path gen, @Nullable Path srcRoot, Path classRoot, Map<Path, Path> copies)
-            throws IOException {
+    static void remove(Path gen, @Nullable Path srcRoot, Path classRoot, Map<Path, Path> copies) throws IOException {
         Path source = copies.get(gen);
         if (source != null) CopiedResources.reset(gen, source);
         else deleteOutputs(gen, srcRoot, classRoot);
@@ -182,6 +190,19 @@ final class GeneratedProvenance {
         return new Owned(canon, files, stems);
     }
 
+    /**
+     * Whether every file the ledger names is there. Only its processor writes a generated file, and an
+     * incremental compile runs that over the sources it recompiles alone, so one that is missing
+     * stays missing until a whole compile.
+     */
+    boolean intact(@Nullable Path sourceOutput, Path classOutput) throws IOException {
+        Canon canon = new Canon(sourceOutput == null ? List.of(classOutput) : List.of(sourceOutput, classOutput));
+        for (Path gen : read(canon).keySet()) {
+            if (!Files.exists(gen)) return false;
+        }
+        return true;
+    }
+
     /** Membership test over the class files under a class output; see {@link #ownedClassFiles}. */
     record Owned(Canon canon, Set<Path> files, Set<Path> stems) {
         boolean owns(Path classFile) {
@@ -190,29 +211,39 @@ final class GeneratedProvenance {
             Path dir = c.getParent();
             String name = c.getFileName().toString();
             if (dir == null || !name.endsWith(".class")) return false;
-            int nested = name.indexOf('$');
-            String stem = name.substring(0, nested < 0 ? name.length() - ".class".length() : nested);
-            return stems.contains(dir.resolve(stem));
+            String whole = name.substring(0, name.length() - ".class".length());
+            if (stems.contains(dir.resolve(whole))) return true;
+            // A generated type's own name may hold a dollar ($AutoValue_Point), so each one may be
+            // where a nested type's name begins.
+            for (int at = whole.indexOf('$', 1); at > 0; at = whole.indexOf('$', at + 1)) {
+                if (stems.contains(dir.resolve(whole.substring(0, at)))) return true;
+            }
+            return false;
         }
     }
 
     /** All three arguments are already {@link Canon#canonical}, which is what makes the containment test valid. */
     private static void deleteOutputs(Path gen, @Nullable Path srcRoot, @Nullable Path classRoot) throws IOException {
-        Files.deleteIfExists(gen); // the generated source/resource itself
+        for (Path file : outputs(gen, srcRoot, classRoot)) Files.deleteIfExists(file);
+    }
+
+    /** {@code gen} itself and, for a source under {@code srcRoot}, its class files under {@code classRoot}. */
+    static List<Path> outputs(Path gen, @Nullable Path srcRoot, @Nullable Path classRoot) throws IOException {
+        List<Path> outputs = new ArrayList<>();
+        outputs.add(gen);
         String name = gen.getFileName().toString();
-        if (srcRoot == null || classRoot == null || !name.endsWith(".java")) return;
-        if (!gen.startsWith(srcRoot)) return; // a resource written somewhere else; not ours to map
+        if (srcRoot == null || classRoot == null || !name.endsWith(".java")) return outputs;
+        if (!gen.startsWith(srcRoot)) return outputs; // a resource written somewhere else; not ours to map
         Path rel = srcRoot.relativize(gen);
         Path pkgDir = classRoot.resolve(rel).getParent();
-        if (pkgDir == null || !Files.isDirectory(pkgDir)) return;
+        if (pkgDir == null || !Files.isDirectory(pkgDir)) return outputs;
         String stem = name.substring(0, name.length() - ".java".length());
-        List<Path> outputs = new ArrayList<>();
         PathUtil.forEachChild(pkgDir, (c, attrs) -> {
             String cn = c.getFileName().toString();
             // <stem>.class plus nested/anonymous <stem>$Inner.class
             return !(cn.equals(stem + ".class") || cn.startsWith(stem + "$")) || outputs.add(c);
         });
-        for (Path c : outputs) Files.deleteIfExists(c);
+        return outputs;
     }
 
     /**
@@ -302,7 +333,7 @@ final class GeneratedProvenance {
      * wrote it: it may carry paths from before the workspace moved, or from before a link in its prefix was repointed. The alternative — trusting the file
      * because {@link #write} emits canonical paths — makes correctness depend on who wrote it.
      */
-    private Map<Path, Set<Path>> read(Canon canon) throws IOException {
+    Map<Path, Set<Path>> read(Canon canon) throws IOException {
         Map<Path, Set<Path>> out = new LinkedHashMap<>();
         if (!Files.isRegularFile(file)) return out;
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
