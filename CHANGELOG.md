@@ -597,8 +597,13 @@ under `## Unreleased`, which the commit that sets the version renames.
   run are refused with the reason, where they failed "outside any test".
 - **An unknown key in `[go]`, `[go.image]` or `[node]` is named with its file, its line and the nearest key.** What a pack
   says of any other key of its table has its place too.
-- **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return.** The mock kept the old name,
-  the tests failed, and the answer said "Nothing is left".
+- **Renaming an export renames it in what `vi.mock` and `jest.mock` factories return**, also through a variable, a
+  factory passed by name or `vi.hoisted`, in `vi.doMock`, `jest.doMock` and `unstable_mockModule`, and in `__mocks__` files.
+  The mock kept the old name, the tests failed, and the answer said "Nothing is left". A mock that jk cannot follow is
+  named as left to check.
+- **Moving a file that its `package.json` names edits the entry** (`main`, `types`, `exports`, `bin` and the like), also where it
+  names what `tsc` writes from the file. The next build failed with TS2307 after "Nothing is left". An entry by a pattern or of
+  a bundler, and a path in a `tsconfig.json` or another configuration, are named as not done.
 - **A rename, a delete, a move or a signature change by a name that unrelated declarations share edits nothing**, and
   lists each by an address that names it alone. `jk code rename area x` renamed the functions, fields and methods of that name in
   every package, type and file, as "overloads", and `delete` took functions of several packages. Overloads

@@ -327,6 +327,9 @@ const (
 	MayLink    = "link"    // a function a directive gives to the linker or to another language
 	MayAsm     = "asm"     // a declaration an assembly file of its package names
 	MayEnter   = "enter"   // a function the runtime or a test runner calls
+	// MayStandIn is a value put in the place of the declaration's module (a test's mock), whose members
+	// the facts could not follow: it may hold one of the declaration's name.
+	MayStandIn = "stand-in"
 )
 
 // NodeType is the kind of a graph node.

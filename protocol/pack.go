@@ -567,6 +567,10 @@ type RefactorRules struct {
 	// its own, which the member's build does not cover (Go's nested go.mod): a refactoring that
 	// reaches such a project is proven there by the exact facts alone, and says where it is not.
 	Projects []string `json:"projects,omitempty"`
+	// StandIns is an RE2 pattern, over a file's path, a line break and its text, of the files that put
+	// something in a module's place by its names (a test's mocks). In one that the exact tier did not
+	// read, an old name that a rename left may be such a name: the answer says to look.
+	StandIns string `json:"standIns,omitempty"`
 }
 
 // RefactorPlaceholder is the value a call passes for a new parameter of Type (written with its
@@ -2141,7 +2145,9 @@ type ExtractResult struct {
 	Moves   []PathMove `json:"moves,omitempty"`
 	Creates []NewFile  `json:"creates,omitempty"`
 	Deletes []string   `json:"deletes,omitempty"`
-	// Notes answer a call with MoveType: lines for the answer, saying what moved with the type.
+	// Notes answer a call with MoveType: lines for the answer, saying what moved with the type. To one
+	// with Moves they are what names a moved file and was not edited, each a clause that begins with
+	// its place (file:line): the answer lists them as not done.
 	Notes []string `json:"notes,omitempty"`
 	// Spellings answer a call with MoveType: the moved type's name as text may write it where no
 	// compiler reads it (a qualified name in a string, a configuration file, a resource's path),

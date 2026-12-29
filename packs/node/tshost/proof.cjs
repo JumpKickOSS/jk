@@ -75,7 +75,9 @@ function proveChange(p, h) {
   };
   // edits by the canonical path of the file before the change.
   const edits = new Map();
-  for (const e of ch.edits || []) {
+  // No program reads a package's entries, which a move edits: they say where others find its files.
+  const changes = (ch.edits || []).filter((e) => moves.length === 0 || path.posix.basename(e.path) !== 'package.json');
+  for (const e of changes) {
     const k = canon(path.resolve(root, e.path));
     if (!edits.has(k)) edits.set(k, []);
     edits.get(k).push(e);
@@ -83,7 +85,7 @@ function proveChange(p, h) {
   // touched are the files the change edited or moved, by their canonical paths after it: each
   // as the change spells it (dir: a directory moved, whose files the program after holds moved).
   const touched = new Map();
-  for (const e of ch.edits || []) {
+  for (const e of changes) {
     const f = after(slash(path.resolve(root, e.path)));
     touched.set(canon(f), { f });
   }

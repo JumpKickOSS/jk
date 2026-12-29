@@ -158,7 +158,7 @@
         "notes": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "The answer to a call with moveType: lines for the answer, saying what moved with the type."
+          "description": "The answer to a call with moveType: lines for the answer, saying what moved with the type. To one with moves: what names a moved file and was not edited, each a clause that begins with its place (file:line)."
         },
         "spellings": {
           "type": "array",

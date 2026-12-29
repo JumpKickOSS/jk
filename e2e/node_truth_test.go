@@ -315,3 +315,93 @@ test("has no flag", () => assert.equal(process.env.FEATURE_FLAG, undefined));
 		}
 	}
 }
+
+// A rename of an export reaches what tests put in its module's place, whichever way the mock is
+// written; where one cannot be followed the answer says where, and does not say that nothing is left.
+func TestNodeRenameReachesMocks(t *testing.T) {
+	needNode(t)
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	const head = "declare const vi: { mock(p: unknown, f?: unknown): void; doMock(p: unknown, f?: unknown): void; fn(): any };\n"
+	project := func(name string, files map[string]string) string {
+		dir := tsHostProject(t, seed, name, 1, false)
+		writeFile(t, filepath.Join(dir, "src/money.ts"), "export function fmt(n: number): string { return `${n}`; }\n")
+		writeFile(t, filepath.Join(dir, "src/bill.ts"), "import { fmt } from \"./money.js\";\nexport const bill = () => fmt(1);\n")
+		for f, s := range files {
+			writeFile(t, filepath.Join(dir, filepath.FromSlash(f)), s)
+		}
+		if r := e.jk(dir, "build"); r.code != 0 {
+			t.Fatalf("build: %s", r)
+		}
+		return dir
+	}
+	followed := map[string]string{
+		"src/variable.test.ts":   head + "vi.mock(\"./money.js\", () => {\n  const m = { fmt: vi.fn() };\n  m.fmt.x = 1;\n  return m;\n});\n",
+		"src/named.test.ts":      head + "const fake = () => ({ fmt: vi.fn() });\nvi.doMock(\"./money.js\", fake);\n",
+		"src/__mocks__/money.ts": "export const fmt = () => \"x\";\nexport const both = () => fmt() + fmt();\n",
+	}
+	dir := project("followed", followed)
+	r := e.jk(dir, "code", "rename", "src/money.fmt", "show")
+	if r.code != 0 || !strings.Contains(r.stdout, "Nothing is left") {
+		t.Fatalf("rename: %s", r)
+	}
+	for f := range followed {
+		if s := read(t, filepath.Join(dir, filepath.FromSlash(f))); strings.Contains(s, "fmt") || !strings.Contains(s, "show") {
+			t.Errorf("%s still has the old name:\n%s", f, s)
+		}
+	}
+
+	dir = project("lost", map[string]string{
+		"src/helpers.ts":   "export const make = () => ({ fmt: 1 });\n",
+		"src/lost.test.ts": head + "import { make } from \"./helpers.js\";\nvi.mock(\"./money.js\", make);\n",
+	})
+	r = e.jk(dir, "code", "rename", "src/money.fmt", "show")
+	if r.code != 0 || strings.Contains(r.stdout, "Nothing is left") || !strings.Contains(r.stdout, "Left to check by hand: what stands in for its module at src/lost.test.ts:3 (a mock)") {
+		t.Fatalf("a mock that cannot be followed: %s", r)
+	}
+
+	// Tests and their __mocks__ that the project's configuration leaves out are read all the same.
+	dir = project("outside", map[string]string{"src/__mocks__/money.ts": "export const fmt = () => \"x\";\n",
+		"src/plain.test.ts": head + "vi.mock(\"./money.js\", () => ({ fmt: 1 }));\n",
+		"tsconfig.json":     `{ "compilerOptions": { "strict": true, "target": "es2022", "module": "nodenext", "moduleResolution": "nodenext", "types": [] }, "include": ["src"], "exclude": ["src/__mocks__", "src/*.test.ts"] }`})
+	r = e.jk(dir, "code", "rename", "src/money.fmt", "show")
+	for _, f := range []string{"src/__mocks__/money.ts", "src/plain.test.ts"} {
+		if s := read(t, filepath.Join(dir, f)); r.code != 0 || strings.Contains(s, "fmt") {
+			t.Errorf("%s, outside the project, still has the old name: %s\n%s", f, r, s)
+		}
+	}
+}
+
+// A move of the file a package's entries are built from takes the entries with it: what uses the package
+// builds after it.
+func TestNodeMoveOfAnEntry(t *testing.T) {
+	needNode(t)
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := builtWorkspace(t, seed, "entries", `, "scripts": { "build": "tsc -b" }`, true)
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s", r)
+	}
+	r := e.jk(dir, "code", "rename", "file:packages/core/src/index.ts", "packages/core/src/lib.ts")
+	t.Logf("move: %s", r)
+	if s := read(t, filepath.Join(dir, "packages/core/package.json")); r.code != 0 || !strings.Contains(s, `"types": "./dist/lib.d.ts", "default": "./dist/lib.js"`) || strings.Contains(r.stdout, "no file names it") {
+		t.Fatalf("move: %s\n%s", r, s)
+	}
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Errorf("the build after the move: %s", r)
+	}
+}
+
+// node --test that finds no file passes, and no test passed.
+func TestNodeRunOfNoTest(t *testing.T) {
+	needNode(t)
+	e := newEnv(t)
+	dir := filepath.Join(t.TempDir(), "none")
+	writeFile(t, filepath.Join(dir, "package.json"), `{ "name": "none", "version": "1.0.0", "scripts": { "test": "node --test" } }`)
+	lockWith(t, e, dir, "npm", "install", "--offline", "--no-audit", "--no-fund")
+	for _, when := range []string{"run", "replayed"} {
+		if r := e.jk(dir, "test"); r.code != 0 || !strings.Contains(r.stdout, "No test ran") || strings.Contains(r.stdout, "Tests passed") {
+			t.Errorf("%s: %s", when, r)
+		}
+	}
+}

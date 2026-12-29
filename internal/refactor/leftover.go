@@ -3,6 +3,8 @@ package refactor
 import (
 	"bytes"
 	"fmt"
+	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graph/textuse"
+	"jumpkick.build/jk/protocol"
 )
 
 // What a rename leaves written under the old name, said in its answer: after a field's rename
@@ -97,6 +100,44 @@ func leftovers(g *graph.Graph, root string, names []string, renamed, alike map[s
 					out = append(out, leftover{path: f, line: i + 1, name: nameOf[w], why: leftoverWhy(g, edges, graph.Pos{Line: i + 1, Col: s + 1}, w, renamed, alike)})
 				}
 			}
+		}
+	}
+	return out
+}
+
+// mocksAmong are the places of ls ("file:line") in files that put something in a module's place by their
+// language's rules (RefactorRules.StandIns) and that the exact tier did not read: what it read, it
+// followed.
+func mocksAmong(g *graph.Graph, root string, ls []leftover, rules map[string]*protocol.RefactorRules) []string {
+	var res []*regexp.Regexp
+	for _, pk := range slices.Sorted(maps.Keys(rules)) {
+		if r := rules[pk]; r != nil && r.StandIns != "" {
+			if re, err := regexp.Compile(r.StandIns); err == nil {
+				res = append(res, re)
+			}
+		}
+	}
+	if len(res) == 0 || len(ls) == 0 {
+		return nil
+	}
+	exact := map[string]bool{}
+	g.Nodes(func(n graph.Node) bool {
+		if n.Type == graph.FileNode && n.Tier == graph.Exact {
+			exact[n.File] = true
+		}
+		return true
+	})
+	is := map[string]bool{}
+	var out []string
+	for _, l := range ls {
+		in, asked := is[l.path]
+		if !asked && !exact[l.path] {
+			text := []byte(l.path + "\n" + string(textuse.Read(root, l.path)))
+			in = slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.Match(text) })
+			is[l.path] = in
+		}
+		if at := fmt.Sprintf("%s:%d", l.path, l.line); in && !slices.Contains(out, at) {
+			out = append(out, at)
 		}
 	}
 	return out

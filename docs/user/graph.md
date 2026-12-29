@@ -224,6 +224,15 @@ names it.
 A `delete` takes with a Go declaration the imports only it used.
 When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
 by hand: …" in place of "Nothing is left".
+A rename of a TypeScript or JavaScript export reaches what tests put in its module's place: the object that a factory of `vi.mock`, `vi.doMock`,
+`jest.mock`, `jest.doMock` or `unstable_mockModule` returns (written in place, in a variable, by a function passed by
+name, from `vi.hoisted`) and the export of that name in a `__mocks__` file. Where jk cannot follow a
+factory (another file makes its object, or it is computed) the closing line is "Left to check by hand: what stands in for its module at …".
+A TypeScript or JavaScript file that moves takes with it the entries of its `package.json` (`main`, `module`, `types`, `browser`, `exports`,
+`bin`, `imports`, `files`, `typesVersions`) that name it, or that name what `tsc` writes from it by the
+package's `tsconfig*.json` (`dist/index.js` of `src/index.ts`). An entry with a pattern (`./src/*.ts`), and one that
+a bundler seems to build from the file, are listed under "Names the file, not edited"; a path to it in a `tsconfig.json`, a
+bundler's or a test runner's configuration is listed as `c1, c2, …`. The answer then ends with "Not done: …".
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept when the change does not compile;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
 line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each

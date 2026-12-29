@@ -24,6 +24,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const { Contextual, propertyName } = require('./contextual.cjs');
+const { StandIns, standsIn } = require('./mocks.cjs');
 
 const EXTRACTOR = 'ts-exact';
 const CODE_FILE = /\.((d\.)?[cm]?[jt]sx?|vue)$/;
@@ -189,7 +190,7 @@ function seed(cache, k, first, req, held, root, options) {
   for (const [rel, sum] of Object.entries(group.files || {})) {
     if (!held.has(sum)) continue;
     const sf = byKey.get(key(path.join(root, ...rel.split('/'))));
-    if (!sf || MOCKS.test(sf.text)) continue; // no basis says which modules a mock names
+    if (!sf || standsIn(sf.fileName, sf.text)) continue; // no basis says which modules a mock names
     cache.entries.set(fileKey(sf), { sf, sum, diags: [], imports: undefined, resolved: first.resolved.get(fileKey(sf)) });
   }
   return cache.entries.size;
@@ -776,26 +777,6 @@ class Ids {
   }
 }
 
-// MOCKS are the calls that put what a factory returns in a module's place, as text tells them.
-const MOCKS = /\b(vi|vitest|jest)\s*\.\s*(mock|doMock|unstable_mockModule)\s*\(/;
-
-// mockOf is the call of vi.mock or jest.mock whose factory returns literal, undefined for none.
-function mockOf(ts, literal) {
-  let n = literal;
-  while (ts.isParenthesizedExpression(n.parent)) n = n.parent;
-  let f = n.parent;
-  if (ts.isReturnStatement(f)) {
-    f = f.parent;
-    while (f && !ts.isFunctionLike(f)) f = f.parent;
-  } else if (!ts.isArrowFunction(f) || f.body !== n) {
-    return undefined;
-  }
-  const call = f && f.parent;
-  if (!call || !ts.isCallExpression(call) || call.arguments[1] !== f) return undefined;
-  const e = call.expression;
-  return ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && MOCKS.test(`${e.expression.text}.${e.name.text}(`) ? call : undefined;
-}
-
 // isTypeAround is whether n is a type whose properties are those of a type written in it: a
 // parenthesized one, a union, an intersection, or a generic's one argument (ParentProps<{ … }>;
 // with two, one name could be a property of each).
@@ -869,8 +850,8 @@ class FileFacts {
     this.idCache = new Map(); // ts.Symbol -> id or null
     this.from = []; // the enclosing declarations' ids
     this.free = new Map(); // an object literal's property -> its declaration, until a type is found to name it
-    this.mocks = false; // whether it puts an object in a module's place (mockedExport)
-    this.mocked = new Map(); // the object a mock's factory returns -> what the mocked module exports, by name
+    this.mocks = standsIn(sf.fileName, sf.text); // whether it puts something in a module's place
+    this.stand = undefined; // what (mocks.cjs), when it does
     this.exported = exportedSymbols(ts, checker, sf);
     this.mays = new Set(); // what may recorded
     this.contextual = new Contextual(ts, checker);
@@ -965,7 +946,16 @@ class FileFacts {
       return [...out];
     }
     const id = this.idOf(s);
-    return id ? [id] : [];
+    const own = id ? [id] : [];
+    if (!this.stand) return own;
+    // A property of what a mock's factory gives, read off the object itself: the export's too.
+    const d = s.valueDeclaration || (s.declarations && s.declarations[0]);
+    if (!d || !d.parent || !ts.isObjectLiteralExpression(d.parent)) return own;
+    for (const e of this.stand.of(d.parent, s.name)) {
+      const to = this.idOf(this.resolve(e));
+      if (to && !own.includes(to)) own.push(to);
+    }
+    return own;
   }
 
   // idsOfAll are the ids references to several symbols name, each once.
@@ -1001,7 +991,54 @@ class FileFacts {
       this.decls.push({ sym: this.componentId(this.sf), kind: 'constant', sub: 'component', name: 'default', file: 0,
         span: this.vm.span(...this.vm.head), extent: this.vm.span(0, this.vm.src.length), vis: 'public' });
     }
+    if (this.mocks) this.standIn();
     this.visit(this.sf);
+  }
+
+  // standIn finds what the file puts in a module's place (mocks.cjs): an export of a file in __mocks__
+  // overrides the one of its name, and where what a factory gives cannot be followed, each export of
+  // the module may be given there.
+  standIn() {
+    const ts = this.ts;
+    this.stand = new StandIns(ts, this.checker, this.sf, (n) => this.mockedModule(n), () => this.originalModule());
+    for (const { module, node } of this.stand.lost) {
+      for (const e of this.stand.exportsOf(module).values()) for (const id of this.idsOf(this.resolve(e))) this.may(id, 'stand-in', node);
+    }
+    if (!this.stand.module) return;
+    const own = this.checker.getSymbolAtLocation(this.sf);
+    const names = this.stand.exportsOf(this.stand.module);
+    for (const e of own ? this.stand.exportsOf(own).values() : []) {
+      const to = e.name !== 'default' && names.has(e.name) && this.idOf(this.resolve(names.get(e.name)));
+      if (!to) continue;
+      const d = (this.resolve(e).declarations || [])[0];
+      const from = this.idOf(this.resolve(e));
+      if (d && d.name && d.getSourceFile() === this.sf && nameText(ts, d.name) === e.name && from && !from.startsWith('local ')) {
+        const span = this.at(d.name.getStart(this.sf), d.name.getEnd());
+        if (span) this.refs.push({ to, rel: 'overrides', file: 0, span, from });
+        continue;
+      }
+      // export { fake as name }, or one of another file's: the name alone is the module's.
+      const x = (e.declarations || [])[0];
+      if (x && ts.isExportSpecifier(x) && x.name && x.getSourceFile() === this.sf) this.ref(to, 'exports', x.name);
+      else this.may(to, 'stand-in', this.sf);
+    }
+  }
+
+  // originalModule is the module that the file, in a directory __mocks__, stands in for: the one of its
+  // name beside that directory.
+  originalModule() {
+    const base = path.basename(this.sf.fileName).replace(/(\.d)?\.[cm]?[jt]sx?$/, '');
+    for (const ext of ['', '.js', '.jsx', '.mjs', '.cjs']) {
+      let s;
+      try {
+        const sf = this.ids.moduleFile('../' + base + ext, this.sf);
+        s = sf && this.checker.getSymbolAtLocation(sf);
+      } catch {
+        s = undefined;
+      }
+      if (s) return s;
+    }
+    return undefined;
   }
 
   // componentId is the id of the component sf was generated from: its module's default export.
@@ -1450,6 +1487,10 @@ class FileFacts {
     } catch {
       return;
     }
+    if (this.stand && this.stand.names.has(n)) { // m.x = …, m what a mock's factory gives
+      const has = s ? this.idsOf(this.resolve(s)) : [];
+      for (const e of this.stand.named(n)) for (const id of this.idsOf(this.resolve(e))) if (!has.includes(id)) this.ref(id, 'write', n);
+    }
     if (!s) return;
     let grade;
     const property = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isQualifiedName(p) && p.right === n);
@@ -1506,37 +1547,14 @@ class FileFacts {
       this.patternKey(p.parent, n);
       return;
     }
-    const mocked = this.mockedExport(p.parent, n.text);
-    const ids = this.idsOfAll(this.contextual.properties(p.parent, n.text).concat(mocked ? [mocked] : []));
+    const mocked = this.stand ? this.stand.of(p.parent, n.text).map((e) => this.resolve(e)) : [];
+    const ids = this.idsOfAll(this.contextual.properties(p.parent, n.text).concat(mocked));
     for (const id of ids) this.key(id, 'write', n);
     const d = this.free.get(p);
     if (d && ids.length > 0) { // the type it is written for names it: a use of that one's
       delete d.sub;
       if (d.sym.startsWith('local ')) delete d.sig;
     }
-  }
-
-  // mockedExport is the export named name of the module that literal, what the factory of a vi.mock
-  // or jest.mock returns, stands in for: the test's imports of the name read the literal's property,
-  // which the types do not say. The default export is not one: its declaration has another name.
-  mockedExport(literal, name) {
-    if (name === 'default') return undefined;
-    let exports = this.mocked.get(literal);
-    if (!exports) {
-      exports = new Map();
-      this.mocked.set(literal, exports);
-      const call = mockOf(this.ts, literal);
-      if (call) this.mocks = true;
-      const module = call && this.mockedModule(call.arguments[0]);
-      if (module) {
-        try {
-          for (const e of this.checker.getExportsOfModule(module)) exports.set(e.name, this.resolve(e));
-        } catch {
-          // no module
-        }
-      }
-    }
-    return exports.get(name);
   }
 
   // mockedModule is the module a mock names: a path, or import(path). The compiler looks up only what

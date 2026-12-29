@@ -104,6 +104,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 		return "", err
 	}
 	edits := map[string][]Edit{}
+	var notes []string // what names the file and the pack did not edit
 	if fm2 != nil && fm2.Edits {
 		res, err := fm.MoveEdits(ctx, r.Dir, own.Member, own.Pack, []protocol.PathMove{{From: from, To: to}})
 		if err != nil {
@@ -114,6 +115,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 				return "", refuse("Nothing was moved: %s", d.Message)
 			}
 		}
+		notes = res.Notes
 		if edits, err = moveEdits(root, res.Edits); err != nil {
 			return "", err
 		}
@@ -148,7 +150,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	// The mentions are read from the tree as moved: the moved files under their new paths, the
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
-	body := moveSummary(from, to, into, isDir, edits, moves, out.edited)
+	body := moveSummary(from, to, into, isDir, edits, moves, out.edited, len(notes) > 0)
 	if !isDir {
 		es := out.edits[from]
 		if es == nil {
@@ -158,11 +160,21 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 			body = append(body, line)
 		}
 	}
+	if len(notes) > 0 {
+		body = append(body, noteLines(notes)...)
+	}
 	if err := e.pend(e.stateDir(root), &pending{Address: normAddress(r.Address), To: r.To, Candidates: cands, Said: body, At: time.Now(), Anchor: !build}); err != nil {
 		e.log.Warn("refactor: keeping the candidates", "err", err)
 	}
 	body = append(body, mentionLines(cands)...)
 	const unsearched = " Not searched: paths built at run time, files jk does not read (ignored, binary or over 1 MiB)."
+	if len(notes) > 0 {
+		notDone := "Not done: edit by hand what names the file above."
+		if len(cands) > 0 {
+			notDone = "Not done: edit by hand what names the file above; the mentions still spell the old path, and where they mean the file moved, apply them with " + callform.Of(ctx).Also("c1,c2") + " (or all)."
+		}
+		return out.render(body, cands, start, notDone+unsearched, notDone+unsearched), nil
+	}
 	return out.render(body, cands, start,
 		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
@@ -495,8 +507,9 @@ func moveEdits(root string, in []protocol.SpanEdit) (map[string][]Edit, error) {
 	return out, nil
 }
 
-// moveSummary is the answer's body: what moved, and the edited files (editedLines).
-func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, moves []Move, edited []string) []string {
+// moveSummary is the answer's body: what moved, and the edited files (editedLines); named says that a
+// file names it which was not edited.
+func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, moves []Move, edited []string, named bool) []string {
 	n := 0
 	for _, es := range edits {
 		n += len(es)
@@ -509,6 +522,9 @@ func moveSummary(from, to, into string, isDir bool, edits map[string][]Edit, mov
 		what += fmt.Sprintf(" (%d file%s)", len(moves), plural(len(moves)))
 	}
 	head := what + ": no file names it."
+	if named {
+		head = what + ": no file was edited."
+	}
 	if n > 0 {
 		head = fmt.Sprintf("%s: %d edit%s in %d file%s.", what, n, plural(n), len(edits), plural(len(edits)))
 	}
@@ -587,6 +603,21 @@ func mentionLines(cs []Candidate) []string {
 	return append([]string{fmt.Sprintf("Mentions of the old path in text, not edited (%d): documents, comments or strings that spell it, which no import resolves:", len(cs))}, candidateItems(cs)...)
 }
 
+// notesShown is the most notes of a move its answer lists.
+const notesShown = 10
+
+// noteLines lists what names a moved file and was not edited, as the pack says it.
+func noteLines(notes []string) []string {
+	out := []string{fmt.Sprintf("Names the file, not edited (%d):", len(notes))}
+	for _, n := range notes[:min(len(notes), notesShown)] {
+		out = append(out, "  "+n)
+	}
+	if more := len(notes) - notesShown; more > 0 {
+		out = append(out, fmt.Sprintf("  and %d more", more))
+	}
+	return out
+}
+
 // movedPaths is paths with each moved file under its new path.
 func movedPaths(paths []string, moves []Move) []string {
 	out := slices.Clone(paths)
@@ -622,13 +653,22 @@ func pathMentions(root string, paths []string, from, to string, isDir bool) []Ca
 	return out
 }
 
+// spelt is a spelling of a moved path, old and new; below says that it is one from the directory of the
+// file that writes it, which another directory's name before it makes another path.
+type spelt struct {
+	old, new string
+	below    bool
+}
+
 // spellings are the old and new spellings of a move as file p (workspace-relative) may write
-// them, longest first.
-func spellings(p, from, to string, isDir bool) [][2]string {
-	var out [][2]string
+// them, longest first. A path below p's own directory may be written with no "./" (a manifest's or a
+// configuration's "src/x.ts"), or after a variable for that directory ("<rootDir>/src/x.ts").
+func spellings(p, from, to string, isDir bool) []spelt {
+	var out []spelt
+	below := false
 	add := func(o, n string) {
-		if o != "" && o != n && !slices.ContainsFunc(out, func(x [2]string) bool { return x[0] == o }) {
-			out = append(out, [2]string{o, n})
+		if o != "" && o != n && !slices.ContainsFunc(out, func(x spelt) bool { return x.old == o }) {
+			out = append(out, spelt{o, n, below})
 		}
 	}
 	forms := func(o, n string) {
@@ -641,8 +681,12 @@ func spellings(p, from, to string, isDir bool) [][2]string {
 	dir := path.Dir(p)
 	if o, n := relFrom(dir, from), relFrom(dir, to); o != from {
 		forms(o, n)
+		if o, ok := strings.CutPrefix(o, "./"); ok && strings.Contains(o, "/") {
+			below = true
+			forms(o, strings.TrimPrefix(n, "./"))
+		}
 	}
-	slices.SortStableFunc(out, func(a, b [2]string) int { return len(b[0]) - len(a[0]) })
+	slices.SortStableFunc(out, func(a, b spelt) int { return len(b.old) - len(a.old) })
 	return out
 }
 
@@ -662,18 +706,18 @@ func relFrom(dir, target string) string {
 
 // mentionsIn are the old spellings sp in b (file p) at a path's boundaries, none the end of a new
 // spelling.
-func mentionsIn(p string, b []byte, sp [][2]string, isDir bool) []Candidate {
+func mentionsIn(p string, b []byte, sp []spelt, isDir bool) []Candidate {
 	starts := lineStarts(b)
 	var taken [][2]int
 	overlaps := func(s, t int) bool {
 		return slices.ContainsFunc(taken, func(x [2]int) bool { return s < x[1] && x[0] < t })
 	}
 	isNew := func(t int) bool {
-		return slices.ContainsFunc(sp, func(x [2]string) bool { return t >= len(x[1]) && string(b[t-len(x[1]):t]) == x[1] })
+		return slices.ContainsFunc(sp, func(x spelt) bool { return t >= len(x.new) && string(b[t-len(x.new):t]) == x.new })
 	}
 	var out []Candidate
 	for _, x := range sp {
-		old := []byte(x[0])
+		old := []byte(x.old)
 		for i := 0; ; {
 			j := bytes.Index(b[i:], old)
 			if j < 0 {
@@ -685,6 +729,12 @@ func mentionsIn(p string, b []byte, sp [][2]string, isDir bool) []Candidate {
 			if s > 0 && pathNameByte(b[s-1]) || t < len(b) && (pathNameByte(b[t]) || b[t] == '/' && !isDir) || overlaps(s, t) || isNew(t) {
 				continue
 			}
+			if s > 0 && b[s-1] == '.' && b[s] == '.' {
+				continue // the end of ../
+			}
+			if x.below && s > 1 && b[s-1] == '/' && (pathNameByte(b[s-2]) || b[s-2] == '.' || b[s-2] == '*') {
+				continue // below another directory
+			}
 			if t < len(b) && b[t] == '.' && t+1 < len(b) && pathNameByte(b[t+1]) && b[t+1] != '.' {
 				continue // another file of the same stem (x.spec.ts beside x.ts)
 			}
@@ -694,8 +744,8 @@ func mentionsIn(p string, b []byte, sp [][2]string, isDir bool) []Candidate {
 			if k := strings.IndexByte(line, '\n'); k >= 0 {
 				line = line[:k]
 			}
-			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "file:" + x[0],
-				Line: line, Old: x[0], New: x[1], Text: true})
+			out = append(out, Candidate{Path: p, Span: graph.Span{Start: sp, End: tp}, Grade: graph.Inferred, Symbol: "file:" + x.old,
+				Line: line, Old: x.old, New: x.new, Text: true})
 		}
 	}
 	slices.SortFunc(out, func(a, b Candidate) int {

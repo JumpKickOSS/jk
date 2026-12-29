@@ -583,6 +583,11 @@ facts ticket adds ops to the same host. What it does not have yet: project refer
   undefined, a union's members narrowed by the literal's own discriminants, an intersection's parts, a
   type parameter by its constraint, an array's or tuple's element. Shorthand, methods, spreads and
   destructuring with defaults go the same way.
+- *What a test puts in a module's place* (`tshost/mocks.cjs`). The objects that a mock's factory gives are
+  followed within its file, and an export of a `__mocks__` file overrides the module's of its name; a
+  factory that cannot be followed is a `may-use` edge with the context `stand-in`, which a rename's answer names.
+- *A moved file's package entries* (`tshost/entries.cjs`) are edited by what each `tsconfig*.json` of the
+  package writes from the file; what names it otherwise is a note of the answer to `Moves`.
 - *What a build of the workspace wrote* (`tshost/sources.cjs`). A declaration in a `.d.ts` that a member's
   build wrote is named as its source's, by the first of these that tells: the declaration map; the
   outputs of the package's tsconfigs, their references and `extends` followed; the path (`dist/a.d.ts`

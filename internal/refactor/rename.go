@@ -18,6 +18,7 @@ import (
 	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
+	"jumpkick.build/jk/protocol"
 )
 
 // rename is the rename tool: build, plan from exact facts, write with an undo record, build
@@ -100,20 +101,25 @@ func (e *call) rename(ctx context.Context, r tools.RefactorRequest) (string, err
 		after = a.Graph
 	}
 	work := slices.DeleteFunc(slices.Clone(left), isProse)
-	lo := p.leftoverLine(after, root, left)
+	lo, mocks := p.leftoverLine(after, root, left, v.Refactor)
 	nd := notDone(work, callform.Of(ctx), p.unsearched())
 	if nd != "" && lo != "" {
 		nd += "\n" + lo
 	}
-	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, out.taken, out.aside, lo)), nil
+	if m := p.mocksLeft(after, mocks); nd != "" && m != "" {
+		nd += "\nLeft to check by hand: " + m + "."
+	}
+	return out.render(p.summaryLines(out.edited), work, start, nd, renameDone(after, p, out.taken, out.aside, lo, mocks)), nil
 }
 
 // leftoverLine is the line naming the places the files g reads (after the rename) still write a
 // renamed name, but for the candidates left (listed apart by id): "" where the rename read no
-// text for the name (a local's: its name elsewhere is no use of it), or with no graph.
-func (p *Plan) leftoverLine(g *graph.Graph, root string, left []Candidate) string {
+// text for the name (a local's: its name elsewhere is no use of it), or with no graph. mocks are those of
+// them that may name it all the same: in a file that puts something in a module's place, by its
+// language's rules (RefactorRules.StandIns), and that no compiler read.
+func (p *Plan) leftoverLine(g *graph.Graph, root string, left []Candidate, rules map[string]*protocol.RefactorRules) (line string, mocks []string) {
 	if g == nil || !p.strs {
-		return ""
+		return "", nil
 	}
 	var names []string
 	ids := map[string]bool{}
@@ -127,7 +133,25 @@ func (p *Plan) leftoverLine(g *graph.Graph, root string, left []Candidate) strin
 	for _, c := range left {
 		skip[pathLine{c.Path, c.Span.Start.Line}] = true
 	}
-	return leftoverLine(p.Address, leftovers(g, root, names, ids, p.alike, skip))
+	ls := leftovers(g, root, names, ids, p.alike, skip)
+	return leftoverLine(p.Address, ls), mocksAmong(g, root, ls, rules)
+}
+
+// mocksLeft says where something that stands in for a renamed declaration's module may still go by the
+// old name: the places g says nobody could follow, and mocks (mocksAmong); "" for none.
+func (p *Plan) mocksLeft(g *graph.Graph, mocks []string) string {
+	if g == nil {
+		return ""
+	}
+	var ids []string
+	for _, rn := range p.Renames {
+		ids = append(ids, rn.New)
+	}
+	at := append(query.StandIns(g, ids), mocks...)
+	if len(at) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("what stands in for its module at %s (a mock), which jk cannot follow and which may still have the old name", firstPaths(at, 4))
 }
 
 // unsearched is what a symbol's rename did not read, after its closing line: what no rename reads,
@@ -175,7 +199,7 @@ func notDone(left []Candidate, form callform.Form, unsearched string) string {
 // they are", summaryLines), and any other is a body's own name, not this declaration's. Where the
 // members of another type may be the renamed one's (Plan.fits), or uses were edited (taken, or
 // asked) or left by name only, something is left: a compiler answers for none of them.
-func renameDone(g *graph.Graph, p *Plan, taken []Candidate, aside []string, lo string) string {
+func renameDone(g *graph.Graph, p *Plan, taken []Candidate, aside []string, lo string, mocks []string) string {
 	rs := p.Renames
 	none := "Nothing is left: the compiler finds no use of the old name"
 	prose := slices.ContainsFunc(p.Candidates, isProse)
@@ -191,6 +215,9 @@ func renameDone(g *graph.Graph, p *Plan, taken []Candidate, aside []string, lo s
 	}
 	if slices.ContainsFunc(p.Left, func(l LeftLocal) bool { return l.byName }) {
 		check = append(check, "the uses by name left above, which may be this one's")
+	}
+	if m := p.mocksLeft(g, mocks); m != "" {
+		check = append(check, m)
 	}
 	if len(aside) > 0 {
 		check = append(check, firstPaths(aside, 5)+", which jk did not read")

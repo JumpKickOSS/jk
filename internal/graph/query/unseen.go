@@ -84,6 +84,8 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 			}
 		case graph.MayAsm:
 			out = append(out, "an assembly file of its package names it ("+at+")")
+		case graph.MayStandIn:
+			out = append(out, StandInClause(at))
 		case graph.MayLink:
 			out = append(out, "a directive gives it to the linker or to another language ("+at+")")
 		}
@@ -102,6 +104,26 @@ func Unseen(g *graph.Graph, n graph.Node) []string {
 		out = append(out, wholeUses(g, owner, n.Kind == graph.KindField || n.Kind == graph.KindProperty)...)
 	}
 	return out
+}
+
+// StandIns are the places ("file:line") that put something in the place of the module of one of ids
+// whose members the facts could not follow ([graph.MayStandIn]): it may still go by an old name.
+func StandIns(g *graph.Graph, ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		for _, e := range g.Incoming(id, graph.RelMayUse) {
+			if at := fmt.Sprintf("%s:%d", e.File, e.Span.Line()); e.Context == graph.MayStandIn && !slices.Contains(out, at) {
+				out = append(out, at)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// StandInClause says of a declaration what a place of [StandIns] may hold.
+func StandInClause(at string) string {
+	return "a value put in its module's place (a mock, " + at + "), which jk cannot follow, may have a member of its name"
 }
 
 // InAssembly is the place ("file:line") of n's declaration when an assembly file of its package
