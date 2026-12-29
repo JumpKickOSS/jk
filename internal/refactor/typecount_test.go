@@ -54,7 +54,7 @@ func TestRenameImplementedTypeCounts(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			tr, g := shapes(t)
-			p, err := planRename(g, tr.root, langRules, "Shape", "Form", noneBuilt, callform.MCP)
+			p, err := planRename(g, tr.root, langRules, nil, "Shape", "Form", noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

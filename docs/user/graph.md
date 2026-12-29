@@ -241,6 +241,11 @@ names it.
 In a module whose path ends in a version (`example.com/lib/v2`, `gopkg.in/yaml.v3`) a declaration is named by its
 package, as the code that uses it writes it (`lib.Foo`), by every command; `v2.Foo` and the whole path name it too.
 A `delete` takes with a Go declaration the imports only it used.
+A string under `[java]` of a `jk.toml` that names a Java, Kotlin, Groovy or Scala class (`[java.application] main`, an attribute, a processor in the
+arguments of `javac`, a plugin's setting, `[java.test]`'s class names) is a use of it: a rename or a move edits it, in the class's own member, in the
+workspace's root and in a member that has no class of that name itself, and a `delete` is refused. `main = "app.MainKt"` follows `Main.kt`
+to its new name. `main` moved to another class takes the key with it, and is not renamed while a key starts a program with it. A
+pattern (`app.Main*`) and a name in another table stay.
 When a TypeScript type's values may be passed as the renamed one's, the closing line is "Left to check
 by hand: …" in place of "Nothing is left".
 A rename of a TypeScript or JavaScript export reaches what tests put in its module's place: the object that a factory of `vi.mock`, `vi.doMock`,

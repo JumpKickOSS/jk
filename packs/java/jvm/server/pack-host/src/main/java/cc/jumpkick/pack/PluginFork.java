@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.cache.Cas;
 import cc.jumpkick.cache.JkStores;
+import cc.jumpkick.compile.PackagedTree;
 import cc.jumpkick.engine.plugin.HeapLadder;
 import cc.jumpkick.engine.plugin.WorkerFate;
 import cc.jumpkick.host.ChildEnv;
@@ -663,6 +664,14 @@ final class PluginFork {
         Files.deleteIfExists(jar);
         List<Path> classes = x.inputs("classes");
         if (classes.isEmpty()) return failed(x, "plugin " + id + " packager: no classes input");
+        Map<String, Object> gone = MainClass.missing(
+                spec,
+                PackagedTree.of(classes.getFirst()),
+                List.copyOf(x.named(Plugins.ROLE_ENTRY).values()));
+        if (gone != null) {
+            x.event("diagnostic", J.obj("diagnostic", gone));
+            return new PackWorkerMain.Outcome("failed", 1, List.of(), 1);
+        }
         Path moduleDir = Path.of(J.str(spec, "moduleDir", J.str(x.params, "cwd", ".")));
         Path scratch = Files.createTempDirectory(jar.getParent(), ".package-");
         try {

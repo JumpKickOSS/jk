@@ -58,7 +58,7 @@ func TestPlanTemplateUses(t *testing.T) {
 		t.Run(c.address+">"+c.to, func(t *testing.T) {
 			tr, _ := shapes(t)
 			tr.template("web/sq.html", page)
-			p, err := planRename(tr.graph(), tr.root, langRules, c.address, c.to, func(string) bool { return true }, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, langRules, nil, c.address, c.to, func(string) bool { return true }, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ func TestPlanUsesByNameInCode(t *testing.T) {
 			DeclKinds: []graph.DeclKind{kind}, Unique: true, Hidden: true, Context: "dynamic x"}
 	}
 	f.Mentions = []graph.Mention{mention("getSide", graph.RelCall, graph.KindMethod)}
-	p, err := planRename(tr.graph(), tr.root, langRules, "Sq.getSide", "getEdge", noneBuilt, callform.MCP)
+	p, err := planRename(tr.graph(), tr.root, langRules, nil, "Sq.getSide", "getEdge", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,13 +99,13 @@ func TestPlanUsesByNameInCode(t *testing.T) {
 			{Symbol: ty + "grow().", Kind: graph.KindMethod, Name: "grow", Parent: ty, Span: span(body, 2, "grow", 0)}}
 	}
 	g := tr.graph()
-	if p, err = planRename(g, tr.root, langRules, "Sq.grow", "swell", noneBuilt, callform.MCP); err != nil {
+	if p, err = planRename(g, tr.root, langRules, nil, "Sq.grow", "swell", noneBuilt, callform.MCP); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.Left) != 1 || p.Left[0].In != "q/Loose.x:2" {
 		t.Errorf("left %v, want the use by name", p.Left)
 	}
-	if _, err := planDelete(g, tr.root, langRules, "Sq.grow", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "q/Loose.x:2") {
+	if _, err := planDelete(g, tr.root, langRules, nil, "Sq.grow", "", noneBuilt); err == nil || !strings.Contains(err.Error(), "q/Loose.x:2") {
 		t.Errorf("a delete of a method a use by name may be of: %v", err)
 	}
 }
@@ -122,14 +122,14 @@ func TestPlanUsesByANameMadeAtRunTime(t *testing.T) {
 		address, to string
 		left        int
 	}{{"Sq.getSide", "getEdge", 1}, {"Sq.setSide", "setEdge", 0}} {
-		p, err := planRename(g, tr.root, langRules, c.address, c.to, noneBuilt, callform.MCP)
+		p, err := planRename(g, tr.root, langRules, nil, c.address, c.to, noneBuilt, callform.MCP)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(p.Left) != c.left || c.left > 0 && (p.Left[0].In != "q/Loose.x:2" || !strings.Contains(p.Left[0].Why, "made at run time")) {
 			t.Errorf("%s: left %v, want %d", c.address, p.Left, c.left)
 		}
-		_, err = planDelete(g, tr.root, langRules, c.address, "", noneBuilt)
+		_, err = planDelete(g, tr.root, langRules, nil, c.address, "", noneBuilt)
 		if refused := err != nil && strings.Contains(err.Error(), "q/Loose.x:2"); refused != (c.left > 0) {
 			t.Errorf("a delete of %s: %v", c.address, err)
 		}
@@ -155,7 +155,7 @@ func TestPlanInComments(t *testing.T) {
 	f.Refs = []graph.Ref{{From: sFill, To: sFill, Rel: graph.RelCall, Span: span(boxSrc, 5, "fill", 1)}}
 	g := tr.graph()
 
-	p, err := planRename(g, tr.root, langRules, "Sq.area", "surface", noneBuilt, callform.MCP)
+	p, err := planRename(g, tr.root, langRules, nil, "Sq.area", "surface", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestPlanInComments(t *testing.T) {
 		t.Errorf("doc edits %d, want none", p.docs)
 	}
 
-	p, err = planRename(g, tr.root, langRules, "Box.fill", "load", noneBuilt, callform.MCP)
+	p, err = planRename(g, tr.root, langRules, nil, "Box.fill", "load", noneBuilt, callform.MCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestPlanInStrings(t *testing.T) {
 			case c.others:
 				f.Decls = []graph.Decl{{Symbol: sJPost, Kind: graph.KindMethod, Name: "post", Span: span(c.body, 3, "post", 0)}}
 			}
-			p, err := planRename(tr.graph(), tr.root, langRules, "Ledger.post", "record", noneBuilt, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, langRules, nil, "Ledger.post", "record", noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

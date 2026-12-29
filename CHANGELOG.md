@@ -20,6 +20,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Moving a TypeScript file edits more of what names it**: `new URL("./job.ts", import.meta.url)`, also as `./job.js`, `vi.mock` and
   `jest.mock`, and the imports of a `.vue` file through an alias of a referenced `tsconfig` (`@/`), which had the move refused.
   So are tests, scripts and configurations that no `tsconfig.json` includes. An `import.meta.glob` that no longer takes the file is listed.
+- **A renamed or moved Java class takes `jk.toml` with it.** `jk code rename Main Launch` left `[java.application] main = "…Main"`, the
+  build passed and `jk run` died. Every string under `[java]` that names the class follows, in the member, the workspace's root and
+  the members that name it, also after a move of the file (`MainKt` too) or of `main` itself; a delete of a named class is refused.
+- **`jk build` fails when `[java.application] main` names a class that nothing has**, neither the project nor its runtime class path.
 - **The build that checks an edit runs no tests in Node, Maven and Gradle projects**, as its answer says. It ran them all and said
   "Tests not run". Maven and Gradle still compile them.
 - **Your `MAVEN_OPTS` and `GRADLE_OPTS` add to jk's.** With one set, Maven's or Gradle's output was not in UTF-8 unless the

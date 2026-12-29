@@ -93,7 +93,7 @@ func TestRenameOfWhatAssemblyNames(t *testing.T) {
 	writeFiles(t, root, map[string]string{"p/A.x": src})
 	tr := renameTree(t, root)
 	tr.frags[0].Refs = append(tr.frags[0].Refs, graph.Ref{To: tr.frags[0].Decls[1].Symbol, Rel: graph.RelMayUse, Context: graph.MayAsm, Span: graph.Span{Start: graph.Pos{Line: 3, Col: 7}, End: graph.Pos{Line: 3, Col: 7}}})
-	_, err := planRename(tr.graph(), root, langRules, "A.run", "walk", noneBuilt, callform.MCP)
+	_, err := planRename(tr.graph(), root, langRules, nil, "A.run", "walk", noneBuilt, callform.MCP)
 	if err == nil || !strings.Contains(err.Error(), "an assembly file of its package names A.run() (p/A.x:3)") {
 		t.Errorf("%v", err)
 	}

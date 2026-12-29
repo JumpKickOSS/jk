@@ -48,7 +48,7 @@ func TestPlanPropertyFamily(t *testing.T) {
 	}{
 		{"Shape.label", "title", 5}, {"Sq.label", "title", 5}, {"Shape.area", "size", 3}, {"C.area", "size", 3},
 	} {
-		p, err := planRename(g, tr.root, langRules, tc.address, tc.to, noneBuilt, callform.MCP)
+		p, err := planRename(g, tr.root, langRules, nil, tc.address, tc.to, noneBuilt, callform.MCP)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.address, err)
 		}
@@ -57,7 +57,7 @@ func TestPlanPropertyFamily(t *testing.T) {
 		}
 	}
 	// The new name is one a type that implements it has already.
-	if _, err := planRename(g, tr.root, langRules, "Shape.label", "wide", noneBuilt, callform.MCP); err == nil || !strings.Contains(err.Error(), "already declares wide") {
+	if _, err := planRename(g, tr.root, langRules, nil, "Shape.label", "wide", noneBuilt, callform.MCP); err == nil || !strings.Contains(err.Error(), "already declares wide") {
 		t.Errorf("a taken name: %v", err)
 	}
 }

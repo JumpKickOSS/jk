@@ -48,7 +48,7 @@ var identTail = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile
 
 // planMove computes the move of address (a static method's every overload, or a static field) to
 // the type to, or refuses with the reason.
-func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, to string, built func(p string) bool) (*movePlan, error) {
+func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, ms *manifests, address, to string, built func(p string) bool) (*movePlan, error) {
 	address, to = normAddress(address), normAddress(to)
 	nodes, err := chooser{g: g, nobody: "Nothing was moved", keep: func(n graph.Node) bool {
 		switch n.Kind {
@@ -152,6 +152,12 @@ func planMove(g *graph.Graph, root string, rules map[string]*protocol.RefactorRu
 		}
 		addImport(file, strings.ReplaceAll(mv.Import, "{name}", q))
 		return t.Name
+	}
+	// A program that starts with a moved function starts with it in its new type.
+	if from, id, ok := typeNameOf(src.ID); ok && slices.ContainsFunc(nodes, func(n graph.Node) bool { return entry(r, n) }) {
+		if now, _, ok := typeNameOf(dest.ID); ok {
+			ms.edits(g, r, []typeChange{{id: id, from: from, to: now, file: src.File, entry: true}}, edits)
+		}
 	}
 	var hazards []string
 	requalified := map[string]int{} // file → qualifiers naming the old type that now name the new
@@ -677,7 +683,11 @@ func (e *call) move(ctx context.Context, r tools.RefactorRequest) (string, error
 	if err != nil {
 		return "", err
 	}
-	p, err := planMove(v.Graph, v.Root, v.Refactor, r.Address, r.To, builtMembers(v))
+	ms, err := readManifests(v.Root, v.Members, v.Refactor)
+	if err != nil {
+		return "", err
+	}
+	p, err := planMove(v.Graph, v.Root, v.Refactor, ms, r.Address, r.To, builtMembers(v))
 	if err != nil {
 		if call, ok := typeMoveCall(v.Graph, v.Refactor, r.Address, r.To, callform.Of(ctx)); ok {
 			return "", refuse("Nothing was moved: move moves a member to another type; a type moves to another package by rename to its qualified name: %s", call)

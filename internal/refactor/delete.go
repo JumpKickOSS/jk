@@ -27,8 +27,9 @@ type deletion struct {
 }
 
 // planDelete computes the safe delete of address (every overload of a method; kind narrows the
-// address to methods, fields or types) from g's exact facts, or refuses with every use.
-func planDelete(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, address, kind string, built func(p string) bool) (*deletion, error) {
+// address to methods, fields or types) from g's exact facts, or refuses with every use, those in the
+// manifests ms (nil: none is read) among them.
+func planDelete(g *graph.Graph, root string, rules map[string]*protocol.RefactorRules, ms *manifests, address, kind string, built func(p string) bool) (*deletion, error) {
 	address = normAddress(address)
 	nodes, err := chooser{g: g, nobody: "Nothing was deleted", keep: func(n graph.Node) bool {
 		switch kind {
@@ -106,6 +107,11 @@ func planDelete(g *graph.Graph, root string, rules map[string]*protocol.Refactor
 		}
 	}
 	for _, n := range nodes {
+		if t, id, ok := typeNameOf(n.ID); ok && isTypeKind(n.Kind) {
+			for _, u := range ms.uses(g, r, id, t, "") {
+				uses = append(uses, "  "+u.place())
+			}
+		}
 		if !exactFile(g, n.File) {
 			blind = append(blind, n.File)
 		}
@@ -313,7 +319,11 @@ func (e *call) safeDelete(ctx context.Context, r tools.RefactorRequest) (string,
 	if err != nil {
 		return "", err
 	}
-	d, err := planDelete(v.Graph, v.Root, v.Refactor, r.Address, r.Kind, builtMembers(v))
+	ms, err := readManifests(v.Root, v.Members, v.Refactor)
+	if err != nil {
+		return "", err
+	}
+	d, err := planDelete(v.Graph, v.Root, v.Refactor, ms, r.Address, r.Kind, builtMembers(v))
 	if err != nil {
 		return "", passFailed(v, err)
 	}

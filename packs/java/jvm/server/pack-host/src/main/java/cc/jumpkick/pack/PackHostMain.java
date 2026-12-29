@@ -158,6 +158,26 @@ public final class PackHostMain {
                 // so the edits refuse a new name; package-info and module-info keep theirs. A file
                 // moved to a dotted package name goes to that package's directory.
                 "typeMoves", true,
+                // A string of [java] that holds a type's qualified name is that type: a class a program
+                // starts with, a processor of javac's arguments, a plugin's setting, an exclude of the jar.
+                // Whether a class is where the program starts, a build says (MainClass).
+                "manifest",
+                        J.obj(
+                                "tables", J.list("java", "profiles.*.java"),
+                                "entry", J.list("java.application.main", "java.native.main", "java.image.main"),
+                                "simple",
+                                        J.list(
+                                                "java.test.include-classes",
+                                                "java.test.exclude-classes",
+                                                "java.test.suites.*.classes",
+                                                "java.test.suites.*.exclude-classes"),
+                                "names",
+                                        J.list(
+                                                J.obj("namespace", ".", "nested", "$"),
+                                                J.obj("namespace", ".", "nested", "."),
+                                                J.obj("namespace", "/", "nested", "$")),
+                                // Kotlin's class of a file's functions and properties (@file:JvmName names another).
+                                "fileTypes", J.list(J.obj("suffix", ".kt", "name", "{Name}Kt"))),
                 "fileMoves",
                         J.obj(
                                 "edits",

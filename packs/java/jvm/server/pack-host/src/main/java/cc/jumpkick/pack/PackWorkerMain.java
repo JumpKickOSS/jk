@@ -862,6 +862,11 @@ public final class PackWorkerMain {
         // The classes, with what jk lays over them (a worker's vendored siblings), merged as jk's
         // packaging merges them.
         PackagedTree tree = PackagedClasses.packagedClasses(in, x.inputs("contributes"));
+        Map<String, Object> gone = MainClass.missing(spec, tree, x.inputs("dependency"));
+        if (gone != null) {
+            x.event("diagnostic", J.obj("diagnostic", gone));
+            return new Outcome("failed", 1, List.of(), 1);
+        }
         // [java.jar] exclude: entries the jar leaves out (the classes tree keeps them).
         List<String> exclude = J.strs(spec, "exclude");
         if (!exclude.isEmpty()) tree = tree.without(JarExcludes.matcher(exclude));
