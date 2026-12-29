@@ -226,6 +226,14 @@ func (p *Pack) planMember(ctx context.Context, in protocol.PlanParams, m protoco
 	if err != nil || pc.goenv == nil || pc.pkgs == nil && len(diags) > 0 {
 		return nil, nil, diags, err
 	}
+	if pc.listsTests(in.Verb) {
+		p.mu.Lock()
+		if p.planTested == nil {
+			p.planTested = map[string]map[string]bool{}
+		}
+		p.planTested[testedKey(in.Root, m.Member)] = pc.tested()
+		p.mu.Unlock()
+	}
 	aimed, ok := pc.aim(in.Verb)
 	if diags = append(diags, aimed...); !ok {
 		return nil, nil, diags, nil
@@ -307,7 +315,8 @@ func (p *Pack) load(ctx context.Context, pc *planCtx, goBin string, tests bool) 
 	pc.goenv = ge
 	t0 = time.Now()
 	pc.modules = moduleFiles(pc.dir, ge)
-	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, pc.dir, ge.listKey+"\x00"+strings.Join(golist.GoEnv(pc.offline), "\x00"), env, pc.modules, tests)
+	own := append(golist.GoEnv(pc.offline), pc.listEnv()...)
+	pkgs, err := p.lists.list(ctx, p.opts.Runner, goBin, pc.dir, ge.listKey+"\x00"+strings.Join(own, "\x00"), append(env, own...), pc.modules, tests)
 	phases.Mark("go.list", t0, "member", pc.member, "packages", len(pkgs))
 	if err != nil {
 		return []protocol.Diagnostic{{Severity: protocol.SeverityError, Code: "go:list", Message: goMessage(err.Error(), pc.offline)}}, nil
@@ -327,6 +336,19 @@ func (p *Pack) load(ctx context.Context, pc *planCtx, goBin string, tests bool) 
 		}
 	}
 	return diags, nil
+}
+
+// listEnv is what go list has of the member's [go] table: its tags and cgo, which choose the files that
+// its builds and tests compile.
+func (pc *planCtx) listEnv() []string {
+	var out []string
+	if len(pc.config.Tags) > 0 {
+		out = append(out, "GOFLAGS="+strings.TrimSpace(pc.goenv.keyed["GOFLAGS"]+" -tags="+strings.Join(pc.config.Tags, ",")))
+	}
+	if pc.config.Cgo != nil {
+		out = append(out, "CGO_ENABLED="+cgoValue(*pc.config.Cgo))
+	}
+	return out
 }
 
 func listDiagnostic(ip string, e *golist.PackageError, offline bool) protocol.Diagnostic {
@@ -1219,12 +1241,25 @@ func (pc *planCtx) narrowed() bool {
 	return pc.request != nil && pc.request.Tests != nil && len(pc.request.Tests.Containers) > 0
 }
 
+// hasTests reports whether the go command builds a test program for pk: it has a test file that the
+// build's constraints do not leave out.
+func hasTests(pk *golist.Package) bool { return len(pk.TestGoFiles)+len(pk.XTestGoFiles) > 0 }
+
+// tested says, by import path, which of the module's packages have tests.
+func (pc *planCtx) tested() map[string]bool {
+	out := map[string]bool{}
+	for _, pk := range pc.basePackages() {
+		out[pk.ImportPath] = hasTests(pk)
+	}
+	return out
+}
+
 // testPackages are the module's packages with test files.
 func (pc *planCtx) testPackages() []*golist.Package {
 	var out []*golist.Package
 	sel := pc.request
 	for _, pk := range pc.basePackages() {
-		if len(pk.TestGoFiles)+len(pk.XTestGoFiles) == 0 {
+		if !hasTests(pk) {
 			continue
 		}
 		if sel != nil && sel.Tests != nil && len(sel.Tests.Containers) > 0 {

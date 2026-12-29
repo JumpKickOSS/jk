@@ -143,6 +143,8 @@ func (p *Pack) cgoUsers(ctx context.Context, pc *planCtx, mains []*golist.Packag
 	on := *pc
 	on.jobEnv = maps.Clone(pc.jobEnv)
 	on.jobEnv["CGO_ENABLED"] = "1"
+	yes := true
+	on.config.Cgo = &yes
 	if diags, err := p.load(ctx, &on, goBin, false); err != nil || len(diags) > 0 {
 		return diags, err
 	}

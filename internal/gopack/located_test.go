@@ -306,7 +306,7 @@ func TestRaceLineIsNoLocation(t *testing.T) {
 {"Action":"fail","Package":"p","Test":"TestR"}
 {"Action":"fail","Package":"p"}
 `, "    "+name+":1867: race detected during execution of test\n")
-		r, err := testjson.Parse(strings.NewReader(stream), root, newSources(root, root).locate)
+		r, err := testjson.Parse(strings.NewReader(stream), root, newSources(root, root).locate, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
