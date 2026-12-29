@@ -590,6 +590,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   leaves beside an output such as `dist/esm`.
 - **After an edit, Vitest and Jest run a package's whole suite when its tests read what its build writes.** Only the tests that import the
   edited file ran, and one that imports `../dist` was carried over as passed.
+- **A Node run in which no test ran says "No test ran"**, not "Tests passed": Vitest or Jest with `--passWithNoTests`,
+  or `node --test` with a pattern that matches no file.
 - **`GOOS` and `GOARCH` in the terminal, or from `go env -w`, choose what `jk build` builds,** as for `go build`, and
   the platform is named. It built for this machine under them. Tests or a program that this machine cannot
   run are refused with the reason, where they failed "outside any test".

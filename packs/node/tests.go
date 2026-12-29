@@ -1007,6 +1007,12 @@ func (p *Pack) collect(_ context.Context, in protocol.CollectParams) (protocol.C
 		// A lost record costs a whole suite next time.
 		_ = writeLastPass(pp.file, &lastPass{Snap: pp.snap, At: at, Report: report, Cases: kept(res.Cases), Containers: res.Containers})
 	}
+	if none := func(d protocol.Diagnostic) bool { return d.Code == codeNoTestRan }; written && !in.Failed && len(silent)+len(res.Cases) == 0 &&
+		mark != markSelection && (!related || pending) && !slices.ContainsFunc(res.Diagnostics, none) {
+		// Vitest and Jest told to pass so, or node --test with a pattern that matches no file.
+		res.Diagnostics = append(res.Diagnostics, protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNoTestRan,
+			Message: label + ": the test script passed, but no test ran: its runner found none"})
+	}
 	res.Containers = append(res.Containers, outermost(label, res.Containers)...)
 	return res, nil
 }

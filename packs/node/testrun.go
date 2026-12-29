@@ -37,7 +37,8 @@ const codeNoReport = "node:cases-unknown"
 // codeNotBuilt is the diagnostic of packages that no script jk runs builds, though the root's would.
 const codeNotBuilt = "node:not-built"
 
-// codeNoTestRan is the diagnostic of a file of node:test that node passed with no test run.
+// codeNoTestRan is the diagnostic of a file of node:test that node passed with no test run, and of a
+// test script that passed though its runner found none.
 const codeNoTestRan = "node" + protocol.NoTestRanSuffix
 
 // placement is how the script's runner is given jk's reporter and jk test -S's selection.
