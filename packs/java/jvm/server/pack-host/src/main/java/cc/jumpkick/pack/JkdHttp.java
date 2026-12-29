@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.HttpStatusException;
 import cc.jumpkick.http.OfflineException;
@@ -78,7 +79,8 @@ final class JkdHttp extends HttpClient {
             throw new OfflineException(request.uri());
         String method = request.method();
         if (!method.equals("GET") && !method.equals("POST")) {
-            throw new IOException("jkd sends GET and POST only, not " + method + " " + request.uri());
+            throw new IOException(
+                    "jkd sends GET and POST only, not " + method + " " + SafeUri.forMessage(request.uri()));
         }
         Path body = null;
         try {
@@ -105,7 +107,9 @@ final class JkdHttp extends HttpClient {
                     status = 304;
                 } else {
                     String path = J.str(r, "path");
-                    if (path == null) throw new IOException("fetch/get " + request.uri() + ": jkd answered no file");
+                    if (path == null)
+                        throw new IOException(
+                                "fetch/get " + SafeUri.forMessage(request.uri()) + ": jkd answered no file");
                     Path p = Path.of(path);
                     try {
                         answer = Files.readAllBytes(p);

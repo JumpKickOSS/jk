@@ -14,6 +14,7 @@ import (
 	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/osfile"
 	"jumpkick.build/jk/internal/pack"
+	"jumpkick.build/jk/internal/rpc"
 	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/workspace"
 	"jumpkick.build/jk/protocol"
@@ -122,7 +123,9 @@ func (p *Pipeline) ProjectTemplates(ctx context.Context, in protocol.TemplatesPa
 // to a repository's top, the home directory or a ceiling; a group root does not count) is the
 // project it joins as a member, unless NoMember. The pack renders the template into the target;
 // jkd then lists the member in the root's [workspace] members.
-func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams) (protocol.NewProjectResult, error) {
+func (p *Pipeline) ProjectNew(ctx context.Context, in protocol.NewProjectParams) (_ protocol.NewProjectResult, err error) {
+	held := p.askerSecrets(in.Env)
+	defer func() { err = maskedError(held, err) }()
 	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	var out protocol.NewProjectResult
 	if in.Target == "" || !filepath.IsAbs(in.Target) {
@@ -319,9 +322,10 @@ func (p *Pipeline) ProjectLint(ctx context.Context, in protocol.TemplateLintPara
 // that a pack's descriptor gives the role "import" (in the order its patterns are declared), of
 // the tool the directory builds with where it holds several tools' build files; that pack imports
 // it.
-func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (protocol.ImportResult, error) {
+func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) (_ protocol.ImportResult, err error) {
 	var out protocol.ImportResult
 	held := p.askerSecrets(in.Env)
+	defer func() { err = maskedError(held, err) }()
 	ctx, in.Env = asked(ctx, in.Env, in.Offline), nil
 	packName, source, err := p.importer(in)
 	if err != nil {
@@ -345,6 +349,28 @@ func (p *Pipeline) ProjectImport(ctx context.Context, in protocol.ImportParams) 
 	}
 	out.Pack, out.Source = packName, source
 	return secrets.Masked(held, out)
+}
+
+// maskedError is err with no secret of held and no URL's login in what it says.
+func maskedError(held *secrets.Set, err error) error {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	var re *rpc.Error
+	if errors.As(err, &re) {
+		text = re.Message
+	}
+	said := secrets.WithoutLogins(held.String(text))
+	if said == text {
+		return err
+	}
+	if re == nil {
+		return errors.New(said)
+	}
+	masked := *re
+	masked.Message = said
+	return &masked
 }
 
 // askerSecrets is what of env must be in no answer, log or record: the values of its variables whose

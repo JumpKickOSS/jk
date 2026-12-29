@@ -38,6 +38,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class NewProjectOpsTest {
 
@@ -618,6 +620,23 @@ class NewProjectOpsTest {
         assertThat(NewProjectOps.frameworkOf("java/helidon/quickstart")).isEqualTo("helidon");
         assertThat(NewProjectOps.frameworkOf("java/app")).isNull();
         assertThat(NewProjectOps.frameworkOf("app")).isNull();
+    }
+
+    /** git would write the login into the clone's own configuration, and the clone's folder is named for its URL. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://bob:zqxlogin@h.example/t.git",
+                "https://zqxlogin@h.example/t.git",
+                "https://h.example/t.git?private_token=zqxlogin",
+                "ssh://git:zqxlogin@h.example/t.git"
+            })
+    void a_template_url_with_a_login_is_refused_naming_git_s_own_source(String ref, @TempDir Path temp) {
+        assertThatThrownBy(() -> NewProjectOps.resolveTemplate(ref, temp))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("h.example/t.git")
+                .hasMessageContaining("git's own credential source")
+                .hasMessageNotContaining("zqxlogin");
     }
 
     /** A template tree the engine jar ships, in the checkout ({@code java/app}, {@code kotlin/library}, …). */

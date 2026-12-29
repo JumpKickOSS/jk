@@ -68,7 +68,9 @@ Masked are the values your project declares:
   looks like a secret; when your shell has the name too, its value counts and not the file's;
 - those of the variables `[env] require` and `optional` list, where the name reads as a credential, and what a
   setting with such a name takes from your shell (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`);
-- the password in a proxy's URL (`HTTPS_PROXY`, `HTTP_PROXY`), and that URL.
+- the password in a proxy's URL (`HTTPS_PROXY`, `HTTP_PROXY`), and that URL;
+- a login written in a URL of a `jk.toml`, or in one you give `jk publish --repository`, `jk image --registry`
+  or `jk audit --advisories`.
 
 They are masked in:
 
@@ -84,8 +86,16 @@ beside it is masked too. These files are readable by you alone, on Windows too w
 and the jk home lie (there, the Administrators and the system can read those in your profile as well). A cached result whose
 report holds what is a secret now is not used: the step runs again.
 
+A login written in a URL (`https://user:password@…`, a token in its place, `?token=…`) is no way to log in to
+anything through jk. jk leaves it out of each URL it says, keeps or writes, and where one was needed says what
+stores it: `jk repo login` for repositories, `docker login` for image registries, git's own credential source for
+templates and git dependencies, which are refused with a login in the URL. The arguments you give a program after
+`jk run --` are not kept in the history.
+
 Not masked, so keep secrets out of them:
 
+- an argument of a program that prints it, or that another user of the machine reads in the process list while
+  the program runs;
 - a value of fewer than 6 characters, one a program changed (base64, a hash, one letter a line), and what is
   left of one that a program shortened by itself;
 - what a program writes in another encoding than UTF-8, where the value has letters outside ASCII. The JVMs

@@ -5,6 +5,7 @@ import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.GlobalConfig;
 import cc.jumpkick.config.NetworkConfig;
 import cc.jumpkick.config.RunNotices;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.IOException;

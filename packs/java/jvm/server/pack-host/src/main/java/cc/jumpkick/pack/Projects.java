@@ -2,12 +2,13 @@
 package cc.jumpkick.pack;
 
 import cc.jumpkick.compat.ImportProgress;
+import cc.jumpkick.compat.ImportSecrets;
 import cc.jumpkick.compat.ProjectImport;
 import cc.jumpkick.compat.ToolProgress;
 import cc.jumpkick.compat.ToolProvisioning;
-import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
+import cc.jumpkick.discovery.GradleProbe;
 import cc.jumpkick.engine.runtime.NewProjectOps;
 import cc.jumpkick.giter8.Giter8TemplateIndex;
 import cc.jumpkick.giter8.TemplateLint;
@@ -220,12 +221,13 @@ final class Projects {
                 tmp,
                 ToolProgress.NONE,
                 new ToolDownloads(jkd.get(), downloads),
-                gradleUserHome()));
+                GradleProbe.gradleUserHome()));
         List<Object> notes = new ArrayList<>();
+        ImportSecrets secrets = ImportSecrets.current();
         ImportProgress progress = new ImportProgress() {
             @Override
             public void milestone(String line) {
-                notes.add(line);
+                notes.add(secrets.shown(line));
             }
         };
         String report = J.str(p, "report");
@@ -269,16 +271,5 @@ final class Projects {
                 notes,
                 "report",
                 o.report() == null ? null : o.report().toString());
-    }
-
-    /**
-     * Where Gradle keeps its user home for an import: the {@code GRADLE_USER_HOME} of the terminal
-     * that asked, else {@code .gradle} under this host's {@code user.home} (HOME as jkd gave it), so a
-     * jkd under a private home never writes the account's {@code ~/.gradle}.
-     */
-    static Path gradleUserHome() {
-        String set = BuildEnv.get("GRADLE_USER_HOME");
-        if (set != null && !set.isBlank()) return Path.of(set);
-        return Path.of(System.getProperty("user.home")).resolve(".gradle");
     }
 }

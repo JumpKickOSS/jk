@@ -23,6 +23,7 @@ import cc.jumpkick.host.Os;
 import cc.jumpkick.host.OwnerOnlyFiles;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.ProxyEnvironment;
 import cc.jumpkick.lock.ManifestPaths;
 import cc.jumpkick.model.Layout;
@@ -339,6 +340,7 @@ public final class NewProjectOps {
      * catalogue, then a remote clone.
      */
     private static Located locate(String ref, @Nullable String lang, Path cwd) throws IOException {
+        refuseLogin(ref);
         Optional<Path> local = localTemplate(ref, cwd);
         if (local.isPresent()) return new Located(local.get(), Optional.empty(), null, true);
         if (!ref.contains("://")) cloneCatalogues();
@@ -429,6 +431,7 @@ public final class NewProjectOps {
     }
 
     static Path resolveTemplate(String ref, @Nullable String lang, Path cwd) throws IOException {
+        refuseLogin(ref);
         Optional<Path> local = localTemplate(ref, cwd);
         if (local.isPresent()) return local.get();
 
@@ -454,7 +457,7 @@ public final class NewProjectOps {
         if (looksRemoteTemplate(ref)) {
             return cloneRemoteTemplate(ref);
         }
-        throw new IllegalArgumentException("unknown template ref: " + ref);
+        throw new IllegalArgumentException("unknown template ref: " + SafeUri.forMessage(ref));
     }
 
     /**
@@ -525,6 +528,12 @@ public final class NewProjectOps {
                 + name + ".g8 with a .jk-template.toml";
     }
 
+    private static void refuseLogin(String ref) {
+        if (SafeUri.hasLogin(ref)) {
+            throw new IllegalArgumentException(OfficialTemplatesFreshen.loginRefusal("the template URL", ref));
+        }
+    }
+
     private static boolean looksRemoteTemplate(String ref) {
         String r = ref.strip();
         if (r.startsWith("https://") || r.startsWith("http://") || r.startsWith("git@") || r.startsWith("ssh://")) {
@@ -587,7 +596,7 @@ public final class NewProjectOps {
         if (result.exit() != 0) {
             PathUtil.deleteRecursivelyOrThrow(staging);
             String out = result.output();
-            throw new IOException("git clone failed: " + (out.isBlank() ? "(no output)" : out.strip()));
+            throw new IOException("git clone failed: " + (out.isBlank() ? "(no output)" : SafeUri.inText(out.strip())));
         }
         try {
             AtomicWrites.publish(staging, dest);

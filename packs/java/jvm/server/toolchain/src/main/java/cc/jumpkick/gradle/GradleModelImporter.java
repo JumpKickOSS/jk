@@ -9,6 +9,7 @@ import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.NodeImportMapping;
 import cc.jumpkick.compat.PortablePaths;
+import cc.jumpkick.compat.RepositoryUrls;
 import cc.jumpkick.config.UserConfigEditor;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.FixtureRoots;
@@ -31,7 +32,6 @@ import cc.jumpkick.version.Versions;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -1369,13 +1369,8 @@ final class GradleModelImporter {
         }
         String normalized = url.endsWith("/") ? url : url + "/";
         if (repositories.containsKey(normalized)) return;
-        URI uri;
-        try {
-            uri = RepositorySpec.normalizedUrl(new URI(normalized));
-        } catch (URISyntaxException e) {
-            report.warning("repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
-            return;
-        }
+        URI uri = RepositoryUrls.read(repo.name(), normalized, report);
+        if (uri == null) return;
         String name = repositoryName(repo.name());
         repositories.put(
                 normalized,

@@ -25,6 +25,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"jumpkick.build/jk/internal/cas"
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // File is the quarantine's path under the workspace root, as messages name it.
@@ -280,7 +281,8 @@ func IsURL(s string) bool { return urlRE().MatchString(strings.TrimSpace(s)) }
 
 var urlRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://\S+$`) })
 
-// IssueOf reads the issue given as an id, a URL, or an id then a URL.
+// IssueOf reads the issue given as an id, a URL, or an id then a URL. The URL goes into a file people
+// commit, so without a login.
 func IssueOf(given []string) (id, url string, err error) {
 	switch len(given) {
 	case 1:
@@ -289,14 +291,14 @@ func IssueOf(given []string) (id, url string, err error) {
 			return "", "", errors.New("an issue needs an id or a URL")
 		}
 		if IsURL(v) {
-			return "", v, nil
+			return "", secrets.WithoutLogins(v), nil
 		}
 		return v, "", nil
 	case 2:
 		if !IsURL(given[1]) {
-			return "", "", fmt.Errorf("not a URL: %s; give the id, then the URL", given[1])
+			return "", "", fmt.Errorf("not a URL: %s; give the id, then the URL", secrets.URLForMessage(given[1]))
 		}
-		return strings.TrimSpace(given[0]), strings.TrimSpace(given[1]), nil
+		return strings.TrimSpace(given[0]), secrets.WithoutLogins(strings.TrimSpace(given[1])), nil
 	}
 	return "", "", errors.New("give the issue's id, its URL, or the id then the URL")
 }

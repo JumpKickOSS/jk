@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // FileName is the allowlist's file under the state directory.
@@ -100,23 +101,24 @@ var encodedSlashOrDot = sync.OnceValue(func() *regexp.Regexp { return regexp.Mus
 // saying why the value is no usable prefix.
 func Canonical(prefix string) (string, error) {
 	u := strings.TrimSpace(prefix)
+	said := secrets.URLForMessage(u)
 	p, err := url.Parse(u)
 	if err != nil || p.Opaque != "" {
-		return "", fmt.Errorf("not a URL: %s", u)
+		return "", fmt.Errorf("not a URL: %s", said)
 	}
 	if p.Scheme == "" {
-		return "", fmt.Errorf("not a URL with a scheme and a host: %s", u)
+		return "", fmt.Errorf("not a URL with a scheme and a host: %s", said)
 	}
 	scheme := strings.ToLower(p.Scheme)
 	authority := ""
 	if scheme == "file" {
 		if p.Host != "" || p.User != nil {
-			return "", fmt.Errorf("a file: URL with a host names no local path: %s", u)
+			return "", fmt.Errorf("a file: URL with a host names no local path: %s", said)
 		}
 	} else {
 		host := strings.ToLower(p.Hostname())
 		if host == "" {
-			return "", fmt.Errorf("not a URL with a scheme and a host: %s", u)
+			return "", fmt.Errorf("not a URL with a scheme and a host: %s", said)
 		}
 		if strings.Contains(host, ":") {
 			host = "[" + host + "]"
@@ -127,22 +129,22 @@ func Canonical(prefix string) (string, error) {
 		}
 	}
 	if p.User != nil {
-		return "", fmt.Errorf("a URL with credentials in it is not a source: %s", u)
+		return "", fmt.Errorf("a URL with credentials in it is not a source: %s", said)
 	}
 	path := p.EscapedPath()
 	if path == "" {
 		path = "/"
 	}
 	if encodedSlashOrDot().MatchString(path) {
-		return "", fmt.Errorf("the path percent-encodes a slash or a dot: %s", u)
+		return "", fmt.Errorf("the path percent-encodes a slash or a dot: %s", said)
 	}
 	for _, seg := range strings.Split(path[1:], "/") {
 		if seg == "." || seg == ".." {
-			return "", fmt.Errorf("the path has a . or .. segment: %s", u)
+			return "", fmt.Errorf("the path has a . or .. segment: %s", said)
 		}
 	}
 	if strings.Contains(path, "//") {
-		return "", fmt.Errorf("the path has an empty segment: %s", u)
+		return "", fmt.Errorf("the path has an empty segment: %s", said)
 	}
 	return scheme + "://" + authority + path, nil
 }

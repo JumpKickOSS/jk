@@ -36,6 +36,9 @@ repo, ide, vscode, sync, bsp (`packs/java/pack.json` `verbs`; `cmd/jk/harness.go
 `jk new` (alias `create`) and `jk init` make a project from a template (`jk template list`). Your own
 templates are found in `JK_TEMPLATES` and in the jk home, never in a `templates/` folder above the
 project; one anywhere else is named by its path.
+A template in a git repository is given by its URL. One with a login in it is refused: git's own credential
+source supplies the login (a credential helper, `~/.netrc`, or an SSH URL and your SSH agent).
+
 **Moving a Maven or Gradle build to jk: run `jk import`, then ask a coding agent to finish.** The
 import carries over the common cases, which is most builds' most part (the aim is 80% and up). It
 cannot foresee every custom build script, plugin and quirk, and it does not pretend to: its report
@@ -54,6 +57,12 @@ configuration: `[import] env = ["ARTIFACTORY_USER", "ARTIFACTORY_PASSWORD"]` in
 `<home>/config.toml`, or `JK_IMPORT_ENV=ARTIFACTORY_USER,ARTIFACTORY_PASSWORD` in the shell that runs
 jk. jk's own secrets never pass. An agent's `import` over MCP runs as
 yours does ([../mcp.md](../mcp.md)).
+
+An import never writes a secret of yours. A build can read a password from `gradle.properties` in Gradle's user
+home, from `settings.xml` or from your environment, and use it in any value. Where the property or variable is
+named as a secret is (`nexusPassword`, `CORP_TOKEN`), a repository's URL, a test's environment, an argument, a
+manifest attribute or any other value that holds it is left out of `jk.toml`, and the report names the key and the
+property. A repository is written without the login in its URL; `jk repo login <name>` stores one.
 
 Every variable that jk reads for a resolve or an import is the one of the terminal you ask from, whichever
 terminal started the daemon: `GRADLE_USER_HOME`, the proxies, `JK_REPO_<NAME>_*`,

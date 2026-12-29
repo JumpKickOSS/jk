@@ -159,3 +159,29 @@ func TestJavaStepOutputIsReadAsWritten(t *testing.T) {
 		t.Errorf("the failure does not say what the tool said, masked: %v", b.diagnostics())
 	}
 }
+
+// What names a credential has one rule (internal/secrets LooksSecret); SecretNames holds its words for
+// what jkd never sees, the properties of the user's Gradle and Maven settings.
+func TestSecretNamesAreJkds(t *testing.T) {
+	list := func(file, start, end string) []string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.FromSlash(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, ok := strings.Cut(string(b), start)
+		body, _, closed := strings.Cut(rest, end)
+		words := regexp.MustCompile(`"([A-Z]+)"`).FindAllString(body, -1)
+		if !ok || !closed || len(words) == 0 {
+			t.Fatalf("%s has no list after %q", file, start)
+		}
+		return words
+	}
+	for java, name := range map[string]string{"SECRET_WORDS": "secretWords", "SHORT_WORDS": "shortWords", "LOOKUP_WORDS": "lookupWords"} {
+		mine := list("jvm/shared/host/src/main/java/cc/jumpkick/host/SecretNames.java", "List<String> "+java+" =", ");")
+		jkds := list("../../internal/secrets/secrets.go", "var "+name+" = []string{", "}")
+		if !slices.Equal(mine, jkds) {
+			t.Errorf("SecretNames.%s is\n%s\ninternal/secrets.%s is\n%s", java, mine, name, jkds)
+		}
+	}
+}

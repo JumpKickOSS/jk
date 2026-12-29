@@ -8,6 +8,7 @@ import cc.jumpkick.host.GraalLauncher;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
 import java.io.IOException;
@@ -365,7 +366,8 @@ public final class JdkInstaller {
      */
     private static String requireDigest(@Nullable String sha256, String displayName, URI uri) throws IOException {
         if (sha256 == null || sha256.isBlank()) {
-            throw new IOException("JDK " + displayName + ": no sha256 in the catalog for " + uri + "; not installing");
+            throw new IOException("JDK " + displayName + ": no sha256 in the catalog for " + SafeUri.forMessage(uri)
+                    + "; not installing");
         }
         return sha256.trim();
     }
@@ -385,7 +387,7 @@ public final class JdkInstaller {
             try (var body = response.body()) {
                 body.transferTo(OutputStream.nullOutputStream());
             }
-            throw new IOException("JDK download " + uri + " returned " + response.statusCode());
+            throw new IOException("JDK download " + SafeUri.forMessage(uri) + " returned " + response.statusCode());
         }
         MessageDigest sha = Hashing.newSha256();
         long total = 0;

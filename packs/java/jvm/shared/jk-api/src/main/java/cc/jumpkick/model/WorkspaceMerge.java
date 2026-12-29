@@ -3,6 +3,7 @@ package cc.jumpkick.model;
 
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.RepositorySpec.Permission;
 import cc.jumpkick.model.RepositorySpec.Refusal;
 import java.util.ArrayList;
@@ -472,7 +473,7 @@ public final class WorkspaceMerge {
             List.of(RepositorySpec.CENTRAL, RepositorySpec.GOOGLE, RepositorySpec.JUMPKICK_NAME);
 
     private static String display(RepositorySpec spec) {
-        return RepositorySpec.withoutUserInfo(spec.url().toString());
+        return SafeUri.withoutUserInfo(spec.url().toString());
     }
 
     /**

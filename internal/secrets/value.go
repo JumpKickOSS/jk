@@ -104,12 +104,7 @@ func logins(value string) []string {
 		if i < 0 {
 			return out
 		}
-		scheme := rest[:i]
-		if j := strings.LastIndexFunc(scheme, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("+-.", r)
-		}); j >= 0 {
-			scheme = scheme[j+1:]
-		}
+		scheme := rest[schemeAt(rest[:i]):i]
 		rest = rest[i+len("://"):]
 		whole := rest
 		if j := strings.IndexFunc(whole, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`"'`, r) }); j >= 0 {

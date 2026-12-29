@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,4 +54,12 @@ func TestDefaultClientRefusesARedirectToPlainHTTP(t *testing.T) {
 		t.Fatalf("an https to https redirect: %v", err)
 	}
 	resp.Body.Close()
+}
+
+// A catalog may name an address with a login; a refusal says the address without it.
+func TestARefusalSaysNoLogin(t *testing.T) {
+	err := Entry{ChecksumURL: "http://bob:zqxlogin@h.example/sums?token=zqxlogin"}.plainHTTPVouched()
+	if err == nil || strings.Contains(err.Error(), "zqxlogin") || !strings.Contains(err.Error(), "http://h.example/sums") {
+		t.Errorf("got %v", err)
+	}
 }

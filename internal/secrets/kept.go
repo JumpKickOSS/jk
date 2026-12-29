@@ -56,8 +56,8 @@ func (h *held) masked(text []byte, keys bool) []byte {
 	return []byte(replaced(string(text), spans))
 }
 
-// Writer is w, each write masked line by line before it reaches it: for a writer whose every write is
-// whole lines (a log's).
+// Writer is w, each write masked line by line before it reaches it, the logins in its URLs too: for a
+// writer whose every write is whole lines (a log's).
 func (s *Set) Writer(w io.Writer) io.Writer { return &maskingWriter{w: w, s: s} }
 
 type maskingWriter struct {
@@ -72,6 +72,9 @@ func (m *maskingWriter) Write(p []byte) (int, error) {
 		for l := range bytes.Lines(p) {
 			out = append(out, m.s.Line(l)...)
 		}
+	}
+	if bytes.Contains(out, []byte("://")) {
+		out = []byte(WithoutLogins(string(out)))
 	}
 	if _, err := m.w.Write(out); err != nil {
 		return 0, err

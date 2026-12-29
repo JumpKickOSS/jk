@@ -798,9 +798,6 @@
         "request": {
           "$ref": "client-job.schema.json#/$defs/BuildRequest"
         },
-        "args": {
-          "description": "The submit's verb-specific arguments, as sent."
-        },
         "phases": {
           "type": "array",
           "items": {

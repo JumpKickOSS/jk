@@ -20,6 +20,7 @@ import (
 	"jumpkick.build/jk/internal/netproxy"
 	"jumpkick.build/jk/internal/pack"
 	"jumpkick.build/jk/internal/phases"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/webreq"
 	"jumpkick.build/jk/protocol"
 )
@@ -237,7 +238,7 @@ func (f *registryFetch) fetch(ctx context.Context, dir string, p protocol.FetchP
 			phases.Mark("fetch.get", t0, "url", webreq.Redact(p.URL), "bytes", res.SizeBytes, "notFound", res.NotFound, "err", err != nil, "ctxErr", ctx.Err() != nil)
 		}()
 	}
-	p.URL = webreq.WithoutLogin(p.URL)
+	p.URL = secrets.WithoutUser(p.URL) // net/http would send a login in it; jk sends the ones it was given
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return protocol.FetchResult{}, fmt.Errorf("fetch/get: %s is not an http(s) URL", webreq.Redact(p.URL))
@@ -520,7 +521,7 @@ func RegistryFetch(credsDir string, log *slog.Logger) func(context.Context, stri
 // page's 302): nothing was stored, and the error names where it led. One the pack signed itself is
 // sent once and with no login, and every answer to it is the result.
 func (f *registryFetch) put(ctx context.Context, p protocol.PutParams) (protocol.PutResult, error) {
-	p.URL = webreq.WithoutLogin(p.URL)
+	p.URL = secrets.WithoutUser(p.URL) // net/http would send a login in it; jk sends the ones it was given
 	u, err := url.Parse(p.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return protocol.PutResult{}, fmt.Errorf("fetch/put: %s is not an http(s) URL", webreq.Redact(p.URL))

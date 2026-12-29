@@ -21,6 +21,7 @@ import (
 
 	"jumpkick.build/jk/internal/cas"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -482,7 +483,7 @@ func (j *Journal) recover(ws *wsState, stub *Record) (*Summary, error) {
 		Workspace: stub.Workspace, Dir: stub.Dir, BuildNumber: stub.BuildNumber, Job: stub.Job,
 		Origin: stub.Origin, Verb: stub.Verb, Trigger: stub.Trigger, Session: stub.Session,
 		Client: stub.Client, Version: stub.Version, Commit: stub.Commit, Shape: stub.Shape,
-		BegunAt: stub.BegunAt, Request: stub.Request, Args: stub.Args, State: StateRunning,
+		BegunAt: stub.BegunAt, Request: stub.Request, State: StateRunning,
 	}
 	acc := newAccumulator(rec)
 	if sp, err := newSpill(dir, true); err == nil {
@@ -540,12 +541,16 @@ func (j *Journal) Begin(meta Meta) (*Recorder, error) {
 	if err != nil {
 		return nil, fmt.Errorf("journal: %w", err)
 	}
+	request, err := secrets.WithoutLoginsIn(meta.Request)
+	if err != nil {
+		return nil, fmt.Errorf("journal: %w", err)
+	}
 	owner := j.instance
 	rec := &Record{
 		Workspace: cleanDir(meta.Workspace), Dir: meta.Dir, BuildNumber: n, Origin: meta.Origin,
 		Verb: meta.Verb, Trigger: meta.Trigger, Session: meta.Session, Client: meta.Client,
 		Version: meta.Version, Commit: meta.Commit, Shape: meta.Shape, State: StateRunning,
-		BegunAt: j.nowMs(), Request: meta.Request, Args: meta.Args, Owner: &owner,
+		BegunAt: j.nowMs(), Request: request, Owner: &owner,
 	}
 	if rec.Dir == "" {
 		rec.Dir = rec.Workspace

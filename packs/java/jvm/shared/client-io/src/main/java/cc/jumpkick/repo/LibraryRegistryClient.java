@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.repo;
 
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.Http;
 import java.io.IOException;
 import java.net.URI;
@@ -61,7 +62,7 @@ public final class LibraryRegistryClient {
         int status = response.statusCode();
         if (status == 304) return new Result.Unchanged();
         if (status != 200) {
-            throw new IOException("library registry " + source + " returned HTTP " + status);
+            throw new IOException("library registry " + SafeUri.forMessage(source) + " returned HTTP " + status);
         }
         String newEtag = response.headers().firstValue("ETag").orElse(null);
         return new Result.Updated(response.body(), newEtag);

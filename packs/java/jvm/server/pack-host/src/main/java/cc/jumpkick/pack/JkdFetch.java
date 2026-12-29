@@ -9,6 +9,7 @@ import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.ChildEnv;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.ProcessEnv;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HttpStatusException;
@@ -65,7 +66,7 @@ final class JkdFetch implements RepoTransport {
                 Map<String, String> signed)
                 throws IOException, InterruptedException {
             if (method.equals("GET") && bodyPath == null) return fetch(url, realm);
-            throw new IOException("this fetch/get sends GET only, not " + method + " " + url);
+            throw new IOException("this fetch/get sends GET only, not " + method + " " + SafeUri.forMessage(url));
         }
 
         /**
@@ -496,7 +497,7 @@ final class JkdFetch implements RepoTransport {
         Map<String, Object> r = jkd.fetch(uri.toString(), realm);
         if (J.bool(r, "notFound")) return null;
         String path = J.str(r, "path");
-        if (path == null) throw new IOException("fetch/get " + uri + ": jkd answered no file");
+        if (path == null) throw new IOException("fetch/get " + SafeUri.forMessage(uri) + ": jkd answered no file");
         return Path.of(path);
     }
 
@@ -541,11 +542,11 @@ final class JkdFetch implements RepoTransport {
 
     @Override
     public int put(URI uri, byte[] body, String contentType, RepoCredential credential) throws IOException {
-        throw new IOException("the Java pack does not publish: " + uri);
+        throw new IOException("the Java pack does not publish: " + SafeUri.forMessage(uri));
     }
 
     @Override
     public int putFile(URI uri, Path file, String contentType, RepoCredential credential) throws IOException {
-        throw new IOException("the Java pack does not publish: " + uri);
+        throw new IOException("the Java pack does not publish: " + SafeUri.forMessage(uri));
     }
 }

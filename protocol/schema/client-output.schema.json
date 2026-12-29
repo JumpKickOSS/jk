@@ -2442,9 +2442,6 @@
       "additionalProperties": false,
       "description": "jk history show: a run's whole record.",
       "properties": {
-        "args": {
-          "$ref": "client-history.schema.json#/$defs/RunRecord/properties/args"
-        },
         "begunAt": {
           "$ref": "client-history.schema.json#/$defs/RunRecord/properties/begunAt"
         },

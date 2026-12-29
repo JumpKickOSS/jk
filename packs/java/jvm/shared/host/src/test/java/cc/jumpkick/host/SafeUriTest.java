@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-package cc.jumpkick.http;
+package cc.jumpkick.host;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class SafeUriTest {
 
@@ -75,8 +77,8 @@ class SafeUriTest {
 
     @Test
     void shapes_that_have_no_userinfo_to_strip() {
-        assertThat(SafeUri.forMessage(null)).isEqualTo("null");
-        assertThat(SafeUri.withoutUserInfo(null)).isNull();
+        assertThat(SafeUri.forMessage((URI) null)).isEqualTo("null");
+        assertThat(SafeUri.withoutUserInfo((URI) null)).isNull();
         assertThat(SafeUri.forMessage(URI.create("file:///var/tmp/repo/x.jar")))
                 .isEqualTo("file:///var/tmp/repo/x.jar");
         assertThat(SafeUri.forMessage(URI.create("s3://bucket/prefix/x.jar"))).isEqualTo("s3://bucket/prefix/x.jar");
@@ -86,5 +88,35 @@ class SafeUriTest {
         assertThat(SafeUri.forMessage(URI.create("https://h/path@with@ats")))
                 .as("'@' after the authority ends is path text")
                 .isEqualTo("https://h/path@with@ats");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "https://bob:pw@h/x, https://h/x, true",
+        "https://ghp_token@h/x, https://h/x, true",
+        "https://bob:p/w#1@h/x, https://h/x, true",
+        "https://bob:p%zz@h/x, https://h/x, true",
+        "https://h/x?private_token=t, https://h/x?private_token=***, true",
+        "bob:pw@h/x, h/x, true",
+        "ssh://git@h/x.git, ssh://h/x.git, false",
+        "ssh://git:pw@h/x.git, ssh://h/x.git, true",
+        "git@h:x/y.git, git@h:x/y.git, false",
+        "gh:owner/repo@v1, gh:owner/repo@v1, false",
+        "https://h/@scope/x, https://h/@scope/x, false",
+        "https://h:8443/a@b, https://h:8443/a@b, false",
+        "https://h/x@v1, https://h/x@v1, false",
+    })
+    void a_url_as_a_person_wrote_it(String url, String shown, boolean login) {
+        assertThat(SafeUri.forMessage(url)).isEqualTo(shown);
+        assertThat(SafeUri.hasLogin(url)).isEqualTo(login);
+    }
+
+    @Test
+    void every_url_a_text_quotes_loses_its_login() {
+        assertThat(SafeUri.inText(
+                        "fatal: unable to access 'https://bob:pw@h/x.git/': no; see \"https://t@two/y?token=q\""))
+                .isEqualTo("fatal: unable to access 'https://h/x.git/': no; see \"https://two/y?token=***\"");
+        assertThat(SafeUri.inText("https://a:b@one,https://c:d@two")).isEqualTo("https://one,https://two");
+        assertThat(SafeUri.inText("mail bob@example.com")).isEqualTo("mail bob@example.com");
     }
 }

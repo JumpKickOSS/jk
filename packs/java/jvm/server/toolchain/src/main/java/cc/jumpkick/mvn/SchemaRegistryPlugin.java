@@ -4,6 +4,7 @@ package cc.jumpkick.mvn;
 import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.config.BuildEnv;
 import cc.jumpkick.config.UserConfigEditor;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.PluginConfig;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -124,7 +125,7 @@ final class SchemaRegistryPlugin {
                     new URI(url),
                     Map.of("username", "${env:" + username + "}", "password", "${env:" + password + "}"));
         } catch (URISyntaxException e) {
-            report.warning(REPOSITORY + ": " + url + " is not a valid URI; credential skipped");
+            report.warning(REPOSITORY + ": " + SafeUri.forMessage(url) + " is not a valid URI; credential skipped");
             return null;
         }
     }

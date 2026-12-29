@@ -175,6 +175,13 @@ public enum ExportTarget {
      * nobody takes a build that lacks it for the whole project.
      */
     public void warnDropped(JkBuild jk, ImportReport.Builder report) {
+        for (RepositorySpec r : jk.repositories()) {
+            if (r.blocked() || r.url().getRawUserInfo() == null) continue;
+            report.warning("repository " + r.name() + " is written without the login in its URL; "
+                    + (this == MAVEN
+                            ? "Maven reads one from the <server> of that id in ~/.m2/settings.xml"
+                            : "give it credentials { } that read ~/.gradle/gradle.properties"));
+        }
         if (!jk.features().isEmpty()) {
             Set<String> kept = jk.dependencies().byScope().values().stream()
                     .flatMap(List::stream)

@@ -11,6 +11,7 @@ import cc.jumpkick.compat.ImportReport;
 import cc.jumpkick.compat.ImportedCompiler;
 import cc.jumpkick.compat.ImportedKotlin;
 import cc.jumpkick.compat.RelocationRules;
+import cc.jumpkick.compat.RepositoryUrls;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
@@ -24,7 +25,6 @@ import cc.jumpkick.mvn.PomDependencies;
 import cc.jumpkick.version.LanguageCompiler;
 import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -443,13 +443,10 @@ public final class GradleImporter {
             if (url == null || url.isBlank()) continue;
             // Skip the implicit Central — declaring it adds nothing.
             if (isCentral(url)) continue;
-            try {
-                String name = "repo" + (deduped.size() + 1);
-                deduped.put(name, new RepositorySpec(name, RepositorySpec.normalizedUrl(new URI(url.trim()))));
-            } catch (URISyntaxException e) {
-                report.warning(
-                        "repository URL " + RepositorySpec.withoutUserInfo(url) + " is not a valid URI; skipped");
-            }
+            String name = "repo" + (deduped.size() + 1);
+            URI uri = RepositoryUrls.read(name, url, report);
+            if (uri == null) continue;
+            deduped.put(name, new RepositorySpec(name, uri));
         }
         if (body.contains("mavenLocal()")) {
             report.warning("mavenLocal() ignored; JumpKick reads ~/.m2 already");

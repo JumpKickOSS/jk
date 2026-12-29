@@ -17,6 +17,7 @@ import (
 	"jumpkick.build/jk/internal/cli/args"
 	"jumpkick.build/jk/internal/cli/output"
 	"jumpkick.build/jk/internal/osfile"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/transport"
 	"jumpkick.build/jk/internal/trust"
 	"jumpkick.build/jk/internal/tui"
@@ -103,7 +104,7 @@ func (c *client) resolveTool(ctx context.Context, inv *args.Invocation, spec str
 			return r, "", err
 		}
 		if !s.Trusted(spec) {
-			return r, "", fmt.Errorf("%s %w. Trust it first: jk trust add %s", spec, errUntrusted, trust.Suggested(spec))
+			return r, "", fmt.Errorf("%s %w. Trust it first: jk trust add %s", secrets.WithoutLogins(spec), errUntrusted, trust.Suggested(spec))
 		}
 	}
 	dir, err := c.jobDir(inv)
@@ -118,7 +119,7 @@ func (c *client) resolveTool(ctx context.Context, inv *args.Invocation, spec str
 	err = conn.Call(ctx, "tool/resolve", protocol.ToolResolveParams{Spec: spec, With: with, Main: main, Dir: dir,
 		Offline: c.boolSetting(inv, "offline"), Env: envMap(c.environ())}, &r)
 	if err != nil && trust.IsURL(spec) && strings.Contains(err.Error(), "no pack knows") {
-		return r, "", errors.New("running a tool from a URL is not built in this jk (only the trust gate for one is): " + spec)
+		return r, "", errors.New("running a tool from a URL is not built in this jk (only the trust gate for one is): " + secrets.WithoutLogins(spec))
 	}
 	if err != nil {
 		return r, "", errors.New(journalError("tool/resolve", err))

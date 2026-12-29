@@ -5,6 +5,7 @@ import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.WorkspaceResolve;
 import cc.jumpkick.guard.baseline.Observation;
 import cc.jumpkick.guard.rules.Rule;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.lock.HeldLock;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ManifestPaths;
@@ -171,7 +172,7 @@ final class ToolchainEvaluator implements Evaluator {
                             m.file(),
                             0,
                             m.where() + " declares repository `" + r.name() + "` ("
-                                    + RepositorySpec.withoutUserInfo(r.url().toString()) + "); allowed: " + only));
+                                    + SafeUri.forMessage(r.url().toString()) + "); allowed: " + only));
                 }
             }
         }

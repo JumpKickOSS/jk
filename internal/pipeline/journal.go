@@ -39,7 +39,7 @@ func (p *Pipeline) Begin(j *daemon.Job) (daemon.Recording, error) {
 	}
 	r, err := p.journal.Begin(journal.Meta{
 		Workspace: e.root, Dir: j.Dir, Verb: j.Verb, Origin: j.Origin, Trigger: j.Request.Trigger,
-		Version: p.cfg.Version, Request: j.Request.Build, Args: j.Request.Args,
+		Version: p.cfg.Version, Request: j.Request.Build,
 		LatestResults: latest,
 	})
 	if err != nil {

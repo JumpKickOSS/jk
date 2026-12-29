@@ -232,8 +232,7 @@ type RunRecord struct {
 	HeldMs      int64  `json:"heldMs,omitempty"`
 	EtaMs       *int64 `json:"etaMs,omitempty"`
 
-	Request *BuildRequest   `json:"request,omitempty"`
-	Args    json.RawMessage `json:"args,omitempty"`
+	Request *BuildRequest `json:"request,omitempty"`
 
 	Phases             []PhaseRecord  `json:"phases,omitempty"`
 	Members            []MemberRecord `json:"members,omitempty"`

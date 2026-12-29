@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.templates;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -255,6 +256,14 @@ class OfficialTemplatesFreshenTest {
 
     /** One git attempt per cache key per TTL — success or failure — so a missing
      * short name on an offline host can't re-run a 60–120s git attempt on every retry. */
+    @Test
+    void aCatalogueUrlWithALoginIsRefusedWithoutSayingIt() {
+        assertThatThrownBy(() -> OfficialTemplatesFreshen.parse("https://bob:zqxlogin@h.example/t.git#main"))
+                .hasMessageContaining("h.example/t.git")
+                .hasMessageContaining("~/.netrc")
+                .hasMessageNotContaining("zqxlogin");
+    }
+
     @Test
     void sourceRefEncodesUrlAndRev() {
         var plain = new JkTemplatesConfig.Source("acme", "https://github.com/acme/jk-g8");

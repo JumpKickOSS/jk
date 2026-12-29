@@ -6,6 +6,7 @@ import static cc.jumpkick.compat.ExportTarget.MAVEN;
 import cc.jumpkick.compat.ExportTarget;
 import cc.jumpkick.compat.ExportTests;
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.Dependency;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Layout;
@@ -148,7 +149,9 @@ public final class PomExporter {
         for (RepositorySpec r : repos) {
             sb.append("    <repository>\n");
             sb.append("      <id>").append(PomXml.escape(r.name())).append("</id>\n");
-            sb.append("      <url>").append(PomXml.escape(r.url().toString())).append("</url>\n");
+            sb.append("      <url>")
+                    .append(PomXml.escape(SafeUri.withoutUserInfo(r.url().toString())))
+                    .append("</url>\n");
             if (!r.releases()) sb.append("      <releases><enabled>false</enabled></releases>\n");
             if (!r.snapshots()) sb.append("      <snapshots><enabled>false</enabled></snapshots>\n");
             sb.append("    </repository>\n");

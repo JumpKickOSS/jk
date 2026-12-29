@@ -4,11 +4,11 @@ package cc.jumpkick.repo;
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.Log;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.host.time.Clock;
 import cc.jumpkick.http.CentralMirror;
 import cc.jumpkick.http.HostRateLimiter;
-import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.RepositorySpec;
 import java.io.FilterInputStream;
@@ -230,7 +230,7 @@ final class DownloadLeg {
                     break;
                 } catch (BodyCutShort cut) {
                     if (attempt >= BODY_ATTEMPTS) throw cut;
-                    Log.debug("download of " + uri + " cut short; asking again", cut);
+                    Log.debug("download of " + SafeUri.forMessage(uri) + " cut short; asking again", cut);
                 }
             }
             verifyPin(coord, relativePath, streamed, expectedSha256);
@@ -292,7 +292,7 @@ final class DownloadLeg {
             Optional<RepoTransport.Body> answered = transport.fetchBody(uri, credentialFor(uri));
             if (answered.isEmpty()) {
                 bodiesMissed.incrementAndGet();
-                throw new MavenRepo.ArtifactNotFoundException("not found in " + name + ": " + uri);
+                throw new MavenRepo.ArtifactNotFoundException("not found in " + name + ": " + SafeUri.forMessage(uri));
             }
             bodiesServed.incrementAndGet();
             if (vouch != null && sidecars == null) sidecars = vouch.start(transport, credentialFor(vouch.artifact()));

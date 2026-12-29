@@ -12,8 +12,8 @@ import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.GroupClaims;
 import cc.jumpkick.host.GroupClaims.Claim;
 import cc.jumpkick.host.JkDirs;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.ObjectStoreConfig;
@@ -536,7 +536,7 @@ public final class RepoGroupBuilder {
                 + "    " + prefix + "TOKEN, or " + prefix + "USERNAME + " + prefix + "PASSWORD, with " + prefix
                 + "HOST="
                 + RepoCredentialResolver.hostBindingFor(url) + "\n"
-                + "  a <server> in ~/.m2/settings.xml needs one of these too; see repositories.md § Credentials";
+                + "  a <server> in ~/.m2/settings.xml needs one of these too; see \"Repositories and logins\" in docs/user/java/dependencies.md";
     }
 
     /**

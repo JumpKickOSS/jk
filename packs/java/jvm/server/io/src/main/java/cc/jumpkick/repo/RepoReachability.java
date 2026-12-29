@@ -2,10 +2,10 @@
 package cc.jumpkick.repo;
 
 import cc.jumpkick.host.Errors;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.ConnectFaults;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.http.HttpStatusException;
-import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.repo.MavenRepo.CredentialNotRefreshedException;
 import cc.jumpkick.repo.MavenRepo.Mirror;
 import cc.jumpkick.repo.MavenRepo.RepositoryUnreachableException;

@@ -496,11 +496,6 @@ func (c *client) runJobAt(ctx context.Context, inv *args.Invocation, verb, title
 			fmt.Fprintln(c.stderr, line) // now, though an agent's lines are held: the JVM waits
 		}
 	}
-	if verb == "run" {
-		if pos := inv.Positionals(); len(pos) > 0 {
-			params.Args, _ = json.Marshal(map[string][]string{"args": pos})
-		}
-	}
 	if verb == protocol.VerbDev {
 		params.Args = devArgs(inv)
 	}

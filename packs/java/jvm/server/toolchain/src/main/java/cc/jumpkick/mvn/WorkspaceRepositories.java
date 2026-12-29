@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.RepositorySpec;
 import java.util.ArrayList;
@@ -40,8 +41,8 @@ final class WorkspaceRepositories {
                     String name = spec.name();
                     for (int n = 2; byName.containsKey(name); n++) name = spec.name() + "-" + n;
                     report.warning("repository " + spec.name() + " is "
-                            + RepositorySpec.withoutUserInfo(spec.url().toString()) + " in " + e.getKey() + " but "
-                            + RepositorySpec.withoutUserInfo(first.url().toString()) + " elsewhere; renamed " + name
+                            + SafeUri.forMessage(spec.url().toString()) + " in " + e.getKey() + " but "
+                            + SafeUri.forMessage(first.url().toString()) + " elsewhere; renamed " + name
                             + " there");
                     spec = spec.withName(name);
                     changed = true;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.resolver;
 
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.http.Http;
-import cc.jumpkick.http.SafeUri;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.RepositorySpec;

@@ -11,7 +11,6 @@ import cc.jumpkick.lock.LockSection;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -217,14 +216,6 @@ class GuardPinsTest {
         assertThat(GuardPins.pin(
                         root, ".", none, tmp.resolve("store"), List.of(other), false, problems, new ArrayList<>()))
                 .isEmpty();
-    }
-
-    @Test
-    void aRepositoryURLsUserInformationIsNeverSaid() {
-        assertThat(GuardPins.withoutUserInfo(URI.create("https://user:secret@repo.acme.test/m2/")))
-                .isEqualTo("https://repo.acme.test/m2/");
-        assertThat(GuardPins.withoutUserInfo(URI.create("https://repo.acme.test/m2/")))
-                .isEqualTo("https://repo.acme.test/m2/");
     }
 
     private static GuardPacks.Coordinate at(String text) {

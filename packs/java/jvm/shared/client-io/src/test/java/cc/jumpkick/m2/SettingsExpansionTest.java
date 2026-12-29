@@ -8,7 +8,7 @@ import cc.jumpkick.config.RunNotices;
 import cc.jumpkick.config.Session;
 import cc.jumpkick.config.SessionContext;
 import cc.jumpkick.host.Log;
-import cc.jumpkick.http.SafeUri;
+import cc.jumpkick.host.SafeUri;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/cli/output"
+	"jumpkick.build/jk/internal/secrets"
 	"jumpkick.build/jk/internal/term"
 	"jumpkick.build/jk/protocol"
 )
@@ -105,8 +106,10 @@ func (c *Console) hint(w io.Writer, t Theme, texts []string) {
 }
 
 // Fail says the verb failed: the title's failure chip and msg on stderr, or an "error" record
-// under Machine. Every verb's failure goes through it, so -O jsonl reads it as a record.
+// under Machine. Every verb's failure goes through it, so -O jsonl reads it as a record,
+// and no URL in it says its login.
 func (c *Console) Fail(title, msg string) {
+	msg = secrets.WithoutLogins(msg)
 	c.mu.Lock()
 	machine := c.machine
 	c.mu.Unlock()
@@ -120,6 +123,7 @@ func (c *Console) Fail(title, msg string) {
 // Warn is a warning the person must act on: the title's warning chip and msg on stderr, or a
 // "warning" record under Machine. Quiet keeps it.
 func (c *Console) Warn(title, msg string) {
+	msg = secrets.WithoutLogins(msg)
 	c.mu.Lock()
 	machine := c.machine
 	c.mu.Unlock()

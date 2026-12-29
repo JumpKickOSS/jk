@@ -3,6 +3,7 @@ package cc.jumpkick.config;
 
 import cc.jumpkick.credential.RepoCredential;
 import cc.jumpkick.host.GroupClaims.Claim;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.model.MirrorOf;
 import cc.jumpkick.model.ObjectStoreConfig;
 import cc.jumpkick.model.RepositoryMirror;
@@ -406,7 +407,7 @@ public final class RepositoryToml {
      * different directory on every machine and in every account that builds the project.
      */
     static String homeInProject(String where, String url) {
-        return where + ": " + RepositorySpec.withoutUserInfo(url)
+        return where + ": " + SafeUri.forMessage(url)
                 + " names a directory under the home of whoever builds, a different place on"
                 + " every machine, so a project's jk.toml cannot carry it; declare it in ~/.jk/config.toml, where"
                 + " ~ is expanded, or use a URL every machine reaches. Another project's jk install needs no"
@@ -419,8 +420,7 @@ public final class RepositoryToml {
      * throws it; a blocked repository's lock failure carries it once nothing else serves a package.
      */
     public static String plaintextRefusal(String where, String url) {
-        return where + ": " + RepositorySpec.withoutUserInfo(url)
-                + " is plain http; use https or set allow-insecure = true";
+        return where + ": " + SafeUri.forMessage(url) + " is plain http; use https or set allow-insecure = true";
     }
 
     /**
@@ -428,7 +428,7 @@ public final class RepositoryToml {
      * parser's exception, whose message quotes the whole of it.
      */
     private static JkBuildParseException malformed(String where, String url) {
-        return new JkBuildParseException(where + " has malformed URL: " + RepositorySpec.withoutUserInfo(url));
+        return new JkBuildParseException(where + " has malformed URL: " + SafeUri.forMessage(url));
     }
 
     /** The boolean at {@code key}, {@code false} when absent; any other type is an error naming the position. */

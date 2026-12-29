@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.plugin.RepositoryRoute;
 import cc.jumpkick.repo.RepoGroup;
 import cc.jumpkick.runtime.StepRepositories;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -42,9 +41,11 @@ final class StepRoutes {
                     "id",
                     route.id(),
                     "url",
-                    route.url().toString(),
+                    SafeUri.withoutUserInfo(route.url().toString()),
                     "proxy",
-                    route.proxy() == null ? null : withoutUser(route.proxy()),
+                    route.proxy() == null
+                            ? null
+                            : SafeUri.withoutUserInfo(route.proxy().toString()),
                     "claims",
                     route.claimsText(),
                     "blocked",
@@ -81,16 +82,5 @@ final class StepRoutes {
     static boolean remote(String url) {
         String u = url.toLowerCase(Locale.ROOT);
         return u.startsWith("https://") || u.startsWith("http://");
-    }
-
-    /** A proxy URL without its user and password, which a plan never carries. */
-    static String withoutUser(URI proxy) {
-        if (proxy.getRawUserInfo() == null) return proxy.toString();
-        try {
-            return new URI(proxy.getScheme(), null, proxy.getHost(), proxy.getPort(), proxy.getPath(), null, null)
-                    .toString();
-        } catch (URISyntaxException e) {
-            return proxy.getScheme() + "://" + proxy.getHost() + (proxy.getPort() > 0 ? ":" + proxy.getPort() : "");
-        }
     }
 }

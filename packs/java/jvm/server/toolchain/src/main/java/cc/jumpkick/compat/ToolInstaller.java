@@ -4,6 +4,7 @@ package cc.jumpkick.compat;
 import cc.jumpkick.host.AtomicWrites;
 import cc.jumpkick.host.Hashing;
 import cc.jumpkick.host.PathUtil;
+import cc.jumpkick.host.SafeUri;
 import cc.jumpkick.host.StaleScratch;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.jdk.ArchiveExtractor;
@@ -172,8 +173,8 @@ public final class ToolInstaller {
         if (isFile(uri)) {
             Path source = localFile(uri, dist);
             if (!Files.isRegularFile(source)) {
-                throw new IOException(
-                        dist.tool().slug() + " distribution " + uri + " is not a file on this machine: " + source);
+                throw new IOException(dist.tool().slug() + " distribution " + SafeUri.forMessage(uri)
+                        + " is not a file on this machine: " + source);
             }
             long size = Files.size(source);
             progress.downloading(name, 0, size);
@@ -188,7 +189,8 @@ public final class ToolInstaller {
         HttpResponse<InputStream> response = http.getStream(uri);
         try (InputStream body = response.body()) {
             if (response.statusCode() != 200) {
-                throw new IOException(dist.tool().slug() + " download " + uri + " returned " + response.statusCode());
+                throw new IOException(dist.tool().slug() + " download " + SafeUri.forMessage(uri) + " returned "
+                        + response.statusCode());
             }
             long length = response.headers().firstValueAsLong("content-length").orElse(0L);
             progress.downloading(name, 0, length);
@@ -219,7 +221,8 @@ public final class ToolInstaller {
             return Path.of(uri);
         } catch (IllegalArgumentException | FileSystemNotFoundException e) {
             throw new IOException(
-                    dist.tool().slug() + " distribution " + uri + " is not an absolute file:// path: " + e.getMessage(),
+                    dist.tool().slug() + " distribution " + SafeUri.forMessage(uri)
+                            + " is not an absolute file:// path: " + e.getMessage(),
                     e);
         }
     }
