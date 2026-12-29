@@ -10,7 +10,8 @@ import (
 )
 
 // Two folders of one name in one group. The library's optional dependency is its own alone; it and
-// the program each provide the one service. The war pins a library lower than another asks for it.
+// the program each provide the one service. The war pins a library lower than another asks for it, and
+// has an optional one that brings two more.
 var exportedPackages = map[string]string{
 	"jk.toml": `name = "acme"
 version = "1.0.0"
@@ -110,7 +111,7 @@ group = "com.acme"
 
 [java.dependencies]
 lib-core.workspace = true
-opentest4j = { group = "org.opentest4j", name = "opentest4j", version = "1.3.0", optional = true }
+commons-csv = { group = "org.apache.commons", name = "commons-csv", version = "1.14.0", optional = true }
 commons-text = "org.apache.commons:commons-text:1.13.1"
 
 [java.managed-dependencies]
@@ -127,7 +128,7 @@ public final class Page {
 
 // TestJavaExportPackagesTheSame: the fat jar and the war a real Maven and Gradle make of an export
 // hold what jk's do: every provider of a service, no signature, a member's optional libraries in
-// none of its dependents, a managed version where a library asks for a newer one, each jar under its
+// none of its dependents, a war's own with what they bring not in it, a managed version where a library asks for a newer one, each jar under its
 // artifact's name.
 func TestJavaExportPackagesTheSame(t *testing.T) {
 	if os.Getenv("JK_E2E_NETWORK") != "1" {
@@ -154,7 +155,7 @@ func TestJavaExportPackagesTheSame(t *testing.T) {
 			}
 		}
 		slices.Sort(libs)
-		if want := []string{"commons-lang3-3.12.0.jar", "commons-text-1.13.1.jar", "lib-core-1.0.0.jar", "opentest4j-1.3.0.jar"}; !slices.Equal(libs, want) {
+		if want := []string{"commons-lang3-3.12.0.jar", "commons-text-1.13.1.jar", "lib-core-1.0.0.jar"}; !slices.Equal(libs, want) {
 			t.Errorf("the war holds %q, want %q", libs, want)
 		}
 	}

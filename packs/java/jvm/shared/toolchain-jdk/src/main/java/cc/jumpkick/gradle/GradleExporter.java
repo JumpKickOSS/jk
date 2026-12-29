@@ -366,9 +366,12 @@ public final class GradleExporter {
         sb.append("}\n\n");
     }
 
+    /** The scopes a program ships. */
+    private static final List<Scope> SHIPPED = List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME);
+
     /** Whether {@code d}, in {@code scope}, is on the class paths of its own module alone. */
     private static boolean optional(Scope scope, Dependency d) {
-        return d.optional() && (scope == Scope.EXPORT || scope == Scope.MAIN || scope == Scope.RUNTIME);
+        return d.optional() && SHIPPED.contains(scope);
     }
 
     /** The configurations of {@code optional = true}, which Gradle has none of: no dependent sees what is in them. */
@@ -483,7 +486,8 @@ public final class GradleExporter {
             sb.append("    }\n");
         }
         sb.append("}\n");
-        appendLeftOut(sb, jk, report);
+        appendLeftOut(sb, jk, exporting);
+        if (jk.build().war() != null && !warHasOptional(jk, locked)) appendWarClasspath(sb, jk, exporting);
     }
 
     /** Whether the project's framework runs its program with what is provided, as Spring Boot and Grails do. */
@@ -496,25 +500,65 @@ public final class GradleExporter {
      * What is provided and nothing else of the project's own declares, off the runtime class path:
      * Gradle's {@code compileOnly} leaves there what another dependency brings.
      */
-    private static void appendLeftOut(StringBuilder sb, JkBuild jk, ImportReport.Builder report) {
-        Set<String> left = new LinkedHashSet<>();
-        for (Dependency d : jk.dependencies().of(Scope.PROVIDED)) {
-            if (!GRADLE.dropped(d, report) && (d.optional() || !runsProvided(jk))) left.add(d.module());
-        }
-        for (Scope scope : List.of(Scope.EXPORT, Scope.MAIN, Scope.RUNTIME)) {
-            for (Dependency d : jk.dependencies().of(scope)) left.remove(d.module());
-        }
-        if (left.isEmpty()) return;
+    private static void appendLeftOut(StringBuilder sb, JkBuild jk, Exporting exporting) {
+        List<Dependency> left = jk.dependencies().of(Scope.PROVIDED).stream()
+                .filter(d -> d.optional() || !runsProvided(jk))
+                .toList();
+        String excludes = excludes(left, true, jk, exporting);
+        if (excludes.isEmpty()) return;
         sb.append("\n// Where the program runs brings these, so it ships none of them.\n");
-        sb.append("configurations.runtimeClasspath {\n");
-        for (String module : left) {
-            int colon = module.indexOf(':');
-            sb.append("    exclude(group = \"").append(kEsc(module.substring(0, colon)));
-            sb.append("\", module = \"")
-                    .append(kEsc(module.substring(colon + 1)))
-                    .append("\")\n");
+        sb.append("configurations.runtimeClasspath {\n").append(excludes).append("}\n");
+    }
+
+    /** Whether the war of {@code jk} holds what is optional: Spring Boot's does below 4.0, no other. */
+    private static boolean warHasOptional(JkBuild jk, Map<String, String> locked) {
+        String boot = locked.get("org.springframework.boot:spring-boot");
+        return runsProvided(jk) && boot != null && Versions.compare(boot, "4.0") < 0;
+    }
+
+    /**
+     * A class path of the war's own, without what is optional and what that alone brings, as jk's war
+     * and Maven's have it: Gradle's war holds the whole runtime class path. The versions are that path's.
+     */
+    private static void appendWarClasspath(StringBuilder sb, JkBuild jk, Exporting exporting) {
+        List<Dependency> optional = new ArrayList<>();
+        for (Scope scope : SHIPPED) {
+            for (Dependency d : jk.dependencies().of(scope)) if (d.optional()) optional.add(d);
         }
-        sb.append("}\n");
+        if (optional.isEmpty()) return;
+        optional.addAll(jk.dependencies().of(Scope.PROVIDED));
+        sb.append("\n// The war holds nothing that is optional: that is on this project's own class paths alone.\n")
+                .append("val warClasspath = configurations.create(\"warClasspath\") {\n")
+                .append("    isCanBeConsumed = false\n")
+                .append("    extendsFrom(configurations.implementation.get(), configurations.runtimeOnly.get())\n")
+                .append("    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))\n")
+                .append("    attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, ")
+                .append("objects.named(LibraryElements.JAR))\n")
+                .append("    shouldResolveConsistentlyWith(configurations.runtimeClasspath.get())\n")
+                .append(excludes(optional, false, jk, exporting))
+                .append("}\n")
+                .append("tasks.war { setClasspath(sourceSets.main.get().output + warClasspath) }\n");
+    }
+
+    /** An {@code exclude} for each of {@code left} that {@code jk} does not declare elsewhere to ship. */
+    private static String excludes(List<Dependency> left, boolean optionalShips, JkBuild jk, Exporting exporting) {
+        Set<String> modules = new LinkedHashSet<>();
+        for (Dependency d : left) if (!GRADLE.dropped(d, exporting.report())) modules.add(d.module());
+        for (Scope scope : SHIPPED) {
+            for (Dependency d : jk.dependencies().of(scope)) {
+                if (optionalShips || !d.optional()) modules.remove(d.module());
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String module : modules) {
+            int colon = module.indexOf(':');
+            // Gradle knows a project by its name in the build, which is its path's last part.
+            String path = exporting.projectPaths().get(module);
+            String name = path == null ? module.substring(colon + 1) : path.substring(path.lastIndexOf(':') + 1);
+            sb.append("    exclude(group = \"").append(kEsc(module.substring(0, colon)));
+            sb.append("\", module = \"").append(kEsc(name)).append("\")\n");
+        }
+        return sb.toString();
     }
 
     /**

@@ -497,6 +497,48 @@ class GradleExporterTest {
                 .doesNotContain("configurations.compileClasspath { extendsFrom(optionalRuntime) }");
     }
 
+    /** A war is as Maven's: nothing optional in it, but where Spring Boot before 4.0 has it. */
+    @Test
+    void a_war_holds_nothing_optional() {
+        String war = """
+                name  = "web"
+                version = "1.0.0"
+
+                [java]
+                group = "com.example"
+                version = 25
+
+                [java.war]
+
+                [java.dependencies]
+                a = { group = "com.x", name = "a", version = "1.0", optional = true }
+                b = { group = "com.x", name = "b", version = "1.0" }
+
+                [java.provided-dependencies]
+                servlet = { group = "com.x", name = "servlet", version = "1.0" }
+                """;
+        String kts = GradleExporter.export(parse(war), Map.of()).buildFiles().get("");
+
+        assertThat(kts)
+                .contains("    shouldResolveConsistentlyWith(configurations.runtimeClasspath.get())\n"
+                        + "    exclude(group = \"com.x\", module = \"a\")\n"
+                        + "    exclude(group = \"com.x\", module = \"servlet\")\n}\n")
+                .contains("tasks.war { setClasspath(sourceSets.main.get().output + warClasspath) }\n");
+        assertThat(GradleExporter.export(parse(war.replace(", optional = true", "")), Map.of())
+                        .buildFiles()
+                        .get(""))
+                .doesNotContain("warClasspath");
+        String boot = war + "\n[java.spring-boot]\nversion = \"3.5.5\"\n";
+        assertThat(GradleExporter.export(parse(boot), Map.of("org.springframework.boot:spring-boot", "3.5.5"))
+                        .buildFiles()
+                        .get(""))
+                .doesNotContain("warClasspath");
+        assertThat(GradleExporter.export(parse(boot), Map.of("org.springframework.boot:spring-boot", "4.1.2"))
+                        .buildFiles()
+                        .get(""))
+                .contains("warClasspath");
+    }
+
     @Test
     void a_fat_jar_merges_service_files_and_leaves_signatures_out() {
         String kts = GradleExporter.export(parse("""
