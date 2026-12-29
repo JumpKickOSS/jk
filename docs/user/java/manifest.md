@@ -45,6 +45,13 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 `src/main/scala` beside those languages, as with Gradle and Maven; the tests' from the same folders of
 `src/test`. Not from `src/main/kotlin`: name it in `[java.build] extra-src` if its Java is to be
 compiled. A source in a member's folders that nothing compiles gets a warning (`java:not-compiled`).
+`extra-src` may name a folder outside the member (`../shared/src`), and takes Java alone. The folders of
+`[java.resources]` and the `webapp` of `[java.war]` lie inside the member.
+
+**A member inside another member.** With members `shop` and `shop/core`, what lies in `shop/core` is
+`core`'s alone: it is no test suite of `shop`, and no source or resource of it, whichever `jk.toml` lists the
+two. The same holds for a folder with a `jk.toml` of its own beside `shop`'s sources, on no list. To share a
+folder of `core` with `shop`, name it in `extra-src`.
 Every `.java` file under a source root compiles, unless the build says otherwise: `[java.build] include-src` narrows the main compile to the files its globs match and
 `exclude-src` leaves files out after that; `[java.test] include-src` and `exclude-src` do the same
 for the tests. A glob is over a file's path under the root it is in (`src/main/java`, an

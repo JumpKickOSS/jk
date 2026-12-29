@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.pack;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.layout.UnreadableDirectory;
 import java.io.IOException;
@@ -70,7 +71,7 @@ final class UncompiledSources {
             walked.add(root);
             Map<String, Set<String>> left = new LinkedHashMap<>();
             try {
-                PathUtil.forEachRegularFile(root, (file, attrs) -> {
+                PathUtil.forEachRegularFile(root, MemberFolders.skip(root), (file, attrs) -> {
                     String name = file.getFileName().toString();
                     int dot = name.lastIndexOf('.');
                     String ext = dot < 0 ? "" : name.substring(dot);

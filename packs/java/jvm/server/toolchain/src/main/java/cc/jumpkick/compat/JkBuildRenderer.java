@@ -16,6 +16,7 @@ import cc.jumpkick.model.JdkTable;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.model.Jlink;
 import cc.jumpkick.model.KotlincConfig;
+import cc.jumpkick.model.Layout;
 import cc.jumpkick.model.LibDir;
 import cc.jumpkick.model.NullnessConfig;
 import cc.jumpkick.model.PlatformPolicy;
@@ -37,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -419,6 +421,11 @@ public final class JkBuildRenderer {
         if (jdkTable == null && p.jdk() != null) jdkTable = JdkTable.fromRetired(p.jdk());
         if (jdkTable != null) {
             sb.append(jdkTable.replaceFirst("^jdk = ", "jdk      = ")).append('\n');
+        }
+        if (p.layout() != Layout.AUTO) {
+            sb.append("layout   = ")
+                    .append(quote(p.layout().name().toLowerCase(Locale.ROOT)))
+                    .append('\n');
         }
         if (p.sourcesMode() == SourcesMode.ALWAYS) {
             sb.append("sources  = \"always\"\n");

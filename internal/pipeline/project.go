@@ -41,8 +41,9 @@ func (p *Pipeline) managerFor(dir string) (*pack.Manager, error) {
 		_, m := e.current()
 		return m, nil
 	}
-	// A directory whose build files are several tools' that the wrapper rule does not decide is, to
-	// the project verbs, one with no workspace yet: what decides it is the jk.toml they write.
+	// A directory with the files of several packs, or build files of several tools that the wrapper
+	// rule does not decide, is to the project verbs one with no workspace yet: what decides it is the
+	// jk.toml they write.
 	var nw *noWorkspaceError
 	var tc *workspace.ToolChoiceError
 	if !errors.As(err, &nw) && !errors.As(err, &tc) {

@@ -8,6 +8,7 @@ import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.compat.JavacOptions;
 import cc.jumpkick.compat.ManagedOverride;
 import cc.jumpkick.compat.NodeImportMapping;
+import cc.jumpkick.compat.ProjectFolders;
 import cc.jumpkick.compat.RepositoryUrls;
 import cc.jumpkick.config.JavaRelease;
 import cc.jumpkick.config.UserConfigEditor;
@@ -434,6 +435,11 @@ public final class PomImporter {
                         .withWar(packaging.war())
                         .withJlink(jlink(em, mainClass, helidon, report)))
                 .build();
+        File module = em.model().getProjectDirectory();
+        if (module != null) {
+            jkBuild = ProjectFolders.layout(
+                    jkBuild, module.toPath(), List.of(PluginFacts.mainSourceDirectory(em.model())));
+        }
         jkBuild = withTestRelease(jkBuild, em.model(), report);
         jkBuild = withTestJdk(jkBuild, em.model());
         jkBuild = FoldedJdkRange.apply(jkBuild, em, report);

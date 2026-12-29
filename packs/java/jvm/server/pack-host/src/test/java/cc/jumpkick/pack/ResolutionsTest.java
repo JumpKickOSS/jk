@@ -995,7 +995,9 @@ class ResolutionsTest {
                     .append(p[1])
                     .append("</artifactId><version>")
                     .append(p[2])
-                    .append("</version></dependency>");
+                    .append("</version>")
+                    .append(p.length > 3 ? "<classifier>" + p[3] + "</classifier>" : "")
+                    .append("</dependency>");
         }
         return b.append("</dependencies>").toString();
     }

@@ -4,6 +4,7 @@ package cc.jumpkick.pack;
 import cc.jumpkick.cache.JkStores;
 import cc.jumpkick.compile.ClasspathResolver;
 import cc.jumpkick.config.JkBuildParseException;
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.host.Classpaths;
 import cc.jumpkick.host.Hashing;
@@ -549,6 +550,7 @@ final class Planner {
         Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()), need);
         MemberActions member = new MemberActions(seams, m, r, toolchain, runs, newest, tests, wantHere, profile);
         List<Object> planned = member.plan();
+        NestedMembers.leaveOut(m.dir(), planned);
         ProcessorFiles.into(m, planned, seams.picked());
         if (wantHere.runTests()) {
             String junit = JUnitFloor.tooOld(m.name(), r.testRuntime());
@@ -562,8 +564,11 @@ final class Planner {
         actions.addAll(planned);
         guarded.add(new Quality.Planned(m, planned));
         // What the member ships beside its jar, and jk install / jk publish (Shipping).
-        if (wantHere.jar())
-            actions.addAll(shipping(m, r, runs, planned, member.provided.compile(), p, seams.picked(), diags));
+        if (wantHere.jar()) {
+            List<Object> shipped = shipping(m, r, runs, planned, member.provided.compile(), p, seams.picked(), diags);
+            NestedMembers.leaveOut(m.dir(), shipped);
+            actions.addAll(shipped);
+        }
     }
 
     /**
@@ -706,6 +711,12 @@ final class Planner {
                 for (String n : TestSuites.simpleCandidates(dir)) {
                     Path src = TestSuites.simpleSuiteSrc(dir, n);
                     if (Files.isDirectory(src)) readTrees.add(src.toString());
+                }
+                // A jk.toml makes the folder a project of its own (MemberFolders), and its going a suite.
+                for (Object n : searchedForSrc.getOrDefault(dir.toString(), List.of())) {
+                    readFiles.add(dir.resolve(String.valueOf(n))
+                            .resolve(ManifestNames.MANIFEST)
+                            .toString());
                 }
             }
             return resolve.apply(m);
@@ -1119,7 +1130,8 @@ final class Planner {
     static boolean hasFiles(Path dir, String rel, String suffix) {
         Path root = dir.resolve(rel);
         try {
-            if (PathUtil.anyRegularFile(root, d -> false, f -> f.toString().endsWith(suffix))) return true;
+            if (PathUtil.anyRegularFile(
+                    root, MemberFolders.skip(root), f -> f.toString().endsWith(suffix))) return true;
         } catch (IOException e) {
             throw UnreadableDirectory.of(root, e);
         }

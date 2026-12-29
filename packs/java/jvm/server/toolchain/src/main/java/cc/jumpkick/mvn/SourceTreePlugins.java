@@ -2,6 +2,7 @@
 package cc.jumpkick.mvn;
 
 import cc.jumpkick.compat.ImportReport;
+import cc.jumpkick.compat.ProjectFolders;
 import cc.jumpkick.config.EnvValues;
 import cc.jumpkick.model.BuildBlock;
 import cc.jumpkick.model.JavadocMode;
@@ -260,7 +261,7 @@ final class SourceTreePlugins {
     /**
      * A source directory as the manifest wants it: module-relative. {@code ${project.basedir}/x} and
      * {@code ${basedir}/x} lose their prefix; an absolute path under the POM's directory is
-     * relativized to it. Maven may already interpolate {@code ${basedir}} before the importer sees
+     * relativized to it, and one elsewhere in the project is the way there ({@code ../x}). Maven may already interpolate {@code ${basedir}} before the importer sees
      * the value — including globs such as {@code …/db/*.sql}, which Windows rejects in
      * {@link Path#of}, so those are stripped by string prefix instead.
      */
@@ -283,6 +284,8 @@ final class SourceTreePlugins {
                             .toString()
                             .replace('\\', '/');
                 }
+                String outside = path.isAbsolute() ? ProjectFolders.outside(baseDir, path) : null;
+                if (outside != null) return outside;
             } catch (InvalidPathException ignored) {
                 // Interpolated basedir + glob (*.sql): strip the absolute prefix by string.
                 if (d.length() >= base.length() && d.regionMatches(true, 0, base, 0, base.length())) {

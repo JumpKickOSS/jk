@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.JkBuildParser;
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.WorkspaceLoader;
 import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.model.FeatureSelection;
@@ -64,12 +65,11 @@ class WorkspaceGlobMembersTest {
         List<Path> build =
                 List.copyOf(WorkspaceLoader.loadModules(root, rootBuild).keySet());
         assertThat(build).containsExactly(root.resolve("libs/one"), root.resolve("libs/two"), root.resolve("app"));
-        for (String rel : List.of("libs/one", "libs/two", "app"))
-            assertThat(WorkspaceModules.members(root)).as(rel).accepts(rel);
-        assertThat(WorkspaceModules.members(root)).rejects("libs", "libs/notes", "libs/absent");
-        assertThat(WorkspaceModules.members(root.resolve("app"))).rejects("libs/one");
+        assertThat(MemberFolders.below(root))
+                .containsExactly(root.resolve("app"), root.resolve("libs/one"), root.resolve("libs/two"));
+        assertThat(MemberFolders.below(root.resolve("app"))).isEmpty();
         workspace(dir, "[\"./libs/one/\"]");
-        assertThat(WorkspaceModules.members(root)).accepts("libs/one").rejects("app");
+        assertThat(MemberFolders.below(root)).containsExactly(root.resolve("libs/one"));
         assertThat(WorkspaceModules.memberDirs(root, rootBuild)).containsExactlyElementsOf(build);
         assertThat(DeclaredRoots.loadModules(rootBuild, root, FeatureSelection.DEFAULTS).stream()
                         .map(m -> m.project().name()))

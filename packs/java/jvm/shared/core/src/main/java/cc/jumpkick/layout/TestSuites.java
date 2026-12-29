@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.TestSelection;
-import cc.jumpkick.config.WorkspaceModules;
 import cc.jumpkick.config.WorkspaceScan;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.model.DeclaredSuite;
@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * Mill-shaped test suite roots for a module.
@@ -120,6 +119,8 @@ public final class TestSuites {
                     .filter(n -> !"main".equals(n) && !"test".equals(n))
                     .filter(n -> !FIXTURES_DIR.equals(n) && !GUARD.equals(n))
                     .filter(TestSuites::isSuiteName)
+                    .filter(n -> !MemberFolders.holds(
+                            projectDir, projectDir.resolve("src").resolve(n)))
                     .sorted()
                     .forEach(n -> {
                         if (hasSources(
@@ -143,14 +144,13 @@ public final class TestSuites {
 
     /**
      * The sibling directories of a simple-layout module's {@code src} that are suites when they
-     * hold sources under their own {@code src}, sorted. Under a workspace root a sibling the
-     * workspace lists is a member, not a suite of the root.
+     * hold sources under their own {@code src}, sorted. One that is another project, a member of the
+     * workspace or not, is no suite, whichever manifest lists it ({@link MemberFolders}).
      */
     public static List<String> simpleCandidates(Path projectDir) {
-        Predicate<String> member = WorkspaceModules.members(projectDir);
         return InputTrees.childDirectoryNames(projectDir).stream()
                 .filter(TestSuites::maySimpleSuite)
-                .filter(n -> !member.test(n))
+                .filter(n -> !MemberFolders.holds(projectDir, simpleSuiteSrc(projectDir, n)))
                 .sorted()
                 .toList();
     }
@@ -328,7 +328,7 @@ public final class TestSuites {
     public static boolean hasGuardSuite(Path projectDir, boolean compact) {
         if (compact) {
             return Files.isDirectory(projectDir.resolve(GUARD))
-                    && !WorkspaceModules.members(projectDir).test(GUARD)
+                    && !simpleRoots(projectDir, GUARD).isEmpty()
                     && showsSources(simpleSuiteSrc(projectDir, GUARD));
         }
         return hasSources(javaRoots(projectDir, compact, GUARD), List.of(), List.of(), List.of());
@@ -357,11 +357,17 @@ public final class TestSuites {
         return projectDir.resolve(s).resolve("src");
     }
 
+    /** {@link #simpleSuiteSrc}, or none where that is another project's folder ({@code test} may be a member). */
+    private static List<Path> simpleRoots(Path projectDir, String suite) {
+        Path src = simpleSuiteSrc(projectDir, suite);
+        return MemberFolders.holds(projectDir, src) ? List.of() : List.of(src);
+    }
+
     /** The roots of one suite whose {@code .java} files are compiled, Java's own first (may not exist). */
     public static List<Path> javaRoots(Path projectDir, boolean compact, String suite) {
         String s = suite == null || suite.isBlank() ? DEFAULT : suite;
         if (compact) {
-            return List.of(simpleSuiteSrc(projectDir, s));
+            return simpleRoots(projectDir, s);
         }
         Path base = projectDir.resolve("src").resolve(s);
         return ModuleLayout.JAVA_DIRS.stream().map(base::resolve).toList();
@@ -372,7 +378,7 @@ public final class TestSuites {
         String s = suite == null || suite.isBlank() ? DEFAULT : suite;
         if (compact) {
             // Simple layout:.kt lives alongside.java under test/src or <suite>/src
-            return List.of(simpleSuiteSrc(projectDir, s));
+            return simpleRoots(projectDir, s);
         }
         Path base = projectDir.resolve("src").resolve(s);
         return List.of(base.resolve("kotlin"), base.resolve("java"));
@@ -382,7 +388,7 @@ public final class TestSuites {
     public static List<Path> groovyRoots(Path projectDir, boolean compact, String suite) {
         String s = suite == null || suite.isBlank() ? DEFAULT : suite;
         if (compact) {
-            return List.of(simpleSuiteSrc(projectDir, s));
+            return simpleRoots(projectDir, s);
         }
         Path base = projectDir.resolve("src").resolve(s);
         return List.of(base.resolve("groovy"), base.resolve("java"));
@@ -392,7 +398,7 @@ public final class TestSuites {
     public static List<Path> scalaRoots(Path projectDir, boolean compact, String suite) {
         String s = suite == null || suite.isBlank() ? DEFAULT : suite;
         if (compact) {
-            return List.of(simpleSuiteSrc(projectDir, s));
+            return simpleRoots(projectDir, s);
         }
         Path base = projectDir.resolve("src").resolve(s);
         return List.of(base.resolve("scala"), base.resolve("java"));

@@ -347,6 +347,28 @@ public record Project(
                 nodeSpec);
     }
 
+    /** The same project with {@code layout} as its {@code [java] layout}. */
+    public Project withLayout(Layout layout) {
+        return new Project(
+                group,
+                name,
+                version,
+                jdk,
+                java,
+                kotlin,
+                groovy,
+                scala,
+                sourcesMode,
+                javadocMode,
+                description,
+                m2integration,
+                installDestination,
+                layout,
+                workspaceInherits,
+                jdkSpec,
+                nodeSpec);
+    }
+
     /** Fluent builder; only group/name/version are required. */
     public static Builder builder(String group, String name, String version) {
         return new Builder(group, name, version);

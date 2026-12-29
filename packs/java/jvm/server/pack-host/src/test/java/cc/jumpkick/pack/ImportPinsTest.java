@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** An imported pin below what the graph needs is raised where it is written; a project that locks is left alone. */
 class ImportPinsTest {
@@ -203,6 +204,65 @@ class ImportPinsTest {
                 .contains("middle = { group = \"org.demo\", version = \"1.0\", exclude = [\"org.demo:leaf\"] }")
                 .contains("leaf = \"org.demo:leaf:2.0\"");
         assertThat(raise(toml.getParent())).as("nothing is left to exclude").isEmpty();
+    }
+
+    /**
+     * A library's test-jar and its classified jars are artifacts of their own to Maven: declared for the
+     * tests, they take no main jar out of the program (log4j-slf4j-impl beside log4j-core's test-jar).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"kind = \"tests\"", "classifier = \"linux\""})
+    void another_jar_of_the_library_declared_for_the_tests_excludes_nothing(String jar) throws Exception {
+        classified("leaf", "2.0", jar.contains("tests") ? "tests" : "linux");
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nmiddle = \"org.demo:middle:1.0\"\n\n[java.test-dependencies]\n"
+                        + "leaf-other = { group = \"org.demo\", name = \"leaf\", version = \"2.0\", " + jar + " }\n");
+        String before = Files.readString(toml);
+
+        assertThat(raise(toml.getParent())).isEmpty();
+        assertThat(Files.readString(toml)).isEqualTo(before);
+    }
+
+    /** The main jar declared for the tests beside a classified one the program declares: still the tests' alone. */
+    @Test
+    void the_main_jar_is_the_tests_alone_whatever_other_jar_the_program_declares() throws Exception {
+        classified("leaf", "2.0", "linux");
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nmiddle = \"org.demo:middle:1.0\"\n"
+                        + "leaf-linux = { group = \"org.demo\", name = \"leaf\", version = \"2.0\", classifier = \"linux\" }\n\n"
+                        + "[java.test-dependencies]\nleaf = \"org.demo:leaf:2.0\"\n");
+
+        assertThat(raise(toml.getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("root: middle excludes org.demo:leaf, which the POM declares for the tests");
+    }
+
+    /** An exclusion takes every jar of a library: none is written where that would take one the program ships. */
+    @Test
+    void a_library_brought_in_two_jars_of_which_the_tests_declare_one_is_said() throws Exception {
+        classified("leaf", "2.0", "linux");
+        publish("native", "1.0", "org.demo:leaf:2.0", "org.demo:leaf:2.0:linux");
+        Path toml = manifest(
+                ".",
+                "[java.dependencies]\nnative = \"org.demo:native:1.0\"\n\n"
+                        + "[java.test-dependencies]\nleaf = \"org.demo:leaf:2.0\"\n");
+        String before = Files.readString(toml);
+
+        assertThat(raise(toml.getParent()))
+                .singleElement()
+                .asString()
+                .startsWith("root: native brings org.demo:leaf in more than one jar");
+        assertThat(Files.readString(toml)).isEqualTo(before);
+    }
+
+    private void classified(String artifact, String version, String classifier) throws Exception {
+        Path at = dir.resolve("repo/org/demo").resolve(artifact).resolve(version);
+        Files.copy(
+                at.resolve(artifact + "-" + version + ".jar"),
+                at.resolve(artifact + "-" + version + "-" + classifier + ".jar"));
     }
 
     /** What no POM of the project pins: Maven has what the nearest asks for, jk the highest. */

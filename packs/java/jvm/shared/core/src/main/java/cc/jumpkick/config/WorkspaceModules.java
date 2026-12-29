@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.function.Predicate;
 
 /**
  * The one reading of {@code [workspace] members}: literal module paths and single-segment globs
@@ -80,20 +79,6 @@ public final class WorkspaceModules {
             out.addAll(matches);
         }
         return List.copyOf(out);
-    }
-
-    /**
-     * Whether a path relative to {@code root} is a member the manifest there lists, as {@link #lists}
-     * says; none is without a manifest or a list. It is a member too while the manifest is read as
-     * one project ({@link ProjectAlone}): its directory is not the root's.
-     */
-    public static Predicate<String> members(Path root) {
-        Path manifest = ManifestPaths.manifestIn(root);
-        if (!Files.isRegularFile(manifest)) return rel -> false;
-        List<String> entries = WorkspaceScan.membersWritten(manifest).stream()
-                .map(entry -> entry.replace('\\', '/').replaceFirst("^\\./", "").replaceFirst("/$", ""))
-                .toList();
-        return rel -> lists(root, entries, rel);
     }
 
     /**

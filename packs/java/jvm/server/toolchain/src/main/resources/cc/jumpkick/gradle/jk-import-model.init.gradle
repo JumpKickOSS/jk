@@ -20,7 +20,7 @@
 // script's one `catch` is in `attempt`, which takes what to do with the failure.
 import groovy.json.JsonOutput
 import java.util.Locale
-import groovy.json.JsonSlurper
+import groovy.json.JsonSlurperClassic
 import groovy.transform.Field
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -35,9 +35,11 @@ import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 def outPath = gradle.startParameter.projectProperties['jk.import.out']
 def probeIds = (gradle.startParameter.projectProperties['jk.import.plugins'] ?: '').split(',').findAll { it }
+// Read as plain maps: every project's task reads them, side by side where the build runs in
+// parallel, and the other slurper's map is built by its first reader.
 def rulesPath = gradle.startParameter.projectProperties['jk.import.rules']
 @Field List RULE_READS = []
-if (rulesPath) RULE_READS = new JsonSlurper().parse(new File(rulesPath)) as List
+if (rulesPath) RULE_READS = new JsonSlurperClassic().parse(new File(rulesPath)) as List
 
 // The import's progress: how many projects there are, then one line per project configured and
 // one per project whose classpaths are resolved and described.
@@ -120,6 +122,9 @@ gradle.allprojects { Project p ->
             // Read first: resolving lets the dependency-management plugin add a POM's exclusions to them.
             def left = read(p, "what the configurations' exclude leaves out", [:]) { classPathRules(p) }
             def m = describeProject(p, p.rootProject, probeIds)
+            // Before the configurations themselves: resolving a copy, that plugin changes the
+            // configuration it is of, which one that is resolved refuses.
+            left.each { name, of -> of.brings = of.free == null ? null : read(p, "what $name holds before its exclude".toString()) { broughtBy(of.free) } }
             m.resolved = resolvedVersions(p, m)
             read(p, "which dependencies the configurations' exclude acts on") { leaveOut(p, m, left) }
             managedOnClasspaths(p, m)
@@ -130,6 +135,14 @@ gradle.allprojects { Project p ->
             projectFile(p).text = JsonOutput.toJson(m)
             println("jk-import: described " + p.path)
         }
+    }
+}
+
+// A build that disables its tasks, or gives them all a condition, means its own.
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll { it.name in ['jkImportProject', 'jkImportModel'] }.each { Task t ->
+        t.enabled = true
+        t.setOnlyIf { true }
     }
 }
 
@@ -152,7 +165,7 @@ gradle.rootProject { Project root ->
                 rootName: root.name,
                 settingsRepositories: settingsRepos,
                 includedBuilds: read(null, 'the included builds', []) { includedBuilds(root) },
-                projects: root.allprojects.sort { it.path }.collect { new JsonSlurper().parse(projectFile(it)) },
+                projects: root.allprojects.sort { it.path }.collect { new JsonSlurperClassic().parse(projectFile(it)) },
             ]
             model.unread = UNREAD[''] ?: []
             new File(outPath).text = JsonOutput.toJson(model)
@@ -544,10 +557,8 @@ def leaveOut(Project p, Map m, Map<String, Map> rules) {
     def paths = classPaths(p)
     def brings = [:]
     def broughtOn = { c, String key ->
-        if (!brings.containsKey(c.name)) brings[c.name] = read(p, "what $c.name holds before its exclude".toString()) {
-            def path = rules[c.name] == null ? c : rules[c.name].free
-            return path == null ? null : broughtBy(path)
-        }
+        if (!brings.containsKey(c.name)) brings[c.name] = rules[c.name] != null ? rules[c.name].brings
+                : read(p, "what $c.name holds".toString()) { broughtBy(c) }
         // Not known: the rules of that class path act, whatever they leave out.
         return brings[c.name] == null ? null : brings[c.name].getOrDefault(key, [])
     }
@@ -907,6 +918,15 @@ def describeProject(Project p, Project root, List<String> probeIds) {
     m.testTasks = read(p, 'the test tasks beside test', []) { otherTestTasks(p) }
     m.copies = [['processResources', 'main'], ['processTestResources', 'test'], ['jar', 'main'], ['war', 'main']]
             .collect { pair -> read(p, "what $pair.0 copies".toString()) { contentsOf(p, pair[0], pair[1]) } }.findAll { it != null }
+    for (String task : ['processResources', 'processTestResources', 'jar', 'war', 'bootWar', 'bootJar']) {
+        read(p, "what $task leaves out".toString()) { filteredOut(p, task) }
+    }
+    for (s in (sourceSetsOf(p) ?: []).findAll { it.name in ['main', 'test'] }) {
+        def rules = s.resources.includes.collect { 'include ' + it } + s.resources.excludes.collect { 'exclude ' + it }
+        if (rules) notCarried(p, "${rules.join(', ')} of sourceSets.${s.name}.resources, where jk takes whole folders")
+    }
+    for (String task : ['war', 'bootWar', 'bootJar']) read(p, "the class path of $task".toString()) { shippedByHand(p, task) }
+    for (String task : ['war', 'bootWar', 'bootJar']) read(p, "the manifest of $task".toString()) { ownManifest(p, m, task) }
     def war = read(p, 'the war task') { p.tasks.findByName('war') }
     if (war != null) m.war = read(p, "the war task's settings") { warModel(p, war) }
     m.archivesName = read(p, "the archives' name") {
@@ -1352,6 +1372,70 @@ def contentsOf(Project p, String name, String setName) {
     r.other = r.other.unique()
     r.expanded = r.expanded.unique()
     return r.adds || r.other || r.expanded ? r : null
+}
+
+// The include and exclude patterns on any level of a task's copy: jk copies whole folders and libraries.
+// The jar task's own excludes are written ([java.jar] exclude).
+def filteredOut(Project p, String name) {
+    def task = p.tasks.findByName(name)
+    if (task == null || !hasField(task, 'rootSpec')) return
+    def carried = name == 'jar' ? task.excludes as Set : [] as Set
+    def includes = [] as LinkedHashSet
+    def excludes = [] as LinkedHashSet
+    def walk
+    walk = { outer ->
+        def spec = isA(outer, 'org.gradle.api.internal.file.copy.DestinationRootCopySpec') ? privateField(outer, 'delegate') : outer
+        if (hasField(spec, 'patternSet')) {
+            def set = privateField(spec, 'patternSet')
+            includes.addAll(set.includes)
+            excludes.addAll(set.excludes)
+        }
+        spec.children.each { walk(it) }
+    }
+    walk(task.rootSpec)
+    excludes.removeAll(carried)
+    if (includes) notCarried(p, "the include ${includes.join(', ')} of $name, beside which jk takes the other files")
+    if (excludes) notCarried(p, "the exclude ${excludes.join(', ')} of $name, whose files jk does not leave out")
+}
+
+// What the script itself takes out of the libraries an archive ships, or adds: jk ships what the module
+// runs with.
+def shippedByHand(Project p, String name) {
+    def task = p.tasks.findByName(name)
+    if (task == null || task.classpath == null) return
+    def runs = p.configurations.findByName('productionRuntimeClasspath') ?: p.configurations.findByName('runtimeClasspath')
+    if (runs == null) return
+    def provided = p.configurations.findByName('providedRuntime')?.files ?: [] as Set
+    def own = sourceSetsOf(p)?.findByName('main')?.output?.files ?: [] as Set
+    def has = task.classpath.files
+    // Boot leaves out the jars that say they hold nothing to run: its starters and its processors.
+    def left = (runs.files - provided - has).findAll { !it.name.endsWith('.jar') || !ofBuildAlone(it) }
+    // Boot packs the container beside the libraries; the project's own output is no library.
+    def added = has.findAll { it.isFile() } - runs.files - own - provided
+    def names = { files -> files*.name.sort().join(', ') }
+    if (left) notCarried(p, "the class path of $name without ${names(left)}, which jk ships")
+    if (added) notCarried(p, "${names(added)}, which $name adds to its class path")
+}
+
+def ofBuildAlone(File jar) {
+    return new java.util.jar.JarFile(jar).withCloseable { it.manifest?.mainAttributes?.getValue('Spring-Boot-Jar-Type') } != null
+}
+
+// The manifest attributes an archive has of its own. The module has one manifest, the jar task's: the
+// war's are written there where that task sets none.
+def ownManifest(Project p, Map m, String name) {
+    def task = p.tasks.findByName(name)
+    if (task == null) return
+    def written = m.manifest ?: [:]
+    def values = manifestValues(task.manifest.attributes).findAll { k, v ->
+        if (k == 'Manifest-Version' || written[k] == v) return false
+        // Boot's own.
+        name == 'war' || !(k.startsWith('Spring-Boot-') || k in ['Main-Class', 'Start-Class', 'Build-Jdk-Spec']
+                || k == 'Implementation-Title' && v == p.name || k == 'Implementation-Version' && v == p.version.toString())
+    }
+    if (values && !(written.keySet() - 'Manifest-Version') && name == 'war') m.manifest = written + values
+    else values.each { k, v -> notCarried(p, "the manifest attribute $k of $name") }
+    task.manifest.sections.each { section, attributes -> notCarried(p, "the manifest section $section of $name") }
 }
 
 def plainDest(String into, Object d) {

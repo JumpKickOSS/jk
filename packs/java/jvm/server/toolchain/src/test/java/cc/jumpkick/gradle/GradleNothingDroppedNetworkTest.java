@@ -124,4 +124,82 @@ class GradleNothingDroppedNetworkTest {
         assertThat(r.root().project().groovy()).isNull();
         assertThat(rows(r)).isEmpty();
     }
+
+    /** What a war is told to leave out, in the ways Gradle has for it, and the manifest it has of its own. */
+    @Test
+    void what_a_war_leaves_out_and_its_own_manifest_are_read(@TempDir Path tmp) throws Exception {
+        GradleBuildImport.Result r = imported(tmp, """
+                plugins { id 'war' }
+                group = 'x'
+                version = '1.0'
+                repositories { mavenCentral() }
+                dependencies {
+                    implementation 'com.google.code.gson:gson:2.11.0'
+                    implementation 'commons-codec:commons-codec:1.17.1'
+                    providedRuntime 'jakarta.servlet:jakarta.servlet-api:6.1.0'
+                }
+                processResources { exclude 'secret.properties' }
+                sourceSets.main.resources { exclude '*.bak' }
+                jar { exclude 'a/Left.class' }
+                war {
+                    rootSpec.exclude '**/gson-*.jar'
+                    classpath = classpath.filter { !it.name.startsWith('commons-codec') }
+                    manifest { attributes('Built-By': 'us') }
+                }
+                """, "src/main/java/a/A.java");
+
+        assertThat(r.root().manifest()).containsEntry("Built-By", "us");
+        assertThat(rows(r))
+                .contains(
+                        "the exclude secret.properties of processResources, whose files jk does not leave out: not imported",
+                        "the exclude **/gson-*.jar of war, whose files jk does not leave out: not imported",
+                        "exclude *.bak of sourceSets.main.resources, where jk takes whole folders: not imported",
+                        "the class path of war without commons-codec-1.17.1.jar, which jk ships: not imported")
+                .noneMatch(m -> m.contains("Left.class") || m.contains("servlet"));
+    }
+
+    /**
+     * The dependency-management plugin writes into a configuration while a copy of it resolves: the
+     * excludes are read before the configurations are, and are carried without a row.
+     */
+    @Test
+    void excludes_beside_the_dependency_management_plugin_are_carried_and_not_said(@TempDir Path tmp) throws Exception {
+        GradleBuildImport.Result r = imported(tmp, """
+                plugins { id 'java'; id 'io.spring.dependency-management' version '1.1.7' }
+                group = 'x'
+                version = '1.0'
+                repositories { mavenCentral() }
+                dependencyManagement { dependencies { dependency 'com.google.guava:guava:33.3.0-jre' } }
+                dependencies { implementation 'com.google.guava:guava' }
+                configurations.all { exclude group: 'com.google.code.findbugs', module: 'jsr305' }
+                """, "src/main/java/a/A.java");
+
+        assertThat(rows(r)).noneMatch(m -> m.contains("before its exclude"));
+        assertThat(r.root().dependencies().of(Scope.MAIN).getFirst().exclusions())
+                .contains("com.google.code.findbugs:jsr305");
+    }
+
+    /** kotlin-faker: tasks side by side, and a project that gives all of its own a condition. */
+    @Test
+    void a_parallel_build_whose_projects_disable_their_tasks_is_read(@TempDir Path tmp) throws Exception {
+        Path root = Files.createDirectories(tmp.resolve("p"));
+        write(root, "gradle.properties", "org.gradle.parallel=true\n");
+        write(
+                root,
+                "gradle/wrapper/gradle-wrapper.properties",
+                "distributionUrl=https\\://services.gradle.org/distributions/gradle-" + GradleResolver.DEFAULT_VERSION
+                        + "-bin.zip\n");
+        write(root, "settings.gradle", "rootProject.name = 'p'\ninclude 'a', 'b', 'c'\n");
+        for (String project : List.of("a", "b", "c")) {
+            write(
+                    root,
+                    project + "/build.gradle",
+                    "plugins { id 'java' }\ntasks.configureEach { enabled = false; onlyIf { false } }\n");
+            write(root, project + "/src/main/java/A.java", "class A {}\n");
+        }
+        GradleBuildImport.Result r = GradleBuildImport.withModel(GradleModelQueryNetworkTest.query(tmp))
+                .importBuild(root.resolve("settings.gradle"), ImportProgress.NONE);
+
+        assertThat(r.modules()).hasSize(3);
+    }
 }
