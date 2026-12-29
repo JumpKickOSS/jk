@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"jumpkick.build/jk/internal/callform"
 
@@ -12,7 +13,7 @@ import (
 )
 
 // A test selection that matches no test is never a green answer. The caller asked for tests
-// (jk test -S, --case, -I; the build tool's tests): when none of them ran, "passed" would answer
+// (jk test -S, --case, -I, -s; the build tool's tests): when none of them ran, "passed" would answer
 // a question nobody put, and a red tree would read as green. Two rules, both the core's, so every
 // pack is held to them:
 //
@@ -33,22 +34,22 @@ import (
 // The selection is the caller's own words: the containers a -m directory adds and the quarantine's
 // are not in it.
 
-// askedTests is the caller's test selection, as the rules above name it: the containers, cases
-// and included tags it names (nil when it names none).
+// askedTests is the caller's test selection, as the rules above name it: the containers, cases,
+// included tags and suites it names (nil when it names none).
 type askedTests struct {
-	containers, cases, tags []string
+	containers, cases, tags, suites []string
 }
 
 func askedOf(t *protocol.TestSelection) *askedTests {
-	if t == nil || len(t.Containers)+len(t.Cases)+len(t.IncludeTags) == 0 {
+	if t == nil || len(t.Containers)+len(t.Cases)+len(t.IncludeTags)+len(t.Suites) == 0 {
 		return nil
 	}
-	return &askedTests{containers: slices.Clone(t.Containers), cases: slices.Clone(t.Cases), tags: slices.Clone(t.IncludeTags)}
+	return &askedTests{containers: slices.Clone(t.Containers), cases: slices.Clone(t.Cases), tags: slices.Clone(t.IncludeTags), suites: slices.Clone(t.Suites)}
 }
 
 // names are the selection as the caller wrote it: each container with each case
 // ("<container>#<case>", as a selection crosses them), a case alone as "#<case>", a tag as
-// "tag <tag>".
+// "tag <tag>", a suite as "suite <suite>".
 func (a *askedTests) names() []string {
 	var out []string
 	switch {
@@ -67,6 +68,9 @@ func (a *askedTests) names() []string {
 	}
 	for _, t := range a.tags {
 		out = append(out, "tag "+t)
+	}
+	for _, s := range a.suites {
+		out = append(out, "suite "+s)
 	}
 	return out
 }
@@ -178,16 +182,14 @@ func containerHint(suites []string, form callform.Form) string {
 }
 
 // readsAsContainer reports whether a suite name reads as a test container or case rather than a
-// suite: suites are lower-case words (test, integration, slow), while a test container is a path,
-// a qualified or capitalized type name, or a test function or file's name.
+// suite: suites are words (test, integration, smokeTest), while a test container is a path, a
+// qualified or capitalized type name, or a test function or file's name.
 func readsAsContainer(s string) bool {
 	if strings.ContainsAny(s, "./#\\:$") {
 		return true
 	}
-	for _, r := range s {
-		if unicode.IsUpper(r) {
-			return true
-		}
+	if first, _ := utf8.DecodeRuneInString(s); unicode.IsUpper(first) {
+		return true
 	}
 	for _, suf := range []string{"_test", "_spec", "-test", "-spec"} {
 		if strings.HasSuffix(s, suf) {

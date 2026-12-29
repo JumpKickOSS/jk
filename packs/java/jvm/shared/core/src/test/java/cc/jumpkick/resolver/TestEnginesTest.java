@@ -231,9 +231,13 @@ class TestEnginesTest {
                         List.of("org.spockframework:spock-core-1"),
                         brings,
                         List.of(jupiter, vintage, JupiterLine.ENGINE)),
-                // Beside a framework of the module's own it is a rule's, not the tests'.
-                arguments(List.of("com.example:rules", jupiter), brings, List.of(JupiterLine.ENGINE)),
-                arguments(List.of("com.example:rules", "org.spockframework:spock-core"), brings, List.of()),
+                // Beside a framework of the module's own a JUnit 4 may be a rule's or the tests', as
+                // guava-testlib's suites are; kotlin-test follows the module's own.
+                arguments(List.of("com.example:rules", jupiter), brings, List.of(vintage, JupiterLine.ENGINE)),
+                arguments(List.of("com.example:rules", "org.spockframework:spock-core"), brings, List.of(vintage)),
+                arguments(
+                        List.of(core, "com.example:rules", "io.kotest:kotest-runner-junit5"), brings, List.of(vintage)),
+                arguments(List.of("com.example:ngrules", jupiter), brings, List.of(JupiterLine.ENGINE)),
                 // Named beside another framework, both run.
                 arguments(List.of(core + "-junit", jupiter), brings, List.of(vintage, JupiterLine.ENGINE)),
                 arguments(List.of("junit:junit", testng), brings, List.of(vintage, testngEngine)));

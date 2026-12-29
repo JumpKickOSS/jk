@@ -731,7 +731,7 @@ class JkBuildParserProjectTest {
         for (String bad : List.of(
                 "[java.test.suites.test]\nclasses = [\"*IT\"]",
                 "[java.test.suites.guard]\nclasses = [\"*IT\"]",
-                "[java.test.suites.Integration]\nclasses = [\"*IT\"]",
+                "[java.test.suites.Fixtures]\nclasses = [\"*IT\"]",
                 "[java.test.suites.integration]\nclasses = \"*IT\"",
                 "[java.test.suites.integration]\nclasses = [\"FooIT#slow\"]",
                 "[test.suites.integration]\ndir = \"src/it/java\"\n[java.test.suites.integration]\n"
@@ -747,12 +747,23 @@ class JkBuildParserProjectTest {
                 "[test.suites.integration]\ntags = \"integration\"",
                 "[test.suites.integration]\ntags = [\"slow | bench\"]",
                 "[test.suites.integration]\ntags = [\"integration\"]\nexclude-tags = [\"!slow\"]",
+                "[test.suites.\"int test\"]\ntags = [\"a\"]",
+                "[test.suites.main]\ntags = [\"a\"]",
+                "[test.suites.intTest]\ntags = [\"a\"]\n[test.suites.inttest]\ntags = [\"b\"]",
                 "[test]\nsuites = [\"integration\"]")) {
             assertThatThrownBy(() -> JkBuildParser.parse(PROJECT + "\n" + bad + "\n"))
                     .as(bad)
                     .isInstanceOf(JkBuildParseException.class)
                     .hasMessageContaining("suites");
         }
+    }
+
+    @Test
+    void a_suite_may_hold_capitals() {
+        assertThat(JkBuildParser.parse(PROJECT + "\n[test.suites.integrationTest]\ntags = [\"slow\"]\n")
+                        .build()
+                        .testSuites())
+                .containsOnlyKeys("integrationTest");
     }
 
     @Test

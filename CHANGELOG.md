@@ -25,6 +25,26 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **SQL: the columns in a partial index's `WHERE`, an index's expression, a `CHECK`, a default and a generated column** are listed
   as uses.
 - **`jk test` in a Go module without test files** says "No tests to run", not "Tests passed".
+- **What annotation processors generate follows every edit.** MapStruct's mappers kept the fields and getters of nested
+  types as they were before the edit, and Dagger's factories the old constructor: a green build ended in
+  `NoSuchMethodError`. Files are generated again when any type that the processor could read behind them
+  changes, in the module, in a library or in another member (whose private fields and methods do not count). Lombok
+  alone costs nothing more. Nothing has to be deleted: this release takes no compile that an earlier one kept.
+- **A new class that takes the place of another by its name compiles its users again**: an `Integer` of your own beside
+  code that meant Java's stayed out of it until a full build.
+- **Tests in a folder that `extra-src` names run.** jk took `src/unit/java`, as an import of a Maven or Gradle build
+  writes it, for a suite of its own, and a plain `jk test` left it out. Such a folder is no suite now, and its Kotlin,
+  Groovy and Scala are compiled too where it lies in the member.
+- **`src/integrationTest`, `src/functionalTest` and `src/smokeTest` are test suites.** Suite names may hold capitals and
+  `_`; until now such a folder was passed over without a word, by `-A` too, and `[test.suites.smokeTest]` was
+  refused. Tests in a folder of `src` that nothing runs are a warning.
+- **Suites in Kotlin, Groovy and Scala run.** `jk test -s e2e` said "Tests passed" of `src/e2e/kotlin` and had compiled
+  nothing. A run that names a suite of which no test ran now fails, as `-S` does. Run `jk lock` where such a
+  suite is the module's only code in its language.
+- **JUnit 3 and 4 tests run wherever JUnit 4 comes from.** Beside Jupiter, the tests on a JUnit 4 that only a
+  library brings (guava-testlib in Commons Collections) were left out with a warning; Surefire runs them. Run
+  `jk lock` to have them.
+- **A member's folder may have a space in its name.** The build stopped at "want one word".
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.

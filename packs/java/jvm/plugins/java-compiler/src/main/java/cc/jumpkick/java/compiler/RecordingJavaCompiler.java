@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import xsbti.FileConverter;
@@ -41,6 +42,9 @@ final class RecordingJavaCompiler implements JavaCompiler {
     /** Told of the sources of each javac run before it starts. */
     private Consumer<List<Path>> compiling = sources -> {};
 
+    /** Told of the sources of each javac run after it, and whether it passed. */
+    private BiConsumer<List<Path>, Boolean> compiled = (sources, passed) -> {};
+
     RecordingJavaCompiler(JavaCompiler delegate, FileConverter converter) {
         this.delegate = delegate;
         this.converter = converter;
@@ -72,6 +76,11 @@ final class RecordingJavaCompiler implements JavaCompiler {
         this.compiling = listener;
     }
 
+    /** Tell {@code listener} the sources of each javac run once it ended, and whether it passed. */
+    void compiled(BiConsumer<List<Path>, Boolean> listener) {
+        this.compiled = listener;
+    }
+
     List<Path> compiledSources() {
         return compiledSources;
     }
@@ -93,6 +102,7 @@ final class RecordingJavaCompiler implements JavaCompiler {
         }
         compiling.accept(paths);
         boolean ok = delegate.run(handed, withoutStandIns(options), output, incToolOptions, reporter, log);
+        compiled.accept(paths, ok);
         if (ok && beforeAnalysis != null) beforeAnalysis.run();
         return ok;
     }

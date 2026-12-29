@@ -131,6 +131,28 @@ func TestEnvNameWithASpaceKeysAndRoundTrips(t *testing.T) {
 	}
 }
 
+// A task is named by its member's folder, which may hold a space (JK-BB1A2), a percent or both.
+func TestTaskWithASpaceKeysAndRoundTrips(t *testing.T) {
+	const task = "tool app/100%20:java:compile"
+	s := mustBuild(t, NewKey("k:x").Producer("p").Task(task))
+	if s.Key == mustBuild(t, NewKey("k:x").Producer("p").Task("tool/app/100%20:java:compile")).Key {
+		t.Fatal("the task does not reach the key")
+	}
+	r := sampleRecord()
+	r.Task = s.Task
+	text, err := r.MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(text, keyA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Task != task {
+		t.Fatalf("task read back as %q", back.Task)
+	}
+}
+
 func TestIsEnvName(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -259,7 +281,7 @@ func TestMarkersAndBlobsReadWhole(t *testing.T) {
 func TestMarshalRefusesWhatParseWouldNotReadBack(t *testing.T) {
 	bad := []func(r *Record){
 		func(r *Record) { r.Task = "" },
-		func(r *Record) { r.Task = "a b" },
+		func(r *Record) { r.Task = "a\nb" },
 		func(r *Record) { r.Kind = "java compile" },
 		func(r *Record) { r.Writes = "sometimes" },
 		func(r *Record) { r.Inputs["bad\nname"] = "v" },

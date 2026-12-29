@@ -50,7 +50,7 @@ class ClasspathNamesTest {
                 Path file = Path.of(URI.create(metaInf.toUri() + name));
                 Files.writeString(file, "{}");
                 Files.setLastModifiedTime(file, FileTime.fromMillis(1_700_000_000_000L));
-                System.out.println("digest " + ZincSetup.DirectoryAwareClasspathHash.listingHash(tree));
+                System.out.println("digest " + ZincSetup.DirectoryAwareClasspathHash.listingHash(tree, listed -> {}));
                 System.out.println("digest " + ZincWorkdir.classpathDigest(List.of(tree), null));
                 Files.delete(file);
             }

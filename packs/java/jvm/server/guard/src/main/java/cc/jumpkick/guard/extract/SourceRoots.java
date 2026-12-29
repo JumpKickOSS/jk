@@ -3,6 +3,7 @@ package cc.jumpkick.guard.extract;
 
 import cc.jumpkick.guard.facts.ClassFacts;
 import cc.jumpkick.layout.ModuleLayout;
+import cc.jumpkick.layout.NamedRoots;
 import cc.jumpkick.layout.TestSuites;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,10 +40,11 @@ public final class SourceRoots {
         return null;
     }
 
-    /** Main source roots, then each discovered suite's, whether or not they exist. */
+    /** Main source roots, then each discovered suite's, then those the manifest names, whether or not they exist. */
     public static List<Path> roots(Path moduleDir, boolean compact) {
         LinkedHashSet<Path> out = new LinkedHashSet<>(mainRoots(moduleDir, compact));
         for (String suite : TestSuites.discover(moduleDir, compact)) out.addAll(suiteRoots(moduleDir, compact, suite));
+        out.addAll(NamedRoots.of(moduleDir));
         return List.copyOf(out);
     }
 
@@ -56,12 +58,7 @@ public final class SourceRoots {
 
     /** Every language's source root for one suite, deduplicated. */
     public static List<Path> suiteRoots(Path moduleDir, boolean compact, String suite) {
-        LinkedHashSet<Path> out = new LinkedHashSet<>();
-        out.addAll(TestSuites.javaRoots(moduleDir, compact, suite));
-        out.addAll(TestSuites.kotlinRoots(moduleDir, compact, suite));
-        out.addAll(TestSuites.groovyRoots(moduleDir, compact, suite));
-        out.addAll(TestSuites.scalaRoots(moduleDir, compact, suite));
-        return List.copyOf(out);
+        return TestSuites.roots(moduleDir, compact, suite);
     }
 
     /** {@code root} relative to {@code moduleDir}, {@code /}-separated. */

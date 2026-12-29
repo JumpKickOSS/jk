@@ -7,9 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 /** Whether a directory that could be a test suite's holds tests, read from its sources' text. */
 final class TestSources {
@@ -22,18 +20,9 @@ final class TestSources {
 
     /** Whether a source of {@code suite}'s directory in {@code module} names a test framework. */
     static boolean anyIn(Path module, boolean compact, String suite) {
-        Set<Path> roots = new LinkedHashSet<>(TestSuites.javaRoots(module, compact, suite));
-        roots.addAll(TestSuites.kotlinRoots(module, compact, suite));
-        roots.addAll(TestSuites.groovyRoots(module, compact, suite));
-        roots.addAll(TestSuites.scalaRoots(module, compact, suite));
         try {
-            for (Path root : roots) {
-                for (String ext : List.of(".java", ".kt", ".groovy", ".scala")) {
-                    for (Path source : TestSuites.collectExt(root, ext)) {
-                        String text = new String(Files.readAllBytes(source), StandardCharsets.ISO_8859_1);
-                        if (FRAMEWORKS.stream().anyMatch(text::contains)) return true;
-                    }
-                }
+            for (Path root : TestSuites.roots(module, compact, suite)) {
+                for (Path source : TestSuites.sources(module, suite, root)) if (namesFramework(source)) return true;
             }
         } catch (IOException unread) {
             // Asked only to say that tests were left out: what cannot be read is said to be some.
@@ -41,5 +30,11 @@ final class TestSources {
             return true;
         }
         return false;
+    }
+
+    /** Whether {@code source} names a test framework. */
+    static boolean namesFramework(Path source) throws IOException {
+        String text = new String(Files.readAllBytes(source), StandardCharsets.ISO_8859_1);
+        return FRAMEWORKS.stream().anyMatch(text::contains);
     }
 }
