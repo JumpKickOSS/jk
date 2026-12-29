@@ -19,7 +19,7 @@ var (
 		BegunAt: 1767225600000, StartedAt: 1767225600050, FinishedAt: 1767225605120, DurationMs: 5120,
 		QueuedMs: 50, SuspendedMs: 1500, HeldMs: 500, EtaMs: ptr(int64(5000)),
 		Request: &exBuildRequest,
-		Phases: []PhaseRecord{{Phase: "lock", Status: "finished", Label: "3 dirty members", StartMs: 5, EndMs: 40}},
+		Phases:  []PhaseRecord{{Phase: "lock", Status: "finished", Label: "3 dirty members", StartMs: 5, EndMs: 40}},
 		Members: []MemberRecord{{Member: "app", Name: "app", Packs: []string{"java"}, Status: "failed", StartMs: 40, DurationMs: 4100,
 			Steps: []StepRecord{{Step: "compile", Kind: "java:compile", Stage: "compile", Label: "42 files", Status: "succeeded", CacheHit: true,
 				StartMs: 40, EndMs: 852, DurationMs: 812, WaitMs: 3, HoldMs: 2, PredictedMs: 790, Rung: "history", Waiting: "memory lease",
