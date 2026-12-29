@@ -47,7 +47,10 @@ final class CompilerPins {
 
     private CompilerPins() {}
 
-    /** Every compiler pin of a member, taking closures {@code warm} started. */
+    /**
+     * Every compiler pin of a member, taking closures {@code warm} started; refused when its Kotlin is
+     * compiled for a library its compiler no longer takes ({@link KotlinArgs#tooOld}).
+     */
     static Lockfile pinAll(
             Lockfile lock,
             @Nullable Lockfile previous,
@@ -56,7 +59,17 @@ final class CompilerPins {
             CompilerWarm warm,
             Consumer<String> warn)
             throws IOException, InterruptedException {
+        if (Arrays.stream(Part.values()).anyMatch(p -> Langs.mix(m, p).kotlin())) {
+            String tooOld = KotlinArgs.tooOld(m.build(), kotlinVersion(lock, m), CompileToolchain.kotlinLibrary(lock));
+            if (tooOld != null) throw new IOException(tooOld);
+        }
         return pinCompilers(pin(lock, previous, m, repos), previous, m, repos, warm, warn);
+    }
+
+    /** The Kotlin {@code m} compiles with over {@code lock}. */
+    static String kotlinVersion(Lockfile lock, Members.Member m) {
+        String v = CompileToolchain.kotlinVersionFor(lock, m.build());
+        return v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
     }
 
     /** The digest (hex) {@code lock}'s {@code plugin} row pins for {@code c}, or null when none does. */
@@ -77,8 +90,7 @@ final class CompilerPins {
     static Lockfile pin(Lockfile lock, @Nullable Lockfile previous, Members.Member m, RepoGroup repos)
             throws IOException, InterruptedException {
         if (Arrays.stream(Part.values()).noneMatch(p -> Langs.mix(m, p).kotlin())) return lock;
-        String v = CompileToolchain.kotlinVersionFor(lock, m.build());
-        String version = v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
+        String version = kotlinVersion(lock, m);
         // Each plugin the lock does not pin: the previous lock's row, else its jar fetched. The jars
         // come down at once and are answered in order, so the rows, and the plugin a missing jar
         // names, are what one fetch after another gave.
@@ -139,9 +151,8 @@ final class CompilerPins {
         JkBuild b = m.build();
         List<Compiler> out = new ArrayList<>();
         if (main.kotlin() || test.kotlin()) {
-            String v = CompileToolchain.kotlinVersionFor(lock, b);
-            String version = v == null || v.isBlank() ? LanguageCompiler.KOTLIN.standard() : v;
-            out.add(new Compiler("Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, version))));
+            out.add(new Compiler(
+                    "Kotlin", List.of(coordinate(KotlinBtaResolver.BTA_IMPL_MODULE, kotlinVersion(lock, m)))));
         }
         // KSP's round runs ahead of a Kotlin compile whose member has processors (Langs.ksp).
         if (main.kotlin() && ProcessorTables.any(b, false) || test.kotlin() && ProcessorTables.any(b, true)) {

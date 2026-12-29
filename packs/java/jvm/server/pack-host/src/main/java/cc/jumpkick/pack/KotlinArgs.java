@@ -20,13 +20,28 @@ record KotlinArgs(List<String> own) {
 
     private static final String LANGUAGE = "-language-version";
     private static final String API = "-api-version";
-    private static final String WERROR = "-Werror";
 
     static KotlinArgs of(JkBuild b, @Nullable Profile profile, Part part) {
         List<String> own = new ArrayList<>(profile == null ? List.of() : profile.kotlincArgs());
         KotlincConfig kotlinc = b.build().kotlinc();
         own.addAll((part == Part.TESTS ? kotlinc.forTests() : kotlinc).args());
         return new KotlinArgs(List.copyOf(own));
+    }
+
+    /**
+     * What is wrong with compiling for {@code stdlib}, the library on the member's class path, or null:
+     * code for an API newer than the library's may call what it lacks, and the compiler takes no older
+     * one. {@code jk lock} moves the library to a compiler [java] kotlin names, so that is the answer.
+     */
+    static @Nullable String tooOld(JkBuild b, String compiler, @Nullable String stdlib) {
+        if (stdlib == null || !KotlinResolver.belowOldest(compiler, stdlib)) return null;
+        return "kotlin-stdlib " + stdlib + " on the class path is older than "
+                + KotlinResolver.oldestLanguage(compiler) + ", the oldest library Kotlin " + compiler
+                + " compiles for. "
+                + (b.project().kotlin() == null
+                        ? "Add kotlin = \"" + compiler + "\" to [java] and run jk lock"
+                        : "Run jk lock")
+                + ": it takes the library to the compiler's version";
     }
 
     /**
@@ -45,8 +60,8 @@ record KotlinArgs(List<String> own) {
         if (api != null && !older && KotlincArgs.value(own, API) == null) {
             args.add(API);
             args.add(api);
-            // kotlinc warns of an old version: one that jk chose is no error of the member's.
-            if (own.contains(WERROR)) args.add("-Xsuppress-version-warnings");
+            // kotlinc warns of an old version, and nobody but jk chose this one.
+            args.add("-Xsuppress-version-warnings");
         }
         for (String a : contributed) {
             String name = KotlincArgs.name(a);

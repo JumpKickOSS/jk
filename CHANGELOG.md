@@ -7,6 +7,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **An old `kotlin-stdlib` is answered with the line to write.** In a module that names no `kotlin`, a library of 2.0
+  or 2.1, declared or brought by a dependency, failed the build with "API version 2.0 is no longer supported", of an argument
+  nobody had written. `jk lock` now says so: `Add kotlin = "2.5.0" to [java]`, which moves the library too. That
+  holds for a module whose tests alone are Kotlin, which had compiled for a newer library than it ran on.
 - **`[java.kotlinc] args` gives the Kotlin compiler arguments** (`-opt-in=…`, `-Werror`, `-progressive`), with
   `[java.kotlinc.test]` for the tests and `kotlinc` in a profile, as `[java.javac] args` does for javac. `jk import`
   writes a Gradle or Maven build's there, where it only named them and the compile failed without (moshi's

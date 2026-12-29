@@ -18,37 +18,35 @@ import org.jspecify.annotations.Nullable;
 public final class KotlinResolver {
 
     /**
-     * The oldest {@code -api-version} the floor compiler accepts ("API version 1.9 is no longer
-     * supported; use version 2.0 or greater"): a module on an older stdlib compiles against this API
-     * and needs at least {@link #OLDEST_API_STDLIB} at run time.
+     * The oldest {@code -language-version} and {@code -api-version} a compiler of {@code compiler}
+     * takes ("API version 2.0 is no longer supported; use version 2.2 or greater instead"), and so
+     * the oldest line of the standard library it compiles for.
      */
-    public static final String OLDEST_API = "2.0";
-
-    /** The oldest {@code -language-version} and {@code -api-version} a compiler of {@code compiler} takes. */
     public static String oldestLanguage(String compiler) {
-        return "2.4".equals(majorMinor(compiler)) ? OLDEST_API : "2.2";
+        return "2.4".equals(majorMinor(compiler)) ? "2.0" : "2.2";
     }
 
-    /** The stdlib of {@link #OLDEST_API}: what an import raises older {@code org.jetbrains.kotlin} pins to. */
-    public static final String OLDEST_API_STDLIB = "2.0.21";
+    /** The last stdlib of {@link #oldestLanguage}: what an import raises older {@code org.jetbrains.kotlin} pins to. */
+    public static String oldestStdlib(String compiler) {
+        return "2.0".equals(oldestLanguage(compiler)) ? "2.0.21" : "2.2.21";
+    }
 
     /**
      * The {@code -api-version} a compiler of {@code compiler} needs to emit nothing the {@code stdlib}
      * the module runs on lacks (code compiled by 2.4 calls 2.x internals such as {@code SpillingKt}):
-     * the stdlib's major.minor, never below {@link #OLDEST_API}; null when the stdlib is the
-     * compiler's own line or newer.
+     * the stdlib's major.minor; null when the stdlib is the compiler's own line or newer. There is none
+     * for a stdlib {@link #belowOldest}.
      */
     public static @Nullable String apiVersionFor(String compiler, String stdlib) {
         String c = majorMinor(compiler);
         String s = majorMinor(stdlib);
-        if (c == null || s == null || Versions.compare(s, c) >= 0) return null;
-        return Versions.compare(s, OLDEST_API) < 0 ? OLDEST_API : s;
+        return c == null || s == null || Versions.compare(s, c) >= 0 ? null : s;
     }
 
-    /** True when a stdlib of {@code version} is older than any API the floor compiler targets. */
-    public static boolean belowOldestApi(String version) {
-        String s = majorMinor(version);
-        return s != null && Versions.compare(s, OLDEST_API) < 0;
+    /** True when {@code stdlib} is older than any a compiler of {@code compiler} compiles for. */
+    public static boolean belowOldest(String compiler, String stdlib) {
+        String s = majorMinor(stdlib);
+        return s != null && Versions.compare(s, oldestLanguage(compiler)) < 0;
     }
 
     private static @Nullable String majorMinor(String version) {

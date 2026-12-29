@@ -347,6 +347,41 @@ func TestJavaKotlinVersionsShareAHome(t *testing.T) {
 	}
 }
 
+// A member that names no Kotlin compiles with jk's own, for the library it declares: one the compiler
+// takes is compiled for in silence, and one it does not is refused by jk lock with the line to write, where
+// the build failed in kotlinc's words about an -api-version nobody had written.
+func TestJavaKotlinOldLibrary(t *testing.T) {
+	needsCentral(t, "Kotlin 2.5.0 and the older libraries are in none of this machine's stores")
+	e := langEnv(t)
+	dir := fixture(t, "langkotlin")
+	toml := filepath.Join(dir, "jk.toml")
+	manifest := readFile(t, toml)
+	const key = "kotlin = \"2.4.21\"\n"
+	if !strings.Contains(manifest, key) {
+		t.Fatalf("the fixture names no Kotlin 2.4.21:\n%s", manifest)
+	}
+	with := func(kotlin, library string) {
+		write(t, toml, strings.Replace(manifest, key, kotlin, 1)+"\n[java.dependencies]\nkotlin-stdlib = \"org.jetbrains.kotlin:kotlin-stdlib:"+library+"\"\n")
+		if err := os.Remove(filepath.Join(dir, "jk-lock.toml")); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	with("", "2.2.21")
+	if r := e.jk(dir, "test"); r.code != 0 || strings.Contains(r.stdout+r.stderr, "deprecated") {
+		t.Errorf("a library of 2.2: exit %d: %s", r.code, tail(r.stdout+r.stderr, 30))
+	}
+	with("", "2.1.21")
+	r := e.jk(dir, "lock")
+	said := regexp.MustCompile(`kotlin-stdlib 2\.1\.21 on the class path is older than [\s\S]*Add kotlin = "([^"]+)"`).FindStringSubmatch(r.stdout + r.stderr)
+	if r.code == 0 || said == nil {
+		t.Fatalf("a library of 2.1: jk lock exit %d: %s", r.code, tail(r.stdout+r.stderr, 30))
+	}
+	with("kotlin = \""+said[1]+"\"\n", "2.1.21")
+	if r := e.jk(dir, "test"); r.code != 0 {
+		t.Errorf("with the line jk said to write: %s", tail(r.stdout+r.stderr, 30))
+	}
+}
+
 // TestJavaGroovyAndScalaMixed: a Groovy and a Scala member, each with Java that calls the
 // language's class, which calls the Java back; their Java test passes, a second build is a no-op,
 // and a compile error in the language's file exits 1, located in that file.

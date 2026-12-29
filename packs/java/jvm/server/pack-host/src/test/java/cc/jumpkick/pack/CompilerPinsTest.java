@@ -15,6 +15,7 @@ import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.lock.ToolEntry;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.Dependency;
+import cc.jumpkick.model.Scope;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.repo.MavenRepo;
 import cc.jumpkick.repo.RepoGroup;
@@ -93,6 +94,18 @@ class CompilerPinsTest {
         Lockfile empty = Lockfile.EMPTY;
         assertThat(CompilerPins.pin(empty, null, m, repos(dir.resolve("repo"), dir.resolve("cas"))))
                 .isSameAs(empty);
+    }
+
+    /** A member that names no Kotlin has jk's compiler and the library its dependencies bring. */
+    @Test
+    void a_library_the_compiler_does_not_compile_for_is_refused_by_the_lock(@TempDir Path dir) throws Exception {
+        Members.Member m = member(dir, "");
+        Lockfile old =
+                LockRows.lock(LockRows.jar("org.jetbrains.kotlin:kotlin-stdlib", "2.1.21", "0".repeat(64), Scope.MAIN));
+        RepoGroup repos = repos(dir.resolve("repo"), dir.resolve("cas"));
+        assertThatThrownBy(() -> CompilerPins.pinAll(old, null, m, repos, CompilerWarm.OFF, w -> {}))
+                .hasMessageContaining("kotlin-stdlib 2.1.21 on the class path is older than")
+                .hasMessageContaining("Add kotlin = \"" + LanguageCompiler.KOTLIN.standard() + "\" to [java]");
     }
 
     /**
@@ -432,6 +445,14 @@ class CompilerPinsTest {
     }
 
     private static Members.Member member(Path dir) throws Exception {
+        return member(dir, """
+                kotlin = "%s"
+                [[java.kotlin-plugins]]
+                coordinate = "%s:%s"
+                """.formatted(V, G, A));
+    }
+
+    private static Members.Member member(Path dir, String more) throws Exception {
         Path d = Files.createDirectories(dir.resolve("m"));
         Files.createDirectories(d.resolve("src/main/kotlin"));
         Files.writeString(d.resolve("src/main/kotlin/Main.kt"), "fun main() {}\n");
@@ -441,10 +462,7 @@ class CompilerPinsTest {
                 [java]
                 group = "dev.example"
                 version = 25
-                kotlin = "%s"
-                [[java.kotlin-plugins]]
-                coordinate = "%s:%s"
-                """.formatted(V, G, A));
+                """ + more);
         Members members = new Members(() -> "s");
         Map<String, Object> r = members.read(J.obj(
                 "member",

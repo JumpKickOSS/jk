@@ -80,11 +80,11 @@ public final class ImportedKotlin {
     /**
      * Raises, in {@code deps}, every {@code org.jetbrains.kotlin} library the build pins at the
      * Kotlin it {@code declared} when the import wrote a newer compiler ({@link ImportedCompiler#accepted}) and that
-     * version is older than the floor compiler can target ({@link KotlinResolver#OLDEST_API}): to
+     * version is older than that compiler can target ({@link KotlinResolver#oldestLanguage}): to
      * the version the build's own dependency graph resolves it to ({@code resolved}, {@code
      * group:artifact} to version: Gradle's, where a library of the graph needs a newer stdlib than
      * the pin, as an AWS SDK needs 2.0.10 or later), at least {@link
-     * KotlinResolver#OLDEST_API_STDLIB}, the oldest stdlib the floor compiler compiles against (the
+     * KotlinResolver#oldestStdlib}, the oldest stdlib that compiler compiles against (the
      * pack passes the matching {@code -api-version}). Not to the compiler's own version: a library
      * built for the old Kotlin may call what later stdlibs dropped (hoplite's kotest 5.5.5 calls
      * {@code Duration.Companion.milliseconds(long)}, gone from 2.4). One row per version names what
@@ -99,7 +99,7 @@ public final class ImportedKotlin {
         if (!(declared instanceof VersionSelector.Exact from)
                 || !(wrote instanceof VersionSelector.Exact to)
                 || from.version().equals(to.version())
-                || !KotlinResolver.belowOldestApi(from.version())) {
+                || !KotlinResolver.belowOldest(to.version(), from.version())) {
             return;
         }
         Map<String, Set<String>> raised = new TreeMap<>();
@@ -108,7 +108,7 @@ public final class ImportedKotlin {
             boolean changed = false;
             for (Dependency d : e.getValue()) {
                 if (d.module().startsWith(KOTLIN_GROUP) && pinnedAt(d.version(), from.version())) {
-                    String target = target(resolved.get(d.module()));
+                    String target = target(to.version(), resolved.get(d.module()));
                     out.add(d.withVersion(VersionSelector.parse(target)));
                     raised.computeIfAbsent(target, k -> new TreeSet<>())
                             .add(d.module().substring(KOTLIN_GROUP.length()));
@@ -121,17 +121,17 @@ public final class ImportedKotlin {
         }
         raised.forEach((target, names) -> report.warning(String.join(", ", names) + " " + from.version()
                 + " raised to " + target
-                + (target.equals(KotlinResolver.OLDEST_API_STDLIB)
+                + (target.equals(KotlinResolver.oldestStdlib(to.version()))
                         ? ", the oldest the Kotlin " + to.version() + " compiler targets (-api-version "
-                                + KotlinResolver.OLDEST_API + ")"
+                                + KotlinResolver.oldestLanguage(to.version()) + ")"
                         : ", what the build's dependency graph resolves it to (the Kotlin " + to.version()
-                                + " compiler targets " + KotlinResolver.OLDEST_API + " or later)")));
+                                + " compiler targets " + KotlinResolver.oldestLanguage(to.version()) + " or later)")));
     }
 
-    /** The version a pin moves to: what the graph resolved, when newer than the oldest stdlib the floor targets. */
-    private static String target(@Nullable String resolved) {
-        String floor = KotlinResolver.OLDEST_API_STDLIB;
-        if (resolved == null || resolved.isBlank() || KotlinResolver.belowOldestApi(resolved)) return floor;
+    /** The version a pin moves to: what the graph resolved, when newer than the oldest stdlib {@code compiler} targets. */
+    private static String target(String compiler, @Nullable String resolved) {
+        String floor = KotlinResolver.oldestStdlib(compiler);
+        if (resolved == null || resolved.isBlank() || KotlinResolver.belowOldest(compiler, resolved)) return floor;
         return Versions.compare(resolved, floor) > 0 ? resolved : floor;
     }
 
