@@ -357,7 +357,7 @@ func TestRenameKeepsAHyphenatedSpelling(t *testing.T) {
 				{To: prop, Rel: graph.RelWrite, Span: span(src, 7, "sub-title", 0)},
 				{To: local, Rel: graph.RelRead, Span: span(src, 7, "sub-title", 0)},
 			}
-			p, err := planRename(tr.graph(), tr.root, map[string]*protocol.RefactorRules{"lang": c.rules}, c.address, c.to, noneBuilt, callform.MCP)
+			p, err := planRename(tr.graph(), tr.root, map[string]*protocol.RefactorRules{"lang": c.rules}, nil, c.address, c.to, noneBuilt, callform.MCP)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -186,9 +186,9 @@ func TestWhatAFrameworkUses(t *testing.T) {
 				t.Errorf("%s %s: %v, want %q", verb, c.address, err, want)
 			}
 		}
-		_, err := planDelete(g, tr.root, langRules, c.address, "", noneBuilt)
+		_, err := planDelete(g, tr.root, langRules, nil, c.address, "", noneBuilt)
 		check("delete", c.del, err)
-		p, err := planRename(g, tr.root, langRules, c.address, "other", noneBuilt, callform.MCP)
+		p, err := planRename(g, tr.root, langRules, nil, c.address, "other", noneBuilt, callform.MCP)
 		if err == nil && len(p.unseen) > 0 {
 			t.Errorf("rename %s: %q may still use it, which its new name does not keep from it", c.address, p.unseen)
 		}

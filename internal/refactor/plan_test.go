@@ -272,7 +272,7 @@ func TestPlanTypeWithConstructorsAndFile(t *testing.T) {
 func TestAPackageIsNotRenamed(t *testing.T) {
 	tr, g := named(t, in("lib/a.x", "lang gomod ex.com/shop . `ex.com/shop/lib`/", graph.KindModule, "lib", ""))
 	for _, address := range []string{"lib", "ex.com/shop/lib"} {
-		_, err := planRename(g, tr.root, langRules, address, "ex.com/shop/depot", noneBuilt, callform.CLI)
+		_, err := planRename(g, tr.root, langRules, nil, address, "ex.com/shop/depot", noneBuilt, callform.CLI)
 		if err == nil || !strings.Contains(err.Error(), "move its files one by one: ") || !strings.Contains(err.Error(), "file:lib/a.x") {
 			t.Errorf("rename %s: %v", address, err)
 		}
