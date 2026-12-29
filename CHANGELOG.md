@@ -47,6 +47,7 @@ under `## Unreleased`, which the commit that sets the version renames.
   the cache and passed. It runs again now, in every language, until it succeeds.
 - **Many Kotlin, Groovy or Scala versions in one build no longer run the compiler's process out of memory.** Compilers that were let go
   stay in memory, and after dozens of builds a compile failed. The process is replaced between two compiles before that.
+- **`openapi` no longer compiles the generator's own tests into your code.** The generators for Java wrote them beside the sources.
 - **A new class that takes the place of another by its name compiles its users again**: an `Integer` of your own beside
   code that meant Java's stayed out of it until a full build.
 - **Tests in a folder that `extra-src` names run.** jk took `src/unit/java`, as an import of a Maven or Gradle build

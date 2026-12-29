@@ -66,6 +66,8 @@ class OpenApiPresetPlanTest {
                         "com.acme.api",
                         "--package-name",
                         "com.acme.api",
+                        "--global-property",
+                        "apiTests=false,modelTests=false",
                         "--additional-properties",
                         "interfaceOnly=true,useSpringBoot3=true,useJakartaEe=true,documentationProvider=none,"
                                 + "annotationLibrary=none,openApiNullable=true");
@@ -171,6 +173,7 @@ class OpenApiPresetPlanTest {
 
         assertThat(entry.args())
                 .contains("--api-package", "com.acme.api", "--model-package", "com.acme.api.model")
+                .containsSubsequence("--global-property", "apiTests=false,modelTests=false")
                 .endsWith("--additional-properties", "library=native");
     }
 
