@@ -544,7 +544,8 @@ public final class ProjectImport {
     private static void notChecked(Exception e, List<ManagedOverride> overrides, ImportReport.Builder out) {
         Log.debug("import: pins not checked", e);
         if (!overrides.isEmpty()) out.warning(ManagedOverride.line(overrides));
-        out.warning("pins not checked; jk lock reports any set too low");
+        String why = String.valueOf(e.getMessage()).lines().findFirst().orElse("");
+        out.warning("pins not checked (" + why + "); jk lock reports any set too low");
     }
 
     /** {@code report} with one warning per raised pin, or one naming why the pins were not checked. */

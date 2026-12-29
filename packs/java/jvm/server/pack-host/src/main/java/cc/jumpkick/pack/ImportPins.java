@@ -112,6 +112,13 @@ final class ImportPins implements ProjectImport.PinRaise {
                 progress.detail("resolving " + m.name());
                 try {
                     solved.put(id, solves.solve(m, false));
+                } catch (IllegalStateException whatever) {
+                    // Of what the lock refuses for another reason than versions, no pin is raised.
+                    refused.add(m.name() + ": jk lock refuses it as imported: "
+                            + String.valueOf(whatever.getMessage())
+                                    .lines()
+                                    .findFirst()
+                                    .orElse(""));
                 } catch (UnsatisfiableException conflict) {
                     List<Raise> found;
                     try {
@@ -168,6 +175,8 @@ final class ImportPins implements ProjectImport.PinRaise {
                         met.addAll(of);
                         continue;
                     }
+                    // What it excludes holds without a version of its own, and stays.
+                    if (!d.exclusions().isEmpty()) continue;
                     kept = JkBuildEditor.removeDependency(kept, scope, d.library());
                     for (String id : readers) {
                         if (scope != Scope.MANAGED || writes(dirs.get(id), d.module())) continue;

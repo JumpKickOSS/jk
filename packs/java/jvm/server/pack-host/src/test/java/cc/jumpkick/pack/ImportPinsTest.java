@@ -344,10 +344,11 @@ class ImportPinsTest {
                 .doesNotContain("exclude");
     }
 
-    /** commons-collections: a JUnit 3 suite whose JUnit comes through guava-testlib alone. */
+    /** From 4.12 on the lock adds the engine by itself; below it none runs the tests. */
     @Test
-    void a_junit_4_only_a_library_brings_is_declared_for_tests_that_use_it() throws Exception {
-        ResolutionsTest.put(dir.resolve("repo"), "junit", "junit", "4.13.2", List.of(), List.of(), "jar", null);
+    void a_junit_4_that_a_library_brings_is_raised_only_where_its_engine_refuses_it() throws Exception {
+        for (String version : List.of("4.11", "4.13.2"))
+            ResolutionsTest.put(dir.resolve("repo"), "junit", "junit", version, List.of(), List.of(), "jar", null);
         ResolutionsTest.put(
                 dir.resolve("repo"),
                 "org.junit.vintage",
@@ -358,22 +359,30 @@ class ImportPinsTest {
                 "jar",
                 null);
         publish("testlib", "1.0", "junit:junit:4.13.2");
-        Path toml = manifest(
-                ".",
-                "[java.test-dependencies]\ntestlib = \"org.demo:testlib:1.0\"\n"
-                        + "junit-jupiter = \"org.junit.jupiter:junit-jupiter:6.1.0\"\n");
-        Path test = toml.resolveSibling("src/test/java/ATest.java");
-        Files.createDirectories(test.getParent());
-        Files.writeString(test, "import org.junit.jupiter.api.Test;\nclass ATest {}\n");
+        publish("oldlib", "1.0", "junit:junit:4.11");
+        String jupiter = "junit-jupiter = \"org.junit.jupiter:junit-jupiter:6.1.0\"\n";
+        Path held = manifest("held", "[java.test-dependencies]\ntestlib = \"org.demo:testlib:1.0\"\n" + jupiter);
+        Path old = manifest(
+                "old", "[java.dependencies]\noldlib = \"org.demo:oldlib:1.0\"\n\n[java.test-dependencies]\n" + jupiter);
+        for (Path toml : List.of(held, old)) {
+            Path test = Files.createDirectories(toml.resolveSibling("src/test/java"))
+                    .resolve("ATest.java");
+            Files.writeString(test, "import org.junit.jupiter.api.Test;\nclass ATest {}\n");
+        }
+        assertThat(raise(old.getParent())).as("no test of it uses JUnit 4").isEmpty();
+        for (Path toml : List.of(held, old))
+            Files.writeString(
+                    toml.resolveSibling("src/test/java/ATest.java"),
+                    "public class ATest extends junit.framework.TestCase {}\n");
 
-        assertThat(raise(toml.getParent())).as("no test of it uses JUnit 4").isEmpty();
-        Files.writeString(test, "public class ATest extends junit.framework.TestCase {}\n");
-        assertThat(raise(toml.getParent()))
+        String before = Files.readString(held);
+        assertThat(raise(held.getParent())).as("the lock adds Vintage").isEmpty();
+        assertThat(Files.readString(held)).isEqualTo(before);
+        assertThat(raise(old.getParent()))
                 .singleElement()
                 .asString()
-                .startsWith("root: its tests use JUnit 4, which only another library brings: junit:junit 4.13.2");
-        assertThat(Files.readString(toml)).contains("junit:junit:4.13.2");
-        assertThat(raise(toml.getParent())).as("declared now").isEmpty();
+                .contains("junit:junit 4.11, which its tests use, raised to 4.13.2 in [java.managed-dependencies]");
+        assertThat(raise(old.getParent())).as("raised now").isEmpty();
     }
 
     /** mall-tiny: Boot 2.7's BOM holds a Lombok that does not start in jk's javac. */

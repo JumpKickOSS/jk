@@ -3,6 +3,7 @@ package cc.jumpkick.pack;
 
 import cc.jumpkick.compat.ImportedLombok;
 import cc.jumpkick.config.JkBuildEditor;
+import cc.jumpkick.config.JkBuildParser;
 import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.lock.Lockfile;
@@ -21,8 +22,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What an imported Maven module's lock shows of its libraries that its POM does not say: a JUnit 4 that
- * only another library brings, whose tests Surefire runs and jk runs for a module that declares it, and a
- * Lombok that its BOM holds too old for jk's javac.
+ * another library or a BOM holds too old for the engine that runs its tests, and a Lombok too old for jk's
+ * javac.
  */
 final class ImportedTests {
 
@@ -35,22 +36,32 @@ final class ImportedTests {
     private ImportedTests() {}
 
     /**
-     * Declares JUnit 4 in the manifest {@code file} of {@code m}, which solves to {@code lock}, where its
-     * tests use one that it does not declare; the line that says so, null when nothing changed.
+     * Raises the JUnit 4 of {@code m}, which solves to {@code lock}, in its manifest {@code file} where another
+     * library holds one that Vintage refuses: the lock then adds no engine, and the tests that use it do not
+     * run. The line that says so, null when nothing changed.
      */
     static @Nullable String junit4(Members.Member m, Path file, Lockfile lock) throws IOException {
-        for (List<Dependency> of : m.build().dependencies().byScope().values()) {
-            if (of.stream().anyMatch(d -> JUNIT4.equals(d.module()))) return null;
-        }
         String version = version(lock, JUNIT4);
         if (version == null
                 || version(lock, TestEngines.JUNIT4.engine().module()) != null
-                || Versions.compare(version, TestEngines.JUNIT4.floor()) < 0
+                || Versions.compare(version, TestEngines.JUNIT4.floor()) >= 0
                 || !usesJUnit4(m)) return null;
         String text = Files.readString(file);
-        Files.writeString(file, JkBuildEditor.addDependency(text, Scope.TEST, "junit", "junit", "junit", version));
-        return m.name() + ": its tests use JUnit 4, which only another library brings: " + JUNIT4 + " " + version
-                + " written to [java.test-dependencies], for jk runs JUnit 4 tests of a module that declares it";
+        String raised = TestEngines.JUNIT4.suggested();
+        Dependency managed = JkBuildParser.parseLocal(file).dependencies().of(Scope.MANAGED).stream()
+                .filter(d -> JUNIT4.equals(d.module()))
+                .findFirst()
+                .orElse(null);
+        Files.writeString(
+                file,
+                managed == null
+                        ? JkBuildEditor.addDependency(text, Scope.MANAGED, "junit", "junit", "junit", raised)
+                        : JkBuildEditor.setDependencyVersion(
+                                text, Scope.MANAGED.tomlTable(), managed.library(), raised));
+        return m.name() + ": " + JUNIT4 + " " + version + ", which its tests use, raised to " + raised
+                + " in [java.managed-dependencies]: "
+                + TestEngines.JUNIT4.engine().module() + " needs "
+                + TestEngines.JUNIT4.floor() + "+";
     }
 
     /** The row for the Lombok {@code lock} holds where {@code m} does not pin one, which the import has judged. */
