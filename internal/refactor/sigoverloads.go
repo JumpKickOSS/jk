@@ -1,6 +1,7 @@
 package refactor
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -49,6 +50,16 @@ func boundUses(g *graph.Graph, n graph.Node) map[string]int {
 // no declaration of (its id now names the new parameters); where several are, the one at n's line
 // as the edits above it moved it.
 func (p *sigPlan) after(g *graph.Graph, n graph.Node) (graph.Node, bool) {
+	if _, _, local := graph.ParseLocalNodeID(n.ID); local {
+		// A local's id is its number in the file, which a parameter added above it moves on: the
+		// one of its name and kind at its place among them.
+		was, now := localsNamed(p.g, n), localsNamed(g, n)
+		i := slices.IndexFunc(was, func(m graph.Node) bool { return m.ID == n.ID })
+		if i < 0 || len(was) != len(now) {
+			return graph.Node{}, false
+		}
+		return now[i], true
+	}
 	if now, ok := g.Node(n.ID); ok && now.Declared() {
 		return now, true
 	}
@@ -77,6 +88,26 @@ func (p *sigPlan) after(g *graph.Graph, n graph.Node) (graph.Node, bool) {
 		}
 	}
 	return graph.Node{}, false
+}
+
+// localsNamed are the locals of n's file with its name and kind, by place.
+func localsNamed(g *graph.Graph, n graph.Node) []graph.Node {
+	out := slices.DeleteFunc(g.FileDecls(n.File), func(m graph.Node) bool {
+		_, _, local := graph.ParseLocalNodeID(m.ID)
+		return !local || m.Name != n.Name || m.Kind != n.Kind
+	})
+	slices.SortFunc(out, func(a, b graph.Node) int {
+		return cmp.Or(a.Span.Start.Line-b.Span.Start.Line, a.Span.Start.Col-b.Span.Start.Col)
+	})
+	return out
+}
+
+// memberLabel names a member of a family: by its place, where it is a local with no address.
+func (p *sigPlan) memberLabel(n graph.Node) string {
+	if _, _, local := graph.ParseLocalNodeID(n.ID); local {
+		return fmt.Sprintf("%s at %s:%d", n.Name, n.File, n.Span.Start.Line)
+	}
+	return label(n.ID)
 }
 
 // keepsPlaces reports whether the new list keeps every old parameter at its place and adds none:

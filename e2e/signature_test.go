@@ -61,6 +61,53 @@ export const pick = area;
 export const l = label({ max: 9 }, "a", "b");
 `
 
+// sigTSShapes implements an interface's method in every way that no declaration says (JK-7JJPP): the
+// compiler takes each, since a function may leave parameters out and strings trade places in silence.
+const sigTSShapes = `export interface Mailer { send(to: string, subject: string, body: string): string }
+export const typed: Mailer = { send(to, subject, body) { return to + subject + body; } };
+export const arrow: Mailer = { send: async_(1) ? (to, subject, body) => to + subject + body : (to) => to };
+export const plain: Mailer = { send: (to, subject) => to + subject };
+export function make(): Mailer { return { send(to, subject, body) { return body + to + subject; } }; }
+export const kept = { send(to: string, subject: string, body: string) { return to + subject + body; } } satisfies Mailer;
+export class Fits { send(to: string, subject: string, body: string) { return to + subject + body; } }
+export const fits: Mailer = new Fits();
+export interface Radio { send(to: string, subject: string, body: string): string; tune(): void }
+export const radio: Radio = { send(to, subject, body) { return to + subject + body; }, tune() {} };
+export const out = typed.send("t", "s", "b") + kept.send("t", "s", "b");
+function async_(n: number): boolean { return n > 0; }
+`
+
+// A change of an interface method's parameters edits the objects written for the interface, or names
+// them as not done; another type's method of the name stays.
+func TestNodeTSSignatureShapes(t *testing.T) {
+	seed := tsHostSeed(t)
+	e := tsHostEnv(t, seed)
+	dir := tsHostProject(t, seed, "shapes", 1, false)
+	writeFile(t, filepath.Join(dir, "src", "mail.ts"), sigTSShapes)
+	if r := e.jk(dir, "build"); r.code != 0 {
+		t.Fatalf("build: %s\n%s", r, e.jkdLogTail())
+	}
+	e.tsHostLogWith(1)
+	r := e.jk(dir, "code", "signature", "Mailer.send", "subject", "to", "body")
+	if r.code != 0 {
+		t.Fatalf("signature: %s\n%s", r, e.jkdLogTail())
+	}
+	s := read(t, filepath.Join(dir, "src", "mail.ts"))
+	for _, w := range []string{
+		"export const typed: Mailer = { send(subject, to, body) {", "{ send: (subject, to) => to + subject }",
+		"return { send(subject, to, body) { return body", "send(subject: string, to: string, body: string) { return to + subject + body; } } satisfies Mailer",
+		`typed.send("s", "t", "b") + kept.send("s", "t", "b")`,
+		"export interface Radio { send(to: string, subject: string, body: string)", "radio: Radio = { send(to, subject, body)",
+	} {
+		if !strings.Contains(s, w) {
+			t.Errorf("mail.ts lacks %q:\n%s", w, s)
+		}
+	}
+	if strings.Contains(r.stdout, "Nothing is left") || !strings.Contains(r.stdout, "src/mail.ts:3") || !strings.Contains(r.stdout, "src/mail.ts:7") {
+		t.Errorf("what was not edited is not named:\n%s", r.stdout)
+	}
+}
+
 func TestNodeTSSignature(t *testing.T) {
 	seed := tsHostSeed(t)
 	e := tsHostEnv(t, seed)

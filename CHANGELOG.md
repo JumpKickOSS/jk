@@ -7,6 +7,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
+  `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
+  the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or
+  an object that only fits the type is named under "Not done". Rename and delete know classes inside functions now.
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.

@@ -306,7 +306,12 @@ An old parameter no item names is removed, with its argument at every call; an a
 something when evaluated (a call, an increment) and is now evaluated no more, or more than once, is
 named in the answer. The function's
 overrides and implementations (an interface method and the methods that implement or satisfy it)
-change with it, and every call of any of them. A use that is no call it can rewrite is not edited
+change with it, and every call of any of them. In TypeScript and JavaScript that includes the objects written for its type,
+whoever asks for it (a variable's type, a return, an argument, `satisfies`), and the classes inside a function; one that leaves
+out the last parameters is given names for those now before its own (`_subject`). What only has the
+shape of the type (a class without `implements`, an object no type asks for) is not edited but named with
+its place under "Not done", as are `Parameters<typeof f>` and a call on a value that may be of that type.
+A call on an `any` value is not searched for. A use that is no call it can rewrite is not edited
 and is listed as not done: the function passed or assigned as a value, a call through `call`,
 `apply` or `bind`, a list spread into its parameters, a call that leaves out a parameter its new
 argument needs, a use matched by name only. The edits are proven as a rename's (the check build

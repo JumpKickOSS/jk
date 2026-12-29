@@ -846,7 +846,7 @@ class FileFacts {
     this.vm = maps ? maps.of(sf) : null; // a component's map, null for a file of code
 
     this.refs = [];
-    this.locals = new Map(); // ts.Symbol -> "local <n>"
+    this.locals = new Map(); // a local's declaration -> "local <n>"
     this.idCache = new Map(); // ts.Symbol -> id or null
     this.from = []; // the enclosing declarations' ids
     this.free = new Map(); // an object literal's property -> its declaration, until a type is found to name it
@@ -921,10 +921,13 @@ class FileFacts {
     } else if (decl) {
       id = this.ids.globalOf(decl, s);
       if (!id && decl.getSourceFile() === this.sf) {
-        id = this.locals.get(s);
+        // By its declaration: a member of a value inferred from an object has a symbol of its own there
+        // (const m = { send() {} } satisfies T; m.send()). A parameter that is a property too is two.
+        const k = isParameterProperty(this.ts, decl) ? s : decl;
+        id = this.locals.get(k);
         if (!id) {
           id = `local ${this.locals.size + 1}`;
-          this.locals.set(s, id);
+          this.locals.set(k, id);
         }
       }
     }
@@ -1719,13 +1722,12 @@ class FileFacts {
   }
 
   // overrides records, for a class or an interface, each member's override of the member of the
-  // same name in a type it extends or implements.
+  // same name in a type it extends or implements: a class with no name, or one written in a body,
+  // implements one as any other does.
   overrides(n) {
     const ts = this.ts;
     const checker = this.checker;
     if (!n.heritageClauses) return;
-    const owner = n.name ? this.idOf(checker.getSymbolAtLocation(n.name)) : null;
-    if (!owner || owner.startsWith('local ')) return;
     const bases = [];
     for (const h of n.heritageClauses) {
       for (const t of h.types) {
@@ -1746,7 +1748,7 @@ class FileFacts {
       if (!name || ts.isConstructorDeclaration(m) || hasModifier(ts, m, ts.SyntaxKind.StaticKeyword)) continue;
       const own = checker.getSymbolAtLocation(m.name);
       const from = this.idOf(own);
-      if (!from || from.startsWith('local ')) continue;
+      if (!from) continue;
       for (const b of bases) {
         const prop = checker.getPropertyOfType(b, name);
         if (!prop || prop === own) continue;
