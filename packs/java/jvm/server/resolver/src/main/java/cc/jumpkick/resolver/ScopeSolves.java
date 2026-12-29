@@ -44,14 +44,21 @@ final class ScopeSolves {
 
     /**
      * The three resolutions, one per graph, the roots the test graph was settled with ({@link
-     * TestRoots}), and every {@linkplain ConditionalDependencies conditional dependency} that joined
-     * the main or test graph as finally solved.
+     * TestRoots}), every {@linkplain ConditionalDependencies conditional dependency} that joined
+     * the main or test graph as finally solved, and what each edge of the main graph leaves out below
+     * it ({@link ExclusionLedger#onEdges}).
      */
     record Solved(
-            Resolution main, Resolution test, Resolution processor, List<Dependency> testRoots, List<Joined> joined) {
+            Resolution main,
+            Resolution test,
+            Resolution processor,
+            List<Dependency> testRoots,
+            List<Joined> joined,
+            Map<String, Map<String, Set<String>>> mainEdges) {
         Solved {
             testRoots = List.copyOf(testRoots);
             joined = List.copyOf(joined);
+            mainEdges = Map.copyOf(mainEdges);
         }
 
         /** The {@code added-by} lines of every module a conditional dependency brought in, by package key. */
@@ -129,6 +136,9 @@ final class ScopeSolves {
 
     /** What main's graph left out under each of its packages, which the tests' graph holds to; empty for the others. */
     private Map<String, Map<String, Set<String>>> mainExclusions = Map.of();
+
+    /** What each edge of main's graph leaves out below its package. */
+    private Map<String, Map<String, Set<String>>> mainEdges = Map.of();
 
     /** One sentence per test-scope exact pin that gave way to main's version. */
     private final List<String> overrides = new ArrayList<>();
@@ -248,6 +258,8 @@ final class ScopeSolves {
                 prefs.putIfAbsent(e.getKey(), e.getValue().version());
             }
             solved.put(graph, resolution);
+            if (graph == LockRoots.GraphGroup.MAIN && sharedSource != null)
+                mainEdges = sharedSource.exclusionsOnEdges(resolution);
             mainExclusions = graph == LockRoots.GraphGroup.MAIN && sharedSource != null
                     ? sharedSource.exclusionViews(resolution)
                     : Map.of();
@@ -259,7 +271,8 @@ final class ScopeSolves {
                 Objects.requireNonNull(solved.get(LockRoots.GraphGroup.TEST)),
                 Objects.requireNonNull(solved.get(LockRoots.GraphGroup.PROCESSOR)),
                 settledTestRoots,
-                new ArrayList<>(joined));
+                new ArrayList<>(joined),
+                mainEdges);
     }
 
     /**

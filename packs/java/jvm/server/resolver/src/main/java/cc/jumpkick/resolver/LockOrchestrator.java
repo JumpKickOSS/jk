@@ -856,7 +856,7 @@ public final class LockOrchestrator {
             scopeSolves.onMainDecided(main -> mainDecided.accept(new Solve(
                     constraints,
                     roots,
-                    new ScopeSolves.Solved(main, none, none, roots.test(), List.of()),
+                    new ScopeSolves.Solved(main, none, none, roots.test(), List.of(), Map.of()),
                     sharedSource,
                     kmp)));
         }

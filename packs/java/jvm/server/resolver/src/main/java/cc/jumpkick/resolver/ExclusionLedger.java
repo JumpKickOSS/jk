@@ -42,6 +42,9 @@ final class ExclusionLedger {
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, Map<String, Set<String>>>> registrations =
             new ConcurrentHashMap<>();
 
+    /** Package → origin → what that edge leaves out below the package, without what the paths to it do. */
+    private final ConcurrentHashMap<String, ConcurrentHashMap<String, Set<String>>> edges = new ConcurrentHashMap<>();
+
     /** {@code pkg@version} → what its last expansion kept and pruned. */
     private final ConcurrentHashMap<String, Expansion> expansions = new ConcurrentHashMap<>();
 
@@ -61,6 +64,7 @@ final class ExclusionLedger {
     /** Forget every registration, expansion and decided round; the caches a solve does not own are elsewhere. */
     void reset() {
         registrations.clear();
+        edges.clear();
         expansions.clear();
         decided = null;
         held = Map.of();
@@ -81,6 +85,25 @@ final class ExclusionLedger {
     /** Read every set against {@code decisions} from now on: a parent origin they decide elsewhere, or not at all, is dead. */
     void decided(Map<String, String> decisions) {
         decided = Map.copyOf(decisions);
+    }
+
+    /**
+     * What each edge onto each of {@code packages} leaves out below it: package → origin → patterns, an
+     * edge that leaves out nothing absent.
+     */
+    Map<String, Map<String, Set<String>>> onEdges(Set<String> packages) {
+        Map<String, Map<String, Set<String>>> out = new LinkedHashMap<>();
+        for (String pkg : packages) {
+            Map<String, Set<String>> onto = edges.get(pkg);
+            if (onto != null) out.put(pkg, Map.copyOf(onto));
+        }
+        return out;
+    }
+
+    /** Record what the edge from {@code origin} leaves out below {@code pkg}; see {@link #onEdges}. */
+    void edge(String pkg, String origin, Set<String> patterns) {
+        if (patterns.isEmpty() && !edges.containsKey(pkg)) return;
+        edges.computeIfAbsent(pkg, k -> new ConcurrentHashMap<>()).put(origin, Set.copyOf(patterns));
     }
 
     /** The patterns applied when {@code pkg} expands. */

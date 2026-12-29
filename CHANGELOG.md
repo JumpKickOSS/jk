@@ -58,6 +58,17 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk export` leaves out the dependencies of features that are off**, and names them. A workspace whose root has no
   sources and shares its name with a member exports too, whatever else its `src/` holds.
 - **`jk why` says when the tests have a version because main has it.**
+- **A library is in the program when something that ships brings it, though a provided member brings it too.** With `api`
+  as a provided member, whatever `api` depends on was taken out of `web`'s jar, war and `jk run`, also where `web`'s own
+  libraries need it: `NoClassDefFoundError`. Only what you declare provided yourself, and what it alone brings, stays out.
+- **An `exclude` counts on the path it is on.** What a shipped dependency excludes was in the jar when a provided one
+  brought it, and what a provided one excludes was missing at run time in a few graphs. A war no longer holds the
+  libraries of an optional member it leaves out. Run `jk lock` in a workspace, or where you use `exclude`.
+- **Tests run again where a build holds JUnit back under a newer BOM**, such as Jupiter 5.14.4 managed beside `junit-bom`
+  6.1.3. `jk lock` failed with "junit-platform-launcher 1.14.4 does not run junit-jupiter 6.1.3".
+- **A lock never lacks a row for a library that is an Android archive.** Robolectric 4.18.1 could not be built: jk said to
+  run `jk lock`, without end. Dependencies of type `orbit`, `hk2-jar`, `eclipse-plugin`, `ejb` and `ejb-client` are found as
+  the jars they are. Run `jk lock` if yours has an `.aar`.
 - **`jk import` of a Quarkus Gradle build writes `[java.quarkus]`**, for Java and Kotlin, with the platform version
   the build resolves and its uber-jar setting. The import made a plain jar that could not run, and said
   nothing. A Quarkus older than 4 is refused in the report, as for Maven, and a Kotlin application locks after the import.

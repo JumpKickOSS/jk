@@ -26,7 +26,8 @@ what ships, and is not compiled against. A scope means the same for a workspace 
 **Exclusions of a workspace member.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` leaves
 those packages out of all that comes through `lib`, its own members' packages too. A pattern that names a
 workspace member (`com.example:core`) leaves that member out as well. An exclusion holds for the path it is
-on: what another dependency brings without excluding it stays.
+on: what another dependency brings without excluding it stays. That goes for a package your own table declares with
+an `exclude` too, where a member brings the same package without it.
 
 **Which exclusions leave a library out.** A library is out of the program when every dependency that brings it
 excludes it, as with Gradle. `spring-boot-starter-web` without `spring-boot-starter-logging`, beside a second
@@ -56,7 +57,9 @@ newer or older than the members wrote.
 
 **What is provided ships in nothing**, whatever else brings it: a package or member your module declares in
 `[java.provided-dependencies]` and in no other main table is out of the jar, war, `lib/` and image with what
-it alone brings, as in Maven. Gradle's `compileOnly` does not do that, so `jk import` writes a `compileOnly`
+it alone brings, as in Maven. What it brings that a dependency that ships brings too is in them: `web` with `api`
+provided and a library that needs `jackson-databind` ships `jackson-databind`, though `api` depends on it. An `exclude` on
+a provided dependency holds for the compiler, and one on a dependency that ships for the program. Gradle's `compileOnly` does not do that, so `jk import` writes a `compileOnly`
 dependency that is on the project's `runtimeClasspath` as a plain one.
 
 Who brings it when jk itself starts the program is the framework's to say:
