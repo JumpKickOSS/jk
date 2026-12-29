@@ -53,6 +53,7 @@ final class SiblingPackages {
     private final Map<Scope, List<Dependency>> tables;
     private final Map<String, Map<Scope, Dependency>> own = new LinkedHashMap<>();
     private final Set<String> carried = new LinkedHashSet<>();
+    private final Set<String> lent = new LinkedHashSet<>();
     private final Set<String> members = new LinkedHashSet<>();
 
     /**
@@ -95,6 +96,8 @@ final class SiblingPackages {
             place(key, tests, TESTS, Scope.TEST, in, added);
             add(key, found, added, List.of(compile, launch), tests);
         });
+        // Its tests jar, or its jar under a classifier, is the member's word on the module too.
+        own.values().forEach(declared -> declared.values().forEach(d -> lent.remove(d.module())));
     }
 
     /**
@@ -103,6 +106,11 @@ final class SiblingPackages {
      */
     Set<String> carried() {
         return carried;
+    }
+
+    /** The {@code group:artifact}s whose version a sibling alone writes: no table of the member's names one. */
+    Set<String> lent() {
+        return lent;
     }
 
     /** The members on the class paths, main's first. */
@@ -138,6 +146,7 @@ final class SiblingPackages {
                     .add(entry.withExclusions(scope == Scope.TEST ? testExcluded : excluded));
         }
         if (!mainOwn && !added.isEmpty()) carried.add(entry.module());
+        if (governs == null) lent.add(entry.module());
     }
 
     /** The member's own entry of a package, the one the lock's main graph is rooted at first, or null. */

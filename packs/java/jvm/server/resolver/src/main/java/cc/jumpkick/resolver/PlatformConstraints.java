@@ -38,8 +38,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The managed table folds first, so a BOM that manages one of its modules at another version
  * gives way: the project's own entry is its say. Two BOMs that manage one module at different
- * versions resolve as every other disagreement does: the higher version wins. Either way the losing say is
- * kept as an override the lock reports.
+ * versions resolve as every other disagreement does: the higher version wins. What only a sibling of
+ * a workspace member says ({@code lent}) folds after all of the member's own and gives way to it.
+ * Each way the losing say is kept as an override the lock reports.
  */
 public final class PlatformConstraints {
 
@@ -57,6 +58,9 @@ public final class PlatformConstraints {
 
     /** The modules a {@code [java.managed-dependencies]} entry pins; their provenance is {@code jk.toml:<handle>}. */
     private final Set<String> managedByManifest = new HashSet<>();
+
+    /** The modules managed on a sibling's word alone, which a version written for one of them comes before. */
+    private final Set<String> managedBySibling = new HashSet<>();
 
     /** Per managed module, the patterns its entries exclude, each with the {@code jk.toml:<handle>} that wrote it. */
     private final Map<String, Map<String, Set<String>>> managedExclusions = new LinkedHashMap<>();
@@ -77,7 +81,7 @@ public final class PlatformConstraints {
     record BomExclusions(String bom, List<String> patterns) {}
 
     /** What another BOM asked for on a module whose version the winning entry keeps. */
-    record OtherSay(String bom, String asked) {}
+    record OtherSay(String bom, String asked, boolean sibling) {}
 
     /**
      * The lines the lock reports, one per (winner, other BOM) pair: a pair that meets on one module
@@ -87,7 +91,7 @@ public final class PlatformConstraints {
     static final class OverrideLines {
         private static final int LISTED_MODULES = 3;
 
-        private record Pair(String winner, boolean byManifest, String later) {}
+        private record Pair(String winner, boolean byManifest, String later, boolean sibling) {}
 
         private record Meeting(String module, String kept, String keptBy, String asked) {}
 
@@ -96,7 +100,10 @@ public final class PlatformConstraints {
         void add(ManagementOverride o) {
             for (OtherSay say : o.overridden()) {
                 Pair pair = new Pair(
-                        o.keptByManifest() ? "[java.managed-dependencies]" : o.keptBy(), o.keptByManifest(), say.bom());
+                        o.keptByManifest() ? "[java.managed-dependencies]" : o.keptBy(),
+                        o.keptByManifest(),
+                        say.bom(),
+                        say.sibling());
                 byPair.computeIfAbsent(pair, k -> new ArrayList<>())
                         .add(new Meeting(o.module(), o.kept(), o.keptBy(), say.asked()));
             }
@@ -109,7 +116,11 @@ public final class PlatformConstraints {
         }
 
         private static String render(Pair pair, List<Meeting> meetings) {
-            String rule = pair.byManifest() ? "" : "; the highest version wins";
+            String rule = pair.byManifest()
+                    ? ""
+                    : pair.sibling()
+                            ? "; a module's own BOMs come before those of the workspace members it uses"
+                            : "; the highest version wins";
             if (meetings.size() == 1) {
                 Meeting m = meetings.getFirst();
                 String keeper = pair.byManifest()
@@ -190,8 +201,15 @@ public final class PlatformConstraints {
     static PlatformConstraints collect(
             JkBuild project, RepoGroup repos, EffectivePomBuilder pomBuilder, BomTables tables)
             throws IOException, InterruptedException {
+        return collect(project, repos, pomBuilder, tables, Set.of());
+    }
+
+    /** As above; the entries and BOMs of {@code lent} are a sibling's, folded after every other. */
+    static PlatformConstraints collect(
+            JkBuild project, RepoGroup repos, EffectivePomBuilder pomBuilder, BomTables tables, Set<String> lent)
+            throws IOException, InterruptedException {
         PlatformConstraints c = new PlatformConstraints();
-        c.fold(project, repos, pomBuilder, tables);
+        c.fold(project, repos, pomBuilder, tables, lent);
         c.collected.putAll(c.versions);
         return c;
     }
@@ -283,9 +301,16 @@ public final class PlatformConstraints {
      * {@code platform-managed} root its managed version — or, on a module an exact root of another
      * table pins, that pin's version: a written version is a user root, and a user root beats the
      * BOM for the coordinate in every table, as it does when a workspace merge sets one member's
-     * {@code managed} row beside another member's pin.
+     * {@code managed} row beside another member's pin. A root of {@code lent}, whose version a sibling
+     * wrote, is no user root of this project: where the project's own table manages the module it
+     * takes that version, as a consumer's dependencyManagement governs what a library brings.
      */
-    LockRoots.Roots apply(LockRoots.Roots roots, Set<String> injectedRuntimes) {
+    LockRoots.Roots apply(LockRoots.Roots declared, Set<String> injectedRuntimes, Set<String> lent) {
+        LockRoots.Roots roots = new LockRoots.Roots(
+                governed(declared.main(), injectedRuntimes, lent),
+                governed(declared.test(), injectedRuntimes, lent),
+                declared.processor(),
+                declared.fileDeps());
         Map<String, String> pinned = exactPins(roots);
         stripBomForExactRoots(roots.main(), versions, provenance, injectedRuntimes, managedByManifest);
         stripBomForExactRoots(roots.test(), versions, provenance, injectedRuntimes, managedByManifest);
@@ -296,6 +321,30 @@ public final class PlatformConstraints {
                 materializePlatformManaged(roots.test(), pinned),
                 materializePlatformManaged(roots.processor(), pinned),
                 roots.fileDeps());
+    }
+
+    /** {@code roots}, each of {@code lent} that the project's own table manages under that table's version and exclusions. */
+    private List<Dependency> governed(List<Dependency> roots, Set<String> injectedRuntimes, Set<String> lent) {
+        List<Dependency> out = new ArrayList<>(roots.size());
+        for (Dependency d : roots) {
+            String version = versions.get(d.module());
+            boolean mine = version != null
+                    && lent.contains(d.module())
+                    && !managedBySibling.contains(d.module())
+                    && !injectedRuntimes.contains(d.module())
+                    && !d.isWorkspace()
+                    && !d.isGit()
+                    && !d.isPath();
+            if (!mine) {
+                out.add(d);
+                continue;
+            }
+            Set<String> excluded = new LinkedHashSet<>(d.exclusions());
+            BomExclusions managed = bomExclusions.get(d.module());
+            if (managed != null) excluded.addAll(managed.patterns());
+            out.add(d.asPlatformManaged().withExclusions(new ArrayList<>(excluded)));
+        }
+        return out;
     }
 
     /** {@code module -> version} for every root with a written exact version, the first per module. */
@@ -311,10 +360,29 @@ public final class PlatformConstraints {
         return pinned;
     }
 
-    private void fold(JkBuild project, RepoGroup repos, EffectivePomBuilder pomBuilder, BomTables tables)
+    private void fold(
+            JkBuild project, RepoGroup repos, EffectivePomBuilder pomBuilder, BomTables tables, Set<String> lent)
             throws IOException, InterruptedException {
-        foldManaged(project, repos);
-        for (Dependency platformDep : project.dependencies().of(Scope.PLATFORM)) {
+        List<Dependency> managed = project.dependencies().of(Scope.MANAGED);
+        List<Dependency> boms = project.dependencies().of(Scope.PLATFORM);
+        foldManaged(managed.stream().filter(d -> !lent.contains(d.module())).toList(), repos);
+        foldBoms(boms.stream().filter(d -> !lent.contains(d.module())).toList(), repos, pomBuilder, tables, Set.of());
+        Set<String> own = Set.copyOf(versions.keySet());
+        foldManaged(managed.stream().filter(d -> lent.contains(d.module())).toList(), repos);
+        foldBoms(boms.stream().filter(d -> lent.contains(d.module())).toList(), repos, pomBuilder, tables, own);
+        managedBySibling.addAll(versions.keySet());
+        managedBySibling.removeAll(own);
+    }
+
+    /** Folds {@code boms} in, in order; {@code governed} are the modules the member's own table has managed, which keep their version. */
+    private void foldBoms(
+            List<Dependency> boms,
+            RepoGroup repos,
+            EffectivePomBuilder pomBuilder,
+            BomTables tables,
+            Set<String> governed)
+            throws IOException, InterruptedException {
+        for (Dependency platformDep : boms) {
             // Resolve caret/tilde/latest/snapshot against repo metadata, then load *that* BOM's
             // catalog. Exact pins skip metadata. Open ranges are still rejected.
             String bomVersion =
@@ -329,7 +397,7 @@ public final class PlatformConstraints {
                     versions.put(m.getKey(), m.getValue());
                     provenance.put(m.getKey(), bomLabel);
                 } else if (!existing.equals(m.getValue())) {
-                    laterBomDisagrees(m.getKey(), existing, bomLabel, m.getValue());
+                    laterBomDisagrees(m.getKey(), existing, bomLabel, m.getValue(), governed.contains(m.getKey()));
                 }
                 // The entry that manages the module speaks whole: its version and its exclusions.
                 if (bomLabel.equals(provenance.get(m.getKey()))) {
@@ -371,8 +439,8 @@ public final class PlatformConstraints {
      * floating selector is resolved against the repositories' metadata as a BOM's is; the first
      * entry on a module wins the version.
      */
-    private void foldManaged(JkBuild project, RepoGroup repos) throws IOException, InterruptedException {
-        for (Dependency managed : project.dependencies().of(Scope.MANAGED)) {
+    private void foldManaged(List<Dependency> entries, RepoGroup repos) throws IOException, InterruptedException {
+        for (Dependency managed : entries) {
             String version = PlatformBomVersions.resolve(repos, managed.group(), managed.name(), managed.version());
             if (versions.putIfAbsent(managed.module(), version) == null) {
                 provenance.put(managed.module(), "jk.toml:" + managed.library());
@@ -389,23 +457,23 @@ public final class PlatformConstraints {
 
     /**
      * A later BOM manages {@code module} at {@code asked} where an earlier entry said {@code kept}: the
-     * project's own managed entry stands, and between BOMs the higher version wins. The losing say
-     * is kept for {@link #renderedOverrides}.
+     * project's own managed entry stands, so does what a member's own table says over a sibling's BOM
+     * ({@code governed}), and between BOMs the higher version wins. The losing say is kept for {@link #renderedOverrides}.
      */
-    private void laterBomDisagrees(String module, String kept, String bomLabel, String asked) {
+    private void laterBomDisagrees(String module, String kept, String bomLabel, String asked, boolean governed) {
         String keptBy = Objects.requireNonNull(provenance.get(module));
         boolean byManifest = managedByManifest.contains(module);
-        if (byManifest || Versions.compare(kept, asked) >= 0) {
+        if (byManifest || governed || Versions.compare(kept, asked) >= 0) {
             overrides
                     .computeIfAbsent(
                             module, k -> new ManagementOverride(module, kept, keptBy, byManifest, new ArrayList<>()))
                     .overridden()
-                    .add(new OtherSay(bomLabel, asked));
+                    .add(new OtherSay(bomLabel, asked, governed));
             return;
         }
         ManagementOverride prior = overrides.remove(module);
         List<OtherSay> losers = new ArrayList<>(prior == null ? List.of() : prior.overridden());
-        losers.add(new OtherSay(keptBy, kept));
+        losers.add(new OtherSay(keptBy, kept, false));
         versions.put(module, asked);
         provenance.put(module, bomLabel);
         overrides.put(module, new ManagementOverride(module, asked, bomLabel, false, losers));

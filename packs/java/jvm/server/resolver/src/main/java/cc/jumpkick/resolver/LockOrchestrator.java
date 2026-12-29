@@ -88,6 +88,9 @@ public final class LockOrchestrator {
     /** The {@code group:artifact}s a standalone solve holds only through a sibling; see {@link #withCarriedFloors}. */
     private Set<String> carriedFloors = Set.of();
 
+    /** The {@code group:artifact}s whose word is a sibling's alone; see {@link #withSiblingWords}. */
+    private Set<String> lent = Set.of();
+
     /** The conditional dependencies the active plugins declare; see {@link #withConditionalDependencies}. */
     private List<ConditionalDependencies.Rule> conditionalRules = List.of();
 
@@ -256,6 +259,16 @@ public final class LockOrchestrator {
      */
     public LockOrchestrator withCarriedFloors(Set<String> carried) {
         this.carriedFloors = Set.copyOf(carried);
+        return this;
+    }
+
+    /**
+     * The packages, BOMs and managed entries only a sibling writes ({@link
+     * cc.jumpkick.model.WorkspaceMerge.Applied#lent}): the member's own platform table comes before
+     * each, as a consumer's dependencyManagement comes before what a library it uses declares.
+     */
+    public LockOrchestrator withSiblingWords(Set<String> lent) {
+        this.lent = Set.copyOf(lent);
         return this;
     }
 
@@ -676,7 +689,7 @@ public final class LockOrchestrator {
             PlatformConstraints.BomTables bomTables)
             throws IOException, InterruptedException {
         PlatformConstraints constraints =
-                PlatformConstraints.collect(sharedPlatform(project), repos, pomBuilder, bomTables);
+                PlatformConstraints.collect(sharedPlatform(project), repos, pomBuilder, bomTables, lent);
         adoptVersionlessRoots(project, constraints, pomBuilder, bomTables);
         Solve union = solveManifest(
                 projectDir,
@@ -789,7 +802,7 @@ public final class LockOrchestrator {
         for (LinkedHashMap<String, Dependency> graph : List.of(declared.main(), declared.test())) {
             runtimes.addAll(LanguageRuntimeInject.followPlatform(graph, bomConstraints, carriedFloors::contains));
         }
-        LockRoots.Roots roots = constraints.apply(declared.split(), runtimes);
+        LockRoots.Roots roots = constraints.apply(declared.split(), runtimes, lent);
         for (String line : constraints.renderedOverrides()) observer.onOverride(line);
         // The framework a suite declares is the framework it runs on: an injected engine's own edge
         // onto it takes the declared pin, as a transitive takes a direct dependency's in Maven. A

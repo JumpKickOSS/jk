@@ -588,7 +588,7 @@ final class Resolutions {
         // is its pin (what jk import writes for a parent POM's dependencyManagement).
         JkBuild root = members.root(m);
         if (!WorkspaceMerge.hasWorkspaceDeps(m.build()) && !Members.folds(root))
-            return new WorkspaceMerge.Applied(m.build(), Set.of());
+            return new WorkspaceMerge.Applied(m.build(), Set.of(), Set.of());
         // A sibling's classes are read with its language's runtime. A language the member compiles
         // itself has that runtime from its own solve, at its own compiler's version.
         LanguageRuntimes own = LanguageRuntimes.of(m.build(), m.dir());
