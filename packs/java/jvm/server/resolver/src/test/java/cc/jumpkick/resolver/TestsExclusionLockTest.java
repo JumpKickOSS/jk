@@ -98,6 +98,25 @@ class TestsExclusionLockTest {
         assertThat(path(lock, "", project, false)).containsExactlyInAnyOrder("web", "starter");
     }
 
+    /** Main's provided table brings it, and the tests declare it: still no path of the program's. */
+    @Test
+    void what_is_provided_and_the_tests_declare_does_not_ship_under_a_package_that_excludes_it(@TempDir Path tempDir)
+            throws Exception {
+        JkBuild project = new JkBuild(
+                new Project("com.example", "test", "0.1.0", 25),
+                new JkBuild.Dependencies(Map.of(
+                        Scope.MAIN, List.of(without("starter", "logback")),
+                        Scope.PROVIDED, List.of(dep("reports")),
+                        Scope.TEST, List.of(dep("starter"), dep("logback")))));
+        Lockfile lock = lock(tempDir, project);
+
+        assertThat(path(lock, "", project, true)).contains("logback", "logback-core");
+        assertThat(lock.artifacts())
+                .filteredOn(row -> row.scopes().contains(Scope.MAIN))
+                .extracting(Lockfile.Artifact::moduleArtifact)
+                .containsExactly("starter");
+    }
+
     @Test
     void a_member_whose_main_excludes_nothing_keeps_what_another_members_main_excludes(@TempDir Path tempDir)
             throws Exception {

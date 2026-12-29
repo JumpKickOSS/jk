@@ -197,7 +197,7 @@ final class LockfileAssembler {
         mergeGraph(solved.main(), mainTags, Scope.MAIN, tagsByKey, modByKey);
         mergeGraph(solved.test(), testTags, Scope.TEST, tagsByKey, modByKey);
         mergeGraph(solved.processor(), processorTags, Scope.PROCESSOR, tagsByKey, modByKey);
-        withEdgesOfTests(solved.test(), modByKey);
+        withEdgesOfTests(solved.test(), tagsByKey, modByKey);
         withConditionalEdges(solved.joined(), modByKey);
         // A member's coordinate is the member on the main and test classpaths, and no row; on the
         // processor path it is the published artifact the processor graph resolved (Error Prone's
@@ -373,10 +373,12 @@ final class LockfileAssembler {
     /**
      * Each row main's exclusions pruned with the edges the test graph keeps, where the tests'
      * own table declares the package, or one that leads to it. A row holds the first graph's module at its version;
-     * what is added is test's alone, or main's by another path, so only a walk that has it follows
-     * the edge.
+     * what is added is test's alone, so only a walk that has it follows the edge. What another
+     * path has in main's graph gets none: the tests have it by that path, and main's walk, which has
+     * it too, would ship what is provided.
      */
-    private static void withEdgesOfTests(Resolution tests, Map<String, Resolution.ResolvedModule> modByKey) {
+    private static void withEdgesOfTests(
+            Resolution tests, Map<String, EnumSet<Scope>> tagsByKey, Map<String, Resolution.ResolvedModule> modByKey) {
         for (Resolution.ResolvedModule mod : tests.modules().values()) {
             String key = mod.module() + "@" + mod.version();
             Resolution.ResolvedModule row = modByKey.get(key);
@@ -385,7 +387,10 @@ final class LockfileAssembler {
             List<String> deps = new ArrayList<>(row.deps());
             for (String dep : mod.deps()) {
                 String pkg = dep.substring(0, dep.lastIndexOf('@'));
-                if (!deps.contains(dep) && pruned.contains(PackageId.parse(pkg).ga())) deps.add(dep);
+                boolean testsAlone = EnumSet.of(Scope.TEST).equals(tagsByKey.get(dep));
+                if (testsAlone
+                        && !deps.contains(dep)
+                        && pruned.contains(PackageId.parse(pkg).ga())) deps.add(dep);
             }
             modByKey.put(key, row.withDeps(deps));
         }
