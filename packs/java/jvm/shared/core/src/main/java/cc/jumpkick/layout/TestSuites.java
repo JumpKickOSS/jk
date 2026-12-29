@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package cc.jumpkick.layout;
 
+import cc.jumpkick.config.JkBuildParseException;
 import cc.jumpkick.config.MemberFolders;
 import cc.jumpkick.config.TestSelection;
 import cc.jumpkick.config.WorkspaceScan;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Mill-shaped test suite roots for a module.
@@ -35,7 +37,8 @@ import java.util.Set;
  * </ul>
  *
  * <p>A suite is "present" when at least one {@code .java}/{@code .kt}/{@code .groovy}/{@code .scala}
- * file exists under its roots.
+ * file exists under its roots. A folder the manifest names as sources itself ({@link NamedRoots}) is
+ * never a suite's.
  */
 public final class TestSuites {
 
@@ -100,36 +103,22 @@ public final class TestSuites {
      */
     private static List<String> discover(Path projectDir, boolean compact, Set<String> known) {
         LinkedHashSet<String> names = new LinkedHashSet<>();
-        if (hasSources(
-                javaRoots(projectDir, compact, DEFAULT),
-                kotlinRoots(projectDir, compact, DEFAULT),
-                groovyRoots(projectDir, compact, DEFAULT),
-                scalaRoots(projectDir, compact, DEFAULT))) {
-            names.add(DEFAULT);
-        }
+        if (holdsSources(projectDir, compact, DEFAULT) || namesTests(projectDir)) names.add(DEFAULT);
         if (compact) {
             simpleCandidates(projectDir).forEach(n -> {
                 boolean suite = known.contains(n) || INTEGRATION.equals(n)
                         ? holdsSources(projectDir, true, n)
-                        : showsSources(simpleSuiteSrc(projectDir, n));
+                        : showsSources(projectDir, n);
                 if (suite) names.add(n);
             });
         } else {
             InputTrees.childDirectoryNames(projectDir.resolve("src")).stream()
-                    .filter(n -> !"main".equals(n) && !"test".equals(n))
-                    .filter(n -> !FIXTURES_DIR.equals(n) && !GUARD.equals(n))
-                    .filter(TestSuites::isSuiteName)
+                    .filter(TestSuites::maySuite)
                     .filter(n -> !MemberFolders.holds(
                             projectDir, projectDir.resolve("src").resolve(n)))
                     .sorted()
                     .forEach(n -> {
-                        if (hasSources(
-                                javaRoots(projectDir, false, n),
-                                kotlinRoots(projectDir, false, n),
-                                groovyRoots(projectDir, false, n),
-                                scalaRoots(projectDir, false, n))) {
-                            names.add(n);
-                        }
+                        if (holdsSources(projectDir, false, n)) names.add(n);
                     });
             // Ensure default is first if present
             if (names.remove(DEFAULT)) {
@@ -156,13 +145,14 @@ public final class TestSuites {
     }
 
     /**
-     * Whether {@code root}, which nobody named as a suite's, holds a source. One that cannot be
-     * read holds none, unless a source shows in the part that can be: then it is a suite, and the
+     * Whether the simple layout's folder of {@code suite}, which nobody named as a suite's, holds a
+     * source. One that cannot be read holds none, unless a source shows in the part that can be: then it is a suite, and the
      * part that refused is an error.
      */
-    private static boolean showsSources(Path root) {
+    private static boolean showsSources(Path projectDir, String suite) {
+        Path root = simpleSuiteSrc(projectDir, suite);
         try {
-            return hasSources(List.of(root));
+            return holdsSources(projectDir, true, suite);
         } catch (UnreadableDirectory refused) {
             if (PathUtil.anyReadableFile(root, TestSuites::isSource)) throw refused;
             return false;
@@ -184,7 +174,7 @@ public final class TestSuites {
         List<UnreadableDirectory> out = new ArrayList<>();
         for (String n : simpleCandidates(projectDir)) {
             try {
-                hasSources(List.of(simpleSuiteSrc(projectDir, n)));
+                holdsSources(projectDir, true, n);
             } catch (UnreadableDirectory refused) {
                 out.add(refused);
             }
@@ -200,24 +190,38 @@ public final class TestSuites {
     /** Whether {@code file} is a source of a language a suite may be written in. */
     public static boolean isSource(Path file) {
         String name = file.toString();
-        return name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".groovy") || name.endsWith(".scala");
+        return EXTENSIONS.stream().anyMatch(name::endsWith);
     }
 
+    /**
+     * Whether {@code name}, a folder of {@code src} or a table of {@code [test.suites]}, may be a
+     * suite. One that is another source set's, however it is written, is not: {@code src/Test} is
+     * {@code src/test} where a file system ignores case.
+     */
+    public static boolean maySuite(String name) {
+        return isSuiteName(name) && !SOURCE_SETS.contains(name.toLowerCase(Locale.ROOT));
+    }
+
+    /** The folders of {@code src} that are a source set of their own, and no suite. */
+    private static final Set<String> SOURCE_SETS = Set.of("main", DEFAULT, FIXTURES_DIR, GUARD);
+
+    /** A sibling of {@code src} that starts with a capital ({@code Demo/}, {@code Beispiele/}) is no suite. */
     private static boolean maySimpleSuite(String name) {
-        return !name.startsWith(".")
-                && !SIMPLE_RESERVED.contains(name.toLowerCase(Locale.ROOT))
-                && !FIXTURES_DIR.equals(name)
-                && !GUARD.equals(name)
-                && isSuiteName(name);
+        return maySuite(name) && !SIMPLE_RESERVED.contains(name.toLowerCase(Locale.ROOT)) && !isCapital(name.charAt(0));
     }
 
     /** Whether {@code suite} has a Java, Kotlin, Groovy or Scala source under its roots. */
     public static boolean holdsSources(Path projectDir, boolean compact, String suite) {
-        return hasSources(
-                javaRoots(projectDir, compact, suite),
-                kotlinRoots(projectDir, compact, suite),
-                groovyRoots(projectDir, compact, suite),
-                scalaRoots(projectDir, compact, suite));
+        return hasSources(projectDir, suite, roots(projectDir, compact, suite));
+    }
+
+    /** Whether a folder or file {@code [java.test] extra-src} names holds a source, a test of the default suite. */
+    private static boolean namesTests(Path projectDir) {
+        for (Path named : NamedRoots.tests(projectDir)) {
+            if (Files.isRegularFile(named) ? isSource(named) : hasSources(projectDir, DEFAULT, List.of(named)))
+                return true;
+        }
+        return false;
     }
 
     /**
@@ -235,6 +239,13 @@ public final class TestSuites {
         if (declared.isEmpty()) return found;
         LinkedHashSet<String> names = new LinkedHashSet<>(found);
         names.addAll(declared.keySet());
+        TreeSet<String> spelled = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (String name : names) {
+            if (spelled.add(name)) continue;
+            // Both are one folder, and one report, where a file system ignores case.
+            throw new JkBuildParseException("the test suites " + spelled.floor(name) + " and " + name + " of "
+                    + projectDir + " differ in case alone: a suite is named as its folder is written");
+        }
         return List.copyOf(names);
     }
 
@@ -307,17 +318,9 @@ public final class TestSuites {
         if (everySource(selected, declared))
             out.addAll(discover(projectDir, compact, union(declared.keySet(), selected)));
         for (String suite : selected) {
-            if (!declared.containsKey(suite) || hasSuiteSources(projectDir, compact, suite)) out.add(suite);
+            if (!declared.containsKey(suite) || holdsSources(projectDir, compact, suite)) out.add(suite);
         }
         return List.copyOf(out);
-    }
-
-    private static boolean hasSuiteSources(Path projectDir, boolean compact, String suite) {
-        return hasSources(
-                javaRoots(projectDir, compact, suite),
-                kotlinRoots(projectDir, compact, suite),
-                groovyRoots(projectDir, compact, suite),
-                scalaRoots(projectDir, compact, suite));
     }
 
     /**
@@ -329,23 +332,33 @@ public final class TestSuites {
         if (compact) {
             return Files.isDirectory(projectDir.resolve(GUARD))
                     && !simpleRoots(projectDir, GUARD).isEmpty()
-                    && showsSources(simpleSuiteSrc(projectDir, GUARD));
+                    && showsSources(projectDir, GUARD);
         }
-        return hasSources(javaRoots(projectDir, compact, GUARD), List.of(), List.of(), List.of());
+        return hasSources(projectDir, GUARD, javaRoots(projectDir, compact, GUARD));
     }
 
-    /** True if {@code name} is a legal suite identifier ({@code [a-z][a-z0-9_-]*}). */
+    /**
+     * True if {@code name} is a legal suite name: ASCII letters, digits, {@code -} and {@code _}, a
+     * letter first, as its folder writes it ({@code integrationTest}).
+     */
     public static boolean isSuiteName(String name) {
-        if (name == null || name.isEmpty()) return false;
-        // A capitalized or non-ASCII sibling directory (Demo/, Beispiele/) is not a suite.
-        char first = name.charAt(0);
-        if (first < 'a' || first > 'z') return false;
+        if (name == null || name.isEmpty() || !isLetter(name.charAt(0))) return false;
         for (int i = 1; i < name.length(); i++) {
             char c = name.charAt(i);
-            boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
-            if (!ok) return false;
+            if (!isLetter(c) && !(c >= '0' && c <= '9') && c != '-' && c != '_') return false;
         }
         return true;
+    }
+
+    /** {@link #isSuiteName}'s rule, for a refusal. */
+    public static final String NAME_RULE = "letters, digits, - and _, a letter first";
+
+    private static boolean isLetter(char c) {
+        return c >= 'a' && c <= 'z' || isCapital(c);
+    }
+
+    private static boolean isCapital(char c) {
+        return c >= 'A' && c <= 'Z';
     }
 
     /**
@@ -360,7 +373,25 @@ public final class TestSuites {
     /** {@link #simpleSuiteSrc}, or none where that is another project's folder ({@code test} may be a member). */
     private static List<Path> simpleRoots(Path projectDir, String suite) {
         Path src = simpleSuiteSrc(projectDir, suite);
-        return MemberFolders.holds(projectDir, src) ? List.of() : List.of(src);
+        return MemberFolders.holds(projectDir, src) ? List.of() : unnamed(projectDir, suite, List.of(src));
+    }
+
+    /** The folders {@code dirs} of {@code src/<suite>}. */
+    private static List<Path> ofSuite(Path projectDir, String suite, List<String> dirs) {
+        Path base = projectDir.resolve("src").resolve(suite);
+        return unnamed(projectDir, suite, dirs.stream().map(base::resolve).toList());
+    }
+
+    /**
+     * {@code roots} without those the manifest names as sources itself ({@link NamedRoots}). The default
+     * suite keeps its own: named there as well, they are the same tests.
+     */
+    private static List<Path> unnamed(Path projectDir, String suite, List<Path> roots) {
+        if (DEFAULT.equals(suite)) return roots;
+        List<Path> named = NamedRoots.of(projectDir);
+        return named.isEmpty()
+                ? roots
+                : roots.stream().filter(r -> !NamedRoots.hold(named, r)).toList();
     }
 
     /** The roots of one suite whose {@code .java} files are compiled, Java's own first (may not exist). */
@@ -369,8 +400,7 @@ public final class TestSuites {
         if (compact) {
             return simpleRoots(projectDir, s);
         }
-        Path base = projectDir.resolve("src").resolve(s);
-        return ModuleLayout.JAVA_DIRS.stream().map(base::resolve).toList();
+        return ofSuite(projectDir, s, ModuleLayout.JAVA_DIRS);
     }
 
     /** Kotlin source roots for one suite (may not exist). */
@@ -380,8 +410,7 @@ public final class TestSuites {
             // Simple layout:.kt lives alongside.java under test/src or <suite>/src
             return simpleRoots(projectDir, s);
         }
-        Path base = projectDir.resolve("src").resolve(s);
-        return List.of(base.resolve("kotlin"), base.resolve("java"));
+        return ofSuite(projectDir, s, List.of("kotlin", "java"));
     }
 
     /** Groovy source roots for one suite (may not exist). */
@@ -390,8 +419,7 @@ public final class TestSuites {
         if (compact) {
             return simpleRoots(projectDir, s);
         }
-        Path base = projectDir.resolve("src").resolve(s);
-        return List.of(base.resolve("groovy"), base.resolve("java"));
+        return ofSuite(projectDir, s, List.of("groovy", "java"));
     }
 
     /** Scala source roots for one suite (may not exist). */
@@ -400,21 +428,37 @@ public final class TestSuites {
         if (compact) {
             return simpleRoots(projectDir, s);
         }
-        Path base = projectDir.resolve("src").resolve(s);
-        return List.of(base.resolve("scala"), base.resolve("java"));
+        return ofSuite(projectDir, s, List.of("scala", "java"));
     }
 
-    @SafeVarargs
-    private static boolean hasSources(List<Path>... rootSets) {
-        LinkedHashSet<Path> roots = new LinkedHashSet<>();
-        for (List<Path> set : rootSets) roots.addAll(set);
+    /** Every root of {@code suite}, whatever the language, each once. */
+    public static List<Path> roots(Path projectDir, boolean compact, String suite) {
+        LinkedHashSet<Path> roots = new LinkedHashSet<>(javaRoots(projectDir, compact, suite));
+        roots.addAll(kotlinRoots(projectDir, compact, suite));
+        roots.addAll(groovyRoots(projectDir, compact, suite));
+        roots.addAll(scalaRoots(projectDir, compact, suite));
+        return List.copyOf(roots);
+    }
+
+    /**
+     * The sources of {@code suite} under {@code root}, one of its {@link #roots}, in the order of
+     * {@link #EXTENSIONS}: not a file the manifest names for another source set ({@link NamedRoots}).
+     */
+    public static List<Path> sources(Path projectDir, String suite, Path root) throws IOException {
+        List<Path> named = DEFAULT.equals(suite) ? List.of() : NamedRoots.of(projectDir);
+        List<Path> out = new ArrayList<>();
+        for (String ext : EXTENSIONS) {
+            for (Path source : collectExt(root, ext)) if (!NamedRoots.hold(named, source)) out.add(source);
+        }
+        return out;
+    }
+
+    /** The suffixes of the languages a suite may be written in. */
+    private static final List<String> EXTENSIONS = List.of(".java", ".kt", ".groovy", ".scala");
+
+    private static boolean hasSources(Path projectDir, String suite, List<Path> roots) {
         try {
-            for (Path r : roots) {
-                if (!collectExt(r, ".java").isEmpty()) return true;
-                if (!collectExt(r, ".kt").isEmpty()) return true;
-                if (!collectExt(r, ".groovy").isEmpty()) return true;
-                if (!collectExt(r, ".scala").isEmpty()) return true;
-            }
+            for (Path r : roots) if (!sources(projectDir, suite, r).isEmpty()) return true;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

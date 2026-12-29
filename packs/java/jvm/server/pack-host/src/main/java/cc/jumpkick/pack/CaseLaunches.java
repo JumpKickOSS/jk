@@ -67,7 +67,7 @@ final class CaseLaunches {
     }
 
     /** The member's test runs, added to {@code out}. */
-    static void plan(MemberActions a, List<String> suiteRoots, boolean fixtures, List<Object> out) throws IOException {
+    static void plan(MemberActions a, boolean fixtures, List<Object> out) throws IOException {
         // The launches of the member's tests under the request's selection (TestPick): its default
         // suite alone when the request selects nothing; none when it has none of the suites asked
         // for, or its test sources declare no class the --class patterns name.
@@ -81,7 +81,7 @@ final class CaseLaunches {
             picked.missing.addAll(resolved.missing());
             picked.known.addAll(resolved.discovered());
             leftOut(a, sel, resolved.suites());
-            if (!pick.mayMatch(m, sel, testSourceRoots(m, suiteRoots))) launches = List.of();
+            if (!pick.mayMatch(m, sel, testSourceRoots(m, a.suiteRoots))) launches = List.of();
             else if (!sel.classes().isEmpty()) picked.matched = true;
         }
         if (launches.isEmpty()) return;
