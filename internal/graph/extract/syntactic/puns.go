@@ -16,7 +16,8 @@ import (
 // property, sep, then the value.
 type punKind struct {
 	sep     string
-	pattern bool // the value is what the pattern declares or assigns, not a value it reads
+	end     string // what ends the value
+	pattern bool   // the value is what the pattern declares or assigns, not a value it reads
 }
 
 // punKinds are the grammars' node kinds of a pun; a grammar with none of them has no puns.
@@ -40,7 +41,7 @@ func (u Pun) Apart(prop, value string) (text string, valueAt int) {
 	if prop == value {
 		return prop, 0
 	}
-	return prop + u.kind.sep + value, len(prop) + len(u.kind.sep)
+	return prop + u.kind.sep + value + u.kind.end, len(prop) + len(u.kind.sep)
 }
 
 // Puns are the puns of one file, by the byte offset their name starts at.
@@ -99,12 +100,13 @@ func ReadPuns(p string, src []byte) (Puns, error) {
 		return Puns{}, nil
 	}
 	if l == langVue {
-		scripts, sl, ok := sfcScripts(scanSFC(src))
-		if !ok {
-			return Puns{}, nil
-		}
-		l, src = sl, sfcCode(src, scripts)
+		return readSFCPuns(src)
 	}
+	return readPuns(l, src)
+}
+
+// readPuns is ReadPuns of code in language l.
+func readPuns(l language, src []byte) (Puns, error) {
 	whole := Puns{broken: []Range{{0, len(src) + 1}}}
 	tree, lang, release, err := parseFor(l, src)
 	if err != nil {

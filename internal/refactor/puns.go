@@ -6,6 +6,7 @@ import (
 
 	"jumpkick.build/jk/internal/graph"
 	"jumpkick.build/jk/internal/graph/extract/syntactic"
+	"jumpkick.build/jk/protocol"
 )
 
 // A rename at a pun (a name its grammar writes once for two: a shorthand property, a shorthand
@@ -77,6 +78,8 @@ type punEdit struct {
 	path        string
 	span        graph.Span
 	old         string
+	text        string // how the pun spells it
+	rules       *protocol.RefactorRules
 	pun         syntactic.Pun
 	prop, value string   // the new names, "" for the one that keeps old
 	props, vals []string // the old ids of the renames of each
@@ -103,8 +106,12 @@ func (e *punEdit) apart() (string, int) {
 	if prop == "" {
 		prop = e.old
 	}
+	prop, _ = spelled(e.rules, e.text, e.old, prop)
 	if value == "" {
 		value = e.old
+	}
+	if e.prop == e.value {
+		return prop, 0 // still one name, in the pun's own form
 	}
 	return e.pun.Apart(prop, value)
 }

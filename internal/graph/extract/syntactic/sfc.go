@@ -55,9 +55,9 @@ func scanSFC(src []byte) []sfcBlock {
 		}
 		b := sfcBlock{tag: name, open: i, start: next, end: next}
 		for _, a := range attrs {
-			switch a[0] {
+			switch a.name {
 			case "lang":
-				b.lang = a[1]
+				b.lang = a.value
 			case "setup":
 				b.setup = true
 			case "src":
@@ -87,10 +87,17 @@ func skipPast(src []byte, from int, end string) int {
 	return len(src)
 }
 
-// sfcOpenTag reads the start tag at src[i] ('<'): its name, attributes (name, value; a value-less
-// attribute's value is ""), whether it closes itself, and the offset after its '>'. ok is false
+// sfcAttr is an attribute of a start tag: its name and where that is, its value and where that is
+// between its quotes (valueAt 0 when it has none, or one without quotes).
+type sfcAttr struct {
+	name, value string
+	at, valueAt int
+	bare        bool // it has no value at all
+}
+
+// sfcOpenTag reads the start tag at src[i] ('<'): its name, its attributes, whether it closes itself, and the offset after its '>'. ok is false
 // when no tag name follows the '<'.
-func sfcOpenTag(src []byte, i int) (name string, attrs [][2]string, selfClosed bool, next int, ok bool) {
+func sfcOpenTag(src []byte, i int) (name string, attrs []sfcAttr, selfClosed bool, next int, ok bool) {
 	j := i + 1
 	for j < len(src) && isTagByte(src[j], j == i+1) {
 		j++
@@ -111,13 +118,13 @@ func sfcOpenTag(src []byte, i int) (name string, attrs [][2]string, selfClosed b
 			for k < len(src) && !isSpace(src[k]) && src[k] != '=' && src[k] != '>' && !(src[k] == '/' && k+1 < len(src) && src[k+1] == '>') {
 				k++
 			}
-			an := string(src[j:k])
+			a := sfcAttr{name: string(src[j:k]), at: j, bare: true}
 			j = k
 			for j < len(src) && isSpace(src[j]) {
 				j++
 			}
-			val := ""
 			if j < len(src) && src[j] == '=' {
+				a.bare = false
 				j++
 				for j < len(src) && isSpace(src[j]) {
 					j++
@@ -128,22 +135,22 @@ func sfcOpenTag(src []byte, i int) (name string, attrs [][2]string, selfClosed b
 					if e < 0 {
 						return name, attrs, false, len(src), true
 					}
-					val = string(src[j+1 : j+1+e])
+					a.value, a.valueAt = string(src[j+1:j+1+e]), j+1
 					j += e + 2
 				} else {
 					k := j
 					for k < len(src) && !isSpace(src[k]) && src[k] != '>' {
 						k++
 					}
-					val = string(src[j:k])
+					a.value = string(src[j:k])
 					j = k
 				}
 			}
-			if an == "" {
+			if a.name == "" {
 				j++
 				continue
 			}
-			attrs = append(attrs, [2]string{an, val})
+			attrs = append(attrs, a)
 		}
 	}
 	return name, attrs, false, len(src), true

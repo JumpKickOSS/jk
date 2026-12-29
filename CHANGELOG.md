@@ -14,6 +14,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **A test runner that cannot start is shown in its own words.** A missing `jest-environment-jsdom`, a setup file that is not there and
   "No tests found" were reported as "something they ran exits the process". That is said now only where a file of yours calls
   `process.exit`, with the file's name.
+- **Vue templates are read whole, with every vue-tsc from 2.0.24 to 3.4.** With an older one, and after some edits with
+  a newer one, `usages` missed uses in templates and called itself complete, and a rename or delete went by that. Props, events, slots
+  and `v-model` are declarations with uses now, in script setup and in the options API; a rename edits `sub-title` for
+  `subTitle` and `:label` with no value. Where a template cannot be read (`lang="pug"`, `src=`), the answer is not complete.
 - **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
   `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
   the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or

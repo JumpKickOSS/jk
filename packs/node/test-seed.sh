@@ -16,6 +16,9 @@
 #                      on each (packs/node/facts_test.go, tsCompilers)
 #   <dir>/fixtures/vue the same for TypeScript 6, vue and vue-tsc: the host reads Vue components
 #                      through the project's own vue-tsc (the tests that need it skip without it)
+#   <dir>/fixtures/vue20, vue21, vue22, vue30, vue31, vue32, vue33
+#                      the same for the last vue-tsc of each earlier line, on a TypeScript of its time: each
+#                      generates other code from a component, so the uses in one are tested on every line
 #
 #   test-seed.sh <seed dir> [--also <os>-<cpu>]...
 #
@@ -128,11 +131,22 @@ for p in $also; do # its native compiler for that system
   rm -rf "$seed/fixtures/ts70/node_modules"
 done
 
-d="$seed/fixtures/vue"
-mkdir -p "$d"
-printf '{\n  "name": "vue-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s", "vue": "%s", "vue-tsc": "%s" }\n}\n' "$typescript6_v" "$vue_v" "$vuetsc_v" >"$d/package.json"
-(cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
-    rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
-rm -rf "$d/node_modules"
+# vue_fixture <name> <TypeScript> <vue-tsc> is a fixture depending on those and vue.
+vue_fixture() {
+  d="$seed/fixtures/$1"
+  mkdir -p "$d"
+  printf '{\n  "name": "%s-fixture",\n  "version": "1.0.0",\n  "private": true,\n  "devDependencies": { "typescript": "%s", "vue": "%s", "vue-tsc": "%s" }\n}\n' "$1" "$2" "$vue_v" "$3" >"$d/package.json"
+  (cd "$d" && npm_config_cache="$work/cache" npm install --no-audit --no-fund >"$work/log" 2>&1 &&
+      rm -rf node_modules && npm ci --no-audit --no-fund >"$work/log" 2>&1) || { cat "$work/log" >&2; exit 1; }
+  rm -rf "$d/node_modules"
+}
+vue_fixture vue "$typescript6_v" "$vuetsc_v"
+vue_fixture vue20 5.3.3 2.0.29
+vue_fixture vue21 5.3.3 2.1.10
+vue_fixture vue22 5.9.3 2.2.12
+vue_fixture vue30 5.9.3 3.0.11
+vue_fixture vue31 5.9.3 3.1.8
+vue_fixture vue32 5.9.3 3.2.9
+vue_fixture vue33 5.9.3 3.3.14
 rm -rf "$seed/npm-cache/_logs" "$seed/npm-cache/_update-notifier-last-checked"
 echo "JK_E2E_NODE_SEED=$seed"

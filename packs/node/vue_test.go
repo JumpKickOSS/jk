@@ -57,14 +57,20 @@ const (
 // laid over it; skipped when the seed has none (packs/node/test-seed.sh makes it).
 func vueProject(t *testing.T, files map[string]string) string {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(os.Getenv("JK_E2E_NODE_SEED"), "fixtures", "vue", "package-lock.json")); err != nil {
-		const why = "the Node seed has no fixtures/vue (typescript, vue and vue-tsc): make it again with packs/node/test-seed.sh"
+	return vueProjectOn(t, "vue", files)
+}
+
+// vueProjectOn is vueProject on another of the seed's Vue fixtures (vueToolings).
+func vueProjectOn(t *testing.T, fixture string, files map[string]string) string {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(os.Getenv("JK_E2E_NODE_SEED"), "fixtures", fixture, "package-lock.json")); err != nil {
+		why := "the Node seed has no fixtures/" + fixture + " (typescript, vue and vue-tsc): make it again with packs/node/test-seed.sh"
 		if os.Getenv("CI") != "" {
 			t.Fatal(why) // CI makes the seed with the script
 		}
 		t.Skip(why)
 	}
-	dir := seededProject(t, "vue", 1, false)
+	dir := seededProject(t, fixture, 1, false)
 	if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
 		t.Fatal(err)
 	}

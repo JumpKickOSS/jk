@@ -616,7 +616,11 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 			}
 			done[k] = true
 			text, ok := fs.text(path, s)
-			if !ok || text != oldText {
+			if !ok {
+				return nil
+			}
+			newText, ok := spelled(p.rules, text, oldText, rn.To)
+			if !ok {
 				return nil
 			}
 			if !exactFile(g, path) {
@@ -631,13 +635,13 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 				p.decls++
 			}
 			if isPun {
-				pe := &punEdit{path: path, span: s, old: oldText, pun: u}
+				pe := &punEdit{path: path, span: s, old: oldText, text: text, pun: u, rules: p.rules}
 				pe.add(rn.Old, prop, rn.To)
 				puns[k] = pe
 				punOrder = append(punOrder, pe)
 				return nil
 			}
-			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: oldText, New: rn.To})
+			p.Edits[path] = append(p.Edits[path], Edit{Path: path, Span: s, Old: text, New: newText})
 			return nil
 		}
 		for _, d := range declSpans(g, n) {
@@ -729,7 +733,7 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 	}
 	for _, pe := range punOrder {
 		text, valueAt := pe.apart()
-		p.Edits[pe.path] = append(p.Edits[pe.path], Edit{Path: pe.path, Span: pe.span, Old: pe.old, New: text})
+		p.Edits[pe.path] = append(p.Edits[pe.path], Edit{Path: pe.path, Span: pe.span, Old: pe.text, New: text})
 		for _, old := range pe.vals {
 			if p.nameAt[old] == nil {
 				p.nameAt[old] = map[site]int{}

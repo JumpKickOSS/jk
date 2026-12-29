@@ -55,6 +55,34 @@ func propertyForm(r *protocol.RefactorRules, text, old, to string) (string, stri
 	return "", "", false
 }
 
+// spelled is how a use whose text is text spells name, a name it may give as old: name itself where
+// it writes old, its hyphenated form where it writes old's and the rules know one (RefactorRules.Hyphenated).
+func spelled(r *protocol.RefactorRules, text, old, name string) (string, bool) {
+	if text == old {
+		return name, true
+	}
+	if r == nil || !r.Hyphenated || text != hyphenated(old) {
+		return "", false
+	}
+	return hyphenated(name), true
+}
+
+// hyphenated is name in lower case, each capital after its first letter as a hyphen and its small
+// letter: sub-title for subTitle.
+func hyphenated(name string) string {
+	var b strings.Builder
+	for i, r := range name {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				b.WriteByte('-')
+			}
+			r = unicode.ToLower(r)
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func lowerFirst(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
 	return string(unicode.ToLower(r)) + s[n:]

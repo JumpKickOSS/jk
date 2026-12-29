@@ -554,6 +554,10 @@ type RefactorRules struct {
 	// rename then compiles, to see every use and to check its edits, only the members whose files
 	// spell the old or the new name, not the whole workspace.
 	UsesSpellName bool `json:"usesSpellName,omitempty"`
+	// Hyphenated says a use may spell a name in lower case, each capital after the first letter as a
+	// hyphen and its small letter (a markup's sub-title for subTitle): a rename writes the new name
+	// there in the same form.
+	Hyphenated bool `json:"hyphenated,omitempty"`
 	// Signatures says jkd changes the parameters of the language's functions and methods (the
 	// signature refactoring): its syntactic tier reads their parameter and argument lists.
 	Signatures bool `json:"signatures,omitempty"`

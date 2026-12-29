@@ -73,6 +73,9 @@ var tsSourcesSource string
 //go:embed tshost/native.cjs
 var tsNativeSource string
 
+//go:embed tshost/components.cjs
+var tsComponentsSource string
+
 //go:embed tshost/vue.cjs
 var tsVueSource string
 
@@ -98,6 +101,7 @@ func tsHostFiles() [][2]string {
 		{"mocks.cjs", tsMocksSource},
 		{"sources.cjs", tsSourcesSource},
 		{"native.cjs", tsNativeSource},
+		{"components.cjs", tsComponentsSource},
 		{"vue.cjs", tsVueSource},
 		{"move.cjs", tsMoveSource},
 		{"entries.cjs", tsEntriesSource},
@@ -197,7 +201,7 @@ var tsEmbedded = &protocol.EmbeddedSources{
 // accessor is named after it by convention; no file named after what
 // it declares (a module is its path, not a type's name). Every use a rename edits spells the name:
 // a default import, a renamed import and a destructuring use another name, and are left as they
-// are. A file or a directory moves anywhere in its member, the host saying what that edits
+// are; a Vue template may spell it as HTML has it, sub-title for subTitle. A file or a directory moves anywhere in its member, the host saying what that edits
 // (tshost/move.cjs). The host proves a change once written (tshost/proof.cjs), from the program
 // its last check or pass kept.
 var tsRefactor = &protocol.RefactorRules{
@@ -216,6 +220,7 @@ var tsRefactor = &protocol.RefactorRules{
 	},
 	Comments:      []string{"//", "/*", "*"},
 	UsesSpellName: true,
+	Hyphenated:    true,
 	Signatures:    true,
 	// A JavaScript file's calls through a value of no known type (any, an untyped parameter) are
 	// bound by no checker, and the facts do not say every call of a function there is known.
