@@ -543,6 +543,10 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **Java files in `src/main/groovy`, `src/main/scala` and their test folders are compiled**, as Gradle and Maven do.
   They were left out of the jar and the tests of a green build. A source that nothing compiles (Java in
   `src/main/kotlin`, Kotlin in an `extra-src` folder) is now a warning, `java:not-compiled`.
+- **An edit of `lombok.config` rebuilds what it decides.** `jk build` said "Built before, same inputs" and kept the old
+  classes. Each `lombok.config` beside or above a source, in the workspace or outside it, and each file it imports,
+  is now an input of the compiles that run Lombok, as is a file or directory that a processor's option names by an
+  absolute path (the Checker Framework's `-Astubs=`).
 - **A Go package whose `TestMain` exits with status 0 before `m.Run` is a warning, not a "Test Failure" beside
   "Tests passed".** The run says "No test ran", or how many packages ran none, on a replay too.
 - **A Node package that only the workspace root's `build` script would build is named,** with the remedy

@@ -388,6 +388,7 @@ public final class PackWorkerMain {
         Outcome failed = null;
         int errors = 0;
         boolean processed = false;
+        boolean startOver = false;
         // Laid before javac when a processor may read them, else beside the classes once compiled.
         boolean laid = !sources.isEmpty() && !processorPath.isEmpty();
         PhaseTrace.mark("pack/compile-setup", phase, "at", at);
@@ -398,6 +399,7 @@ public final class PackWorkerMain {
             Path workdir;
             Path generated;
             if (state != null) {
+                startOver = ProcessorFiles.startOver(spec, state);
                 work = state.resolve(STATE_CLASSES);
                 workdir = state.resolve(STATE_ZINC);
                 generated = state.resolve("generated");
@@ -462,7 +464,9 @@ public final class PackWorkerMain {
                         ? "full, no state"
                         : n < sources.size()
                                 ? "incremental"
-                                : r.fullReason().isBlank() ? "full" : "full: " + r.fullReason();
+                                : startOver
+                                        ? "full: " + ProcessorFiles.CHANGED
+                                        : r.fullReason().isBlank() ? "full" : "full: " + r.fullReason();
                 x.event(
                         "label",
                         J.obj(
@@ -503,7 +507,7 @@ public final class PackWorkerMain {
         if (!processed && x.optionalOutput(MemberActions.PROCESSED) != null) {
             outputs.add(J.obj("name", MemberActions.PROCESSED, "absent", true));
         }
-        return new Outcome("succeeded", 0, outputs, 0);
+        return new Outcome("succeeded", 0, outputs, 0, ProcessorFiles.moved(spec, x.stateDir()));
     }
 
     /**

@@ -231,6 +231,14 @@ from its metadata; metadata that cannot be read counts as one that does) is held
 classes nested in it, so any edit of that class compiles its dependents; so are Scala 3's `.tasty`
 files. An edit to an ordinary Java or Kotlin body moves none.
 
+**What processors read past the compiler** (`ProcessorFiles`): the configuration a processor looks up beside
+and above each source (a row per processor: Lombok's `lombok.config`, its stop and its imports), and
+the absolute paths a processor's or a compiler plugin's options name. No jar describes it and an input
+may lie outside the workspace, so the plan reads the files, puts their digests in the key
+(`processorFiles`, empty for a compile without such a processor, which looks for nothing) and reports them
+as its reads, absent ones too. The worker drops the compile's state when they are not those it was made
+with, and reads them again after the compile: when one moved meanwhile the result is not kept.
+
 **The order of an action's inputs** is key material (`InputOrder`, item `inputOrder`): the names, per
 role, of its inputs from actions, packages and provided tools, in the plan's order. Of two classpath
 entries that hold one class the first wins, so swapping two dependency lines compiles, tests and

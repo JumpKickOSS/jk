@@ -549,6 +549,7 @@ final class Planner {
         Jdk tests = testJdks.forMember(m, new Jdk(toolchain, home), new Jdk(ownToolchain, own.toString()), need);
         MemberActions member = new MemberActions(seams, m, r, toolchain, runs, newest, tests, wantHere, profile);
         List<Object> planned = member.plan();
+        ProcessorFiles.into(m, planned, seams.picked());
         if (wantHere.runTests()) {
             String junit = JUnitFloor.tooOld(m.name(), r.testRuntime());
             if (junit != null && planned.removeIf(a -> KIND_TEST.equals(((Map<?, ?>) a).get("kind")))) {
