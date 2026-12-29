@@ -160,7 +160,7 @@ public final class CycloneDxSbom {
             List<String> to = edges.computeIfAbsent(c.purl(), k -> new ArrayList<>());
             for (String dep : row.deps()) shipped(byKey, dep, to, new HashSet<>());
         }
-        Set<String> roots = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, shape.scopes(), lock));
+        Set<String> roots = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, shape, lock));
         roots.addAll(ModuleRoots.inherited(module, moduleDir, shape, lock));
         List<String> direct = new ArrayList<>();
         for (String root : roots) shipped(byKey, root, direct, new HashSet<>());

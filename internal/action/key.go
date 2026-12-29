@@ -202,10 +202,11 @@ func (b *KeyBuilder) fail(err error) {
 	}
 }
 
-// Task sets the step's task id, which names its pointer and is keyed.
+// Task sets the step's task id, which names its pointer and is keyed. It holds its member's folder,
+// so there may be spaces in it.
 func (b *KeyBuilder) Task(id string) *KeyBuilder {
-	if !isWord(id) {
-		b.fail(fmt.Errorf("task %q: want one word", id))
+	if !isTask(id) {
+		b.fail(fmt.Errorf("task %q: want a name with no control character", id))
 	}
 	b.spec.Task = id
 	return b
@@ -439,6 +440,11 @@ func unescapeField(s string) string {
 		sb.WriteByte(s[i])
 	}
 	return sb.String()
+}
+
+// isTask: non-empty, with no control character. It may hold spaces, which isWord refuses.
+func isTask(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // isWord: non-empty, with no space, no other white space and no control character.

@@ -223,6 +223,24 @@
       ],
       "additionalProperties": false
     },
+    "GraphPlace": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "file",
+        "line"
+      ],
+      "additionalProperties": false
+    },
     "GraphStringUse": {
       "description": "A place in a string literal that names a symbol.",
       "type": "object",
@@ -285,6 +303,13 @@
             "$ref": "#/$defs/GraphStringUse"
           },
           "description": "For types no code uses, the strings of the code that name one: reflection, configuration or a message, which nothing checks."
+        },
+        "elsewhere": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphPlace"
+          },
+          "description": "The lines that write the target's name, or the file's path, in code no extractor reads (a page's script, another format's component): each may be a use, and the answer is not complete."
         },
         "closest": {
           "type": "array",

@@ -17,6 +17,7 @@ import cc.jumpkick.host.PathUtil;
 import cc.jumpkick.m2.MavenSettings;
 import cc.jumpkick.model.RepositorySpec;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -25,6 +26,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -76,6 +78,9 @@ public final class RepoCredentialResolver {
 
     /** Of the last {@link #resolve}: what {@link #unsent} answers. */
     private volatile @Nullable String unsent;
+
+    /** What {@link #files} answers. */
+    private final Set<Path> files = ConcurrentHashMap.newKeySet();
 
     /** Every collaborator explicit — tests. */
     public RepoCredentialResolver(
@@ -161,6 +166,14 @@ public final class RepoCredentialResolver {
             }
             return value;
         });
+        if (origin == ReferenceResolver.Origin.USER_CONFIG) {
+            for (ConfigReference r : ConfigReference.all(raw)) {
+                Path file = r.scheme() == ConfigReference.Scheme.FILE
+                        ? SecretFiles.file(r.body(), ReferenceResolver.userConfigDir())
+                        : null;
+                if (file != null) files.add(file);
+            }
+        }
         String where = "repositories." + (repoId == null || repoId.isBlank() ? "<unnamed>" : repoId) + "." + key;
         return Objects.requireNonNull(references.expand(raw, where, origin));
     }
@@ -271,6 +284,11 @@ public final class RepoCredentialResolver {
      */
     public @Nullable String unsent() {
         return unsent;
+    }
+
+    /** The files this resolver read a secret from: a {@code ${file:...}} reference's and a {@code _FILE} variable's. */
+    public Set<Path> files() {
+        return Set.copyOf(files);
     }
 
     /** Every reference the credential's text carries, in order of appearance. */
@@ -531,7 +549,9 @@ public final class RepoCredentialResolver {
         if (nonBlank(env.apply(name)) != null) {
             throw new JkBuildParseException(name + " and " + fileVar + " are both set; set one of them, not both");
         }
-        return SecretFiles.contents(SecretFiles.resolve(path, PathUtil.userHome()), fileVar);
+        Path file = SecretFiles.resolve(path, PathUtil.userHome());
+        files.add(file);
+        return SecretFiles.contents(file, fileVar);
     }
 
     /**

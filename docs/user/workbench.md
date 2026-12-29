@@ -69,8 +69,14 @@ Masked are the values your project declares:
 - those of the variables `[env] require` and `optional` list, where the name reads as a credential, and what a
   setting with such a name takes from your shell (`[test] env = [{ API_TOKEN = "${CI_VALUE}" }]`);
 - the password in a proxy's URL (`HTTPS_PROXY`, `HTTP_PROXY`), and that URL;
-- a login written in a URL of a `jk.toml`, or in one you give `jk publish --repository`, `jk image --registry`
-  or `jk audit --advisories`.
+- a login written in a URL of a `jk.toml`, or in one you give `jk publish --repository` or `jk audit --advisories`,
+  and one in an image's name, which has no `https://` (`bob:password@registry.example/app`): in `[image]`, or given to
+  `jk image --registry` or `--tag`.
+
+A value of several lines, such as a PEM key, is masked whole and by each of its lines, wherever your project declares
+it. A `.env` file holds one in quotes, as [dev.md](dev.md#environment) says. Its `-----BEGIN …-----` and `-----END …-----`
+lines, and lines without a letter or a digit, are masked only with the rest: by themselves they are no secret, and
+other keys and certificates have the same ones.
 
 They are masked in:
 
@@ -161,6 +167,20 @@ no script gets. A result that depends on one of them is replayed all the same. `
 `JK_CACHE_REMOTE_WRITE` do not count either: every script gets them empty. A script's `PWD` is
 its package's directory. A type-check that jk answers itself runs no script and depends on no
 variable.
+
+The tests of a Node package are its `test` script. A package without one whose `test:unit` script runs
+Vitest, Jest, Mocha, `node --test` or `ng test` (create-vue writes `"test:unit": "vitest"`) has that run instead, since
+it can be nothing else; jk's runs have no terminal, so a bare `vitest` runs once and ends. For any
+other name, say it in the package's `jk.toml`, or in the workspace root's for every package that has the script:
+
+```toml
+[node]
+test = "test:ci"   # the package.json script jk test and jk build run; "test" when not set
+```
+
+Where no script runs, `jk test` warns with the scripts that look like tests and this setting, and so does
+`jk build` when one of them starts a runner named above. jk never picks a browser's tests (`test:e2e`) itself: they
+often want a server.
 
 `jk test` in a Node workspace runs the `build` script of the packages whose tests run and of those they
 use. A package with no tests that none of them uses is not built; `jk build` builds it.

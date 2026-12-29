@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -144,6 +145,11 @@ public final class TomlFile {
         List<String> out = new ArrayList<>(array.size());
         for (int i = 0; i < array.size(); i++) if (array.get(i) instanceof String s) out.add(s);
         return List.copyOf(out);
+    }
+
+    /** The keys of the table at {@code key}, as the file spells them; none when there is no table. */
+    public Set<String> keys(String key) {
+        return value(key) instanceof TomlTable table ? table.keySet() : Set.of();
     }
 
     /** True when {@code key} holds a value or an array, an empty one too. */

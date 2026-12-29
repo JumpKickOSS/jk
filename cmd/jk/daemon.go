@@ -191,8 +191,12 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	others, container := c.others(), c.containerName()
 	if err != nil {
 		unit := c.unitStatus(ctx)
+		starting := errors.Is(err, ErrNotRunning) && unit.starts()
 		if d.Machine {
 			fields := []output.Field{output.F("running", false)}
+			if starting {
+				fields = append(fields, output.F("starting", true))
+			}
 			if c.elevated {
 				fields = append(fields, output.F("elevated", true))
 			}
@@ -210,7 +214,10 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 		}
 		t := con.OutTheme()
 		msg := "Daemon is not running"
-		if !errors.Is(err, ErrNotRunning) {
+		switch {
+		case starting:
+			msg = "Daemon is starting: its service runs, and it does not answer yet"
+		case !errors.Is(err, ErrNotRunning):
 			msg = notAnswering(err)
 		}
 		lines := []string{tui.Chip(t, tui.IconStop, tui.Work, "Daemon", msg)}
@@ -238,11 +245,13 @@ func (c *client) cmdStatus(ctx context.Context, inv *args.Invocation) int {
 	return tui.ExitOK
 }
 
-// statusRow is the daemon-status line: running, then the daemon's own fields. Elevated is the
+// statusRow is the daemon-status line: running, then the daemon's own fields. Starting says of one
+// that does not run that its service is on the way to it, Elevated is the
 // daemon of an elevated jk on Windows, Container the container this jk's daemon serves when the
 // home is shared with others, and Others the home's daemons that serve them, those that run.
 type statusRow struct {
 	Running   bool              `json:"running"`
+	Starting  bool              `json:"starting,omitempty"`
 	Elevated  bool              `json:"elevated,omitempty"`
 	Container string            `json:"container,omitempty"`
 	Service   *serviceStatus    `json:"service,omitempty"`

@@ -198,6 +198,34 @@ func TestTestTailCountsRerunContainers(t *testing.T) {
 	}
 }
 
+// A test tool that names its packages and finds no test in any had nothing to run: the answer is no
+// pass, whether it ran now or before.
+func TestTestTailOfNoTests(t *testing.T) {
+	ref := protocol.StepRef{Member: "app", Step: "test"}
+	for _, status := range []string{"succeeded", "cached"} {
+		for tests, want := range map[int]string{0: "No tests to run", 2: "Tests passed"} {
+			events := []protocol.JobEvent{
+				protocol.Stamp(&protocol.JobStarted{Origin: "o", Dir: "/w"}, 7, 1),
+				protocol.Stamp(&protocol.Plan{Members: []protocol.PlanMember{{Member: "app", Name: "shop", Steps: []protocol.PlanStep{{Step: "test", Kind: "x:test"}}}}}, 7, 2),
+				protocol.Stamp(&protocol.TestContainer{StepRef: ref, Result: protocol.TestContainerResult{Container: []string{"shop/a"}}}, 7, 3),
+				protocol.Stamp(&protocol.TestContainer{StepRef: ref, Result: protocol.TestContainerResult{Container: []string{"shop/b"}, Tests: tests}}, 7, 4),
+				protocol.Stamp(&protocol.StepFinished{StepRef: ref, Status: status}, 7, 5),
+				protocol.Stamp(&protocol.MemberFinished{Member: "app", Status: "succeeded"}, 7, 6),
+				protocol.Stamp(&protocol.JobFinished{Outcome: protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}}, 7, 7),
+			}
+			var out bytes.Buffer
+			c := NewConsole(&out, &out, Plain, Plain)
+			a := NewRenderer(Options{Verb: "test", Decision: plainDecision(false), Console: c, Now: newClock().Now, NoTicker: true})
+			feed(a, events, nil, 0)
+			a.Finish(&protocol.JobOutcome{Job: 7, Status: protocol.JobSucceeded}, nil)
+			c.Close()
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s, %d tests: want %q:\n%s", status, tests, want, out.String())
+			}
+		}
+	}
+}
+
 func liveFixture(t *testing.T, o Options) (*liveRenderer, *bytes.Buffer, *fakeClock) {
 	t.Helper()
 	var out bytes.Buffer

@@ -10,6 +10,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Properties;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reads the secret a {@code ${file:path}} or {@code ${file:path#key}} reference, or a {@code
@@ -41,7 +42,7 @@ public final class SecretFiles {
      */
     public static String reference(String body, Path baseDir, String where) {
         int hash = body.lastIndexOf('#');
-        String path = hash < 0 ? body : body.substring(0, hash);
+        String path = path(body);
         String key = hash < 0 ? null : body.substring(hash + 1).strip();
         if (path.isBlank()) throw new JkBuildParseException(where + " has a ${file:} reference with no path");
         if (key != null && key.isEmpty()) {
@@ -49,6 +50,17 @@ public final class SecretFiles {
         }
         Path file = resolve(path.strip(), baseDir);
         return key == null ? contents(file, where) : property(file, key, where);
+    }
+
+    /** The file a reference body names, read or not; null when it names none. */
+    public static @Nullable Path file(String body, Path baseDir) {
+        String path = path(body);
+        return path.isBlank() ? null : resolve(path.strip(), baseDir);
+    }
+
+    private static String path(String body) {
+        int hash = body.lastIndexOf('#');
+        return hash < 0 ? body : body.substring(0, hash);
     }
 
     /** {@code raw} with a leading {@code ~} expanded, and a relative path resolved against {@code baseDir}. */

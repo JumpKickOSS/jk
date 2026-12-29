@@ -470,6 +470,11 @@ type GraphSupport struct {
 	// unread unless a compile's report (ReportGraph) holds exact facts for its current content,
 	// and an answer about a symbol of their schemes counts them, since they can use one.
 	Unextracted *UnextractedSources `json:"unextracted,omitempty"`
+	// Embedded says how code of the pack's language is known in a file of another format that no
+	// tier of the graph reads for it (a page's script, a framework's component, a document that
+	// imports what it shows): an answer about a symbol says where such code writes its name, and no
+	// answer it could be missing from is complete.
+	Embedded *EmbeddedSources `json:"embedded,omitempty"`
 	// Worker says a worker pool of the pack answers its exact tier instead of its host: jkd sends
 	// worker/extract to a worker of the pool (with Exact set; the host need
 	// not serve graph/extract). The pool's warm state (a compiler's program) then serves the
@@ -501,6 +506,22 @@ type UnextractedSources struct {
 	// file counts only beneath one (a fixture of the same suffix under resources is not compiled).
 	// Empty: anywhere in the member.
 	Roots []string `json:"roots,omitempty"`
+}
+
+// EmbeddedSources says which files of other formats hold code of a pack's language
+// (GraphSupport.Embedded).
+type EmbeddedSources struct {
+	// Words are literal texts, one of which is on the first line of whatever Pattern finds: most
+	// files hold none, and are read no further.
+	Words []string `json:"words"`
+	// Pattern is an RE2 pattern found in the text of a file that holds such code (what imports, or
+	// opens a script), within 1 KiB of the start of its line.
+	Pattern string `json:"pattern"`
+	// Except are the file name endings of other languages that import in the same words, whose
+	// files hold none.
+	Except []string `json:"except,omitempty"`
+	// Schemes are the symbol schemes whose symbols it can use (a symbol id's first field).
+	Schemes []string `json:"schemes"`
 }
 
 // RefactorRules are a language's rules for refactoring, as data: jkd plans every edit from the
@@ -1229,6 +1250,9 @@ type CredsLookupResult struct {
 	// Unsent is, with no Scheme, the login the pack found and did not answer with: which, why, and
 	// what sends it, never the login. The registry's refusal then says it (creds/lookup).
 	Unsent string `json:"unsent,omitempty"`
+	// Files are the absolute paths of the files the answer comes from (creds/lookup), those that are not
+	// there and would change it included: jkd keeps an answer while none of them changes.
+	Files []string `json:"files,omitempty"`
 }
 
 // String names the scheme only, so a login printed by mistake leaks nothing.

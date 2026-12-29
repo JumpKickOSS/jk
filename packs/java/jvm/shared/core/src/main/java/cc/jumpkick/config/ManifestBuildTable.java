@@ -17,9 +17,11 @@ import cc.jumpkick.model.TestJvm;
 import cc.jumpkick.model.VersionSelector;
 import cc.jumpkick.run.TaskNames;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.NullMarked;
@@ -502,7 +504,16 @@ final class ManifestBuildTable {
         Set<String> names = new LinkedHashSet<>();
         if (core != null) names.addAll(core.keySet());
         if (java != null) names.addAll(java.keySet());
-        for (String name : names) s.testSuites.put(name, suite(name, core, java));
+        Map<String, String> spelled = new HashMap<>();
+        for (String name : names) {
+            // One folder, where a file system ignores case.
+            String other = spelled.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
+            if (other != null) {
+                throw new JkBuildParseException(
+                        "[test.suites]: " + other + " and " + name + " differ in case alone — keep one");
+            }
+            s.testSuites.put(name, suite(name, core, java));
+        }
     }
 
     private static @Nullable TomlTable suites(@Nullable TomlTable test, String where, String example) {
@@ -514,12 +525,9 @@ final class ManifestBuildTable {
     private static DeclaredSuite suite(String name, @Nullable TomlTable core, @Nullable TomlTable java) {
         String where = "[test.suites." + name + "]";
         String javaWhere = "[java.test.suites." + name + "]";
-        if (!TestSuites.isSuiteName(name)
-                || TestSuites.DEFAULT.equals(name)
-                || TestSuites.GUARD.equals(name)
-                || "fixtures".equals(name)) {
+        if (!TestSuites.maySuite(name)) {
             throw new JkBuildParseException((core != null && core.contains(List.of(name)) ? where : javaWhere)
-                    + " — a suite name is [a-z][a-z0-9_-]* and not test, guard or fixtures");
+                    + " — a suite name is " + TestSuites.NAME_RULE + ", and " + TestSuites.TAKEN_NAMES);
         }
         TomlTable neutral = half(core, name, where, "tags = [\"" + name + "\"]");
         TomlTable jvm = half(java, name, javaWhere, "jvm-args = [\"-Xmx1g\"]");

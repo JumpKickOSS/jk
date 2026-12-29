@@ -200,6 +200,12 @@ func (c *client) unitStatus(ctx context.Context) *serviceStatus {
 	return &serviceStatus{Manager: u.Manager, Name: u.Name, File: u.File, State: m.State(ctx, c.serviceHome())}
 }
 
+// starts reports whether the service runs a daemon, or is about to: one that no client finds yet is on its
+// way (seconds, after install-service or a login).
+func (s *serviceStatus) starts() bool {
+	return s != nil && (s.State == service.StateActive || s.State == service.StateStarting)
+}
+
 func (s *serviceStatus) text() string { return s.Name + " (" + s.Manager + ", " + s.State + ")" }
 
 // stopUnit has the manager stop an installed unit once its daemon is gone, so that no restart

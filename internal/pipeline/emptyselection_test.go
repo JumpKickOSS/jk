@@ -11,8 +11,8 @@ import (
 )
 
 // The caller's selection, as the refusals name it: containers crossed with cases, as a selection
-// runs them; a case alone; tags. A selection that names no test (suites, excluded tags, a member
-// filter) is none.
+// runs them; a case alone; tags. A suite is asked for like
+// a tag. A selection that names no test (excluded tags, a member filter) is none.
 func TestAskedNames(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -20,7 +20,8 @@ func TestAskedNames(t *testing.T) {
 		want []string // nil: no selection the rules hold
 	}{
 		{"none", nil, nil},
-		{"suites and excluded tags name no test", &protocol.TestSelection{Suites: []string{"it"}, ExcludeTags: []string{"slow"}, OnlyMembers: []string{"a"}}, nil},
+		{"suites", &protocol.TestSelection{Suites: []string{"it", "smokeTest"}}, []string{"suite it", "suite smokeTest"}},
+		{"excluded tags name no test", &protocol.TestSelection{ExcludeTags: []string{"slow"}, OnlyMembers: []string{"a"}}, nil},
 		{"a container", &protocol.TestSelection{Containers: []string{"example.com/a"}}, []string{"example.com/a"}},
 		{"a container and its case", &protocol.TestSelection{Containers: []string{"a"}, Cases: []string{"TestX"}}, []string{"a#TestX"}},
 		{"crossed", &protocol.TestSelection{Containers: []string{"a", "b"}, Cases: []string{"X", "Y"}}, []string{"a#X", "a#Y", "b#X", "b#Y"}},
@@ -175,7 +176,7 @@ func TestReadsAsContainer(t *testing.T) {
 	for s, want := range map[string]bool{
 		"test": false, "integration": false, "slow": false, "e2e": false, "unit-fast": false,
 		"StringUtilsContainsTest": true, "org.acme.FooTest": true, "./pkg/x": true, "TestParse": true,
-		"parser_test": true, "Foo#bar": true, "login.spec": true, "web-spec": true,
+		"parser_test": true, "integrationTest": false, "smoke-Test": false, "Foo#bar": true, "login.spec": true, "web-spec": true,
 	} {
 		if got := readsAsContainer(s); got != want {
 			t.Errorf("readsAsContainer(%q) = %v, want %v", s, got, want)

@@ -943,6 +943,14 @@
         "unsent": {
           "type": "string",
           "description": "With no scheme, the login the pack found and did not answer with: which, why, and what sends it, never the login. The registry's refusal then says it."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The absolute paths of the files the answer comes from (creds/lookup), those that are not there and would change it included: jkd keeps an answer while none of them changes."
         }
       },
       "additionalProperties": false

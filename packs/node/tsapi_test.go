@@ -67,7 +67,7 @@ func maybeLacking(source, object, name string) bool {
 }
 
 // kindsOfSome are syntax kinds only some compilers have: a node of one is met only where it is.
-var kindsOfSome = []string{"SatisfiesExpression", "JSDocSignature"}
+var kindsOfSome = []string{"SatisfiesExpression", "JSDocSignature", "JSDocImportTag"}
 
 func TestTSHostFactsAskOnlyWhatACompilerHas(t *testing.T) {
 	t.Parallel()

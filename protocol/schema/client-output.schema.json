@@ -828,6 +828,9 @@
         "startedAt": {
           "$ref": "client-session.schema.json#/$defs/StatusResult/properties/startedAt"
         },
+        "starting": {
+          "type": "boolean"
+        },
         "ts": {
           "description": "When the line was written, in epoch milliseconds.",
           "type": "integer"

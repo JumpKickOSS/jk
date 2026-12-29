@@ -45,7 +45,9 @@ top level is pointed at its place: `[dependencies]` gets "did you mean [java.dep
 `src/main/scala` beside those languages, as with Gradle and Maven; the tests' from the same folders of
 `src/test`. Not from `src/main/kotlin`: name it in `[java.build] extra-src` if its Java is to be
 compiled. A source in a member's folders that nothing compiles gets a warning (`java:not-compiled`).
-`extra-src` may name a folder outside the member (`../shared/src`), and takes Java alone. The folders of
+A folder that `extra-src` names inside the member is compiled as `src/main` or `src/test` is, its Kotlin,
+Groovy and Scala too (in `kotlin`, `groovy` and `scala` folders of its own, or directly in it), and is never a
+test suite, wherever it lies. One outside the member (`../shared/src`) takes Java alone. The folders of
 `[java.resources]` and the `webapp` of `[java.war]` lie inside the member.
 
 **A member inside another member.** With members `shop` and `shop/core`, what lies in `shop/core` is

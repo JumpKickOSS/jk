@@ -139,6 +139,11 @@ final class TestPick {
         return given && selection.guard();
     }
 
+    /** Whether the request names suites, or asks for every one. */
+    boolean asksForSuites() {
+        return given && (!selection.suites().isEmpty() || selection.allSuites());
+    }
+
     /** Whether {@code m}'s tests run in this request: every member's, or the listed ones'. */
     boolean runsTestsOf(Members.Member m) {
         return onlyMembers.isEmpty() || onlyMembers.contains(m.id());
@@ -199,12 +204,20 @@ final class TestPick {
         return extraSuiteRoots(m, TestSuites::javaRoots);
     }
 
-    /** The Kotlin directories of those suites, whose sources no compile takes ({@link UncompiledSources}). */
-    List<String> kotlinSuiteRoots(Members.Member m) {
-        return extraSuiteRoots(m, TestSuites::kotlinRoots);
+    /**
+     * The directories of those suites, whatever the language: what the test compile takes Kotlin,
+     * Groovy and Scala from, beside the default suite's.
+     */
+    List<String> suiteRoots(Members.Member m) {
+        return extraSuiteRoots(m, TestSuites::roots);
     }
 
-    /** One suite's source roots for one language. */
+    /** The directories of {@code suite} of {@code m}, member-relative, those that are there. */
+    static List<String> rootsOf(Members.Member m, String suite) {
+        return relative(m, TestSuites.roots(m.dir(), m.simpleLayout(), suite));
+    }
+
+    /** One suite's source roots for one language, or for all. */
     private interface SuiteRoots {
         List<Path> of(Path module, boolean simple, String suite);
     }
@@ -213,17 +226,22 @@ final class TestPick {
         TestSelection sel = forMember(m);
         List<String> run = given ? suitesOf(m, sel).suites() : List.of(TestSuites.DEFAULT);
         if (run.isEmpty()) run = List.of(TestSuites.DEFAULT);
-        List<String> out = new ArrayList<>();
-        Path dir = m.dir().toAbsolutePath().normalize();
+        LinkedHashSet<String> out = new LinkedHashSet<>();
         for (String suite : TestSuites.compiled(
                 m.dir(), m.simpleLayout(), run, m.build().build().runSuites())) {
             if (TestSuites.DEFAULT.equals(suite)) continue;
-            for (Path root : roots.of(m.dir(), m.simpleLayout(), suite)) {
-                Path r = root.toAbsolutePath().normalize();
-                if (!Files.isDirectory(r) || !r.startsWith(dir)) continue;
-                String rel = dir.relativize(r).toString().replace('\\', '/');
-                if (!out.contains(rel)) out.add(rel);
-            }
+            out.addAll(relative(m, roots.of(m.dir(), m.simpleLayout(), suite)));
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<String> relative(Members.Member m, List<Path> roots) {
+        List<String> out = new ArrayList<>();
+        Path dir = m.dir().toAbsolutePath().normalize();
+        for (Path root : roots) {
+            Path r = root.toAbsolutePath().normalize();
+            if (Files.isDirectory(r) && r.startsWith(dir))
+                out.add(dir.relativize(r).toString().replace('\\', '/'));
         }
         return out;
     }

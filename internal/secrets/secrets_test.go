@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -281,5 +282,51 @@ func TestSetGrows(t *testing.T) {
 	var none *Set
 	if none.Credential("CI_VALUE") || !none.Credential("API_TOKEN") || none.Len() != 0 || none.In("x") || none.InJSON([]byte("x")) {
 		t.Error("the nil set")
+	}
+}
+
+// A key that a .env file or the environment holds over several lines: nothing of it is left in what prints
+// it whole, indented, a line at a time or cut short, however it is quoted, and the armour of
+// another key stays readable.
+func TestAKeyOfSeveralLines(t *testing.T) {
+	const body = "zqMIIone1+/a\nzqMIItwo2+/b\nzqEnd3=="
+	key := "-----BEGIN RSA PRIVATE KEY-----\n" + body + "\n-----END RSA PRIVATE KEY-----"
+	dir := t.TempDir()
+	none := func(string) (string, bool) { return "", false }
+	env := func(name string) (string, bool) {
+		return strings.ReplaceAll(key, "\n", "\r\n") + "\r\n", name == "SIGNING_KEY"
+	}
+	for from, tc := range map[string]struct {
+		file, name string
+		lookup     func(string) (string, bool)
+	}{
+		".env":                             {`SIGNING_KEY="` + key + `"`, "SIGNING_KEY", none},
+		".env, by its value":               {"MATERIAL='" + key + "'", "MATERIAL", none},
+		"the environment":                  {"", "SIGNING_KEY", env},
+		"the environment over a .env":      {"SIGNING_KEY=x", "SIGNING_KEY", env},
+		".env, with \\n between its lines": {`SIGNING_KEY="` + strings.ReplaceAll(key, "\n", `\n`) + `"`, "SIGNING_KEY", none},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(tc.file+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s := New(Declared([]string{dir}, []string{tc.name}, tc.lookup)...)
+		for how, quote := range quoted {
+			for _, text := range []string{quote(key), quote("    " + strings.ReplaceAll(key, "\n", "\n    ")), quoted["JSON"](quote(key)), Shorten(quote(key), len(key)-40)} {
+				if got := s.String(text); strings.Contains(got, "zq") {
+					t.Errorf("%s, as %s: %q is left of %q", from, how, got, text)
+				}
+			}
+		}
+		for line := range strings.Lines(body) {
+			if got := s.String("> " + line); got != "> "+Mask+"\n" && got != "> "+Mask {
+				t.Errorf("%s: a line by itself: %q", from, got)
+			}
+		}
+		if other := "-----BEGIN RSA PRIVATE KEY-----\nother\n-----END RSA PRIVATE KEY-----\n--------"; s.String(other) != other {
+			t.Errorf("%s: another key reads %q", from, s.String(other))
+		}
+	}
+	if s := New("[section-1]\n--------\n{[(<>)]}\n"); s.String("a --------\n{[(<>)]}") != "a --------\n{[(<>)]}" {
+		t.Error("a line that says nothing is masked by itself")
 	}
 }

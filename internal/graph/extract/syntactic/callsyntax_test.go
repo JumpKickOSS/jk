@@ -118,6 +118,12 @@ func TestSignatureSyntax(t *testing.T) {
 			params: []string{"a: string|a|-|-", "b: number|b|-|-"},
 			uses:   [][2]any{{"run", 1}},
 			calls:  []string{"call: 'x' | 1"}},
+		{name: "ts property of a function type; its type asked for, its call by a string", path: "a.ts",
+			src:    "interface I {\n  run: (a: string, b: number) => void\n}\ntype P = Parameters<I['run']>\ntype R = ReturnType<I['run']>\ndeclare const i: I\ni['run']('x', 1)\nconst o = { 'run': go, get run() { return go } }\n",
+			decl:   [2]any{"run", 0},
+			params: []string{"a: string|a|-|-", "b: number|b|-|-"},
+			uses:   [][2]any{{"run", 1}, {"run", 2}, {"run", 3}, {"run", 4}, {"run", 5}},
+			calls:  []string{"type", "named", "call: 'x' | 1", "value: used as a value", "value: an object gives its own"}},
 		{name: "go function, grouped and variadic", path: "a.go",
 			src:    "package p\n\nfunc F(a, b int, xs ...string) {}\n\nfunc g() {\n\tF(1, 2, \"x\", \"y\")\n\tF(1, 2, ys...)\n\th := F\n\t_ = h\n}\n",
 			decl:   [2]any{"F", 0},
@@ -202,6 +208,8 @@ func TestSignatureSyntax(t *testing.T) {
 					if c.Fixed {
 						s = "value!: " + c.Why
 					}
+				case UseType:
+					s = "type"
 				case UseDoc:
 					var args []string
 					for _, a := range c.Args {

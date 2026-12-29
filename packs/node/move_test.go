@@ -317,6 +317,96 @@ func TestTSHostMoveEditsEntries(t *testing.T) {
 	}
 }
 
+// What a file names by its own place goes with a move, its own and the others': a URL, a mocked
+// module; and what takes files by a pattern, or asks where the file is, is said.
+func TestTSHostMoveEditsPlaces(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"src/globals.d.ts": "interface ImportMeta { url: string; glob(p: string | string[]): object }\ndeclare class URL { constructor(a: string, b: string); }\ndeclare const vi: { mock(p: string, f: () => object): void };\n",
+		"src/work.ts":      "export {};\n",
+		"src/jobs/a.ts":    "export const a = 1;\n",
+		"src/host.ts": `export const w = new URL("./work.ts?worker", import.meta.url);
+export const all = import.meta.glob("./jobs/*.ts");
+export const made = new URL("./made.json", import.meta.url);
+export const me = import.meta.url;
+`,
+		"src/other.ts": `export const w = new URL("work.ts", import.meta.url); // new URL("./work.ts", import.meta.url)
+export const top = import.meta.glob(["./*.ts", "!./host.ts"]);
+`,
+		"src/host.spec.ts": "vi.mock(\"./host\", () => ({}));\nexport {};\n",
+	}
+	for _, c := range []struct {
+		name         string
+		move         protocol.PathMove
+		edits, notes []string
+	}{
+		{"the file that names", protocol.PathMove{From: "src/host.ts", To: "src/deep/host.ts"},
+			[]string{"src/deep/host.ts: ./work.ts?worker -> ../work.ts?worker", "src/host.spec.ts: ./host -> ./deep/host"},
+			[]string{`src/deep/host.ts:3  new URL("./made.json", import.meta.url) names no file there is`, `src/deep/host.ts:2  import.meta.glob("./jobs/*.ts") takes files from the file's own directory`, `src/deep/host.ts:4  import.meta.url is the file's own place`}},
+		{"the file named", protocol.PathMove{From: "src/work.ts", To: "src/deep/work.ts"},
+			[]string{"src/host.ts: ./work.ts?worker -> ./deep/work.ts?worker", "src/other.ts: work.ts -> deep/work.ts"},
+			[]string{`src/other.ts:2  import.meta.glob(["./*.ts", "!./host.ts"]) took it before, and does not take src/deep/work.ts`}},
+		{"the directory a pattern takes", protocol.PathMove{From: "src/jobs", To: "src/tasks"}, nil,
+			[]string{`src/host.ts:2  import.meta.glob("./jobs/*.ts") took it before, and does not take src/tasks/a.ts`}},
+		{"a name in its place", protocol.PathMove{From: "src/jobs/a.ts", To: "src/jobs/b.ts"}, nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := tsProject(t, 1, false)
+			if err := os.RemoveAll(filepath.Join(dir, "src")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, files)
+			write(t, dir, map[string]string{"tsconfig.json": `{"compilerOptions":{"target":"ES2022","module":"es2022","moduleResolution":"bundler","strict":true,"types":[],"noEmit":true},"include":["src"]}`})
+			h := startTSHost(t, 512)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			res, err := h.moveEdits(ctx, dir, c.move)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range res.Edits { // the moved file's own, by where it is after
+				if res.Edits[i].Path == c.move.From {
+					res.Edits[i].Path = c.move.To
+				}
+			}
+			if got := editLines(res.Edits); !slices.Equal(got, c.edits) {
+				t.Errorf("edits:\n%s\nwant:\n%s\ndiagnostics %+v", strings.Join(got, "\n"), strings.Join(c.edits, "\n"), res.Diagnostics)
+			}
+			if !slices.EqualFunc(res.Notes, c.notes, strings.HasPrefix) {
+				t.Errorf("notes:\n%s\nwant:\n%s", strings.Join(res.Notes, "\n"), strings.Join(c.notes, "\n"))
+			}
+		})
+	}
+}
+
+// A component's alias is one of the projects that a tsconfig.json with no files refers to
+// (create-vue's); one that no project has is said.
+func TestTSHostMoveEditsReferencedAlias(t *testing.T) {
+	t.Parallel()
+	dir := linked(t, vueProject(t, vueFixture))
+	write(t, dir, map[string]string{
+		"tsconfig.json":      `{"files":[],"references":[{"path":"./tsconfig.node.json"},{"path":"./tsconfig.app.json"}]}`,
+		"tsconfig.node.json": `{"compilerOptions":{"target":"ES2022","module":"es2022","moduleResolution":"bundler","composite":true,"types":[]},"files":["vite.ts"]}`,
+		"tsconfig.app.json":  `{"compilerOptions":{"target":"ES2022","module":"es2022","moduleResolution":"bundler","composite":true,"types":[],"paths":{"@/*":["./src/*"]}},"include":["src/**/*.ts"]}`,
+		"vite.ts":            "export {};\n", "src/lib/greet.ts": "export const greet = 1;\n",
+		"src/One.vue": "<script setup lang=\"ts\">\nimport { greet } from \"@/lib/greet\";\n</script>\n",
+		"src/Two.vue": "<script setup lang=\"ts\">\nimport { greet } from \"~~/lib/greet\";\n</script>\n",
+	})
+	h := startTSHost(t, 1024)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	res, err := h.moveEdits(ctx, dir, protocol.PathMove{From: "src/lib/greet.ts", To: "src/util/greet.ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := editLines(res.Edits); !slices.Equal(got, []string{"src/One.vue: @/lib/greet -> @/util/greet"}) {
+		t.Errorf("edits %q, diagnostics %+v", got, res.Diagnostics)
+	}
+	if len(res.Notes) != 1 || !strings.HasPrefix(res.Notes[0], `src/Two.vue:2  "~~/lib/greet" may name it by an alias`) {
+		t.Errorf("notes %q", res.Notes)
+	}
+}
+
 // A component's script block names a moved module, and a moved component is named by a module
 // (through the bundler's resolution, which the plain program does not hold) and names a module
 // itself: each specifier is rewritten as written.

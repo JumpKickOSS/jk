@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
 import cc.jumpkick.cache.Cas;
+import cc.jumpkick.config.RequestShell;
 import cc.jumpkick.credential.RepoCredential;
+import cc.jumpkick.host.JkDirs;
 import cc.jumpkick.host.Platform;
 import cc.jumpkick.http.Http;
 import cc.jumpkick.lock.LockSection;
@@ -51,18 +53,26 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ResolutionsTest {
 
-    /** The file a lock row names: its Maven type's extension, as jk's locator reads it. */
+    /** jkd keeps the answer while none of them changes: a file that is not there yet is among them. */
     @Test
-    void a_jar_packaged_type_is_a_jar_and_any_other_type_its_own_extension() {
-        assertThat(Resolutions.extension(null)).isEqualTo("jar");
-        assertThat(Resolutions.extension("")).isEqualTo("jar");
-        assertThat(Resolutions.extension("test-jar")).isEqualTo("jar");
-        assertThat(Resolutions.extension("bundle")).isEqualTo("jar");
-        assertThat(Resolutions.extension("maven-plugin")).isEqualTo("jar");
-        assertThat(Resolutions.extension("aar")).isEqualTo("aar");
-        assertThat(Resolutions.extension("war")).isEqualTo("war");
-        // netty's GraalVM natives (svm-hosted-native-*): fetched as .jar they were a 404
-        assertThat(Resolutions.extension("tar.gz")).isEqualTo("tar.gz");
+    void a_logins_answer_names_the_files_it_comes_from(@TempDir Path dir) throws Exception {
+        Members members = new Members(() -> "s");
+        read(members, dir, List.of(ws("app")), "app", "[java.repositories]\ncorp = \"https://nexus.example/m2/\"\n");
+        Path settings = dir.resolve("settings.xml");
+        Map<String, String> shell = Map.of("JK_M2_SETTINGS", settings.toString(), "M2_HOME", dir.toString());
+
+        Map<String, Object> answer = RequestShell.where(
+                shell,
+                () -> new Resolutions(members)
+                        .credsLookup(Map.of("realm", "corp", "url", "https://nexus.example/m2/a.pom")));
+
+        assertThat(answer).containsOnlyKeys("files");
+        assertThat((List<Object>) answer.get("files"))
+                .contains(
+                        settings.toString(),
+                        dir.resolve("conf/settings.xml").toString(),
+                        members.get("app").dir().resolve("jk.toml").toString(),
+                        JkDirs.userConfigFile().toAbsolutePath().toString());
     }
 
     /**
@@ -585,7 +595,7 @@ class ResolutionsTest {
                 .toList();
     }
 
-    private static Lockfile solveApplied(RepoGroup repos, Resolutions resolutions, Members.Member m) throws Exception {
+    static Lockfile solveApplied(RepoGroup repos, Resolutions resolutions, Members.Member m) throws Exception {
         WorkspaceMerge.Applied applied = resolutions.applied(m);
         return MemberSolve.orchestrator(
                         repos,
@@ -597,7 +607,7 @@ class ResolutionsTest {
                 .lock(applied.manifest());
     }
 
-    private static Resolutions.Resolved locked(Lockfile lock) {
+    static Resolutions.Resolved locked(Lockfile lock) {
         return new Resolutions.Resolved(
                 lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 false, false);

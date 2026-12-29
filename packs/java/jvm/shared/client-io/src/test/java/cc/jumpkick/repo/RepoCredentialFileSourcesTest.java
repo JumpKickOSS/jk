@@ -95,6 +95,23 @@ class RepoCredentialFileSourcesTest {
                 .isEqualTo(new RepoCredential.Bearer("rotated-token-2"));
     }
 
+    /** So that whoever keeps an answer knows when it no longer holds. */
+    @Test
+    void the_files_a_login_was_read_from_are_named(@TempDir Path dir) throws IOException {
+        Path props = secret(dir, "corp.properties", "token=t-1\n");
+        var declared = new RepoCredential.Bearer("${file:" + props + "#token}");
+        var own = resolver(dir, Map.of(), Map.of(), List.of(new RepositorySpec("corp", CORP, declared)));
+        assertThat(own.resolve("corp", CORP, Optional.empty())).isEqualTo(new RepoCredential.Bearer("t-1"));
+        assertThat(own.files()).containsExactly(props);
+
+        Path token = secret(dir, "ci-token", "ci-secret\n");
+        Map<String, String> shell =
+                Map.of("JK_REPO_CORP_TOKEN_FILE", token.toString(), "JK_REPO_CORP_HOST", "corp.example");
+        var named = resolver(dir, Map.of(), shell, List.of());
+        assertThat(named.resolve("corp", CORP, Optional.empty())).isEqualTo(new RepoCredential.Bearer("ci-secret"));
+        assertThat(named.files()).containsExactly(token);
+    }
+
     @Test
     void a_project_file_reference_is_refused_with_a_warning_naming_the_scheme(@TempDir Path dir) throws IOException {
         Path token = secret(dir, "corp-token", "must-not-leak");

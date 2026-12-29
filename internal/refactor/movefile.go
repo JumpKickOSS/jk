@@ -3,6 +3,7 @@ package refactor
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"jumpkick.build/jk/internal/callform"
@@ -141,6 +142,10 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	}
 	out, err := e.attempt(ctx, trial{r: r, root: root, members: own.Members, edits: edits, moves: moves, move: true, check: c})
 	if err != nil {
+		var no *refusal
+		if len(notes) > 0 && errors.As(err, &no) { // what failed may be one of these
+			return "", refuse("%s\n%s", no.msg, strings.Join(noteLines(notes), "\n"))
+		}
 		return "", err
 	}
 	if isDir {
@@ -149,6 +154,7 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	// The mentions are read from the tree as moved: the moved files under their new paths, the
 	// edited lines as they now read.
 	cands := pathMentions(root, movedPaths(paths, moves), from, to, isDir)
+	notes = append(notes, elsewhereNotes(root, v.Graph, moves, cands)...)
 	body := moveSummary(from, to, into, isDir, edits, moves, out.edited, len(notes) > 0)
 	if !isDir {
 		es := out.edits[from]
@@ -168,15 +174,35 @@ func (e *call) renameFile(ctx context.Context, r tools.RefactorRequest) (string,
 	body = append(body, mentionLines(cands)...)
 	const unsearched = " Not searched: paths built at run time, files jk does not read (ignored, binary or over 1 MiB)."
 	if len(notes) > 0 {
-		notDone := "Not done: edit by hand what names the file above."
+		notDone := "Not done: edit by hand what is listed above."
 		if len(cands) > 0 {
-			notDone = "Not done: edit by hand what names the file above; the mentions still spell the old path, and where they mean the file moved, apply them with " + callform.Of(ctx).Also("c1,c2") + " (or all)."
+			notDone = "Not done: edit by hand what is listed above; the mentions still spell the old path, and where they mean the file moved, apply them with " + callform.Of(ctx).Also("c1,c2") + " (or all)."
 		}
 		return out.render(body, cands, start, notDone+unsearched, notDone+unsearched), nil
 	}
 	return out.render(body, cands, start,
 		"Not done: the mentions above still spell the old path; where they mean the file moved, apply them with "+callform.Of(ctx).Also("c1,c2")+" (or all)."+unsearched,
 		"Nothing is left: no file jk reads spells the old path, from the root or from its own directory."+unsearched), nil
+}
+
+// elsewhereNotes are the lines that name one of the files moved by its path in code no extractor reads
+// (through an alias, say) and that no candidate is on.
+func elsewhereNotes(root string, g *graph.Graph, moves []Move, cands []Candidate) []string {
+	var from []string
+	for _, m := range moves {
+		from = append(from, m.From)
+	}
+	fs := newFiles(root)
+	var out []string
+	for _, p := range g.NamedElsewhere(from...) {
+		if slices.ContainsFunc(moves, func(m Move) bool { return m.From == p.File }) || // its own names went with it
+			slices.ContainsFunc(cands, func(c Candidate) bool { return c.Path == p.File && c.Span.Start.Line == p.Line }) {
+			continue
+		}
+		l, _ := fs.line(p.File, p.Line)
+		out = append(out, fmt.Sprintf("%s:%d  %s", p.File, p.Line, strings.TrimSpace(clip(strings.TrimSpace(l), 100))))
+	}
+	return out
 }
 
 // declaredNames are the names the files moves moves declare.
@@ -594,7 +620,7 @@ const notesShown = 10
 
 // noteLines lists what names a moved file and was not edited, as the pack says it.
 func noteLines(notes []string) []string {
-	out := []string{fmt.Sprintf("Names the file, not edited (%d):", len(notes))}
+	out := []string{fmt.Sprintf("Names the file or its own place, not edited (%d):", len(notes))}
 	for _, n := range notes[:min(len(notes), notesShown)] {
 		out = append(out, "  "+n)
 	}

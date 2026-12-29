@@ -261,7 +261,7 @@ func TestRenameFileNamesWhatIsLeft(t *testing.T) {
 		if err != nil || res.IsError {
 			t.Fatalf("%v %s", err, res.Text)
 		}
-		for _, w := range []string{"Names the file, not edited (1):\n  manifest:3 (main) may be built from it"} {
+		for _, w := range []string{"Names the file or its own place, not edited (1):\n  manifest:3 (main) may be built from it"} {
 			if !strings.Contains(res.Text, w) {
 				t.Errorf("again %v: lacks %q:\n%s", again, w, res.Text)
 			}

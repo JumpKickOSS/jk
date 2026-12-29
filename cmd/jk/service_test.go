@@ -105,6 +105,23 @@ func TestInstallService(t *testing.T) {
 	if !strings.Contains(h.out.String(), "Service....: "+name+" (systemd, inactive)") {
 		t.Errorf("status when stopped:\n%s", h.out.String())
 	}
+	if !strings.Contains(h.out.String(), "Daemon is not running") {
+		t.Errorf("status when stopped:\n%s", h.out.String())
+	}
+
+	// The service runs and its daemon does not answer yet, as in the seconds after install-service.
+	for _, f.state = range []string{"active", "activating"} {
+		h.out.b.Reset()
+		h.run("daemon", "status")
+		if !strings.Contains(h.out.String(), "Daemon is starting") {
+			t.Errorf("status when %s, no answer yet:\n%s", f.state, h.out.String())
+		}
+		h.out.b.Reset()
+		h.run("daemon", "status", "-O", "jsonl")
+		if !strings.Contains(h.out.String(), `"running":false,"starting":true`) {
+			t.Errorf("jsonl status when %s, no answer yet: %s", f.state, h.out.String())
+		}
+	}
 	f.state = "active"
 	h.d.running = true
 	h.out.b.Reset()

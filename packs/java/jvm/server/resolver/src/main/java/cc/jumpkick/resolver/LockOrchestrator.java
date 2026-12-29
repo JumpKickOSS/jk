@@ -856,7 +856,7 @@ public final class LockOrchestrator {
             scopeSolves.onMainDecided(main -> mainDecided.accept(new Solve(
                     constraints,
                     roots,
-                    new ScopeSolves.Solved(main, none, none, roots.test(), List.of()),
+                    new ScopeSolves.Solved(main, none, none, roots.test(), List.of(), Map.of()),
                     sharedSource,
                     kmp)));
         }
@@ -880,8 +880,8 @@ public final class LockOrchestrator {
     /**
      * The roots jk adds to {@code project}'s test graph, read off the solved main and test graphs as
      * Surefire reads the resolved test classpath ({@link TestEngines#injectedRoots(JkBuild,
-     * Function, Function)}); main's version of a module is the one that classpath holds, and JUnit's
-     * artifacts are all of one release ({@link JUnitTrain}).
+     * Function, Function)}); main's version of a module is the one that classpath holds, no test root
+     * moves a managed one either, and JUnit's artifacts are all of one release ({@link JUnitTrain}).
      */
     private static ScopeSolves.TestRoots testRoots(JkBuild project, Map<String, String> managed) {
         return (main, test) -> {
@@ -895,7 +895,10 @@ public final class LockOrchestrator {
                         String aligned = held == null || train == null ? null : train.versionOf(ga);
                         return aligned != null ? aligned : held;
                     },
-                    ga -> JUnitTrain.held(main, ga)));
+                    ga -> {
+                        String mains = JUnitTrain.held(main, ga);
+                        return mains != null ? mains : managed.get(ga);
+                    }));
             if (train == null) return roots;
             Set<String> injected = new HashSet<>();
             for (Dependency root : roots) injected.add(root.packageKey());

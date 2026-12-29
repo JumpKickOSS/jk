@@ -77,6 +77,52 @@ class DotEnvTest {
                 .containsEntry("C", "\"");
     }
 
+    /** Also the Go side's cases. */
+    @Test
+    void a_quoted_value_may_go_over_several_lines() {
+        assertThat(parse(
+                        "KEY=\"-----BEGIN KEY-----",
+                        "MIIabc==",
+                        "  B=2 # no comment",
+                        "",
+                        "-----END KEY-----\"  # prod",
+                        "S='one\\n",
+                        "two \"x\"'",
+                        "T=`a",
+                        "'b' `",
+                        "E=\"one\\ntwo \\\"",
+                        "three\\t\\\\\"",
+                        "9BAD='x",
+                        "A=1",
+                        "'",
+                        "AFTER=1"))
+                .containsExactly(
+                        Map.entry("KEY", "-----BEGIN KEY-----\nMIIabc==\n  B=2 # no comment\n\n-----END KEY-----"),
+                        Map.entry("S", "one\\n\ntwo \"x\""),
+                        Map.entry("T", "a\n'b' "),
+                        Map.entry("E", "one\ntwo \"\nthree\t\\"),
+                        Map.entry("AFTER", "1"));
+    }
+
+    @Test
+    void a_quote_that_is_not_closed_ends_with_its_line() {
+        assertThat(parse("A='open # c", "B=1", "C=\"open", "D=\"x\"", "E=\"a", "b\" c", "F=`open", "G=2"))
+                .containsExactly(
+                        Map.entry("A", "'open"),
+                        Map.entry("B", "1"),
+                        Map.entry("C", "\"open"),
+                        Map.entry("D", "x"),
+                        Map.entry("E", "\"a"),
+                        Map.entry("F", "`open"),
+                        Map.entry("G", "2"));
+    }
+
+    @Test
+    void backticks_are_literal_and_a_byte_order_mark_is_none_of_the_name() {
+        assertThat(parse("\ufeffA=`it's \\n \"so\"` # c", "B=2"))
+                .containsExactly(Map.entry("A", "it's \\n \"so\""), Map.entry("B", "2"));
+    }
+
     @Test
     void there_is_no_expansion_inside_the_file() {
         // Deliberate: the file stays dumb. Expansion happens in jk.toml, at whitelisted positions.

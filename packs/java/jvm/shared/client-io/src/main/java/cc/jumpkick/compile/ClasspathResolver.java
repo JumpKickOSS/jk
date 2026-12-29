@@ -200,7 +200,7 @@ public final class ClasspathResolver {
         Map<String, Lockfile.Artifact> rows = new LinkedHashMap<>();
         Set<String> left = ModuleRoots.left(module, moduleDir, shape, lock);
         for (Lockfile.Artifact row :
-                selected(lock, scopes).reachable(ModuleRoots.own(module, moduleDir, scopes, lock), left)) {
+                selected(lock, scopes).reachable(ModuleRoots.own(module, moduleDir, shape, lock), left)) {
             rows.putIfAbsent(row.name(), row);
         }
         Set<String> inherited = ModuleRoots.inherited(module, moduleDir, shape, lock);
@@ -224,7 +224,7 @@ public final class ClasspathResolver {
         List<String> platform = ModuleRoots.testPlatform(module, moduleDir, lock);
         if (platform.isEmpty()) return Set.of();
         Set<String> runner = new LinkedHashSet<>();
-        Set<String> own = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, TEST, lock));
+        Set<String> own = new LinkedHashSet<>(ModuleRoots.own(module, moduleDir, MemberPaths.Shape.of(TEST), lock));
         // A launcher or engine the module declares itself is the tests' as well, though jk adds it
         // too: a suite that starts a launcher of its own finds its engines on its class path.
         Set<String> declared = TestEngines.declaredTestKeys(module);

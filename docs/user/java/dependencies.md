@@ -26,14 +26,16 @@ what ships, and is not compiled against. A scope means the same for a workspace 
 **Exclusions of a workspace member.** `lib = { workspace = true, exclude = ["org.eclipse.jetty:*"] }` leaves
 those packages out of all that comes through `lib`, its own members' packages too. A pattern that names a
 workspace member (`com.example:core`) leaves that member out as well. An exclusion holds for the path it is
-on: what another dependency brings without excluding it stays.
+on: what another dependency brings without excluding it stays. That goes for a package your own table declares with
+an `exclude` too, where a member brings the same package without it.
 
-**Which exclusions leave a library out.** A library is out of the program when every dependency that brings it
-excludes it, as with Gradle. `spring-boot-starter-web` without `spring-boot-starter-logging`, beside a second
-starter that does not exclude it, still has Logback: exclude it there too. What the program's
-exclusions leave out is also out of the tests, though a test dependency brings it
-(`spring-boot-starter-test`); declare it in `[java.test-dependencies]` to have it there. Maven and Gradle do not
-agree with each other here, and an imported project gets what its own build gave, but for what is said below:
+**Which exclusions leave a library out.** A library is out of the program when every dependency that
+brings it excludes it, as with Gradle, whichever pattern each does it by. `spring-boot-starter-web`
+without `spring-boot-starter-logging`, beside a second starter that does not exclude it, still has
+Logback: exclude it there too. What the program's exclusions leave out is also out of the tests,
+though a test dependency brings it (`spring-boot-starter-test`); declare it in
+`[java.test-dependencies]` to have it there. Maven and Gradle do not agree with each other here, and
+an imported project gets what its own build gave, but for what is said below:
 
 | | Maven | Gradle | jk |
 |---|---|---|---|
@@ -56,7 +58,9 @@ newer or older than the members wrote.
 
 **What is provided ships in nothing**, whatever else brings it: a package or member your module declares in
 `[java.provided-dependencies]` and in no other main table is out of the jar, war, `lib/` and image with what
-it alone brings, as in Maven. Gradle's `compileOnly` does not do that, so `jk import` writes a `compileOnly`
+it alone brings, as in Maven. What it brings that a dependency that ships brings too is in them: `web` with `api`
+provided and a library that needs `jackson-databind` ships `jackson-databind`, though `api` depends on it. An `exclude` on
+a provided dependency holds for the compiler, and one on a dependency that ships for the program. Gradle's `compileOnly` does not do that, so `jk import` writes a `compileOnly`
 dependency that is on the project's `runtimeClasspath` as a plain one.
 
 Who brings it when jk itself starts the program is the framework's to say:
@@ -361,7 +365,10 @@ A login written into a repository's URL (`https://user:password@…`) is sent no
 ignore it and say so, and no lock, record, report or exported build has it. A login found and not sent is named, with what sends it, when the repository refuses.
 
 A login goes to the scheme, host and port it was given for: a redirect elsewhere is followed without
-it. A stored login that cannot be used (its file open to other users, say) is an error naming the
+it. The files a login comes from (`settings.xml`, `config.toml`, a `_FILE`, `jk.toml`) are read again as soon as they
+change, so the next command has what you edited, added or removed. What a helper command or a forge's own
+command prints is asked for again after a minute at most, and at once when a repository refuses it.
+A stored login that cannot be used (its file open to other users, say) is an error naming the
 file and the fix; no other login is sent in its place.
 
 **Snapshots.** A repository manager keeps each deploy of a `-SNAPSHOT` under a name of its own, which

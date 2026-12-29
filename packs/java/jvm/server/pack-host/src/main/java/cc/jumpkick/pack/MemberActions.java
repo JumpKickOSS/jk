@@ -101,8 +101,11 @@ final class MemberActions {
     /** Where those lie below the member's outputs. */
     private final List<Object> testGeneratedDirs = new ArrayList<>();
 
-    /** The suite directories the selection compiles beside the default suite's ({@link #extraSuiteRoots}). */
+    /** The directories of the suites the selection compiles beside the default one ({@link #allSuiteRoots}). */
     List<String> suiteRoots = List.of();
+
+    /** Those the test compile takes Kotlin, Groovy and Scala from ({@link #suiteLanguages}). */
+    private List<String> suiteLanguages = List.of();
 
     /** What the member's plugin steps hand every test JVM ({@link Plugins#ROLE_TEST_JVM_ARGS} inputs). */
     final List<Object> testJvmInputs = new ArrayList<>();
@@ -174,9 +177,11 @@ final class MemberActions {
         List<Object> out = new ArrayList<>();
         // The suite directories beside the default suite's that the selection compiles (jk's
         // TestSuites.compiled); none for the default suite alone.
-        suiteRoots = want.tests() ? extraSuiteRoots(m) : List.of();
-        boolean testsHere = want.tests() && compilesTests(m, suiteRoots);
-        if (want.tests()) sayUncompiledTests(suiteRoots);
+        List<String> javaSuites = want.tests() ? extraSuiteRoots(m) : List.of();
+        suiteRoots = want.tests() ? allSuiteRoots(m) : List.of();
+        suiteLanguages = suiteLanguages(suiteRoots);
+        boolean testsHere = want.tests() && compilesTests(m, javaSuites, suiteLanguages);
+        if (want.tests()) sayUncompiledTests(javaSuites);
         boolean fixtures = want.tests() && hasFixtures(m);
         if (want.tests() && !fixtures) missingFixtures();
         // A module without main sources still compiles (to an empty tree) when a sibling or its
@@ -194,9 +199,9 @@ final class MemberActions {
                 withCompiledTests(seams.graph().siblings(m, ClasspathResolver.COMPILE_TEST, modular, modular));
         if (fixtures) compileFixtures(args.main(), release, testSiblings, out);
         if (!testsHere) return out;
-        compileTests(args.test(), testRelease, suiteRoots, fixtures, testSiblings, out);
+        compileTests(args.test(), testRelease, javaSuites, fixtures, testSiblings, out);
         if (!want.runTests()) return out;
-        CaseLaunches.plan(this, suiteRoots, fixtures, out);
+        CaseLaunches.plan(this, fixtures, out);
         return out;
     }
 
@@ -432,7 +437,14 @@ final class MemberActions {
                 "state",
                 true);
         if (scalaMain != null)
-            Langs.scalaCompile(compileAction, m, Part.MAIN, CompilePools.newestMain(m), scalaMain, seams.picked());
+            Langs.scalaCompile(
+                    compileAction,
+                    m,
+                    Part.MAIN,
+                    languageRoots(Part.MAIN),
+                    CompilePools.newestMain(m),
+                    scalaMain,
+                    seams.picked());
         out.add(compileAction);
         return packaging;
     }
@@ -644,7 +656,8 @@ final class MemberActions {
                 J.list(J.obj("output", "diagnostics", "format", Planner.DIAGNOSTICS_FORMAT), GraphFacts.REPORT),
                 "state",
                 true);
-        if (scala != null) Langs.scalaCompile(action, m, Part.FIXTURES, release, scala, seams.picked());
+        if (scala != null)
+            Langs.scalaCompile(action, m, Part.FIXTURES, languageRoots(Part.FIXTURES), release, scala, seams.picked());
         out.add(action);
     }
 
@@ -652,7 +665,7 @@ final class MemberActions {
     private void compileTests(
             List<String> testArgs,
             int testRelease,
-            List<String> suiteRoots,
+            List<String> javaSuites,
             boolean fixtures,
             List<Planner.SiblingOutput> testSiblings,
             List<Object> out)
@@ -660,10 +673,10 @@ final class MemberActions {
         List<Object> ins = new ArrayList<>();
         SourceFilter testFilter = SourceFilter.of(b.build(), true);
         for (String root : l.testJava()) ins.addAll(JavaSources.inputs("source", root, testFilter));
-        for (String root : suiteRoots) ins.addAll(JavaSources.inputs("source", root, testFilter));
+        for (String root : javaSuites) ins.addAll(JavaSources.inputs("source", root, testFilter));
         ins.addAll(testGenerated);
         List<Object> outsideTest = extraSources("source", ins, b.build().testExtraSrc(), true);
-        List<String> beside = new ArrayList<>(suiteRoots);
+        List<String> beside = new ArrayList<>(javaSuites);
         beside.addAll(b.build().testExtraSrc());
         sayNoneTaken(l.testJava(), beside, true);
         Resources testRes = Resources.test(m, l);
@@ -739,29 +752,63 @@ final class MemberActions {
                 "state",
                 true);
         if (scalaTest != null)
-            Langs.scalaCompile(compileTestAction, m, Part.TESTS, testRelease, scalaTest, seams.picked());
+            Langs.scalaCompile(
+                    compileTestAction,
+                    m,
+                    Part.TESTS,
+                    languageRoots(Part.TESTS),
+                    testRelease,
+                    scalaTest,
+                    seams.picked());
         out.add(compileTestAction);
     }
 
     /**
      * Whether {@code s} has tests to compile (its test compile is planned when tests are wanted):
-     * Java under its test roots or the selection's suite roots ({@code suiteRoots}), or Kotlin,
-     * Groovy or Scala test sources. Its {@code [java.test] extra-src} roots are reported as read,
+     * Java under its test roots or the selection's suite roots ({@code javaSuites}), or Kotlin,
+     * Groovy or Scala test sources, {@code languages} the suites' folders of those. Its {@code
+     * [java.test] extra-src} roots are reported as read,
      * empty and absent ones too: the first source there is a test to compile.
      */
-    private boolean compilesTests(Members.Member s, List<String> suiteRoots) {
+    private boolean compilesTests(Members.Member s, List<String> javaSuites, List<String> languages) {
         for (String root : s.build().build().testExtraSrc()) seams.picked().readRoot(s.dir(), root);
         for (String root : Planner.Layout.of(s).testJava()) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
-        for (String root : suiteRoots) {
+        for (String root : javaSuites) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
         // guava-tests' tests are all in [java.test] extra-src (its <testSourceDirectory>)
         for (String root : s.build().build().testExtraSrc()) {
             if (Planner.hasFiles(s.dir(), root, ".java")) return true;
         }
-        return Langs.mix(s, Part.TESTS).any();
+        List<String> roots = new ArrayList<>(Langs.roots(s, Part.TESTS));
+        roots.addAll(languages);
+        return Langs.mix(s, roots).any();
+    }
+
+    /** The roots of {@code part}'s compile that hold its Kotlin, Groovy and Scala. */
+    private List<String> languageRoots(Part part) {
+        List<String> roots = new ArrayList<>(Langs.roots(m, part));
+        if (part == Part.TESTS) for (String r : suiteLanguages) if (!roots.contains(r)) roots.add(r);
+        return roots;
+    }
+
+    /**
+     * Those of {@code suites}, the folders of the suites compiled beside the default one, whose Kotlin,
+     * Groovy and Scala the test compile takes: all. Kotlin and Groovy do not compile together, and a
+     * suite this run is not asked for does not fail the build by it: then none, and they are said
+     * ({@link UncompiledSources}).
+     */
+    private List<String> suiteLanguages(List<String> suites) {
+        if (suites.isEmpty() || seams.picked().pick().asksForSuites()) return suites;
+        List<String> own = Langs.roots(m, Part.TESTS);
+        List<String> all = new ArrayList<>(own);
+        all.addAll(suites);
+        Langs.Mix both = Langs.mix(m, all);
+        if (!both.kotlin() || !both.groovy()) return suites;
+        Langs.Mix alone = Langs.mix(m, own);
+        return alone.kotlin() && alone.groovy() ? suites : List.of();
     }
 
     /**
@@ -774,7 +821,7 @@ final class MemberActions {
         for (Planner.SiblingOutput o : siblings) {
             Members.Member s =
                     o.action().endsWith(":java:compile-test") ? ownerOf(o.action(), "java:compile-test") : null;
-            if (s != null && !compilesTests(s, extraSuiteRoots(s))) continue;
+            if (s != null && !compilesTests(s, extraSuiteRoots(s), allSuiteRoots(s))) continue;
             Members.Member f =
                     o.action().endsWith(":java:compile-fixtures") ? ownerOf(o.action(), "java:compile-fixtures") : null;
             if (f != null && !hasFixtures(f)) continue;
@@ -856,6 +903,11 @@ final class MemberActions {
         return seams.picked().suiteRoots(s, seams.picked().pick()::extraSuiteRoots);
     }
 
+    /** {@link TestPick#suiteRoots}, and what it read reported. */
+    private List<String> allSuiteRoots(Members.Member s) {
+        return seams.picked().suiteRoots(s, seams.picked().pick()::suiteRoots);
+    }
+
     /** The member whose action {@code action} is ({@code <prefix>kind}), or null. */
     private Members.@Nullable Member ownerOf(String action, String kind) {
         for (Members.Member s : seams.members().all().values()) {
@@ -876,12 +928,14 @@ final class MemberActions {
     }
 
     /** Warns of each source in the folders of the test compile that it does not take ({@link UncompiledSources}). */
-    private void sayUncompiledTests(List<String> suiteRoots) {
+    private void sayUncompiledTests(List<String> javaSuites) {
         List<String> java = new ArrayList<>(l.testJava());
-        java.addAll(suiteRoots);
+        java.addAll(javaSuites);
         java.addAll(b.build().testExtraSrc());
-        List<String> suites = seams.picked().suiteRoots(m, seams.picked().pick()::kotlinSuiteRoots);
-        sayUncompiled(Part.TESTS, java, suites, "src/test/", "[java.test] extra-src");
+        sayUncompiled(Part.TESTS, java, suiteRoots, "src/test/", "[java.test] extra-src");
+        for (UnrunTests.Said said : UnrunTests.said(m, seams.picked())) {
+            diags.add(diagnostic(said.act() ? "warning" : "info", "java:not-compiled", m.name() + ": " + said.text()));
+        }
     }
 
     /**
@@ -889,7 +943,7 @@ final class MemberActions {
      * {@code base} is where the languages' folders of the traditional layout lie.
      */
     private void sayUncompiled(Part part, List<String> java, List<String> beside, String base, @Nullable String extra) {
-        List<String> others = Langs.roots(m, part);
+        List<String> others = languageRoots(part);
         UnaryOperator<String> home = l -> !m.simpleLayout() ? base + l : part == Part.TESTS ? "test/src" : "src";
         for (String said : UncompiledSources.said(m.dir(), java, others, beside, home, extra)) {
             diags.add(diagnostic("warning", "java:not-compiled", m.name() + ": " + said));
@@ -951,17 +1005,18 @@ final class MemberActions {
         return outside;
     }
 
-    /** The Java of {@code part}'s {@code extra-src}, for a Kotlin or Groovy compile ahead of javac. */
-    private Langs.ExtraJava extraJava(Part part) throws IOException {
-        List<String> roots = switch (part) {
+    /** The Java of {@code part}'s {@code extra-src} that {@code roots} do not hold, for a compile ahead of javac. */
+    private Langs.ExtraJava extraJava(Part part, List<String> roots) throws IOException {
+        List<String> extra = switch (part) {
             case MAIN -> b.build().extraSrc();
             case TESTS -> b.build().testExtraSrc();
             case FIXTURES -> List.of();
         };
-        if (roots.isEmpty()) return Langs.ExtraJava.NONE;
+        List<String> beside = Langs.beside(m, roots, extra);
+        if (beside.isEmpty()) return Langs.ExtraJava.NONE;
         List<Object> inputs = new ArrayList<>();
-        extraSources(Langs.ROLE_JAVA_SOURCE, inputs, roots, part == Part.TESTS);
-        return new Langs.ExtraJava(roots, inputs);
+        extraSources(Langs.ROLE_JAVA_SOURCE, inputs, beside, part == Part.TESTS);
+        return new Langs.ExtraJava(beside, inputs);
     }
 
     /**
@@ -1074,7 +1129,8 @@ final class MemberActions {
             List<Object> out,
             List<Object> diags)
             throws IOException {
-        Langs.Mix mix = Langs.mix(m, part);
+        List<String> roots = languageRoots(part);
+        Langs.Mix mix = Langs.mix(m, roots);
         if (!mix.any()) return null;
         String what = mix.kotlin() ? "Kotlin" : mix.groovy() ? "Groovy" : "Scala";
         try {
@@ -1098,7 +1154,7 @@ final class MemberActions {
                 case FIXTURES -> PluginProvided.Lane.NONE;
             };
             KotlinArgs kotlin = KotlinArgs.of(b, profile, part);
-            Langs.ExtraJava extra = extraJava(part);
+            Langs.ExtraJava extra = extraJava(part, roots);
             // KSP ahead of the Kotlin compile when the member declares processors (Langs.ksp).
             Map<String, Object> kspRound = ksp
                     ? Langs.ksp(
@@ -1107,6 +1163,7 @@ final class MemberActions {
                             Objects.requireNonNull(tools.get("Kotlin")),
                             Objects.requireNonNull(tools.get("KSP")),
                             part,
+                            roots,
                             prefix + "java:ksp" + part.after(),
                             code,
                             toolchain(release),
@@ -1125,6 +1182,7 @@ final class MemberActions {
                     repos,
                     mix,
                     part,
+                    roots,
                     prefix + "java:compile-" + part.before() + lang,
                     code,
                     toolchain(release),
@@ -1154,7 +1212,8 @@ final class MemberActions {
                 out.add(ahead);
                 javacInputs.add(J.obj("role", Langs.ROLE_CLASSES, "action", ahead.get("id"), "output", "classes"));
                 // Their sources, read (not compiled) for the graph facts the javac compile reports (LangFacts).
-                javacInputs.addAll(Langs.globs(m, part, LangFacts.ROLE_SOURCE, mix.kotlin() ? ".kt" : ".groovy"));
+                javacInputs.addAll(
+                        Langs.globs(m, part, roots, LangFacts.ROLE_SOURCE, mix.kotlin() ? ".kt" : ".groovy"));
             }
             if (mix.scala()) {
                 what = "Scala";

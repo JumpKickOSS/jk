@@ -3,6 +3,7 @@ package cc.jumpkick.model;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -27,11 +28,14 @@ import org.jspecify.annotations.Nullable;
  *       that runs, and below an edge of any other table ({@code provided}, {@code test}, …), as
  *       Maven folds the scopes.
  *   <li>What an edge excludes, a member or a package, is not taken on a path through that edge. It
- *       is off the class path only when every path to it excludes it.
+ *       is off the class path only when every path to it excludes it. Libraries bring what they
+ *       depend on by the same rule.
  *   <li>What the member itself declares {@code provided}, and nothing of the class path's own tables
  *       declares, is on no class path without that table, whatever else brings it. So are its optional
- *       entries on a class path that takes none ({@link Shape#optional}).
- *   <li>A package the member itself declares in one of the tables is as it declares it.
+ *       entries on a class path that takes none ({@link Shape#optional}). That is said of the entry
+ *       alone ({@link Shape#leaves}): what a provided member or library brings is off the class path
+ *       only when no other path has it there.
+ *   <li>A package the member itself declares in one of the tables has the version it declares.
  * </ul>
  */
 public final class MemberPaths {
@@ -74,8 +78,12 @@ public final class MemberPaths {
             return scopes.contains(scope) && (!d.optional() || optional.contains(scope));
         }
 
-        /** Whether the member's own entry {@code d} of {@code scope} is kept off it, whatever else brings it. */
+        /**
+         * Whether the member's own entry {@code d} of {@code scope} is kept off it, whatever else brings
+         * it. One that is only implied, as what its siblings bring is, keeps nothing off.
+         */
         public boolean leaves(Scope scope, Dependency d) {
+            if (d.impliedBy() != null) return false;
             return scopes.contains(scope) ? !takes(scope, d) : scope == Scope.PROVIDED && scopes.contains(Scope.MAIN);
         }
 
@@ -152,7 +160,6 @@ public final class MemberPaths {
         private final Set<Object> left;
         private final Map<M, List<Visit<M>>> visits = new LinkedHashMap<>();
         private final Map<String, Held<M>> packages = new LinkedHashMap<>();
-        private final Set<String> own = new HashSet<>();
         private final ArrayDeque<Visit<M>> queue = new ArrayDeque<>();
 
         Walk(M from, Tables<M> tables, Set<Object> left) {
@@ -167,10 +174,7 @@ public final class MemberPaths {
             for (Scope scope : Scope.values()) {
                 if (!scopes.contains(scope)) continue;
                 boolean runs = scopes.contains(Scope.RUNTIME) || !COMPILED.contains(scope);
-                for (Edge<M> e : tables.of(from, scope)) {
-                    take(from, e, List.of(), runs);
-                    if (e.member() == null) own.add(e.declared().packageKey());
-                }
+                for (Edge<M> e : tables.of(from, scope)) take(from, e, List.of(), runs);
             }
             while (!queue.isEmpty()) {
                 Visit<M> at = queue.remove();
@@ -192,7 +196,6 @@ public final class MemberPaths {
                 return;
             }
             String key = e.declared().packageKey();
-            if (own.contains(key)) return;
             Held<M> held = packages.get(key);
             List<String> version =
                     e.declared().version() instanceof VersionSelector.Exact at ? List.of(at.version()) : List.of();
@@ -227,22 +230,42 @@ public final class MemberPaths {
     }
 
     /** Whether one of {@code patterns} ({@link Dependency#exclusion}) names {@code module}, a {@code group:artifact}. */
-    static boolean excludes(List<String> patterns, String module) {
+    static boolean excludes(Collection<String> patterns, String module) {
         if (module.indexOf(':') < 0) return false;
         for (String pattern : patterns) if (covers(pattern, module)) return true;
         return false;
     }
 
-    /** The patterns for what both {@code a} and {@code b} exclude. */
-    static List<String> meet(List<String> a, List<String> b) {
+    /**
+     * The patterns for what both {@code a} and {@code b} exclude, each once however another covers it:
+     * {@code g:*} and {@code g:a} come to {@code g:a}, {@code g:*} and {@code *:a} too.
+     */
+    public static Set<String> common(Collection<String> a, Collection<String> b) {
+        if (a.isEmpty() || b.isEmpty()) return Set.of();
+        Set<String> others = b instanceof Set<String> set ? set : new HashSet<>(b);
+        Set<String> out = new LinkedHashSet<>();
+        for (String p : a) if (others.contains(p)) out.add(p);
+        if (out.size() == a.size() && out.size() == b.size()) return out;
+        List<String> wide = a.stream().filter(MemberPaths::wide).toList();
+        List<String> otherWide = b.stream().filter(MemberPaths::wide).toList();
+        for (String p : a) for (String q : otherWide) addBoth(p, q, out);
+        for (String p : wide) for (String q : b) addBoth(p, q, out);
+        return out;
+    }
+
+    private static boolean wide(String pattern) {
+        return pattern.indexOf('*') >= 0;
+    }
+
+    private static void addBoth(String p, String q, Set<String> out) {
+        String pattern = both(p, q);
+        if (pattern != null) out.add(pattern);
+    }
+
+    /** {@link #common}, without a pattern that another of them covers. */
+    public static List<String> meet(List<String> a, List<String> b) {
         if (a.equals(b)) return a;
-        Set<String> both = new LinkedHashSet<>();
-        for (String p : a) {
-            for (String q : b) {
-                String pattern = both(p, q);
-                if (pattern != null) both.add(pattern);
-            }
-        }
+        Set<String> both = common(a, b);
         List<String> out = new ArrayList<>();
         for (String p : both) {
             if (both.stream().noneMatch(q -> !q.equals(p) && covers(q, p))) out.add(p);
@@ -251,13 +274,13 @@ public final class MemberPaths {
     }
 
     /** Whether what {@code fewer} excludes, {@code more} excludes too. */
-    static boolean keeps(List<String> fewer, List<String> more) {
-        for (String p : fewer) if (!excludes(more, p)) return false;
+    public static boolean keeps(Collection<String> fewer, Collection<String> more) {
+        for (String p : fewer) if (!more.contains(p) && !excludes(more, p)) return false;
         return true;
     }
 
     /** Whether {@code pattern} names all that {@code other}, a pattern or a module, does. */
-    private static boolean covers(String pattern, String other) {
+    public static boolean covers(String pattern, String other) {
         int p = pattern.indexOf(':');
         int o = other.indexOf(':');
         return named(pattern.substring(0, p), other.substring(0, o))

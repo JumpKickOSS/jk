@@ -47,10 +47,14 @@ public record Dependency(
          */
         List<String> exclusions,
         /**
-         * The plugin table that implied this edge, {@code quarkus} for the platform BOM a
-         * {@code [java.quarkus]} table brings; {@code null} for an edge the manifest declares.
+         * What implied this edge: a plugin's table, {@code quarkus} for the platform BOM a
+         * {@code [java.quarkus]} table brings, or {@link #MEMBERS}; {@code null} for an edge the
+         * manifest declares.
          */
         @Nullable String impliedBy) {
+
+    /** {@link #impliedBy} of an edge the members a module depends on bring it ({@code WorkspaceMerge}). */
+    public static final String MEMBERS = "workspace members";
 
     /**
      * Synthetic {@code module} for an unresolved workspace sibling, {@code workspace:<name>} or
@@ -404,8 +408,8 @@ public record Dependency(
                 impliedBy);
     }
 
-    /** The same edge as the one a plugin's {@code table} implies rather than a declared one. */
-    public Dependency withImpliedBy(String table) {
+    /** The same edge as one {@code by} implies ({@link #impliedBy}) rather than a declared one. */
+    public Dependency withImpliedBy(String by) {
         return new Dependency(
                 library,
                 module,
@@ -421,7 +425,7 @@ public record Dependency(
                 fixtures,
                 classifier,
                 exclusions,
-                Objects.requireNonNull(table, "table"));
+                Objects.requireNonNull(by, "by"));
     }
 
     /**

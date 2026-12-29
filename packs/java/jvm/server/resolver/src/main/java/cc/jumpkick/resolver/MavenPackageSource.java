@@ -10,6 +10,7 @@ import cc.jumpkick.http.InFlightRequests;
 import cc.jumpkick.lock.Lockfile;
 import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.MavenMetaversion;
+import cc.jumpkick.model.MavenPackaging;
 import cc.jumpkick.model.PackageId;
 import cc.jumpkick.model.PlatformPolicy;
 import cc.jumpkick.model.PomRepositoriesPolicy;
@@ -475,6 +476,11 @@ public final class MavenPackageSource implements PackageSource {
         return exclusions.views(solved.modules().keySet());
     }
 
+    /** What each edge of the solved graph leaves out below its package; see {@link ExclusionLedger#onEdges}. */
+    Map<String, Map<String, Set<String>>> exclusionsOnEdges(Resolution solved) {
+        return exclusions.onEdges(solved.modules().keySet());
+    }
+
     /** Hold main's packages to the views main's graph settled on, until the next reset. */
     void holdExclusions(Map<String, Map<String, Set<String>>> views) {
         exclusions.hold(views);
@@ -893,14 +899,17 @@ public final class MavenPackageSource implements PackageSource {
             // the origin. Registered even when empty: an unencumbered path is exactly what has to
             // collapse the child's set to nothing.
             kept.add(edge.depPkg());
-            Map<String, Set<String>> child = new LinkedHashMap<>(view);
+            Map<String, Set<String>> onEdge = new LinkedHashMap<>();
             if (!edge.edgeExclusions().isEmpty()) {
                 Set<String> origin = Set.of(ExclusionLedger.gaOf(pkg) + "@" + version);
-                for (String pattern : edge.edgeExclusions()) exclude(child, pattern, origin);
+                for (String pattern : edge.edgeExclusions()) exclude(onEdge, pattern, origin);
             }
-            addManagedExclusions(child, edge.depPkg());
-            addBomExclusions(child, edge.depPkg());
+            addManagedExclusions(onEdge, edge.depPkg());
+            addBomExclusions(onEdge, edge.depPkg());
+            Map<String, Set<String>> child = new LinkedHashMap<>(view);
+            onEdge.forEach((pattern, from) -> exclude(child, pattern, from));
             exclusions.register(edge.depPkg(), pkg + "@" + version, child);
+            exclusions.edge(edge.depPkg(), pkg + "@" + version, onEdge.keySet());
             if (edge.declaredVersion() != null && PomInterpolation.unvalued(edge.declaredVersion()) == null) {
                 declare(edge.depPkg(), edge.declaredVersion(), pkg, version);
             }
@@ -1170,6 +1179,7 @@ public final class MavenPackageSource implements PackageSource {
         Map<String, Set<String>> view = ExclusionLedger.view(new LinkedHashSet<>(patterns), origin);
         addManagedExclusions(view, pkg);
         exclusions.register(pkg, origin, view);
+        exclusions.edge(pkg, origin, view.keySet());
     }
 
     /** {@code view} plus the managed exclusions on {@code pkg}'s module, origins merged per pattern. */
@@ -1225,7 +1235,9 @@ public final class MavenPackageSource implements PackageSource {
      * root names ({@link PackageId}).
      */
     static String packageKey(Pom.Dep dep) {
-        return packageKey(dep, dep.classifier() == null ? "" : dep.classifier());
+        String classifier = dep.classifier();
+        return packageKey(
+                dep, classifier == null || classifier.isEmpty() ? MavenPackaging.classifierOf(dep.type()) : classifier);
     }
 
     /** {@link #packageKey(Pom.Dep)} with {@code classifier} in place of the one the dependency holds. */
@@ -1251,13 +1263,13 @@ public final class MavenPackageSource implements PackageSource {
         return out;
     }
 
-    /** A packaging that is still one library on the classpath keys as the default type. */
+    /**
+     * The type an edge that names {@code declared} keys as: the default one where the artifact is a jar
+     * ({@code bundle}, {@code maven-plugin}, {@code orbit}, …) or an archive of one ({@code aar}).
+     */
     static String solverType(@Nullable String declared) {
-        if (declared == null || declared.isBlank()) return PackageId.DEFAULT_TYPE;
-        return switch (declared) {
-            case "aar", "bundle" -> PackageId.DEFAULT_TYPE;
-            default -> declared;
-        };
+        String extension = MavenPackaging.extensionOf(declared);
+        return extension.equals("aar") ? PackageId.DEFAULT_TYPE : extension;
     }
 
     static Set<String> modulesOf(List<Pom.Dep.Exclusion> exclusions) {

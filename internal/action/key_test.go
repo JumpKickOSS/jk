@@ -186,7 +186,7 @@ func TestBuilderRefusesMalformedAndDuplicateTokens(t *testing.T) {
 		b    *KeyBuilder
 	}{
 		{"kind with a space", NewKey("bad kind")},
-		{"task with a space", NewKey("k:x").Task("a b")},
+		{"task with a line break", NewKey("k:x").Task("a\nb")},
 		{"empty producer", NewKey("k:x").Producer("")},
 		{"bad toolchain", NewKey("k:x").Producer("p").Toolchain(Toolchain{"JDK", "x"})},
 		{"toolchain twice", NewKey("k:x").Producer("p").Toolchain(jdk25).Toolchain(jdk25)},

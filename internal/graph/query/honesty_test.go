@@ -1,6 +1,7 @@
 package query
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -163,5 +164,37 @@ func TestExactPartialFile(t *testing.T) {
 	// The answer names it, as it names a syntactic file.
 	if c := r.Completeness(); !strings.Contains(c, "1 file was not read whole (") || !strings.Contains(c, "there): a/Cart.x") {
 		t.Errorf("the partial file is not named: %s", c)
+	}
+}
+
+// places is a graph.Elsewhere of set places.
+type places struct {
+	names, paths []graph.Place
+	asked        []string
+}
+
+func (p *places) Names(_ string, names []string) []graph.Place { p.asked = names; return p.names }
+func (p *places) Paths([]string) []graph.Place                 { return p.paths }
+
+// Code no extractor reads that writes the name, or the file's path, keeps an answer from being
+// complete and from saying that nothing uses it, and the answer names its lines.
+func TestCodeElsewhereBreaksCompleteness(t *testing.T) {
+	at := []graph.Place{{File: "web/App.weave", Line: 3}, {File: "web/App.weave", Line: 9}}
+	g := build(t, fixture(true)...)
+	const said = "2 lines in files whose code jk does not read name it and may use it: web/App.weave:3,9"
+	p := &places{names: at}
+	r := Usages(g.WithElsewhere(p), "Shop.total")
+	if r.Complete || !strings.Contains(r.Text(0), said) || !strings.Contains(r.Completeness(), said) || len(r.Elsewhere) != 2 || !slices.Equal(p.asked, []string{"total"}) {
+		t.Errorf("usages, complete %v, asked %v:\n%s", r.Complete, p.asked, r.Text(0))
+	}
+	if r := Usages(g.WithElsewhere(&places{}), "Shop.total"); !r.Complete {
+		t.Errorf("no such line:\n%s", r.Text(0))
+	}
+	if r := Impact(g.WithElsewhere(p), 0, sTotal1); r.Complete || !strings.Contains(r.Text(0), said) {
+		t.Errorf("impact:\n%s", r.Text(0))
+	}
+	n, _ := g.Node(sTotal1)
+	if r := FileUsages(g.WithElsewhere(&places{paths: at[:1]}), n.File); r.Complete || !strings.Contains(r.Text(0), "1 line in files whose code jk does not read names it and may use it: web/App.weave:3") || len(r.Elsewhere) != 1 {
+		t.Errorf("a file's:\n%s", r.Text(0))
 	}
 }

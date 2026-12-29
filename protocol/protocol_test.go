@@ -421,7 +421,7 @@ func init() {
 		(*TestsFlakyParams)(nil), "TestsFlakyParams", (*FlakyTest)(nil), "FlakyTest", (*TestsFlakyResult)(nil), "TestsFlakyResult", (*QuarantinedTest)(nil), "QuarantinedTest", (*QuarantinePolicy)(nil), "QuarantinePolicy", (*TestsQuarantineParams)(nil), "TestsQuarantineParams", (*TestsQuarantineResult)(nil), "TestsQuarantineResult",
 		(*TestsSlowestParams)(nil), "TestsSlowestParams", (*SlowTest)(nil), "SlowTest", (*TestsSlowestResult)(nil), "TestsSlowestResult",
 		(*StepsSlowestParams)(nil), "StepsSlowestParams", (*SlowStep)(nil), "SlowStep", (*StepsSlowestResult)(nil), "StepsSlowestResult")
-	register(sCode, (*GraphSymbol)(nil), "GraphSymbol", (*GraphSite)(nil), "GraphSite", (*GraphStringUse)(nil), "GraphStringUse", (*GraphCoverage)(nil), "GraphCoverage",
+	register(sCode, (*GraphSymbol)(nil), "GraphSymbol", (*GraphSite)(nil), "GraphSite", (*GraphStringUse)(nil), "GraphStringUse", (*GraphPlace)(nil), "GraphPlace", (*GraphCoverage)(nil), "GraphCoverage",
 		(*GraphTally)(nil), "GraphTally", (*GraphPass)(nil), "GraphPass", (*GraphUsagesParams)(nil), "GraphUsagesParams", (*GraphUsagesResult)(nil), "GraphUsagesResult",
 		(*GraphFindParams)(nil), "GraphFindParams", (*GraphFindResult)(nil), "GraphFindResult",
 		(*GraphOutlineParams)(nil), "GraphOutlineParams", (*GraphOutlineRow)(nil), "GraphOutlineRow", (*GraphOutlineResult)(nil), "GraphOutlineResult",
@@ -436,7 +436,7 @@ func init() {
 	}
 	register(sPack, (*DescribeParams)(nil), "DescribeParams", (*Descriptor)(nil), "Descriptor", (*VerbAlias)(nil), "VerbAlias", (*PackCache)(nil), "PackCache",
 		(*ManifestUse)(nil), "ManifestUse", (*NativeFile)(nil), "NativeFile", (*ToolchainKindDecl)(nil), "ToolchainKindDecl",
-		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*RefactorFileMoves)(nil), "RefactorFileMoves", (*RefactorFileName)(nil), "RefactorFileName", (*RefactorPlaceholder)(nil), "RefactorPlaceholder", (*UnextractedSources)(nil), "UnextractedSources", (*PackEventParams)(nil), "PackEventParams",
+		(*StepKindDecl)(nil), "StepKindDecl", (*GraphSupport)(nil), "GraphSupport", (*GraphWorker)(nil), "GraphWorker", (*RefactorRules)(nil), "RefactorRules", (*RefactorCompanion)(nil), "RefactorCompanion", (*RefactorMoves)(nil), "RefactorMoves", (*RefactorFileMoves)(nil), "RefactorFileMoves", (*RefactorFileName)(nil), "RefactorFileName", (*RefactorPlaceholder)(nil), "RefactorPlaceholder", (*UnextractedSources)(nil), "UnextractedSources", (*EmbeddedSources)(nil), "EmbeddedSources", (*PackEventParams)(nil), "PackEventParams",
 		(*WorkspaceHoldParams)(nil), "WorkspaceHoldParams", (*PackShutdownParams)(nil), "ShutdownParams", (*PackShutdownResult)(nil), "ShutdownResult",
 		(*ToolchainLevel)(nil), "ToolchainLevel", (*ToolchainVendors)(nil), "ToolchainVendors",
 		(*ToolchainDiscovery)(nil), "ToolchainDiscovery", (*PathProbe)(nil), "PathProbe",

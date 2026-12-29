@@ -27,6 +27,9 @@ import org.jspecify.annotations.Nullable;
 final class ApProvenance {
     final Map<Path, Set<Path>> generated = new LinkedHashMap<>();
 
+    /** What the javac run under way generated, or the last one: files with the sources named as theirs. */
+    private final Map<Path, Set<Path>> run = new LinkedHashMap<>();
+
     /** Files a processor read back from an output location. */
     private final Set<Path> readBack = new HashSet<>();
 
@@ -44,6 +47,15 @@ final class ApProvenance {
 
     /** Whether a javac run of this compile had processors of the processor path installed. */
     private boolean processorsRan;
+
+    /** Another javac run of the compile begins. */
+    void beginRun() {
+        run.clear();
+    }
+
+    Map<Path, Set<Path>> ofRun() {
+        return run;
+    }
 
     void processorsRun() {
         processorsRan = true;
@@ -115,11 +127,15 @@ final class ApProvenance {
         Path gen = pathOf(created);
         if (gen == null) return;
         Set<Path> origins = generated.computeIfAbsent(gen, k -> new TreeSet<>());
+        Set<Path> ofRun = run.computeIfAbsent(gen, k -> new TreeSet<>());
         boolean named = false;
         for (FileObject origin : originating) {
             if (!(origin instanceof JavaFileObject source) || source.getKind() != JavaFileObject.Kind.SOURCE) continue;
             Path path = pathOf(source);
-            if (path != null) origins.add(path);
+            if (path != null) {
+                origins.add(path);
+                ofRun.add(path);
+            }
             named |= path != null;
         }
         if (!named) unattributed.add(gen);

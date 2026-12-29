@@ -49,6 +49,8 @@ type memberState struct {
 	didWork      bool
 	began        bool // some step of it ended well, run or from the cache
 	hasTests     bool
+	// testContainers counts the outermost containers its tests reported.
+	testContainers int
 	// testStepsRan and testStepsKept count its test steps (isTestStep) that ran and those answered
 	// from the cache.
 	testStepsRan, testStepsKept int
@@ -411,6 +413,7 @@ func (r *Run) Apply(e protocol.JobEvent) change {
 		m := r.member(ev.Member)
 		m.hasTests = true
 		if len(ev.Result.Container) <= 1 { // an outermost container counts its nested ones' tests too
+			m.testContainers++
 			m.testsTotal += ev.Result.Tests
 			m.testsSkipped += ev.Result.Skipped
 			m.testsFailed += ev.Result.Failed
@@ -525,6 +528,12 @@ func isTestStep(w *row) bool {
 
 // noTestRan reports whether m has tests and none of them ran, though their tool passed.
 func (m *memberState) noTestRan() bool { return m.ranNone > 0 && m.testsTotal == 0 }
+
+// testless reports whether m's test tool ran and found no test in any container it named (go test
+// over packages without test files): there was nothing to run.
+func (m *memberState) testless() bool {
+	return m.testContainers > 0 && m.testsTotal == 0 && m.testsFailed == 0 && m.ranNone == 0
+}
 
 // testFailure reports whether d is a failed test: an error about one. A warning that names a test
 // container is a warning.

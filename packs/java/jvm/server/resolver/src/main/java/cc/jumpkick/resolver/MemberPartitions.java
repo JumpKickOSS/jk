@@ -352,7 +352,7 @@ final class MemberPartitions {
                     && !unionCarries(TestEngines.JUPITER.module())) {
                 flagged.add(TestEngines.JUPITER.module());
             }
-            // The engine of a JUnit 4 or TestNG that comes with a library likewise: the workspace's
+            // The engine of a TestNG that comes with a library likewise: the workspace's
             // solve adds none where a sibling brings a Jupiter.
             for (TestEngines.Row row : TestEngines.ROWS) {
                 if (reach.declared().test().containsKey(row.engine().packageKey())
@@ -417,6 +417,14 @@ final class MemberPartitions {
      */
     private record Reach(LockRoots.Declared declared, List<Dependency> roots, Set<String> closure) {}
 
+    /** The merged main graph's version of {@code ga} where the member's own main reaches it, else null. */
+    private @Nullable String heldByMain(JkBuild manifest, String ga) {
+        String version = JUnitTrain.held(union.solved().main(), ga);
+        if (version == null) return null;
+        String key = new Dependency(ga, VersionSelector.parse("latest")).packageKey();
+        return reached(TestEngines.declaredClasspathKeys(manifest)).contains(key) ? version : null;
+    }
+
     private Reach reach(JkBuild manifest) {
         LockRoots.Declared declared = LockRoots.partition(manifest, featuresFor(manifest), withDefaults);
         Set<String> own = TestEngines.declaredTestKeys(manifest);
@@ -424,7 +432,8 @@ final class MemberPartitions {
         if (TestEngines.addsJupiter(manifest, own, this::reached)) {
             declared.test().putIfAbsent(TestEngines.JUPITER.packageKey(), TestEngines.JUPITER);
         }
-        for (Dependency engine : TestEngines.reachedEngines(manifest, own, this::reached)) {
+        for (Dependency engine :
+                TestEngines.reachedEngines(manifest, own, this::reached, ga -> heldByMain(manifest, ga))) {
             declared.test().putIfAbsent(engine.packageKey(), engine);
         }
         List<Dependency> roots = new ArrayList<>();

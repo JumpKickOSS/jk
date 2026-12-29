@@ -102,29 +102,28 @@ public final class TestEngines {
      * TestNG engine carries, else {@code latest}; Jupiter joins when the module brings no test
      * framework of its own ({@link #addsJupiter}), on the line of a Jupiter its main or provided dependencies reach, else at
      * {@code latest}; the engine of a framework that has none joins ({@link #wants}) on the resolved
-     * Jupiter's line, but not one of a framework the main graph holds only through others, below what the
-     * engine runs: no test root moves main's version. A declared kotlin-test gets its library for the
+     * Jupiter's line, but not one of a framework that only others bring, held below what the engine runs
+     * by the main graph or by a managed version, neither of which a test root moves: Vintage refuses a
+     * JUnit 4.11, and with it the run. A declared kotlin-test gets its library for the
      * framework ({@link #kotlinTest}). Anything
      * the module declares itself, in any scope on its test classpath, is its own and is not added.
      *
      * @param reach the package keys the module's main and test graphs reach from the given package keys
      * @param resolved the version the module's test classpath resolved for a {@code group:artifact}, or null
-     * @param inMain the version the module's main graph resolved for a {@code group:artifact}, or null
+     * @param holds the version of a {@code group:artifact} that no test root moves, or null: the main graph's, else
+     *     the managed one
      */
     public static List<Dependency> injectedRoots(
             JkBuild project,
             Function<Set<String>, Set<String>> reach,
             Function<String, @Nullable String> resolved,
-            Function<String, @Nullable String> inMain) {
+            Function<String, @Nullable String> holds) {
         Set<String> declared = declaredTestKeys(project);
         Set<String> classpath = declaredClasspathKeys(project);
         Set<String> own = union(declared, classpath);
         boolean adds = addsJupiter(project, own, reach);
-        Predicate<Row> wanted = row -> {
-            if (row.namedIn(project)) return true;
-            String held = inMain.apply(row.trigger());
-            return wants(row, own, reach) && (held == null || Versions.compare(held, row.floor()) >= 0);
-        };
+        Predicate<Row> wanted =
+                row -> row.namedIn(project) || wants(row, own, reach) && row.runs(holds.apply(row.trigger()));
         String kotlinTest = kotlinTest(project, own, adds, wanted, reach);
         Set<String> start = walkStart(project, declared, adds, wanted, kotlinTest);
         start.addAll(classpath);
@@ -251,15 +250,15 @@ public final class TestEngines {
     /**
      * Whether what {@code own} stands for, and not the module's own word for the framework ({@link
      * Row#namedIn}), calls for {@code row}'s engine: a sibling names the framework, or something brings
-     * it and nothing brings one the Platform runs as it is. As Surefire picks its JUnit 4 or TestNG
-     * provider: a JUnit 4 that comes with Testcontainers beside a Jupiter of the module's is a rule's,
-     * not the tests'.
+     * it. A JUnit 4 is enough wherever it comes from, as Surefire 3.6 adds Vintage for any on the test class
+     * path: beside a Jupiter it may be a rule's (Testcontainers) or a suite's whose cases are JUnit 3's
+     * (guava-testlib), and only the engine tells. A TestNG that a library brings beside a framework the
+     * Platform runs as it is is the library's.
      */
     private static boolean wants(Row row, Set<String> own, Function<Set<String>, Set<String>> reach) {
-        Set<String> named = gas(own);
-        if (named.contains(row.trigger()) || named.contains(row.kotlinTest())) return true;
+        if (row.namedAmong(gas(own))) return true;
         Set<String> reached = gas(reach.apply(withoutLauncher(own)));
-        return reached.contains(row.trigger()) && Collections.disjoint(reached, ENGINED);
+        return reached.contains(row.trigger()) && (row.platformLine() || Collections.disjoint(reached, ENGINED));
     }
 
     /**
@@ -285,17 +284,27 @@ public final class TestEngines {
             return null;
         }
         if (addsJupiter || reached.contains(JupiterLine.API)) return KOTLIN_TEST_JUPITER;
-        return ROWS.stream().filter(wanted).map(Row::kotlinTest).findFirst().orElse(null);
+        boolean engined = !Collections.disjoint(reached, ENGINED);
+        return ROWS.stream()
+                .filter(wanted.and(row -> !engined || row.namedIn(project) || row.namedAmong(gas(own))))
+                .map(Row::kotlinTest)
+                .findFirst()
+                .orElse(null);
     }
 
     /**
      * The engines, beyond those the module's own declarations name, that what {@code own} stands for
      * calls for ({@link #wants}): what a member of a workspace needs of a solve that holds other members' frameworks.
+     *
+     * @param holds as for {@link #injectedRoots}, of the member
      */
     public static List<Dependency> reachedEngines(
-            JkBuild project, Set<String> own, Function<Set<String>, Set<String>> reach) {
+            JkBuild project,
+            Set<String> own,
+            Function<Set<String>, Set<String>> reach,
+            Function<String, @Nullable String> holds) {
         return ROWS.stream()
-                .filter(row -> !row.namedIn(project) && wants(row, own, reach))
+                .filter(row -> !row.namedIn(project) && wants(row, own, reach) && row.runs(holds.apply(row.trigger())))
                 .map(Row::engine)
                 .toList();
     }
@@ -330,7 +339,7 @@ public final class TestEngines {
         if (declaresNoTests(project)) return true;
         if (ROWS.stream().anyMatch(row -> row.namedIn(project))) return false;
         Set<String> named = gas(own);
-        if (named.contains(JUNIT4.trigger()) || named.contains(JUNIT4.kotlinTest())) return false;
+        if (JUNIT4.namedAmong(named)) return false;
         Set<String> reached = gas(reach.apply(withoutLauncher(own)));
         return !reached.contains(TESTNG_GA) && Collections.disjoint(reached, ENGINED);
     }
@@ -408,6 +417,16 @@ public final class TestEngines {
         /** Whether the module declares the framework, or kotlin-test's library for it, on its test classpath. */
         boolean namedIn(JkBuild project) {
             return declaredIn(project) != null || declared(project, kotlinTest) != null;
+        }
+
+        /** Whether the engine runs a framework held at {@code version}; null for one that nothing holds. */
+        boolean runs(@Nullable String version) {
+            return version == null || Versions.compare(version, floor) >= 0;
+        }
+
+        /** As {@link #namedIn}, of the declarations whose {@code group:artifact}s are {@code gas}. */
+        boolean namedAmong(Set<String> gas) {
+            return gas.contains(trigger) || gas.contains(kotlinTest);
         }
 
         /**

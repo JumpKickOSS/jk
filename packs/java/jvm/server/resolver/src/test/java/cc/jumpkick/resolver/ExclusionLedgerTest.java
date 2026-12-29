@@ -32,6 +32,24 @@ class ExclusionLedgerTest {
         assertThat(ledger.viewFor("com.foo:target")).isEmpty();
     }
 
+    /** What two paths both name is out, by whichever pattern, and each that names it has its origins. */
+    @Test
+    void registrations_that_spell_a_pattern_differently_meet_in_what_both_name() {
+        ExclusionLedger ledger = new ExclusionLedger();
+        String target = "com.foo:target:jar:";
+        ledger.register(target, "a", ExclusionLedger.view(Set.of("com.foo:*", "com.bar:x"), "a"));
+        ledger.register(target, "b", ExclusionLedger.view(Set.of("*:leaf", "com.foo:other"), "b"));
+        assertThat(ledger.viewFor(target))
+                .containsOnly(
+                        Map.entry("com.foo:leaf", Set.of("a", "b")), Map.entry("com.foo:other", Set.of("a", "b")));
+
+        ledger.register(target, "c", ExclusionLedger.view(Set.of("*:*"), "c"));
+        assertThat(ledger.exclusionsFor(target)).containsExactlyInAnyOrder("com.foo:leaf", "com.foo:other");
+        ledger.recordExpansion(
+                target, "1.0", Set.of("com.bar:x:jar:"), Set.of("com.foo:leaf:jar:", "com.foo:kept:jar:"));
+        assertThat(ledger.prunedEdges(target, "1.0")).containsExactly("com.foo:leaf <- a, b, c");
+    }
+
     @Test
     void a_parent_the_round_decided_at_another_version_no_longer_speaks_for_its_child() {
         ExclusionLedger ledger = new ExclusionLedger();

@@ -41,6 +41,48 @@ func TestDetectRunners(t *testing.T) {
 	}
 }
 
+// The script run as the tests: [node] test, "test", or test:unit where a runner jk knows is in it and
+// ends; and, where none is, what is said of the scripts that look like tests.
+func TestTestScript(t *testing.T) {
+	const none = `echo "Error: no test specified" && exit 1`
+	for _, c := range []struct {
+		name     string
+		scripts  map[string]string
+		cfg      string
+		verb     string
+		script   string
+		severity protocol.Severity
+		said     string // "" when nothing is said
+	}{
+		{"create-vue's", map[string]string{"test:unit": "vitest"}, "", "test", "test:unit", "", ""},
+		{"beside a test script", map[string]string{"test": "jest", "test:unit": "vitest"}, "", "test", "test", "", ""},
+		{"beside npm's placeholder", map[string]string{"test": none, "test:unit": "vitest run"}, "", "test", "test:unit", "", ""},
+		{"named", map[string]string{"test": "jest", "check": "vitest"}, "check", "test", "check", "", ""},
+		{"a unit script that watches", map[string]string{"test:unit": "vitest --watch"}, "", "test", "test", "", ""},
+		{"of a runner jk does not know", map[string]string{"test:unit": "ava"}, "", "test", "test", protocol.SeverityWarning, `does not run "test:unit" (ava). To have one run as its tests: [node] test = "test:unit" in jk.toml`},
+		{"under another name", map[string]string{"check:all": "vitest run", "test:e2e": "playwright test"}, "", "build", "test", protocol.SeverityWarning, `"check:all" (vitest run), "test:e2e" (playwright test). To have one run as its tests: [node] test = "check:all"`},
+		{"a browser's, asked for", map[string]string{"test:e2e": "playwright test"}, "", "test", "test", protocol.SeverityWarning, `[node] test = "test:e2e"`},
+		{"a browser's, beside a build", map[string]string{"test:e2e": "playwright test"}, "", "build", "test", protocol.SeverityInfo, `[node] test = "test:e2e"`},
+		{"a name that is no script's", map[string]string{"test": "jest"}, "tset", "test", "tset", protocol.SeverityWarning, `[node] test in jk.toml names "tset", and package.json has no such script`},
+		{"nothing like tests", map[string]string{"build": "vite build", "latest": "node x.js"}, "", "test", "test", "", ""},
+		{"npm's placeholder alone", map[string]string{"test": none}, "", "test", "test", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := &member{id: protocol.RootMember, dir: t.TempDir(), label: "app", pj: &PackageJSON{Scripts: c.scripts}, cfg: Config{Test: c.cfg}, ownTest: c.cfg != ""}
+			if got := m.testScript(); got != c.script {
+				t.Errorf("runs %q, want %q", got, c.script)
+			}
+			d := New(Options{}).notTested(m, &planCtx{verb: c.verb})
+			if d == nil {
+				d = &protocol.Diagnostic{}
+			}
+			if d.Severity != c.severity || (d.Message == "") != (c.said == "") || !strings.Contains(d.Message, c.said) {
+				t.Errorf("said %s %q, want %s %q", d.Severity, d.Message, c.severity, c.said)
+			}
+		})
+	}
+}
+
 // cached is a pack with a cache directory of its own, as jkd starts one.
 func cached(t *testing.T) *Pack {
 	p := New(Options{})

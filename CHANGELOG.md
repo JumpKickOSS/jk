@@ -4,6 +4,52 @@ One `## <version>` section per release, newest first, written before the tag is 
 release build refuses a version with no section here (`scripts/release/build.sh`), and the
 GitHub release's notes are that section (`scripts/release/publish.sh`). What is not released yet is
 under `## Unreleased`, which the commit that sets the version renames.
+
+## Unreleased
+
+- **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
+  `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
+  the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or
+  an object that only fits the type is named under "Not done". Rename and delete know classes inside functions now.
+- **Svelte, Astro, MDX and HTML files count.** jk does not read the code in them, and `usages` said "Nothing uses it", a rename
+  "Nothing is left", and a delete went through, while such a file used the name. Every answer now names the files and lines
+  that write it, without `-v`, in `-O jsonl` (`elsewhere`) and over MCP; a delete is refused. Prose does not count.
+- **A create-vue app's tests run.** Its script is `test:unit`, not `test`, and `jk test` said "No tests to run" and passed. jk runs
+  `test:unit` where there is no `test` and a runner jk knows is in it. For other names, a warning gives the scripts that look like tests
+  and the setting, `[node] test = "…"`, which is now in the docs. Expect such an app's `jk build` to run tests that it did not run before.
+- **Moving a TypeScript file edits more of what names it**: `new URL("./job.ts", import.meta.url)`, `vi.mock` and `jest.mock`, and the
+  imports of a `.vue` file through an alias of a referenced `tsconfig` (`@/`), which had the move refused. An `import.meta.glob` that no
+  longer takes the file is listed.
+- **Types that only JSDoc names are used.** `jk code usages` of a type said "Nothing uses it" when only a JavaScript file's `@type`
+  or `@param` named it, with TypeScript 5 and 6; a rename edits them.
+- **SQL: the columns in a partial index's `WHERE`, an index's expression, a `CHECK`, a default and a generated column** are listed
+  as uses.
+- **`jk test` in a Go module without test files** says "No tests to run", not "Tests passed".
+- **What annotation processors generate follows every edit.** MapStruct's mappers kept the fields and getters of nested
+  types as they were before the edit, and Dagger's factories the old constructor: a green build ended in
+  `NoSuchMethodError`. Files are generated again when any type that the processor could read behind them
+  changes, in the module, in a library or in another member (whose private fields and methods do not count). Lombok
+  alone costs nothing more. Nothing has to be deleted: this release takes no compile that an earlier one kept.
+- **A new class that takes the place of another by its name compiles its users again**: an `Integer` of your own beside
+  code that meant Java's stayed out of it until a full build.
+- **Tests in a folder that `extra-src` names run.** jk took `src/unit/java`, as an import of a Maven or Gradle build
+  writes it, for a suite of its own, and a plain `jk test` left it out. Such a folder is no suite now, and its Kotlin,
+  Groovy and Scala are compiled too where it lies in the member.
+- **`src/integrationTest`, `src/functionalTest` and `src/smokeTest` are test suites.** Suite names may hold capitals and
+  `_`; until now such a folder was passed over without a word, by `-A` too, and `[test.suites.smokeTest]` was
+  refused. Tests in a folder of `src` that nothing runs are a warning, and so is Gradle's `src/testFixtures` until
+  `[java.test] fixtures` names it. Android's `src/androidTest` is no suite: its tests need a device.
+- **Suites in Kotlin, Groovy and Scala run.** `jk test -s e2e` said "Tests passed" of `src/e2e/kotlin` and had compiled
+  nothing. A run that names a suite of which no test ran now fails, as `-S` does. Run `jk lock` where such a
+  suite is the module's only code in its language.
+- **JUnit 3 and 4 tests run wherever JUnit 4 comes from.** Beside Jupiter, the tests on a JUnit 4 that only a
+  library brings (guava-testlib in Commons Collections) were left out with a warning; Surefire 3.6 runs them. Run
+  `jk lock` to have them. A JUnit older than 4.12 that a library or a managed version holds (`json-simple` brings
+  4.10) gets no Vintage, which refuses it, and Jupiter's and TestNG's tests run as before.
+- **A member's folder may have a space in its name.** The build stopped at "want one word".
+- **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
+  `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
+  under `src`. This holds for workspaces written by hand too, and needs no new import.
 - **`jk import` keeps every annotation processor that the build ran.** A POM with Lombok and AutoService, or Spring's
   configuration processor, as plain dependencies got a table of the names jk knew, and the others stopped without a word:
   no `META-INF/services`, no `spring-configuration-metadata.json`, a green build. jk now finds them on the class
@@ -23,12 +69,6 @@ under `## Unreleased`, which the commit that sets the version renames.
   The import writes `junit:junit` to `[java.test-dependencies]` and says so.
 - **The advice for an old Lombok works.** jk compiles with its own JDK's javac whatever `[java] jdk` names, so the row asks for
   Lombok 1.18.40 or later. A Lombok that a BOM holds too old has the row as well.
-
-## Unreleased
-
-- **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
-  `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
-  under `src`. This holds for workspaces written by hand too, and needs no new import.
 - **`jk import` keeps source and test folders outside the module.** A `<sourceDirectory>`,
   `<testSourceDirectory>` or Gradle `srcDirs` such as `../src` (kryo) was dropped, the tests without a word. It is now
   `extra-src`, and Gradle's other source and resource folders inside the project are written too. What `jk.toml`
@@ -77,6 +117,20 @@ under `## Unreleased`, which the commit that sets the version renames.
 - **`jk export` leaves out the dependencies of features that are off**, and names them. A workspace whose root has no
   sources and shares its name with a member exports too, whatever else its `src/` holds.
 - **`jk why` says when the tests have a version because main has it.**
+- **A library is in the program when something that ships brings it, though a provided member brings it too.** With `api`
+  as a provided member, whatever `api` depends on was taken out of `web`'s jar, war and `jk run`, also where `web`'s own
+  libraries need it: `NoClassDefFoundError`. Only what you declare provided yourself, and what it alone brings, stays out.
+- **An `exclude` counts on the path it is on.** What a shipped dependency excludes was in the jar when a provided one
+  brought it, and what a provided one excludes was missing at run time in a few graphs. A war no longer holds the
+  libraries of an optional member it leaves out. Run `jk lock` in a workspace, or where you use `exclude`.
+- **`exclude` patterns meet by what they name.** With `org.slf4j:*` on one dependency and
+  `org.slf4j:slf4j-log4j12` on another, the library that both leave out was in the program. Run `jk lock` where you use
+  a `*`, or a library's POM does.
+- **Tests run again where a build holds JUnit back under a newer BOM**, such as Jupiter 5.14.4 managed beside `junit-bom`
+  6.1.3. `jk lock` failed with "junit-platform-launcher 1.14.4 does not run junit-jupiter 6.1.3".
+- **A lock never lacks a row for a library that is an Android archive.** Robolectric 4.18.1 could not be built: jk said to
+  run `jk lock`, without end. Dependencies of type `orbit`, `hk2-jar`, `eclipse-plugin`, `ejb` and `ejb-client` are found as
+  the jars they are. Run `jk lock` if yours has an `.aar`.
 - **`jk import` of a Quarkus Gradle build writes `[java.quarkus]`**, for Java and Kotlin, with the platform version
   the build resolves and its uber-jar setting. The import made a plain jar that could not run, and said
   nothing. A Quarkus older than 4 is refused in the report, as for Maven, and a Kotlin application locks after the import.
@@ -711,6 +765,20 @@ under `## Unreleased`, which the commit that sets the version renames.
   Lombok too. Such broken results are still in the cache: delete `~/.jk/cache` and the project's `target`.
 - **Lombok 1.18.38 and 1.18.40 compile a field with a `{@link}` in its Javadoc.** jk's own reading of the link failed the compile
   with an `AbstractMethodError`. Spring Boot 3.4.5 to 3.5.5 bring that Lombok.
+- **A key of several lines in a `.env` file is read whole, and masked whole.** Of a quoted PEM key only the first and
+  last lines were masked: the rest stood in the terminal, the history and the reports, and `jk dev` gave the
+  program one line of it. jk now reads quotes over several lines, and backticks, as Node's `--env-file` and dotenv do. If
+  a build printed such a key, delete its records in `~/.jk` and the project's `target`, and replace the key.
+- **A login you correct is used by the next command.** After a refusal the old one was sent for up to a minute, and
+  one removed from `settings.xml` for some seconds more. jk now looks whether the file changed before each use.
+- **A login in an image's name is kept and shown nowhere.** `jk image --tag bob:password@host/app` printed it, and
+  `--registry` left it in the history. Both are refused, as is one in `[image]` `base` or `name`, and the message says
+  how to log in.
+- **Go subtests named after different secrets stay apart.** Both were called `***`, and the reason of the one that failed
+  was lost. The second is now `*** (2)`.
+- **`jk publish` refuses a repository URL with a query.** `https://host/base/x?token=…` uploaded to `/base/`.
+- **`jk daemon status` says that the daemon is starting** in the seconds after `jk daemon install-service`, not that it is
+  not running.
 
 ## 0.75.0
 

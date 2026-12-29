@@ -413,7 +413,7 @@ class ZincProcessorCompileTest {
         }
     }
 
-    private static void compile(Path outDir, Map<String, String> sources) throws IOException {
+    static void compile(Path outDir, Map<String, String> sources) throws IOException {
         Path srcDir = outDir.resolve("_src");
         Files.createDirectories(outDir);
         List<Path> files = new ArrayList<>();
@@ -512,8 +512,7 @@ class ZincProcessorCompileTest {
     }
 
     /** One compile of {@code sources} with {@code procDir}'s processor; {@code workdir} keeps Zinc incremental. */
-    private static ZincJavaCompiler.Result compile(
-            Path procDir, Path classOut, Path genOut, Path workdir, Path... sources) {
+    static ZincJavaCompiler.Result compile(Path procDir, Path classOut, Path genOut, Path workdir, Path... sources) {
         return ZincJavaCompiler.compileJava(job(procDir, classOut, genOut, workdir, sources));
     }
 

@@ -58,6 +58,10 @@ public final class IdeSourceRoots {
                 out.add(new Root(fixtures.resources(), Kind.TEST_RESOURCE));
             }
         }
+        if (build != null) {
+            named(moduleDir, build.extraSrc(), Kind.SOURCE, out);
+            named(moduleDir, build.testExtraSrc(), Kind.TEST, out);
+        }
         // The guard suite is not a test suite, so discovery never lists it; the IDE still wants it as
         // a test root — a guard test needs a debugger like any test.
         boolean compact = ModuleLayout.isCompact(moduleDir);
@@ -67,6 +71,17 @@ public final class IdeSourceRoots {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** The folders of {@code extra-src} in the module: a single file is no root, nor is a folder elsewhere. */
+    private static void named(Path moduleDir, List<String> extra, Kind kind, Set<Root> out) {
+        Path module = moduleDir.toAbsolutePath().normalize();
+        for (String name : extra) {
+            Path dir = module.resolve(name).normalize();
+            if (dir.equals(module) || !dir.startsWith(module) || !Files.isDirectory(dir)) continue;
+            String relative = module.relativize(dir).toString().replace('\\', '/');
+            if (out.stream().noneMatch(r -> r.relative().equals(relative))) out.add(new Root(relative, kind));
+        }
     }
 
     /**

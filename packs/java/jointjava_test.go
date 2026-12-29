@@ -54,7 +54,8 @@ func TestJavaBesideGroovyAndScala(t *testing.T) {
 
 // TestJavaSaysWhatNothingCompiles proves a source in a member's folders that no compile takes is
 // said, not dropped: Java beside Kotlin, which Gradle leaves out too, and Kotlin in a folder
-// that is compiled for its Java alone. A folder [java.build] extra-src names is compiled, so its
+// outside the member, which is compiled for its Java alone; and tests in a folder of src that is
+// no suite's. A folder [java.build] extra-src names is compiled, so its
 // Java is not said.
 func TestJavaSaysWhatNothingCompiles(t *testing.T) {
 	java := "package com.example;\n\npublic class Beside {}\n"
@@ -73,12 +74,25 @@ func TestJavaSaysWhatNothingCompiles(t *testing.T) {
 		{"named in extra-src", "\n[java.build]\nextra-src = [\"src/main/kotlin\"]\n", map[string]string{
 			"src/main/kotlin/com/example/Beside.java": java,
 		}, nil},
-		{"kotlin in extra-src", "\n[java.build]\nextra-src = [\"src/more\"]\n", map[string]string{
-			"src/more/com/example/One.kt":      "package com.example\nclass One\n",
-			"src/more/com/example/Two.kt":      "package com.example\nclass Two\n",
-			"src/more/com/example/Beside.java": java,
+		{"kotlin in extra-src outside the member", "\n[java.build]\nextra-src = [\"../more\"]\n", map[string]string{
+			"../more/com/example/One.kt":      "package com.example\nclass One\n",
+			"../more/com/example/Two.kt":      "package com.example\nclass Two\n",
+			"../more/com/example/Beside.java": java,
 		}, []string{
-			"src/more/com/example/One.kt and 1 more Kotlin file are not compiled: Kotlin is compiled from src/main/kotlin alone. Move them there",
+			"../more/com/example/One.kt and 1 more Kotlin file are not compiled: Kotlin is compiled from src/main/kotlin alone. Move them there",
+		}},
+		{"tests no suite has", "", map[string]string{
+			"src/int.test/java/com/example/OneTest.java": suiteTest("OneTest", true),
+			"src/int.test/java/com/example/TwoTest.java": suiteTest("TwoTest", true),
+			"src/e2e/com/example/AtTheRootTest.java":     suiteTest("AtTheRootTest", true),
+			"src/e2e/com/example/Helper.java":            java,
+			"src/it/project/pom.xml":                     "<project/>",
+			"src/it/project/src/test/java/ATest.java":    suiteTest("ATest", true),
+			"src/test/resources/Template.java":           suiteTest("Template", true),
+			"src/smokeTest/java/com/example/STest.java":  suiteTest("STest", true),
+		}, []string{
+			"src/e2e/com/example/AtTheRootTest.java is a test that nothing runs: a suite's are in src/<suite>/java (kotlin, groovy, scala), its name of letters, digits, - and _, a letter first. Move it there, or name the folder in [java.test] extra-src",
+			"src/int.test/java/com/example/OneTest.java and 1 more in src/int.test are tests that nothing runs: a suite's are in src/<suite>/java (kotlin, groovy, scala), its name of letters, digits, - and _, a letter first. Move them there, or name the folder in [java.test] extra-src",
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -104,6 +104,15 @@ which records no references. These do not withhold complete from an answer about
 outline, anchors or read of a file the graph did not read says so ("Not complete: … was not read
 by the graph (why)") rather than answering as if it were empty.
 
+**Code in files jk does not read.** A Svelte or an Astro component, an MDX page and the scripts of an HTML
+page can use TypeScript and JavaScript, and no extractor reads the code in them (a `.vue` component is read). jk finds
+such files by what they hold (an import of a quoted module, a `<script>`), not by a list of extensions, and searches their
+code for the name asked about, or for the path of the file. Each line found may be a use, so the
+answer is "Not complete: 2 lines in files whose code jk does not read name it and may use it:
+src/routes/+page.svelte:3,14" (`elsewhere` in `-O jsonl`), never "Nothing uses it". `jk code delete` refuses such a name; a
+rename or a change of parameters keeps its edits and ends with "Left to check by hand: …" or "Left: …"; a move lists the lines. Text
+does not count: a paragraph, a comment, a fenced sample, a code span, a README.
+
 **Go files outside the walk.** The graph reads every Go file that the go command compiles for the
 project's packages and tests. That includes a package below `testdata`, or in a directory whose name
 starts with `_` or `.`, once something imports it, and a file `.gitignore` names (generated code, a
@@ -241,8 +250,12 @@ factory (another file makes its object, or it is computed) the closing line is "
 A TypeScript or JavaScript file that moves takes with it the entries of its `package.json` (`main`, `module`, `types`, `browser`, `exports`,
 `bin`, `imports`, `files`, `typesVersions`) that name it, or that name what `tsc` writes from it by the
 package's `tsconfig*.json` (`dist/index.js` of `src/index.ts`). An entry with a pattern (`./src/*.ts`), and one that
-a bundler seems to build from the file, are listed under "Names the file, not edited"; a path to it in a `tsconfig.json`, a
+a bundler seems to build from the file, are listed under "Names the file or its own place, not edited"; a path to it in a `tsconfig.json`, a
 bundler's or a test runner's configuration is listed as `c1, c2, …`. The answer then ends with "Not done: …".
+What a file names by its own place is edited like an import, in the file moved and in those that name it:
+`new URL("./job.ts", import.meta.url)`, `import.meta.resolve`, `require.resolve`, the module of a `vi.mock` or a `jest.mock`. Listed
+and not edited: an `import.meta.glob` or a `require.context` that takes other files than before, `__dirname`,
+`import.meta.dirname` and `import.meta.url` in a file whose directory changed, and an alias in a component that no `tsconfig` has.
 `--check` / `check=true` runs the tests whatever remains. Nothing is kept when the change does not compile;
 failing tests keep the rename and show their verdict. A small edit set's answer shows each changed
 line as it now reads (`path:line  text`), so there is nothing to read again; a wide one lists each
@@ -282,8 +295,8 @@ counted.
 
 Per language: Java has rename, delete, move and pull up (`e2e/refactor_test.go`
 `TestJavaRefactor`, `e2e/codecli_test.go` `TestJavaMove`, `TestJavaPullUp`). Go has rename
-and delete (`TestGoRefactor`); Go's rules
-declare no moves (`internal/gopack/pack.go`, `RefactorRules`), so move is not available for Go.
+and delete (`TestGoRefactor`), and a file, a package or a top-level type moves by `rename` (above); the
+verb `move`, for a static member, and `pull-up` are for Java alone, since Go has neither.
 
 **Changing a function's parameters**: `jk code signature <address> <param>…`, MCP `signature`
 (`address`, `params`, `check`). The params are the new list in order; each is one of:
@@ -306,7 +319,12 @@ An old parameter no item names is removed, with its argument at every call; an a
 something when evaluated (a call, an increment) and is now evaluated no more, or more than once, is
 named in the answer. The function's
 overrides and implementations (an interface method and the methods that implement or satisfy it)
-change with it, and every call of any of them. A use that is no call it can rewrite is not edited
+change with it, and every call of any of them. In TypeScript and JavaScript that includes the objects written for its type,
+whoever asks for it (a variable's type, a return, an argument, `satisfies`), and the classes inside a function; one that leaves
+out the last parameters is given names for those now before its own (`_subject`). What only has the
+shape of the type (a class without `implements`, an object no type asks for) is not edited but named with
+its place under "Not done", as are `Parameters<typeof f>` and a call on a value that may be of that type.
+A call on an `any` value is not searched for. A use that is no call it can rewrite is not edited
 and is listed as not done: the function passed or assigned as a value, a call through `call`,
 `apply` or `bind`, a list spread into its parameters, a call that leaves out a parameter its new
 argument needs, a use matched by name only. The edits are proven as a rename's (the check build

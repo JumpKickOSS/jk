@@ -13,7 +13,7 @@ starts it again when it crashes.
 ```
 jk daemon install-service     # write the unit, load it, enable it, start it
 jk daemon uninstall-service   # stop it, unload it, remove the file
-jk daemon status              # a "Service" row: unit name, manager, state (jsonl: "service")
+jk daemon status              # a "Service" row: unit name, manager, state (jsonl: "service"); "starting" until its jkd answers
 ```
 
 | OS | Unit | Crash restart | Commands |

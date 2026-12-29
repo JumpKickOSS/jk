@@ -315,14 +315,28 @@ public final class MavenSettings {
      * it read answers the same, so one shell's {@code ${env.NEXUS_PASSWORD}} is never another's.
      */
     public static MavenSettings current() {
+        return parsed(BuildEnv.ambient()).settings().warn();
+    }
+
+    /**
+     * The files a {@code <server>}'s login comes from for the request being served: both settings
+     * files, there or not, and those an encrypted password was decrypted with.
+     */
+    public static List<Path> loginFiles() {
         Function<String, @Nullable String> env = BuildEnv.ambient();
+        List<Path> out = new ArrayList<>(settingsFiles(env));
+        out.addAll(parsed(env).values().securityFiles());
+        return List.copyOf(out);
+    }
+
+    private static Parsed.Expanded parsed(Function<String, @Nullable String> env) {
         Path user = userSettingsPath(env);
         Path global = globalSettingsPath(env);
         String key = user + "\n" + global;
         Stamp stamp = new Stamp(
                 Objects.requireNonNullElse(StampedMemo.FileStamp.of(user), ABSENT),
                 Objects.requireNonNullElse(StampedMemo.FileStamp.of(global), ABSENT));
-        return CURRENT.get(key, stamp, () -> Parsed.of(env)).current(env).warn();
+        return CURRENT.get(key, stamp, () -> Parsed.of(env)).current(env);
     }
 
     /**
@@ -369,12 +383,12 @@ public final class MavenSettings {
                     globalPath == null ? null : SettingsXml.parse(globalPath));
         }
 
-        MavenSettings current(Function<String, @Nullable String> env) {
+        Expanded current(Function<String, @Nullable String> env) {
             SettingsValues values = SettingsValues.of(env);
             Expanded hit = last;
-            if (hit != null && hit.values().stillHolds(values)) return hit.settings();
-            MavenSettings fresh = expand(values);
-            last = new Expanded(values, fresh);
+            if (hit != null && hit.values().stillHolds(values)) return hit;
+            Expanded fresh = new Expanded(values, expand(values));
+            last = fresh;
             return fresh;
         }
 

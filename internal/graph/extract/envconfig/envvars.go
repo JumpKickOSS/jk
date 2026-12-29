@@ -20,14 +20,14 @@ import (
 	"sync"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/secrets"
 )
 
 // Version is the version of every extractor in this package.
-const Version = "2"
+const Version = "3"
 
 var (
 	envNameRE = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`) })
-	dotEnvRE  = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=`) })
 	exportRE  = sync.OnceValue(func() *regexp.Regexp {
 		return regexp.MustCompile(`(?:^\s*(?:-\s+)?(?:run:\s*)?|[;&|]\s*)export\s+([A-Za-z_][A-Za-z0-9_]*)`)
 	})
@@ -190,10 +190,8 @@ func define(b *graph.Builder, name string, sp graph.Span) {
 }
 
 func dotEnv(b *graph.Builder, lines []string) {
-	for i, line := range lines {
-		if m := dotEnvRE().FindStringSubmatchIndex(line); m != nil {
-			define(b, line[m[2]:m[3]], span(i+1, m[2], m[3]))
-		}
+	for _, v := range secrets.DotEnvVars(lines) {
+		define(b, v.Name, span(v.Line+1, v.Col, v.Col+len(v.Name)))
 	}
 }
 

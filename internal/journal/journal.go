@@ -545,6 +545,17 @@ func (j *Journal) Begin(meta Meta) (*Recorder, error) {
 	if err != nil {
 		return nil, fmt.Errorf("journal: %w", err)
 	}
+	if request != nil { // a copy
+		if i := request.Image; i != nil {
+			i.Registry, i.Tag = secrets.WithoutImageLogin(i.Registry), secrets.WithoutImageLogin(i.Tag)
+		}
+		if p := request.Publish; p != nil {
+			p.Repository = secrets.URLForMessage(p.Repository)
+		}
+		if a := request.Audit; a != nil {
+			a.Source = secrets.URLForMessage(a.Source)
+		}
+	}
 	owner := j.instance
 	rec := &Record{
 		Workspace: cleanDir(meta.Workspace), Dir: meta.Dir, BuildNumber: n, Origin: meta.Origin,

@@ -468,17 +468,11 @@ public final class SuiteFilter {
 
     /** The classes a directory suite's sources declare ({@link SourceClassNames}). */
     private static List<String> sourceClasses(Path moduleDir, boolean compact, String suite) {
-        LinkedHashSet<Path> roots = new LinkedHashSet<>();
-        roots.addAll(TestSuites.javaRoots(moduleDir, compact, suite));
-        roots.addAll(TestSuites.kotlinRoots(moduleDir, compact, suite));
-        roots.addAll(TestSuites.groovyRoots(moduleDir, compact, suite));
-        roots.addAll(TestSuites.scalaRoots(moduleDir, compact, suite));
         LinkedHashSet<String> out = new LinkedHashSet<>();
         try {
-            for (Path root : roots) {
-                for (String ext : List.of(".java", ".kt", ".groovy", ".scala")) {
-                    for (Path source : TestSuites.collectExt(root, ext)) out.addAll(SourceClassNames.of(root, source));
-                }
+            for (Path root : TestSuites.roots(moduleDir, compact, suite)) {
+                for (Path source : TestSuites.sources(moduleDir, suite, root))
+                    out.addAll(SourceClassNames.of(root, source));
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
