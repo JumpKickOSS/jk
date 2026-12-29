@@ -62,6 +62,8 @@ under `## Unreleased`, which the commit that sets the version renames.
   a newer one, `usages` missed uses in templates and called itself complete, and a rename or delete went by that. Props, events, slots
   and `v-model` are declarations with uses now, in script setup and in the options API; a rename edits `sub-title` for
   `subTitle` and `:label` with no value. Where a template cannot be read (`lang="pug"`, `src=`), the answer is not complete.
+- **A TypeScript file follows the declarations of a sibling package's new build.** When only those changed, jk kept what it had
+  read of the files that use them: an error that was gone, or a use that was missing, and a rename was refused by it.
 - **What a framework calls by convention is not unused.** `GET` of a route file, `load`, `metadata`, a page's default export
   (Next, SvelteKit, Nuxt, React Router and Remix, Astro) and a tool's configuration (`vite.config.ts`): `usages` said
   "Nothing uses it" and a delete went through. The answer names the framework now, a delete and a change of parameters are refused,

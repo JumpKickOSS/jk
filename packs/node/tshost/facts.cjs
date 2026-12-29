@@ -329,9 +329,10 @@ function invalidate(ts, program, checker, entries, now, edited, created, gone, d
     entries.delete(fileKey(sf));
     if (sameShape(ts, o, sf, dts)) continue;
     shape = true;
-    // The host followed the change through the files importing it as far as their declaration
-    // files carry it (dts.reach); without that, through every importer at any depth.
-    if (dts && dts.reach) for (const k of dts.reach) entries.delete(k);
+    // The host followed the change of a source through the files importing it as far as their
+    // declaration files carry it (dts.reach); without that, and of a declaration file, it is
+    // followed here, through every importer at any depth.
+    if (dts && dts.reach && !sf.isDeclarationFile) for (const k of dts.reach) entries.delete(k);
     else roots.push(fileKey(sf));
   }
   for (const sf of gone) {

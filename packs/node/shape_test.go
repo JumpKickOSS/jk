@@ -580,3 +580,35 @@ func TestTSHostShapeReach(t *testing.T) {
 		}
 	}
 }
+
+// A declaration file that changes alone (what a build of a sibling writes) has the files that read
+// it, through others too, read again: the shapes the host follows are those of sources.
+func TestTSHostDeclarationFileChanges(t *testing.T) {
+	t.Parallel()
+	for _, c := range tsCompilers {
+		t.Run(c.fixture, func(t *testing.T) {
+			dir := seededProject(t, c.fixture, 1, false)
+			write(t, dir, map[string]string{
+				"lib/index.d.ts": "export type { Opts } from \"./opts.js\";\n",
+				"lib/opts.d.ts":  "export interface Opts { port?: number }\n",
+				"src/main.ts":    "import type { Opts } from \"../lib/index.js\";\nexport const o: Opts = { socket: 1 };\n",
+			})
+			h := startTSHost(t, 512)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			for _, step := range []struct {
+				member string
+				errs   int
+			}{{"port", 1}, {"socket", 0}, {"port", 1}} {
+				write(t, dir, map[string]string{"lib/opts.d.ts": "export interface Opts { " + step.member + "?: number }\n"})
+				res, err := h.extract(ctx, dir, "src/main.ts")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(res.Diagnostics) != step.errs {
+					t.Errorf("with %s declared: %d errors, want %d: %v", step.member, len(res.Diagnostics), step.errs, res.Diagnostics)
+				}
+			}
+		})
+	}
+}
