@@ -330,7 +330,7 @@ var exampleResults = map[string][]any{
 	"steps/slowest":    {&StepsSlowestResult{Steps: []SlowStep{{Member: "app", Step: "compile", Kind: "java:compile", MedianMs: 4100, LastMs: 4000, Samples: 7}}}},
 	"graph/usages": {&GraphUsagesResult{Query: "Store.Put", Targets: []GraphSymbol{exGraphSym},
 		Sites:   []GraphSite{{File: "internal/action/cache.go", Line: 88, Col: 12, Target: exGraphSym.ID, Holder: "go gomod example.com/m . `example.com/m/action`/Cache#Save().", Rel: "call", Grade: "bound"}, {File: "internal/action/cache.go", Line: 90, Col: 3, Target: exGraphSym.ID, Rel: "read", Grade: "bound", How: "promoted"}},
-		Strings: []GraphStringUse{{File: "internal/action/cache_test.go", Line: 12, Col: 9, Target: exGraphSym.ID}},
+		Strings: []GraphStringUse{{File: "internal/action/cache_test.go", Line: 12, Col: 9, Target: exGraphSym.ID}}, Elsewhere: []GraphPlace{{File: "site/page.html", Line: 3}},
 		Closest: []GraphSymbol{{ID: "env:STORE", Label: "env:STORE", Kind: "anchor"}},
 		Tally:   GraphTally{Bound: 1, Declared: 2, Inferred: 3, Ambiguous: 4}, Coverage: GraphCoverage{Files: 40, Syntactic: 2, Partial: 1},
 		Complete: false, Text: "Store.Put: 1 use …", Note: "tier mixed: …; exact pass running 1.2s of about 4.1s: ask again in ~3 s for the type-checked answer",
@@ -364,7 +364,8 @@ var exampleResults = map[string][]any{
 				FileNamedAfter: []string{"type"},
 				Moves: &RefactorMoves{Separator: ".", DocSeparator: "#", Static: "static", Import: "import {name};", StaticImport: "import static {name};",
 					Package: "package ", Implicit: []string{"java.lang"}}},
-			Unextracted: &UnextractedSources{Suffixes: []string{".kt"}, Schemes: []string{"java"}, Roots: []string{"src/main/kotlin"}}},
+			Unextracted: &UnextractedSources{Suffixes: []string{".kt"}, Schemes: []string{"java"}, Roots: []string{"src/main/kotlin"}},
+			Embedded:    &EmbeddedSources{Words: []string{"import"}, Pattern: `<%@ page import`, Except: []string{".py"}, Schemes: []string{"java"}}},
 		VerbAliases: []VerbAlias{{Name: "javadoc", Verb: "docs"}},
 		Contract:    ContractVersion,
 	}, &Descriptor{

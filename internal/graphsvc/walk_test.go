@@ -1,10 +1,15 @@
 package graphsvc
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/extract/outline"
+	"jumpkick.build/jk/internal/graph/extract/templates"
 	"jumpkick.build/jk/protocol"
 )
 
@@ -37,5 +42,41 @@ func TestUnextractedSourcesAreUnread(t *testing.T) {
 	}
 	if got := unextractedOf(Workspace{Members: w.Members}, all, func(string) bool { return false }); got != nil {
 		t.Errorf("no pack declares any: %+v", got)
+	}
+}
+
+// Files with code of a pack's language that no extractor reads are found by what they hold: not
+// prose, not a data format, and not again while their stat stands.
+func TestEmbeddedCode(t *testing.T) {
+	root := t.TempDir()
+	all := map[string]entry{}
+	for p, text := range map[string]string{
+		"a.weave": "import { x } from './m'\nx()\n", "page.html": "<script>import { x } from './m'</script>", "README.md": "Write\n\n```\nimport { x } from './m'\n```\n",
+		"data.json": `{"x": "import { x } from './m'"}`, "notes.txt": "import { x } from './m'", "m.lang": "x", "prose.weave": "x", "other.loom": "import { x } from './m'",
+	} {
+		if err := os.WriteFile(filepath.Join(root, p), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		all[p] = entry{size: int64(len(text))}
+	}
+	st := &wsState{root: root, sniffed: map[string]sniffed{}, embedders: embeddersOf(Workspace{Embedded: map[string]protocol.EmbeddedSources{
+		"p": {Words: []string{"import"}, Pattern: `import .* from`, Except: []string{".loom"}, Schemes: []string{"lang"}}}})}
+	reg := &graph.Registry{}
+	if err := errors.Join(templates.Register(reg), outline.Register(reg)); err != nil {
+		t.Fatal(err)
+	}
+	find := func() []graph.Place {
+		noExtractorOf(root, all, reg.For, map[string]bool{"m.lang": true}, st.embedders, st.sniffed)
+		return graph.NewLinker("w").Graph().WithElsewhere(st.embedding()).NamedElsewhere("m.lang")
+	}
+	want := []graph.Place{{File: "a.weave", Line: 1}, {File: "page.html", Line: 1}}
+	if got := find(); !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	if got := st.embedding().Names("other", []string{"x"}); got != nil {
+		t.Errorf("of a scheme it cannot use: %v", got)
+	}
+	if got := st.embedding().Names("lang", []string{"x"}); len(got) != 3 {
+		t.Errorf("names %v", got)
 	}
 }

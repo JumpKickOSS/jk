@@ -78,6 +78,9 @@ const (
 	// UseNamed names it without using it as a value: an import or export list, a comment, a
 	// type query, a string key. Nothing there passes arguments.
 	UseNamed
+	// UseType names its type (typeof f, Mailer["send"], Parameters<typeof f>) for a value or a type
+	// that nothing binds to it: what is written there keeps the old parameters.
+	UseType
 	// UseDoc is a documentation link that names it with its parameters' types ({@link #m(int)}):
 	// Args are those types, which the change rewrites to the new list's.
 	UseDoc
@@ -569,9 +572,16 @@ func (r *tsSig) decl(root *ts.Node, off int) ParamList {
 	}
 	p := n.Parent()
 	switch t := r.typ(p); {
+	case t == "method_definition" && r.accessor(p):
+		return ParamList{Why: "it is an accessor, which gives the function"}
 	case tsFuncDecls[t] && same(r.field(p, "name"), n):
 		return r.params(p)
-	case t == "variable_declarator" || t == "public_field_definition" || t == "field_definition" || t == "property_signature":
+	case t == "property_signature" && same(r.field(p, "name"), n):
+		if f := r.functionType(p); f != nil {
+			return r.params(f)
+		}
+		return ParamList{Why: "it is declared with a type that is written elsewhere"}
+	case t == "variable_declarator" || t == "public_field_definition" || t == "field_definition":
 		if v := r.field(p, "value"); v != nil && tsFuncValues[r.typ(v)] {
 			return r.params(v)
 		}
@@ -583,6 +593,41 @@ func (r *tsSig) decl(root *ts.Node, off int) ParamList {
 	}
 	return ParamList{Why: "no function is declared at its name (" + r.typ(p) + ")"}
 }
+
+// accessor reports whether the method definition m is a getter or a setter.
+func (r *tsSig) accessor(m *ts.Node) bool {
+	for i := 0; i < m.ChildCount(); i++ {
+		if t := r.typ(m.Child(i)); t == "get" || t == "set" {
+			return true
+		}
+	}
+	return false
+}
+
+// functionType is the function type that the property signature p is declared with, nil for none.
+func (r *tsSig) functionType(p *ts.Node) *ts.Node {
+	n := r.field(p, "type")
+	for n != nil && (r.typ(n) == "type_annotation" || r.typ(n) == "parenthesized_type") && n.NamedChildCount() == 1 {
+		n = n.NamedChild(0)
+	}
+	if r.typ(n) != "function_type" {
+		return nil
+	}
+	return n
+}
+
+// LeavesOut reports whether, in the language of the file p, what implements a function may declare
+// fewer parameters than it (the last ones left out).
+func LeavesOut(p string) bool {
+	switch sigLang(p) {
+	case langTS, langTSX, langJS:
+		return true
+	}
+	return false
+}
+
+// Untyped reports whether the language of the file p writes no types.
+func Untyped(p string) bool { return sigLang(p) == langJS }
 
 // params reads the parameter list of the function node fn.
 func (r *tsSig) params(fn *ts.Node) ParamList {
@@ -656,6 +701,10 @@ func (r *tsSig) callee(n *ts.Node) *ts.Node {
 			if !same(r.field(p, "property"), n) {
 				return n
 			}
+		case "subscript_expression":
+			if !same(r.field(p, "index"), n) {
+				return n
+			}
 		case "non_null_expression", "parenthesized_expression", "instantiation_expression":
 		default:
 			return n
@@ -673,9 +722,21 @@ func (r *tsSig) use(root *ts.Node, off int) Call {
 	if n == nil {
 		return Call{Kind: UseNamed, Why: "no name at the use"}
 	}
+	if r.typ(n) == "string_fragment" {
+		n = n.Parent()
+	}
+	if r.typeOf(n) {
+		return Call{Kind: UseType, Why: "its type is used here: what is written for it keeps the old parameters"}
+	}
 	switch t := r.typ(n); {
-	case isComment(t) || t == "string" || t == "string_fragment" || t == "template_string":
+	case t == "string" && r.typ(n.Parent()) == "subscript_expression": // m["send"]
+	case t == "string" && (r.typ(n.Parent()) == "pair" || r.typ(n.Parent()) == "computed_property_name"): // { "send": f }
+		return Call{Kind: UseValue, Why: "used as a value"}
+	case isComment(t) || t == "string" || t == "template_string":
 		return Call{Kind: UseNamed, Why: "in a " + strings.ReplaceAll(t, "_", " ")}
+	}
+	if d := n.Parent(); r.typ(d) == "method_definition" && r.typ(d.Parent()) == "object" && same(r.field(d, "name"), n) {
+		return Call{Kind: UseValue, Why: "an object gives its own"} // an accessor's: a method is edited as a declaration
 	}
 	if d := n.Parent(); (tsFuncDecls[r.typ(d)] || r.typ(d) == "variable_declarator" || r.typ(d) == "public_field_definition") && same(r.field(d, "name"), n) {
 		return Call{Kind: UseNamed, Why: "a declaration"}
@@ -722,6 +783,25 @@ func (r *tsSig) use(root *ts.Node, off int) Call {
 		}
 	}
 	return Call{Kind: UseValue, Why: "used as a value"}
+}
+
+// typeOf reports whether n names a function to say its type: typeof f, Mailer["send"]. The type it
+// returns, asked for alone (ReturnType<typeof f>), has none of its parameters.
+func (r *tsSig) typeOf(n *ts.Node) bool {
+	found := false
+	for a := n.Parent(); a != nil; a = a.Parent() {
+		switch t := r.typ(a); {
+		case t == "type_query" || t == "lookup_type":
+			found = true
+		case t == "generic_type" && found:
+			if name := r.field(a, "name"); name != nil && r.text(name) == "ReturnType" {
+				return false
+			}
+		case strings.HasSuffix(t, "_statement") || strings.HasSuffix(t, "_declaration") || strings.HasSuffix(t, "_body") || t == "statement_block":
+			return found
+		}
+	}
+	return found
 }
 
 // goSignatureSyntax is SignatureSyntax for Go.

@@ -427,9 +427,9 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		acts = append(acts, check)
 	}
 	var applied []string
-	if w.tests && m.root && m.pj.Scripts["test"] != "" && !p.runsTests(pc.root, m) {
+	if w.tests && m.root && m.pj.Scripts[m.testScript()] != "" && !p.runsTests(pc.root, m) {
 		diags = append(diags, protocol.Diagnostic{Severity: protocol.SeverityInfo, Code: "node:test",
-			Message: fmt.Sprintf("%s: the workspace root's \"test\" script is not run: it runs its packages' scripts, and jk runs each of those itself ([node] test in the root jk.toml runs it)", m.label)})
+			Message: fmt.Sprintf("%s: the workspace root's %q script is not run: it runs its packages' scripts, and jk runs each of those itself ([node] test in the root jk.toml runs it)", m.label, m.testScript())})
 	} else if w.tests {
 		tm := m
 		if m.root {
@@ -437,6 +437,11 @@ func (p *Pack) memberActions(m *member, pc *planCtx, w want) ([]protocol.Action,
 		}
 		t, tdiags, app := p.testAction(tm, pc, pm, prefix, inputs, env)
 		diags = append(diags, tdiags...)
+		if len(w.containers) == 0 && len(w.cases) == 0 {
+			if d := p.notTested(m, pc); d != nil {
+				diags = append(diags, *d)
+			}
+		}
 		if t != nil {
 			// The tests start after the member's build passed and do not run when it failed: a
 			// runner may run the built files. A runner that transforms the sources itself

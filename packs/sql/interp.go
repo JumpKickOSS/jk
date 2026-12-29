@@ -422,6 +422,7 @@ func (in *interp) columnConstraints(sc *catalog.Schema, t *catalog.Table, c *cat
 			c.Nullable = true
 		case "CONSTR_DEFAULT":
 			c.Default = in.expr(obj(con, "raw_expr"))
+			in.tableExpr(sc.Name, t.Name, con["raw_expr"])
 		case "CONSTR_IDENTITY":
 			c.Generated = identity(str(con, "generated_when"))
 			c.Nullable = false
@@ -431,6 +432,7 @@ func (in *interp) columnConstraints(sc *catalog.Schema, t *catalog.Table, c *cat
 				c.Generated = "virtual"
 			}
 			c.Generated += " " + in.expr(obj(con, "raw_expr"))
+			in.tableExpr(sc.Name, t.Name, con["raw_expr"])
 		case "CONSTR_PRIMARY":
 			c.Nullable = false
 			t.PrimaryKey = &catalog.Key{Name: orName(str(con, "conname"), t.Name+"_pkey"), Columns: []string{c.Name}}
@@ -443,6 +445,7 @@ func (in *interp) columnConstraints(sc *catalog.Schema, t *catalog.Table, c *cat
 			in.foreignKey(sc, t, con, []string{c.Name})
 		case "CONSTR_CHECK":
 			t.Checks = append(t.Checks, catalog.Check{Name: orName(str(con, "conname"), t.Name+"_"+c.Name+"_check"), Expr: in.expr(obj(con, "raw_expr"))})
+			in.tableExpr(sc.Name, t.Name, con["raw_expr"])
 		}
 	}
 }
@@ -485,6 +488,7 @@ func (in *interp) tableConstraint(sc *catalog.Schema, t *catalog.Table, con node
 		in.foreignKey(sc, t, con, names(list(con, "fk_attrs")))
 	case "CONSTR_CHECK":
 		t.Checks = append(t.Checks, catalog.Check{Name: orName(str(con, "conname"), t.Name+"_check"), Expr: in.expr(obj(con, "raw_expr"))})
+		in.tableExpr(sc.Name, t.Name, con["raw_expr"])
 	case "CONSTR_EXCLUSION":
 		t.Checks = append(t.Checks, catalog.Check{Name: orName(str(con, "conname"), t.Name+"_excl"), Expr: "exclude"})
 	case "CONSTR_NOTNULL":
@@ -879,12 +883,14 @@ func (in *interp) createIndex(s node) {
 			in.effect(graph.RelUses, graph.AnchorColumn, columnName(sc.Name, t.Name, n), -1)
 		} else {
 			x.Columns = append(x.Columns, in.expr(obj(e, "expr")))
+			in.tableExpr(sc.Name, t.Name, e["expr"])
 		}
 	}
 	if x.Name == "" {
 		x.Name = orName("", t.Name+"_"+strings.Join(x.Columns, "_")+"_idx")
 	}
 	if w := obj(s, "whereClause"); w != nil {
+		in.tableExpr(sc.Name, t.Name, w)
 		x.Where = strings.TrimSpace(in.src[max(minLoc(w), 0):])
 	}
 	if boolean(s, "if_not_exists") && slices.ContainsFunc(t.Indexes, func(o catalog.Index) bool { return o.Name == x.Name }) {

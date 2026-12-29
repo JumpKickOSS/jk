@@ -26,6 +26,9 @@ var markdownFormat = format{
 	read:  markdown,
 }
 
+// Markdown is the name of the extractor of Markdown documents.
+const Markdown = "outline-markdown"
+
 var (
 	atxHeading = sync.OnceValue(func() *regexp.Regexp {
 		return regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)

@@ -119,6 +119,32 @@ func shapes(g *graph.Graph, t graph.Node) []graph.Node {
 	return out
 }
 
+// Stands is the members named as t is that a value may bring to where t's type is asked for, or t's to
+// where theirs is, with no edge to t: Alike's, the used members of other types that t's owner may be
+// passed as, and those of a class that names no type of t's and has every member it requires.
+func Stands(g *graph.Graph, t graph.Node) []graph.Node {
+	out := append(Alike(g, t), shapes(g, t)...)
+	if t.Subkind != typeMember || t.Parent == "" {
+		return out
+	}
+	scheme, _, _ := strings.Cut(t.ID, " ")
+	var required []string
+	for _, id := range namesakes(g, t.Name).classes {
+		n, ok := g.Node(id)
+		if !ok || !ofScheme(n, scheme) || n.Parent == t.Parent || related(g, n.ID, t.ID) {
+			continue
+		}
+		if required == nil {
+			required = requires(g, t)
+		}
+		has := membersOf(g, n.Parent)
+		if !slices.ContainsFunc(required, func(m string) bool { return !has[m] }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // askedMember is a member something may ask a value for though it names no type of it: part says
 // something asks for some of its type's members alone ([asksPart]).
 type askedMember struct {
@@ -127,10 +153,11 @@ type askedMember struct {
 }
 
 // sameName are the declarations of one name that [Alike] and [shapes] look among: the literals'
-// members no type names, and the others that something may ask for.
+// members no type names, the others that something may ask for, and a class's own.
 type sameName struct {
 	literals []string
 	asked    []askedMember
+	classes  []string // those a class declares
 }
 
 // namesakes is what g holds under name, read once a graph: a rename asks it for every member it takes
@@ -146,6 +173,9 @@ func namesakes(g *graph.Graph, name string) sameName {
 			if IsLiteralMember(n) {
 				out.literals = append(out.literals, strings.Clone(n.ID))
 				continue
+			}
+			if o, ok := g.Node(n.Parent); ok && o.Kind == graph.KindType && n.Subkind != typeMember {
+				out.classes = append(out.classes, strings.Clone(n.ID))
 			}
 			part := asksPart(g, n)
 			if part || n.Subkind == typeMember || n.Subkind == packageMember || strings.HasPrefix(n.Subkind, optionalPrefix) {

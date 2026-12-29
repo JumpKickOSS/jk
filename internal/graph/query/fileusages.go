@@ -25,6 +25,8 @@ type FileUsagesResult struct {
 	// Code says the file declares something: an answer about it says who imports it, even no one.
 	Code    bool
 	Anchors AnchorsResult
+	// Elsewhere are the places that name the file in code no extractor reads.
+	Elsewhere []graph.Place
 	// Move, when set, is the call that moves the file and rewrites its importers, said after
 	// them; the caller sets it where a pack moves the file.
 	Move     string
@@ -106,6 +108,8 @@ func FileUsages(g *graph.Graph, p string) FileUsagesResult {
 	r.Coverage, r.gaps = coverageOf(g, files)
 	r.gaps.addUnsearched(&r.Coverage, g) // an importer may be in a file not searched
 	r.gaps.anchors = len(r.Anchors.Rows) > 0
+	r.gaps.elsewhere = g.NamedElsewhere(p)
+	r.Elsewhere = r.gaps.elsewhere
 	for _, id := range imports[1:] {
 		if n, ok := g.Node(id); ok {
 			r.gaps.hide([]graph.Node{n})
@@ -199,6 +203,11 @@ func spread(fs []fileSites) string {
 	return fmt.Sprintf("%s in %d %s (%d in main sources, %d in tests)", count(len(fs), "file"), len(dirs), d, len(fs)-tests, tests)
 }
 
+// Completeness is the answer's completeness line.
+func (r FileUsagesResult) Completeness() string {
+	return completeness(r.Tally, r.Coverage, r.gaps, "import it")
+}
+
 // Text renders the file's usages under a budget of tokens: who imports it, who uses what it
 // declares without importing it, the call that moves it, then the anchors it names.
 func (r FileUsagesResult) Text(budget int) string {
@@ -209,13 +218,13 @@ func (r FileUsagesResult) Text(budget int) string {
 	var lines []string
 	switch {
 	case len(imports) == 0:
-		lines = append(lines, fmt.Sprintf("No file imports %s.", r.Path))
+		lines = append(lines, fmt.Sprintf("No file %simports %s.", r.read(), r.Path))
 	case r.Package.ID != "":
 		lines = append(lines, fmt.Sprintf("%s is in package %s, imported by %s:", r.Path, r.Package.Label(), spread(imports)))
 	default:
 		lines = append(lines, fmt.Sprintf("%s is imported by %s:", r.Path, spread(imports)))
 	}
-	lines = append(lines, completeness(r.Tally, r.Coverage, r.gaps, "import it"))
+	lines = append(lines, r.Completeness())
 	for _, f := range imports {
 		lines = append(lines, f.text())
 	}
@@ -231,12 +240,20 @@ func (r FileUsagesResult) Text(budget int) string {
 	if len(r.Anchors.Rows) > 0 {
 		lines = append(lines, r.Anchors.lines()...)
 	} else if len(imports) == 0 {
-		lines[0] = fmt.Sprintf("No file imports %s, and it names no anchor.", r.Path)
+		lines[0] = fmt.Sprintf("No file %simports %s, and it names no anchor.", r.read(), r.Path)
 	}
 	if l := r.gaps.searchedLine(r.Coverage); l != "" {
 		lines = append(lines, l)
 	}
 	return graph.CutLines(lines, budgetOr(budget), "Raise the budget, or ask for one file's usages.")
+}
+
+// read qualifies "No file" where one jk does not read names the file.
+func (r FileUsagesResult) read() string {
+	if len(r.Elsewhere) > 0 {
+		return "jk reads "
+	}
+	return ""
 }
 
 // Sites are every edge the answer rests on: the imports, the other uses, the anchors' other

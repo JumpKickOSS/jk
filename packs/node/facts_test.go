@@ -1388,3 +1388,81 @@ vi.fn(); export const free = { fm: money };
 		}
 	})
 }
+
+// The types a JavaScript file's JSDoc gives are uses; in a TypeScript file they are prose.
+func TestTSHostFactsJSDocTypes(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		const js = `/** @type {import("./types").Shape} */
+export const one = { a: 1 };
+/**
+ * Not a use: Shape.
+ * @param {import("./types").Shape} s
+ * @returns {number}
+ */
+export function f(s) { return s.a; }
+`
+		write(t, dir, map[string]string{
+			"tsconfig.json": `{"compilerOptions":{"strict":true,"allowJs":true,"checkJs":true,"noEmit":true,"target":"ES2020","module":"commonjs","types":[]},"include":["src"]}`,
+			"src/types.ts":  "export interface Shape { a: number }\n",
+			"src/m.js":      js,
+			"src/n.ts":      "import type { Shape } from \"./types\";\n/** @type {Shape} */\nexport const n: Shape = { a: 1 };\n",
+		})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, "src/m.js", "src/n.ts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := decodeFacts(t, res)
+		for file, want := range map[string][]int{"src/m.js": {1, 5}, "src/n.ts": {1, 3}} {
+			var at []int
+			for _, r := range got[file].Refs {
+				if r.To == "ts . . . `src/types`/Shape#" {
+					at = append(at, r.Span.Start.Line)
+				}
+			}
+			slices.Sort(at)
+			if at = slices.Compact(at); !slices.Equal(at, want) {
+				t.Errorf("%s uses it on lines %v, want %v", file, at, want)
+			}
+		}
+	})
+}
+
+// A class or an object inside a function, or with no name, overrides what it implements as one at
+// the file's top does.
+func TestTSHostFactsLocalOverrides(t *testing.T) {
+	t.Parallel()
+	forEachCompiler(t, func(t *testing.T, dir, _ string) {
+		write(t, dir, map[string]string{
+			"tsconfig.json": `{"compilerOptions":{"strict":true,"noEmit":true,"target":"ES2020","module":"commonjs","types":[]},"include":["src"]}`,
+			"src/m.ts": `export interface Mailer { send(to: string): void }
+export class Top implements Mailer { send(to: string) {} }
+export function make(): Mailer {
+  class Local implements Mailer { send(to: string) {} }
+  return new Local();
+}
+export const Anon = class implements Mailer { send(to: string) {} };
+export const other = () => { class Free { send(to: string) {} } return new Free(); };
+`})
+		h := startTSHost(t, 512)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		res, err := h.extract(ctx, dir, "src/m.ts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var at []int
+		for _, r := range decodeFacts(t, res)["src/m.ts"].Refs {
+			if r.Rel == graph.RelOverrides && strings.HasSuffix(r.To, "Mailer#send().") {
+				at = append(at, r.Span.Start.Line)
+			}
+		}
+		slices.Sort(at)
+		if !slices.Equal(at, []int{2, 4, 7}) {
+			t.Errorf("overrides on lines %v, want 2, 4 and 7", at)
+		}
+	})
+}

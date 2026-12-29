@@ -109,7 +109,7 @@ func TestAnAddressNamesOneDeclaration(t *testing.T) {
 					return err
 				},
 				"signature": func(a string) error {
-					_, err := resolveTarget(g, nil, tr.root, a, map[string]bool{}, false, nil, callform.MCP)
+					_, err := resolveTarget(g, newPlanCache(tr.root), tr.root, a, map[string]bool{}, false, nil, callform.MCP)
 					return err
 				},
 				"move": func(a string) error { _, err := planMove(g, tr.root, moveRules, a, "Nowhere", noneBuilt); return err },

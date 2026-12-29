@@ -43,6 +43,7 @@ decl foreign key sql . . . items#items_order_fk. 7:16 "FOREIGN KEY (order_id) RE
 from sql . . . items#items_order_fk.: uses table:orders
 == flyway/src/main/resources/db/migration/V1__init.sql
 order flyway/src/main/resources/db/migration | 000000000000000000001
+alters column:orders.total declared 15:39
 alters table:orders declared 19:37
 defines column:customers.created_at declared 8:5
 defines column:customers.email declared 6:5
@@ -71,6 +72,8 @@ from sql . . . orders#orders_customer_id_fkey.: uses column:customers.id
 from sql . . . orders#orders_customer_id_fkey.: uses table:customers
 == flyway/src/main/resources/db/migration/V2__rename_status.sql
 order flyway/src/main/resources/db/migration | 000000000000000000002
+alters column:customers.email declared 4:76
+alters column:customers.email declared 4:90
 alters table:customers declared 4:59
 alters table:orders declared 1:13
 alters table:orders declared 2:13

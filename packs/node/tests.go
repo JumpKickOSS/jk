@@ -93,11 +93,12 @@ var packageScripts = sync.OnceValue(func() *regexp.Regexp {
 // Vitest projects, its Mocha over every package), but one that only has the packages run their own,
 // which jk does: one that starts such a command, and itself no runner jk knows.
 func (p *Pack) runsTests(root string, m *member) bool {
+	script := m.testScript()
+	text := m.pj.Scripts[script]
 	if m.cfg.Test != "" || !m.root {
-		return m.cfg.Test != "" || m.pj.Scripts["test"] != ""
+		return m.cfg.Test != "" || text != ""
 	}
-	text := m.pj.Scripts["test"]
-	for seen := map[string]bool{"test": true}; ; {
+	for seen := map[string]bool{script: true}; ; {
 		// The scripts it runs of its own, in whatever way it names them.
 		more := ""
 		for _, w := range strings.Fields(quotedText().ReplaceAllString(text, " ")) {
@@ -117,6 +118,84 @@ func (p *Pack) runsTests(root string, m *member) bool {
 	return !slices.ContainsFunc(p.members.In(root), func(u *member) bool {
 		return !u.root && osfile.Holds(m.dir, u.dir) && p.runsTests(root, u)
 	})
+}
+
+// unitScript is the script a package without a "test" keeps its unit tests in (create-vue's).
+const unitScript = "test:unit"
+
+// testScript is the script the member's tests run: [node] test, else "test", else unitScript where a
+// runner jk knows is in it, and nothing that has it go on for ever: what it runs is then as sure as
+// under the name "test".
+func (m *member) testScript() string {
+	if m.cfg.Test != "" {
+		return m.cfg.Test
+	}
+	if text := m.pj.Scripts["test"]; text == "" || placeholder(text) {
+		if unit := m.pj.Scripts[unitScript]; len(detectRunners(m, unit)) > 0 && !goesOn().MatchString(unit) {
+			return unitScript
+		}
+	}
+	return "test"
+}
+
+// placeholder reports whether a test script is the one npm init writes, which only says there is none.
+func placeholder(text string) bool { return strings.Contains(text, "no test specified") }
+
+var (
+	// goesOn finds what keeps a runner waiting for the next edit, or serving a page.
+	goesOn = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`(^|\s)(--?w(atch)?(All)?(=true)?|watch|dev|--ui|--inspect\S*)(\s|$)`)
+	})
+	// testNamed finds the name of a script that says it tests.
+	testNamed = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?i)(^|[:_.-])(tests?|specs?|e2e|unit)([:_.-]|$)`) })
+)
+
+// notTested says that the member, of which no script is run as its tests, has some that look like
+// tests, and the setting that runs one; nil when none does. Tests of a runner jk knows are the person's
+// to see on every build, which is green without them; others (a browser's, say, which want a server)
+// when they ask for the tests.
+func (p *Pack) notTested(m *member, pc *planCtx) *protocol.Diagnostic {
+	if text := m.pj.Scripts[m.testScript()]; text != "" && !placeholder(text) {
+		return nil
+	}
+	d := &protocol.Diagnostic{Severity: protocol.SeverityWarning, Code: codeNoTestRan}
+	if m.ownTest {
+		d.Message = fmt.Sprintf("%s: no test runs: [node] test in jk.toml names %q, and package.json has no such script", m.label, m.cfg.Test)
+		return d
+	}
+	var known, others []string
+	for _, s := range slices.Sorted(maps.Keys(m.pj.Scripts)) {
+		text := m.pj.Scripts[s]
+		switch {
+		case s == "test" || goesOn().MatchString(text) || m.root && packageScripts().MatchString(text):
+		case len(detectRunners(m, text)) > 0:
+			known = append(known, s)
+		case testNamed().MatchString(s):
+			others = append(others, s)
+		}
+	}
+	found := append(known, others...)
+	if len(found) == 0 {
+		return nil
+	}
+	if len(known) == 0 && pc.verb != "test" {
+		d.Severity, d.Code = protocol.SeverityInfo, "node:test"
+	}
+	var named []string
+	for _, s := range found[:min(len(found), 3)] {
+		named = append(named, fmt.Sprintf("%q (%s)", s, clip(m.pj.Scripts[s], 60)))
+	}
+	list := strings.Join(named, ", ")
+	if n := len(found) - len(named); n > 0 {
+		list += fmt.Sprintf(" and %d more", n)
+	}
+	file := "jk.toml"
+	if m.id != protocol.RootMember {
+		file = m.id + "/jk.toml"
+	}
+	d.Message = fmt.Sprintf("%s: no test runs: package.json has no \"test\" script, and jk does not run %s. To have one run as its tests: [node] test = %q in %s",
+		m.label, list, found[0], file)
+	return d
 }
 
 // noBuild are commands of a script that build nothing: they set a build up or clear its output.
@@ -270,14 +349,11 @@ func (p *Pack) testAction(m *member, pc *planCtx, pm pmTool, prefix string, inpu
 // record as the member's last (nil for a selection, whose pass is not the suite's).
 func (p *Pack) testRun(m *member, pc *planCtx, pm pmTool, prefix string, inputs []protocol.Input, env map[string]string) (*protocol.Action, []protocol.Diagnostic, []string, *pendingPass) {
 	var pend *pendingPass
-	script := m.cfg.Test
-	if script == "" {
-		script = "test"
-	}
+	script := m.testScript()
 	w := pc.want
 	pc.tested = true
 	text, ok := m.pj.Scripts[script]
-	if !ok || strings.Contains(text, "no test specified") {
+	if !ok || placeholder(text) {
 		return nil, nil, nil, nil
 	}
 	for _, c := range w.containers {
@@ -523,11 +599,7 @@ type selectFunc func(file, cs string) *protocol.TestSelector
 
 // testRunner is the runner jk test -S asks within the member's test script (selectingRunner).
 func (m *member) testRunner() string {
-	script := m.cfg.Test
-	if script == "" {
-		script = "test"
-	}
-	text, ok := m.pj.Scripts[script]
+	text, ok := m.pj.Scripts[m.testScript()]
 	if !ok {
 		return ""
 	}

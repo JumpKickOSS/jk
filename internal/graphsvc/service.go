@@ -99,6 +99,9 @@ type Workspace struct {
 	// Unextracted are, by pack, the sources its members compile that no extractor reads
 	// (graph.unextracted): answers count them as unread.
 	Unextracted map[string]protocol.UnextractedSources
+	// Embedded are, by pack, how code of its language is known in a file of another format
+	// (graph.embedded): answers say where it writes what they are about.
+	Embedded map[string]protocol.EmbeddedSources
 	// Suffixes are, by pack, the file name endings of the sources it builds and reads exactly
 	// (graph.suffixes); a pack without: every file of its members. They decide which member's
 	// exact pass reads a file ([exactMemberOf]) and that a file no member takes is one no build

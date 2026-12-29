@@ -231,7 +231,8 @@ func TestPlanWorkspaceRootTests(t *testing.T) {
 		{"yarn's foreach", `"test":"yarn workspaces foreach -A run test"`, `"test":"vitest run"`, false},
 		{"turbo", `"test":"turbo run test"`, `"test":"vitest run"`, false},
 		{"nx, through a script", `"test":"pnpm run test:ci","test:ci":"nx run-many --targets=test"`, `"test":"vitest run"`, false},
-		{"turbo, over scripts jk does not run", `"test":"turbo run test:unit"`, `"test:unit":"vitest run"`, true},
+		{"turbo, over test:unit", `"test":"turbo run test:unit"`, `"test:unit":"vitest run"`, false},
+		{"turbo, over scripts jk does not run", `"test":"turbo run test:ci"`, `"test:ci":"vitest run"`, true},
 		{"none", `"lint":"eslint ."`, `"test":"vitest run"`, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -649,7 +649,9 @@ func (p *Plan) sites(g *graph.Graph, fs *files, primary graph.Node, built func(p
 		uses := g.Occurrences(rn.Old)
 		for _, a := range query.Alike(g, n) {
 			if !query.IsLiteralMember(a) {
-				p.fit(a)
+				if !slices.Contains(setBy(g, a), rn.Old) { // an object's written for the type: edited as a use
+					p.fit(a)
+				}
 				continue
 			}
 			s := a.Span

@@ -394,7 +394,9 @@ type wsState struct {
 	// (Workspace.AsideDirs).
 	asideDirs []string
 	// sniffed: whether each walked file no extractor reads is binary, by its stat (noExtractorOf).
-	sniffed map[string]sniffed
+	// embedders say which files hold code of a pack's language that no extractor reads.
+	sniffed   map[string]sniffed
+	embedders []embedder
 	// tried is when each file due to be read again (fileRec.Stopped, fileRec.unstored) last was.
 	tried map[string]time.Time
 	// ahead: the linker holds changes the published graph does not (a refresh was cancelled
@@ -753,15 +755,17 @@ func (st *wsState) refresh(ctx context.Context, w Workspace) error {
 	st.unread = unreadOf(st.root, left, st.readsCode)
 	// A file no extractor claims, that is not binary and not one a pack compiles (those count
 	// after the reports, unextractedOf), is unread for want of an extractor.
-	claimed := func(p string) bool { return len(st.reg.For(p)) > 0 }
 	named := map[string]bool{}
 	for _, u := range unextractedOf(w, all, func(string) bool { return false }) {
 		named[u.Path] = true
 	}
-	if st.sniffed == nil {
+	if es := embeddersOf(w); st.sniffed == nil || !slices.EqualFunc(es, st.embedders, func(a, b embedder) bool {
+		return a.pattern.String() == b.pattern.String() && slices.Equal(a.schemes, b.schemes)
+	}) {
+		st.embedders = es
 		st.sniffed = map[string]sniffed{}
 	}
-	st.unread = append(st.unread, noExtractorOf(st.root, all, claimed, named, st.sniffed)...)
+	st.unread = append(st.unread, noExtractorOf(st.root, all, st.reg.For, named, st.embedders, st.sniffed)...)
 
 	var deleted []string
 	for p := range st.files {
@@ -2100,6 +2104,9 @@ func (st *wsState) view() View {
 		v.Graph = graph.NewLinker(st.root).Graph().WithUnread(st.unread)
 	}
 	v.Graph = v.Graph.WithNoBuild(st.noBuildSet())
+	if e := st.embedding(); e != nil {
+		v.Graph = v.Graph.WithElsewhere(e)
+	}
 	if ws := st.ws; ws.Apart != nil {
 		v.Graph = v.Graph.WithApart(func(a, b string) bool {
 			ma, mb := ws.memberOf(a), ws.memberOf(b)

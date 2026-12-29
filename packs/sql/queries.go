@@ -259,6 +259,14 @@ func (in *interp) tableUse(rv node, sc *queryScope) queryRel {
 	return queryRel{alias, schema, name}
 }
 
+// tableExpr records what an expression written in the definition of schema.table uses, where it is
+// written: a partial index's WHERE, a check, a generated column.
+func (in *interp) tableExpr(schema, table string, e any) {
+	if in.effects != nil && e != nil {
+		in.walkQuery(e, &queryScope{rels: []queryRel{{alias: table, schema: schema, name: table}}})
+	}
+}
+
 // systemColumns are every table's, declared nowhere.
 var systemColumns = map[string]bool{"ctid": true, "xmin": true, "xmax": true, "cmin": true, "cmax": true, "tableoid": true}
 

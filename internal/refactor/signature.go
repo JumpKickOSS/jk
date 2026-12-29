@@ -123,6 +123,10 @@ type sigTarget struct {
 	// (not asked by name): a call in it passes them on.
 	params   []string
 	threaded bool
+	// objects are the family's members that an object spells (by id), whose parameters may be left to
+	// the type it is written for; foreign, by the place of its name, why one is not in the family.
+	objects map[string]bool
+	foreign map[graph.Span]string
 	// changed: its declarations' lists were edited (not when it declares every parameter as asked
 	// already, and only its calls change).
 	changed bool
@@ -742,7 +746,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 	}
 	seen := map[string]bool{}
 	for _, a := range asks {
-		t, err := resolveTarget(g, sc, root, a.address, seen, rules != nil, p.rules, form)
+		t, err := resolveTarget(g, pc, root, a.address, seen, rules != nil, p.rules, form)
 		if err != nil {
 			if a.threaded {
 				return nil, &threadRefusal{a.address, refusalWhy(err)}
@@ -775,8 +779,9 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 
 	// Each file's declarations and uses, by name offset, with the target they are of.
 	type tagged struct {
-		t int
-		e graph.Edge
+		t      int
+		e      graph.Edge
+		object bool // a declaration: a member of an object
 	}
 	type fileWork struct {
 		decls []tagged // the name of each declaration
@@ -808,7 +813,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 				if !exactFile(g, d.File) {
 					blind, blindBy[ti] = append(blind, d.File), true
 				}
-				get(d.File, ti).decls = append(get(d.File, ti).decls, tagged{ti, d})
+				get(d.File, ti).decls = append(get(d.File, ti).decls, tagged{ti, d, t.objects[n.ID]})
 			}
 			p.uses[n.ID] = map[string]int{}
 			for _, oc := range g.Occurrences(n.ID) {
@@ -831,7 +836,10 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 					continue
 				}
 				p.uses[n.ID][oc.File]++
-				get(oc.File, ti).uses = append(get(oc.File, ti).uses, tagged{ti, oc})
+				if t.ownMember(g, oc) {
+					continue // its declaration's name, edited as one
+				}
+				get(oc.File, ti).uses = append(get(oc.File, ti).uses, tagged{ti, oc, false})
 			}
 		}
 	}
@@ -873,6 +881,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 		calls []syntactic.Call
 		decls []tagged
 		uses  []tagged
+		offs  []int // the declarations' names'
 	}
 	reads := map[string]read{}
 	for _, path := range paths {
@@ -897,7 +906,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 		if err != nil {
 			return nil, blamePath(path, refuse("Nothing was edited: %s was not read whole: %v.", path, err))
 		}
-		reads[path] = read{lists, calls, w.decls, w.uses}
+		reads[path] = read{lists, calls, w.decls, w.uses, dOff}
 	}
 
 	// Each target's primary declaration's list says what each item of params is.
@@ -995,8 +1004,15 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 				p.named++
 			case syntactic.UseDoc:
 				docs = append(docs, call{c, rd.uses[i]})
-			case syntactic.UseValue:
+			case syntactic.UseValue, syntactic.UseType:
 				site := sigSite{path: path, line: rd.uses[i].e.Span.Start.Line, why: c.Why}
+				if why := p.targets[rd.uses[i].t].foreign[rd.uses[i].e.Span]; why != "" {
+					site.why = why
+				}
+				if c.Kind == syntactic.UseType && p.targets[rd.uses[i].t].keepsOld() {
+					p.named++
+					continue
+				}
 				if p.targets[rd.uses[i].t].threaded {
 					return nil, blame(rd.uses[i].t, refuse("Nothing was edited: %s:%d: %s.", path, site.line, c.Why))
 				}
@@ -1059,10 +1075,16 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 			}
 		}
 		for i, l := range rd.lists {
-			d := rd.decls[i]
+			d, offs := rd.decls[i], rd.offs
 			t := p.targets[d.t]
 			if !l.Found {
 				return nil, blame(d.t, refuse("Nothing was edited: %s:%d: %s.", path, d.e.Span.Start.Line, l.Why))
+			}
+			if n := len(l.Items); n > 0 && n < len(t.old.Items) && l.Items[n-1].Variadic && syntactic.LeavesOut(path) && !t.threaded {
+				if !t.keepsOld() {
+					p.notDone = append(p.notDone, sigSite{path: path, line: d.e.Span.Start.Line, why: "takes its parameters as one list"})
+				}
+				continue
 			}
 			if l.Unnamed != "" {
 				p.unnamed = append(p.unnamed, sigSite{path: path, line: d.e.Span.Start.Line, why: l.Unnamed})
@@ -1072,7 +1094,7 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 					return prm.Decl
 				}
 				return fe.text(prm.Range)
-			}, func(r syntactic.Range) string { return string(src[r.Start:r.End]) }, path, d.e.Span.Start.Line)
+			}, func(r syntactic.Range) string { return string(src[r.Start:r.End]) }, sigDecl{path, src, offs[i], d.e.Span.Start.Line, d.object})
 			if err != nil {
 				return nil, blame(d.t, err)
 			}
@@ -1108,6 +1130,8 @@ func planAsks(pc *planCache, g *graph.Graph, root string, asks []sigAsk, built f
 	if len(unseen) > 0 {
 		return nil, blame(unseen[0].t, p.unseenRefusal(p.targets[unseen[0].t].params, unseen))
 	}
+	p.alikes(g, pc)
+	p.looseUses(g)
 	slices.SortFunc(p.notDone, func(a, b sigSite) int {
 		return cmp.Or(strings.Compare(a.path, b.path), a.line-b.line, strings.Compare(a.why, b.why))
 	})
@@ -1332,12 +1356,12 @@ func (p *sigPlan) countNamesakes() {
 // resolveTarget finds the function address names and its family (every override up and down,
 // within the workspace, and generated implementations no fact links); nil when seen holds it
 // already (another address's family). check says rules must allow the language.
-func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[string]bool, check bool, rules func(string) *protocol.RefactorRules, form callform.Form) (*sigTarget, error) {
+func resolveTarget(g *graph.Graph, pc *planCache, root, address string, seen map[string]bool, check bool, rules func(string) *protocol.RefactorRules, form callform.Form) (*sigTarget, error) {
 	var nodes []graph.Node
 	readAs := ""
 	c := chooser{g: g, nobody: "Nothing was edited", each: true}
 	if sets, _ := c.sets(address); len(sets) == 0 {
-		nodes, readAs = aliasResolve(g, sc, address)
+		nodes, readAs = aliasResolve(g, pc.sc, address)
 	}
 	if len(nodes) == 0 {
 		var err error
@@ -1393,6 +1417,12 @@ func resolveTarget(g *graph.Graph, sc *sigScope, root, address string, seen map[
 			}
 			t.family = append(t.family, n)
 		}
+		if out := t.implementations(g, pc, t.family[i], seen); len(out) > 0 {
+			if member == "" {
+				member = id
+			}
+			outside = append(outside, out...)
+		}
 		if i == len(t.family)-1 {
 			// Generated implementations no fact links (a mock in a package that does not import
 			// the interface's), and then their own overrides.
@@ -1422,10 +1452,13 @@ func isAre(n int) string {
 // written under the name this declaration gives the parameter it replaces, and as its type alone
 // in a list of types alone. names and types are the new list's names and types there (nil when
 // one has none), what a generated body forwarding the parameters passes on.
-func (p *sigPlan) newDecl(t *sigTarget, l syntactic.ParamList, text func(syntactic.Param) string, raw func(syntactic.Range) string, path string, line int) (texts, names, types []string, err error) {
+func (p *sigPlan) newDecl(t *sigTarget, l syntactic.ParamList, text func(syntactic.Param) string, raw func(syntactic.Range) string, d sigDecl) (texts, names, types []string, err error) {
 	old := t.old
+	if len(l.Items) < len(old.Items) && syntactic.LeavesOut(d.path) {
+		return p.shorter(t, l, text, raw, d), nil, nil, nil
+	}
 	if len(l.Items) != len(old.Items) {
-		return nil, nil, nil, refuse("Nothing was edited: %s:%d declares %d parameters where %s declares %d; change them by hand.", path, line, len(l.Items), t.address, len(old.Items))
+		return nil, nil, nil, refuse("Nothing was edited: %s:%d declares %d parameters where %s declares %d; change them by hand.", d.path, d.line, len(l.Items), t.address, len(old.Items))
 	}
 	typesOnly := len(l.Items) > 0
 	for _, it := range l.Items {
@@ -1434,17 +1467,17 @@ func (p *sigPlan) newDecl(t *sigTarget, l syntactic.ParamList, text func(syntact
 	for _, it := range t.items {
 		var name, typ string
 		switch {
-		case it.from >= 0 && (it.decl == "" || it.declared):
+		case it.from >= 0 && (it.decl == "" || it.declared || !typesOnly && d.untyped(l)):
 			k := l.Items[it.from]
 			texts = append(texts, text(k))
 			name, typ = k.Name, raw(k.Type)
 		default:
 			name, typ = it.d.Name, it.d.Type
-			t := it.decl
+			t := d.spell(l, it)
 			switch {
 			case typesOnly:
 				if typ == "" {
-					return nil, nil, nil, refuse("Nothing was edited: %s:%d writes its parameters as types alone, and %q gives no type.", path, line, it.decl)
+					return nil, nil, nil, refuse("Nothing was edited: %s:%d writes its parameters as types alone, and %q gives no type.", d.path, d.line, it.decl)
 				}
 				t, name = typ, ""
 			case it.from >= 0 && it.d.Name != "" && l.Items[it.from].Name != "" && l.Items[it.from].Name != it.d.Name:
@@ -2058,14 +2091,21 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 	}
 	out := []string{fmt.Sprintf("%s: %d declaration%s%s and %d call%s in %d file%s.",
 		head, p.decls, plural(p.decls), docs, p.calls, plural(p.calls), len(p.edits), plural(len(p.edits)))}
-	var also []string
+	var also, objects []string
 	for _, t := range p.targets {
 		for _, n := range t.family[1:] {
-			also = append(also, label(n.ID))
+			if t.objects[n.ID] {
+				objects = append(objects, fmt.Sprintf("%s:%d", n.File, n.Span.Start.Line))
+			} else {
+				also = append(also, p.memberLabel(n))
+			}
 		}
 	}
 	if len(also) > 0 {
 		out = append(out, "With "+map[bool]string{true: "it", false: "them"}[len(p.targets) == 1]+" (overrides): "+strings.Join(also, ", ")+".")
+	}
+	if len(objects) > 0 {
+		out = append(out, fmt.Sprintf("In %d object%s written for its type: %s.", len(objects), plural(len(objects)), p.rec.names("Objects written for its type", objects, threadedShown)))
 	}
 	if len(p.with) > 0 {
 		out = append(out, fmt.Sprintf("Changed as overrides of the above: %s.", strings.Join(p.with, ", ")))
@@ -2155,12 +2195,12 @@ func (p *sigPlan) summaryLines(edited []string) []string {
 // done is the closing line of a kept change: what is left, if anything, and what was not searched.
 // What was not run is said with the proof (testsNotRun).
 func (p *sigPlan) done(aside []string) string {
-	unsearched := " Not searched: calls by a name built at run time or through a value holding the function, files jk does not read."
+	unsearched := " Not searched: calls by a name built at run time, on a value whose type is not known or through a value holding the function, files jk does not read."
 	nothing := "Nothing is left: the compiler finds every declaration and call it found before, each edited."
 	if len(p.threaded) > 0 {
 		// A function threaded through may have callers the workspace does not hold (an exported
 		// one's): they must pass the new parameters too.
-		unsearched = " Not searched: callers outside the workspace (of the functions threaded through as well), calls by a name built at run time or through a value holding the function, files jk does not read."
+		unsearched = " Not searched: callers outside the workspace (of the functions threaded through as well), calls by a name built at run time, on a value whose type is not known or through a value holding the function, files jk does not read."
 		nothing = "Nothing is left in the workspace: the compiler finds every declaration and call it found before, each edited."
 	}
 	var left []string

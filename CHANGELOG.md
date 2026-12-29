@@ -7,6 +7,24 @@ under `## Unreleased`, which the commit that sets the version renames.
 
 ## Unreleased
 
+- **A change of parameters reaches every implementation in TypeScript.** `jk code signature Mailer.send subject to body` left
+  `const m: Mailer = { send(to, subject, body) { … } }` as it was and said "Nothing is left", though the compiler accepts
+  the swapped strings. Objects written for the type are edited wherever they stand, classes inside functions too; a class or
+  an object that only fits the type is named under "Not done". Rename and delete know classes inside functions now.
+- **Svelte, Astro, MDX and HTML files count.** jk does not read the code in them, and `usages` said "Nothing uses it", a rename
+  "Nothing is left", and a delete went through, while such a file used the name. Every answer now names the files and lines
+  that write it, without `-v`, in `-O jsonl` (`elsewhere`) and over MCP; a delete is refused. Prose does not count.
+- **A create-vue app's tests run.** Its script is `test:unit`, not `test`, and `jk test` said "No tests to run" and passed. jk runs
+  `test:unit` where there is no `test` and a runner jk knows is in it. For other names, a warning gives the scripts that look like tests
+  and the setting, `[node] test = "…"`, which is now in the docs. Expect such an app's `jk build` to run tests that it did not run before.
+- **Moving a TypeScript file edits more of what names it**: `new URL("./job.ts", import.meta.url)`, `vi.mock` and `jest.mock`, and the
+  imports of a `.vue` file through an alias of a referenced `tsconfig` (`@/`), which had the move refused. An `import.meta.glob` that no
+  longer takes the file is listed.
+- **Types that only JSDoc names are used.** `jk code usages` of a type said "Nothing uses it" when only a JavaScript file's `@type`
+  or `@param` named it, with TypeScript 5 and 6; a rename edits them.
+- **SQL: the columns in a partial index's `WHERE`, an index's expression, a `CHECK`, a default and a generated column** are listed
+  as uses.
+- **`jk test` in a Go module without test files** says "No tests to run", not "Tests passed".
 - **A member inside another member is its own alone.** In a workspace with `shop` and `shop/core`, jk compiled
   `shop/core/src` as a test suite of `shop`, without `core`'s dependencies, or as `shop`'s own source where it lay
   under `src`. This holds for workspaces written by hand too, and needs no new import.

@@ -384,7 +384,7 @@ func (r *Run) testTail(t Theme, level int) string {
 	for _, id := range r.finishOrder() {
 		m := r.members[id]
 		none += m.ranNone
-		if !m.hasTests || m.noTestRan() {
+		if !m.hasTests || m.noTestRan() || m.testless() {
 			continue
 		}
 		n++
@@ -481,7 +481,7 @@ func (r *Run) completionLine(t Theme, m *memberState, index int) string {
 	case "succeeded":
 		b.WriteString(t.Paint(GlyphCheck, t.success()) + " " + countBracket(t, index, total) + " ")
 		b.WriteString(t.Paint(name, t.success().CrossedOut()) + " ")
-		if m.hasTests && m.testsServed() && !m.didWork {
+		if m.hasTests && m.testsServed() && !m.didWork && !m.testless() {
 			before := "passed before, same inputs"
 			switch {
 			case m.noTestRan():

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"jumpkick.build/jk/internal/graph"
+	"jumpkick.build/jk/internal/graph/query"
 	"jumpkick.build/jk/internal/graphsvc"
 	"jumpkick.build/jk/internal/mcp/tools"
 	"jumpkick.build/jk/protocol"
@@ -182,7 +183,7 @@ func (e *call) prove(ctx context.Context, r tools.RefactorRequest, c check, ch c
 	if pr.apart, err = apartOf(c.v, after.Graph, ch.paths, c.names); err != nil {
 		return pr, err
 	}
-	said, left := outsideOf(after, after.Graph.Aside(c.ids), ch.paths, c.names)
+	said, left := outsideOf(after, after.Graph.Aside(c.ids), c.elsewhere(), ch.paths, c.names)
 	pr.apart += said
 	pr.left = left
 	if h := readHalf(c.v, ch.were(), c.names, false); len(h.uses) > 0 {
@@ -206,15 +207,39 @@ func exactAgain(before, after graphsvc.View, paths []string) (bool, string) {
 	return true, ""
 }
 
+// elsewhere are the places that write what changed in code no extractor reads, as they read now.
+func (c check) elsewhere() []graph.Place {
+	var ns []graph.Node
+	for _, id := range c.ids {
+		if n, ok := c.v.Graph.Node(id); ok {
+			ns = append(ns, n)
+		}
+	}
+	return c.v.Graph.WrittenElsewhere(ns...)
+}
+
 // outsideOf is what a proof says of the files outside the project's sources: aside, which write a
-// name that changed and which no build compiles, the files answers count as unread that write one of
+// name that changed and which no build compiles, elsewhere, the places that write it in code no
+// extractor reads, the files answers count as unread that write one of
 // names, and those of paths (the files edited) that the ignore files name; left are the ones not read.
-func outsideOf(after graphsvc.View, aside, paths, names []string) (said string, left []string) {
+func outsideOf(after graphsvc.View, aside []string, elsewhere []graph.Place, paths, names []string) (said string, left []string) {
 	left = aside
 	var out strings.Builder
 	if n := len(aside); n > 0 {
 		fmt.Fprintf(&out, ". Not read: %s, which %s the name; nothing a build compiles imports %s", firstPaths(aside, 5),
 			map[bool]string{true: "writes", false: "write"}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1])
+	}
+	if len(elsewhere) > 0 {
+		fmt.Fprintf(&out, ". Not read: %s, where code jk does not read writes the name and may use it", query.Places(elsewhere))
+		left = slices.Clone(left)
+		for i := 0; i < len(elsewhere); {
+			j := i
+			for j < len(elsewhere) && elsewhere[j].File == elsewhere[i].File {
+				j++
+			}
+			left = append(left, query.Places(elsewhere[i:j]))
+			i = j
+		}
 	}
 	var unread []string
 	why := map[string]string{}
