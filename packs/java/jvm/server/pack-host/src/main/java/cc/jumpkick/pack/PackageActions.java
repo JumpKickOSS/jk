@@ -37,10 +37,19 @@ final class PackageActions {
         List<Object> jarOuts = new ArrayList<>();
         String ext = packaging == null ? "jar" : packaging.extension();
         jarOuts.add(J.obj("name", "jar", "path", m.name() + "-" + m.version() + "." + ext, "kind", "file"));
-        if (packaging != null) {
-            out.add(pluginJar(a, packaging, jarIns, jarOuts));
+        Map<String, Object> plain = plainJar(a, new ArrayList<>(jarIns), jarOuts);
+        if (packaging == null) {
+            out.add(plain);
             return;
         }
+        out.add(pluginJar(a, packaging, jarIns, new ArrayList<>(jarOuts)));
+        out.add(LibraryJar.beside(m, plain));
+    }
+
+    /** jk's own jar of the member's classes. */
+    private static Map<String, Object> plainJar(MemberActions a, List<Object> jarIns, List<Object> jarOuts)
+            throws IOException {
+        Members.Member m = a.m;
         // A plugin's jar names the worker host every plugin runs under as its entry point, as jk's
         // packaging writes it (PluginModule.mainClass): its author declares none, and jk 0.60.0's jar
         // of the same sources is then byte for byte this one.
@@ -48,7 +57,7 @@ final class PackageActions {
         // [java.manifest]: the thin jar carries the attributes as jk's packaging wrote them
         // (the project's manifest on every jar).
         Map<String, Object> attrs = new LinkedHashMap<>(new TreeMap<>(a.b.manifest()));
-        out.add(J.obj(
+        return J.obj(
                 "id",
                 a.prefix + "java:jar",
                 "member",
@@ -68,7 +77,7 @@ final class PackageActions {
                 "key",
                 jarKey(a, main, attrs),
                 "run",
-                worker(jarSpec(a, main, attrs))));
+                worker(jarSpec(a, main, attrs)));
     }
 
     /** The worker's jar op: the main class, the attributes, and {@code [java.jar] exclude} when set. */

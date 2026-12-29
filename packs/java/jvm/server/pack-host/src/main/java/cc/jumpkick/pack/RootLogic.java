@@ -47,6 +47,8 @@ final class RootLogic {
         for (Object o : actions) {
             @SuppressWarnings("unchecked")
             Map<String, Object> a = (Map<String, Object>) o;
+            // What only another member's action asks for is not made for a stem to read.
+            if (J.bool(a, "onDemand")) continue;
             byMember.computeIfAbsent(J.str(a, "member", ""), k -> new ArrayList<>())
                     .add(a);
         }

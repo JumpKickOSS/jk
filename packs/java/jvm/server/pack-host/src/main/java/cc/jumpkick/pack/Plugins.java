@@ -845,7 +845,7 @@ final class Plugins {
         int n = entries.size();
         for (Members.Member s : members.closure(m.id(), shape)) {
             String name = "e" + n++;
-            ins.add(J.obj("role", ROLE_ENTRY, "name", name, "action", Planner.prefix(s) + "java:jar", "output", "jar"));
+            ins.add(J.obj("role", ROLE_ENTRY, "name", name, "action", LibraryJar.action(s), "output", "jar"));
             entries.add(J.obj(
                     "name",
                     name,

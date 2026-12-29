@@ -18,6 +18,8 @@ import cc.jumpkick.model.Coordinate;
 import cc.jumpkick.model.JkBuild;
 import cc.jumpkick.plugin.manifest.PluginContributions;
 import cc.jumpkick.repo.RepoGroup;
+import cc.jumpkick.resolver.LanguageRuntimeInject;
+import cc.jumpkick.runtime.LockPipeline;
 import cc.jumpkick.runtime.PlannerKsp;
 import cc.jumpkick.runtime.ScalaCompile;
 import cc.jumpkick.runtime.base.CompileSupport;
@@ -150,6 +152,14 @@ final class Langs {
             scala |= Languages.anySourceUnder(root, ".scala");
         }
         return new LanguageRuntimes(groovy, kotlin, scala);
+    }
+
+    /**
+     * {@code shipped}, the model of {@code m}'s POM, with the languages' libraries that jk itself puts
+     * on the member's class path: a consumer's build tool takes them from nowhere else.
+     */
+    static JkBuild published(Members.Member m, JkBuild shipped) {
+        return LanguageRuntimeInject.withRuntimes(shipped, handedOut(m), LockPipeline.exactTools(m.build()));
     }
 
     /** Source globs of {@code ext} under the compile's roots. */

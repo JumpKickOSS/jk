@@ -94,7 +94,8 @@ final class Natives {
                     m,
                     "java:unsupported",
                     "not built: the native image of a [" + ownNative + "] application is the framework's own (its"
-                            + " augmentation's native sources), which the Java pack does not run yet"));
+                            + " augmentation's native sources), which the Java pack does not run yet; [java.native]"
+                            + " enabled = false leaves it out"));
             return;
         }
         String main = Programs.blank(Objects.requireNonNullElse(SOUGHT.main().apply(b), c.mainClass()));

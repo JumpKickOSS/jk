@@ -864,6 +864,8 @@ final class Planner {
         String verb = J.str(p, "verb", "build");
         Map<String, Object> request = J.map(p, "request");
         Map<String, String> env = PackHostMain.jobEnv(p);
+        Map<String, Object> program = LibraryJar.shipped(m, members, verb);
+        if (program != null) diags.add(program);
         String jar = prefix(m) + "java:jar";
         String toolchain = jdk.toolchain();
         for (Object o : planned) {
@@ -883,7 +885,7 @@ final class Planner {
         Shipping.Context c = new Shipping.Context(
                 m,
                 resolutions,
-                members.shipped(m),
+                Langs.published(m, members.shipped(m)),
                 r,
                 toolchain,
                 jdk,
