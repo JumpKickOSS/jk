@@ -883,7 +883,7 @@ final class Planner {
         Shipping.Context c = new Shipping.Context(
                 m,
                 resolutions,
-                members.shipped(m),
+                Langs.published(m, members.shipped(m)),
                 r,
                 toolchain,
                 jdk,

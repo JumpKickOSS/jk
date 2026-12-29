@@ -137,6 +137,11 @@ onto one refuses `jk install` and `jk publish` for the member that has it (`Memb
 login` ([dependencies.md](dependencies.md)); the worker never sees them, but it
 reads a bucket's keys, since it signs with them.
 
+The library of the language that a module's main classes are written in (`kotlin-stdlib`, `groovy`,
+`scala3-library_3`), which jk puts on the class path unasked, is a compile dependency of the POM at the
+locked version, as the Kotlin Gradle plugin writes it. One that `jk.toml` declares stays in its own table's
+scope (`TestJavaConsumersOfLanguageLibraries`).
+
 A repository may be a bucket: `s3://<bucket>/<path>` (S3, or a store that speaks it, by `endpoint`) or
 `gs://<bucket>/<path>`. The request is signed with `access-key`, `secret-key` and, on S3,
 `session-token` and `region`, from `[repositories.<name>]` of `~/.jk/config.toml` or the project's

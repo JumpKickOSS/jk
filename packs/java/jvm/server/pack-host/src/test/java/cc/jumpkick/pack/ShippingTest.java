@@ -195,6 +195,63 @@ class ShippingTest {
         assertThat(Shipping.unshippable("app", shipped, Map.of(), "install")).isEmpty();
     }
 
+    /**
+     * The library of the language a member's main classes are written in is a compile dependency of its
+     * POM at the locked version, as the Kotlin Gradle plugin writes it: once where the manifest names
+     * it, whatever its table, and not for a language only the tests are written in.
+     */
+    @Test
+    void aLanguagesLibraryIsInThePomOfWhatIsWrittenInIt(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("jk.toml"), "name = \"root\"\n\n[java]\ngroup = \"com.example\"\n");
+        Lockfile lock = LockRows.lock(
+                shipped("org.jetbrains.kotlin:kotlin-stdlib", "2.4.21", Scope.MAIN, Scope.RUNTIME),
+                shipped("org.apache.groovy:groovy", "6.0.0", Scope.MAIN, Scope.RUNTIME),
+                shipped("org.scala-lang:scala3-library_3", "3.8.1", Scope.MAIN, Scope.RUNTIME));
+        Resolutions.Resolved resolved = new Resolutions.Resolved(
+                lock, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
+                false, false);
+        String stdlib = "kotlin-stdlib = \"org.jetbrains.kotlin:kotlin-stdlib:2.4.21\"\n";
+        record Case(String name, String source, String tables, List<String> want) {}
+        for (Case c : List.of(
+                new Case("kotlin", "src/main/kotlin/A.kt", "", List.of("kotlin-stdlib:2.4.21:")),
+                new Case("groovy", "src/main/groovy/A.groovy", "", List.of("groovy:6.0.0:")),
+                new Case("scala", "src/main/scala/A.scala", "", List.of("scala3-library_3:3.8.1:")),
+                new Case("beside", "src/main/java/A.kt", "", List.of("kotlin-stdlib:2.4.21:")),
+                new Case(
+                        "exported",
+                        "src/main/kotlin/A.kt",
+                        "[java.export-dependencies]\n" + stdlib,
+                        List.of("kotlin-stdlib:2.4.21:")),
+                new Case(
+                        "runtime",
+                        "src/main/kotlin/A.kt",
+                        "[java.runtime-dependencies]\n" + stdlib,
+                        List.of("kotlin-stdlib:2.4.21:runtime")),
+                new Case("tests", "src/test/kotlin/A.kt", "", List.of()),
+                new Case("java", "src/main/java/A.java", "", List.of()))) {
+            Members members = new Members(() -> "s");
+            Path source = dir.resolve(c.name()).resolve(c.source());
+            Files.createDirectories(source.getParent());
+            Files.writeString(source, "");
+            List<Object> workspace = List.of(J.obj("member", c.name(), "name", c.name(), "packs", List.of("java")));
+            readWorkspaceMember(members, dir, workspace, c.name(), c.tables());
+            Members.Member m = members.get(c.name());
+            String pom = Shipping.pom(Langs.published(m, members.shipped(m)), resolved, members.siblingCoordinates());
+            String declared = pom.substring(Math.max(0, pom.indexOf("</dependencyManagement>")));
+            assertThat(declared.split("<dependency>"))
+                    .as(c.name())
+                    .hasSize(c.want().size() + 1);
+            for (String want : c.want()) {
+                String[] w = want.split(":", -1);
+                String scope = w[2].isEmpty() ? "" : "      <scope>" + w[2] + "</scope>\n";
+                assertThat(declared)
+                        .as(c.name())
+                        .contains("<artifactId>" + w[0] + "</artifactId>\n      <version>" + w[1] + "</version>\n"
+                                + scope + "    </dependency>");
+            }
+        }
+    }
+
     private static Members workspaceMembers(Path dir) throws Exception {
         Files.writeString(dir.resolve("jk.toml"), """
                 name = "root"

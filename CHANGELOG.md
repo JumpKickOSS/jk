@@ -69,6 +69,9 @@ under `## Unreleased`, which the commit that sets the version renames.
   in `WEB-INF/lib-provided`, where a servlet container does not look.
 - **What is optional ships where Maven ships it**: in no war of a plain module, and from Spring Boot 4 in no
   boot jar, war or image (Lombok did). `jk run` has it still.
+- **The POM of a Kotlin, Groovy or Scala library names the language's library.** `jk install` and `jk publish` left out
+  what jk itself puts on the class path, so programs that Maven, Gradle or jk built on the library ended in
+  `NoClassDefFoundError`. Install or publish such a library again.
 - **A program that ends in an error says what is declared provided and so not on its class path.**
 - **`jk import` writes a war that holds what the original held.** A library that the POM declares for the tests is
   no longer shipped because another one brings it (Mockito in a war), a Gradle war leaves out all that
